@@ -4,7 +4,7 @@ import { useClock } from './window-active.js';
 import type { PrivacyAccess, PrivacyPane } from './privacy-model.js';
 
 /**
- * The macOS permissions the welcome offers (src-tauri/src/privacy.rs): whether Beluga has each,
+ * The macOS permissions Settings › Agent offers (src-tauri/src/privacy.rs): whether Beluga has each,
  * and the way to it. In a browser (developing, end-to-end tests) there's no shell: a test seeds
  * `window.__BELUGA_PRIVACY__` before the page loads, and what the buttons ask for is recorded in
  * `window.__BELUGA_PRIVACY_CALLS__`.

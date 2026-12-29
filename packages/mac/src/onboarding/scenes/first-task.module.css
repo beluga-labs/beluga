@@ -1,0 +1,187 @@
+/* A small Beluga window (FirstTask.tsx), in the app's own colours. */
+.window {
+  display: grid;
+  grid-template-columns: 168px 1fr;
+  width: 100%;
+  height: 404px;
+  border-radius: 14px;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  box-shadow:
+    0 0 0 0.5px var(--hairline-strong),
+    0 24px 60px -30px rgba(20, 45, 65, 0.35);
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 10px;
+  background: var(--bg-sunken);
+  border-right: 0.5px solid var(--hairline);
+}
+.lights {
+  display: flex;
+  gap: 6px;
+  margin: 0 4px 16px;
+}
+.lights i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--hairline-strong);
+}
+.project {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  font-weight: 600;
+}
+.task {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.task > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task svg {
+  flex: none;
+  color: var(--text-3);
+}
+.task[data-on] {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.task[data-state='ready'] svg {
+  color: var(--accent);
+}
+.task[data-state='merged'] svg {
+  color: var(--ok);
+}
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 18px;
+}
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.ask {
+  align-self: flex-end;
+  margin-bottom: 8px;
+  padding: 8px 13px;
+  border-radius: 14px;
+  background: var(--bg-hover);
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+.step svg {
+  color: var(--text-3);
+}
+.step code {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 11px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+}
+.resultText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.resultText strong {
+  font-weight: 600;
+}
+.counts {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.counts b {
+  margin-left: 4px;
+  font-weight: 550;
+}
+.counts b[data-tone='add'] {
+  color: var(--ok);
+}
+.counts b[data-tone='del'] {
+  color: var(--error);
+}
+.merge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--text);
+}
+.merge[data-done] {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 13%, transparent);
+}
+.box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  padding: 0 8px 0 14px;
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+}
+.hint {
+  color: var(--text-3);
+}
+.send {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--text-3);
+  background: var(--bg-hover);
+}
+.send[data-on] {
+  color: var(--bg);
+  background: var(--text);
+}
+.spin {
+  animation: spin 1.4s linear infinite;
+}
+:global([data-motion='reduce']) .spin {
+  animation: none;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

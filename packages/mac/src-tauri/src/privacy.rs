@@ -1,4 +1,4 @@
-//! The macOS permissions the welcome offers (onboarding's permission steps): Screen Recording,
+//! The macOS permissions Settings › Agent offers (On this Mac): Screen Recording,
 //! Accessibility, Full Disk Access and Automation. Every one is optional. For each, whether
 //! Beluga has it (where macOS lets an app tell), and a way to it: Beluga put in the pane's list
 //! where macOS allows that, then System Settings opened at that pane.

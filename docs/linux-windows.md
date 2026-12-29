@@ -34,7 +34,7 @@ the engine again. The daemon's goodbye says why (`STOPPED_REASON` in `src/ipc/pr
 app quits only on that reason. *Start Beluga when I sign in* is off until you turn it on, on Windows
 too. An install where an older build turned it on keeps it.
 
-Mac only: desktop widgets, Focus, the macOS permission steps in the welcome, the Dock badge,
+Mac only: desktop widgets, Focus, the macOS permissions in Settings › Agent, the Dock badge,
 sleeping only after the outbox is mailed (BLG-277), and notification sounds played from files
 (on Linux and Windows the window plays them).
 

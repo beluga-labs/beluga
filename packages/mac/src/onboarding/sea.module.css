@@ -1,0 +1,60 @@
+/* The onboarding's sea (Sea.tsx): flat pastels, no light effects. */
+.sky {
+  --sea-1: #e3eef5;
+  --sea-2: #d3e4ef;
+  --sea-3: #c2d9e8;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(#ffffff, #f3f7fa);
+}
+:global([data-theme='dark']) .sky {
+  --sea-1: #1f2830;
+  --sea-2: #24313c;
+  --sea-3: #2a3b48;
+  background: linear-gradient(#17191c, #1a1e22);
+}
+.sea {
+  position: absolute;
+  inset: auto 0 0;
+  height: 420px;
+  transform: translateY(290px);
+  transition: transform 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sky[data-high] .sea {
+  transform: translateY(205px);
+}
+.swell {
+  position: absolute;
+  left: 0;
+  width: 200%;
+  min-width: 2400px;
+  height: 400px;
+  animation: drift 44s linear infinite;
+}
+.swell[data-swell='0'] {
+  top: 0;
+  fill: var(--sea-1);
+}
+.swell[data-swell='1'] {
+  top: 26px;
+  fill: var(--sea-2);
+  animation-duration: 58s;
+  animation-direction: reverse;
+}
+.swell[data-swell='2'] {
+  top: 56px;
+  fill: var(--sea-3);
+  animation-duration: 36s;
+}
+@keyframes drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.sky[data-still] .swell {
+  animation: none;
+}
+.sky[data-still] .sea {
+  transition: none;
+}

@@ -301,7 +301,7 @@ A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts
 - **The sidebar** says what each one that waits for you asks, and has the answers of one of them open (`SideNeeds.tsx`). Under it each one is its name alone, with Running or when it runs next; its job, or the step it is at, is in the hint.
 - **The chat with everyone** (`bot/PodChat.tsx`) is the **Chat** tab beside Dashboards and Whales. The chat button on All Whales in the sidebar opens it, and so does ⌘K › Go to Pod Chat. The message box floats on a sea, and all of them swim by in it (`bot/Swimmers.tsx`), twelve at most, the awake ones first. One leaps now and then. One that waits for your answer has a question mark over it. Point at one to hold it and see who it is; click it to talk to it alone. While your agent looks something up they swim faster. They only swim the way they look, and only transforms move. Nothing moves in a window you do not look at, and with Reduce Motion they float side by side.
 
-**In the welcome.** The tour's Sentinel step (`onboarding/scenes/Sentinel.tsx`) shows the same thing small: pick one of five characters, see what it was told in one sentence, how it swims off to do it, and what it comes back with to tap.
+**In the README.** Its Sentinel scene (`onboarding/scenes/Sentinel.tsx`) shows the same thing small: pick one of five characters, see what it was told in one sentence, how it swims off to do it, and what it comes back with to tap.
 
 ### One comes by
 
