@@ -149,7 +149,7 @@ Tag a friend, say what you need, and your agent asks **their** agent to do it **
 </p>
 <p align="center"><sub><b>Tag them and keep working</b>: <code>@bob run the tests in bob-api</code>, and 27 passed comes back.</sub></p>
 
-On their side, a small card slides in wherever they are. **See more** shows everything your agent sent; **Allow**, **Allow Always** or **Decline** decides. Below, mia's agent asks kay for a screenshot while kay is browsing GitHub.
+On their side, a small card slides in wherever they are. It says in plain words what your agent wants and whether anything changes. **See more** shows the steps and everything your agent sent. One **Allow** covers the whole request. Below, mia's agent asks kay for a screenshot while kay is browsing GitHub.
 
 <p align="center">
   <picture>

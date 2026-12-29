@@ -75,7 +75,7 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
     selfName: () => session.store.getState().self?.name ?? 'me',
     sendChat: (text) => session.sendChat(text, true, conversation(), undefined, false, false, session.host.viaIn(conversation())),
     listPeers: () => session.store.getState().peers,
-    askAgent: (name, prompt, project) => {
+    askAgent: (name, prompt, project, brief) => {
       const found = resolve(name);
       // The owner of a worktree shared with you over the network: their agent works there, over the link.
       const there = !found.room && project ? session.store.getState().shared.find((w) => w.owner === found.peerId && w.role === 'contribute' && (w.name === project || w.project === project)) : undefined;
@@ -89,7 +89,7 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
       // Their Claude may send files back for you: accept them without asking.
       session.remote.expectFrom(peer.peerId);
       const via = session.host.viaIn(conversation());
-      return session.askPeerAgent(peer.peerId, peer.name, prompt, { ...(project ? { project } : {}), mirror: conversation(), ...(via ? { via } : {}) });
+      return session.askPeerAgent(peer.peerId, peer.name, prompt, { ...(project ? { project } : {}), ...(brief ? { brief } : {}), mirror: conversation(), ...(via ? { via } : {}) });
     },
     runOnPeer: (name, command, opts = {}) => {
       const peer = requirePeer(name, 'Use run_on with person "{name}" to run it on their computer over the Beluga network.');
@@ -193,6 +193,7 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
           kind: 'run',
           ask: input.why ?? input.command,
           ...(input.why ? { summary: input.why } : {}),
+          ...(input.brief ? { brief: input.brief } : {}),
           command: input.command,
           needs: ['shell'],
           by: 'agent',

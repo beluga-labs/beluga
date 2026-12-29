@@ -11,11 +11,12 @@ import { changeWords } from '../core/sentinel/mend.js';
 import { OFFER_DETAIL, type TeamAssignment, givenNeedId, knockWords, offerWords as teamUpWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
-import type { TaskView as GwTask } from '../core/gateway/model.js';
+import { type TaskView as GwTask, originalOf } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
 import { type Plan, planMainMerge, planTitle, reviewState, stuckLine, tasksWithoutProject } from '../core/plans/model.js';
 import { firstLine, isToldOf, sentinelById } from '../core/sentinel/model.js';
 import { type PlanView as PlanProgress, planView } from '../core/plans/progress.js';
+import { type BriefView, accessWords, authorWords, briefLine } from '../shared/request-brief.js';
 import { type NeedsYou, Topic } from './protocol.js';
 import { withoutMirrors } from '../machines/attention.js';
 import { factoryNeeds } from '../factory/needs.js';
@@ -62,6 +63,15 @@ function threadPlace(state: DomainState, channel: string | undefined): Pick<Need
   return ws?.thread ? { thread: clip(ws.name, 300) } : {};
 }
 
+/** A friend's request, as the phone draws it; `detail` says the same to an older phone. */
+function briefFields(b: BriefView, peer: string, original: string): Pick<NeedsYou, 'detail' | 'brief'> {
+  const author = clip(authorWords(b, peer), 200);
+  return {
+    detail: clip([briefLine(b), ...(b.steps.length ? ['', ...b.steps.map((step, i) => `${i + 1}. ${step}`)] : []), '', `What ${peer} sent, word for word:`, original].join('\n'), 64_000),
+    brief: { access: b.by === 'none' ? 'unclear' : b.changes ? 'change' : 'read', words: accessWords(b), effects: [...b.effects], steps: [...b.steps], author, original: clip(original, 32_000) },
+  };
+}
+
 function approvalItem(state: DomainState, a: Approval): NeedsYou {
   const from = a.asker ?? (a.peer ? `${nameOf(state, a.peer) ?? 'a friend'}` : agentOf(state, undefined, ''));
   // A friends' chat opens that chat (a request from there, your Claude working there: BLG-207).
@@ -74,7 +84,7 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     kind: a.kind === 'chain' ? 'decision' : a.kind === 'request' ? 'request' : 'approval',
     title: clip(a.title, 500),
     // What saying yes means comes first, in plain words; then exactly what it would touch, as it is (no Markdown taken out).
-    ...(a.detail || a.why ? { detail: clip([a.why, a.detail || undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
+    ...(a.brief ? briefFields(a.brief, clip(from, 100), a.detail) : a.detail || a.why ? { detail: clip([a.why, a.detail || undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
     // What a factory's agent asks for (BLG-1703), or a command the yes covers for good, is read exactly, and whole, before a yes.
     ...(a.factory || a.whole ? { readFirst: true } : {}),
     from,
@@ -82,7 +92,7 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),
     ...(a.timeoutMs !== undefined ? { timeoutMs: a.timeoutMs } : {}),
     actions: a.transfer ? transferActions(a, a.transfer) : [
-      { label: a.words ? clip(a.words.yes, 40) : a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
+      { label: a.words ? clip(a.words.yes, 40) : a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : a.kind === 'request' ? 'Allow' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
       { label: a.words ? clip(a.words.no, 40) : a.kind === 'chain' ? 'Stop' : 'Decline', tone: a.words ? 'plain' : 'danger', method: 'host.answerApproval', args: ['no', a.id] },
       // The Mac's Always (B2-137), in the phone's words; a .env card keeps its Always for the project on the Mac.
       ...alwaysChoices({ ...a, ...(a.project ? { project: clip(a.project, 60) } : {}) })
@@ -191,15 +201,14 @@ function gatewayItems(state: DomainState, t: GwTask): NeedsYou[] {
       {
         id: `request:${t.id}`,
         kind: 'request',
-        title: clip(t.secret ? `${t.peerName} wants ${t.secret.label}` : t.summary ? `${t.peerName}: ${t.summary}` : `${t.peerName} asks ${agentOf(state, undefined, '')}`, 500),
-        detail: clip(plainLine(t.ask, 64_000), 64_000),
+        title: clip(t.secret ? `${t.peerName} wants ${t.secret.label}` : t.brief ? `${t.peerName} wants to ${t.brief.what}` : t.summary ? `${t.peerName}: ${t.summary}` : `${t.peerName} asks ${agentOf(state, undefined, '')}`, 500),
+        ...(t.brief ? briefFields(t.brief, clip(t.peerName, 100), originalOf(t)) : { detail: clip(plainLine(t.ask, 64_000), 64_000) }),
         from: clip(t.peerName, 100),
         ...(t.chat && chatTopic(t.chat) ? { topic: chatTopic(t.chat)! } : {}),
         askedAt: t.createdAt,
         actions: [
-          { label: t.secret ? 'Allow once' : 'Approve', tone: 'main', method: 'gateway.decide', args: [t.id, { answer: 'yes' }] },
+          { label: t.secret ? 'Allow once' : 'Allow', tone: 'main', method: 'gateway.decide', args: [t.id, { answer: 'yes' }] },
           { label: 'Decline', tone: 'danger', method: 'gateway.decide', args: [t.id, { answer: 'no' }] },
-          ...(t.secret ? [] : [{ label: 'Always', tone: 'plain' as const, method: 'gateway.decide', args: [t.id, { answer: 'always' }] }]),
         ],
       },
     ];

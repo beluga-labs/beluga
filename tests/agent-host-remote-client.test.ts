@@ -18,8 +18,10 @@ function host() {
       return 'ok';
     },
   };
+  const store = new Store(initialState('room'));
+  store.dispatch({ type: 'trust_level', peerId: 'bob', level: 'full' });
   const h = new AgentHost({
-    store: new Store(initialState('room', 'auto')),
+    store,
     selfId: () => ME,
     send: (() => true) as never,
     agent: () => agent,

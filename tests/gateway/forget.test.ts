@@ -30,7 +30,7 @@ describe('a request that never ends', () => {
   it.skipIf(LOSES_A_MESSAGE_ON_WINDOWS)('Remove cancels it on their side and takes it off yours', async () => {
     const [ria, sol] = await pair('ria', 'sol');
     ria.trust(sol.id, 'trusted');
-    sol.trust(ria.id, 'trusted');
+    sol.trust(ria.id, 'full');
     sol.claude.hold();
     const t = ria.gw.ask({ person: 'sol', ask: 'show me your desktop wallpaper', by: 'person' });
     await settle(() => task(ria, t.id)?.state === 'working');
@@ -51,7 +51,7 @@ describe('a request that never ends', () => {
     let clock = Date.now();
     const [tao, uma] = await pair('tao', 'uma', { now: () => clock });
     tao.trust(uma.id, 'trusted');
-    uma.trust(tao.id, 'trusted');
+    uma.trust(tao.id, 'full');
     uma.claude.hold();
     const t = tao.gw.ask({ person: 'uma', ask: 'a long one', by: 'person' });
     await settle(() => task(tao, t.id)?.state === 'working');

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { readJson, writeJson } from '../../net/mesh/files.js';
-import { type AccessDecision, type Capabilities, type Decision, type RequestFacts, Rule, capabilitiesFrom, decideAccess, ruleExpired, ruleFor } from './access.js';
+import { type AccessDecision, type Capabilities, type RequestFacts, Rule, capabilitiesFrom, decideAccess, ruleExpired } from './access.js';
 
 /**
  * Your rules and capability settings, kept on this Mac: rules in ~/.beluga/rules.json (readable
@@ -91,16 +91,6 @@ export class RuleBook {
 
   decide(facts: RequestFacts, trust: string, self = false): AccessDecision {
     return decideAccess({ trust, caps: this.caps, rules: this.rules(), facts, now: this.deps.now(), self });
-  }
-
-  /** "Always" for a request: the rule it writes (this person, kind, needs and the scope you chose). */
-  remember(facts: RequestFacts, peerName: string, decision: Pick<Decision, 'scope' | 'command' | 'expiry'>): Rule {
-    const rule = ruleFor(facts, peerName, decision, this.deps.now(), ruleId());
-    checkScope(rule);
-    // The same rule again replaces the old one (a new expiry), rather than piling up.
-    const same = (r: Rule): boolean => r.peerId === rule.peerId && r.kind === rule.kind && r.decision === 'allow' && r.project === rule.project && r.folder === rule.folder && r.command === rule.command && r.needs.join() === rule.needs.join();
-    this.write([...this.list.filter((r) => !same(r)), rule]);
-    return rule;
   }
 
   /** Add a rule, or change one (same id). */

@@ -12,7 +12,7 @@ import s from './access.module.css';
 /**
  * Settings › People & access, for tasks between Claudes: what friends' Claudes may do here, per
  * capability and trust level (with the folders they may use and your "Ask me for…" note), and
- * your rules for people's requests, which "Always" on a request writes. The rules of one person
+ * your rules for people's requests, from when a request offered Always. The rules of one person
  * also show on their card.
  */
 
@@ -143,10 +143,10 @@ export function CapabilitySettings() {
                 <td key={trust} className={s.capCell}>
                   <Select<CapLevel>
                     label={`${CAP_INFO[need].label} for ${TRUST_INFO[trust].label}`}
-                    value={caps.levels[need][trust]}
+                    // You're asked once for a whole request below Full trust: Allow would mean the same as Ask me there.
+                    value={trust !== 'full' && caps.levels[need][trust] === 'allow' ? 'ask' : caps.levels[need][trust]}
                     onChange={(v) => set(need, trust, v)}
-                    // "Ask me each time" asks anyway: Allow there would mean the same as Ask me.
-                    options={(trust === 'ask' ? (['ask', 'off'] as const) : (['allow', 'ask', 'off'] as const)).map((l) => ({ value: l, label: CAP_LEVEL_INFO[l] }))}
+                    options={(trust !== 'full' ? (['ask', 'off'] as const) : (['allow', 'ask', 'off'] as const)).map((l) => ({ value: l, label: CAP_LEVEL_INFO[l] }))}
                   />
                 </td>
               ))}
@@ -187,7 +187,7 @@ function RuleRow({ rule }: { rule: Rule }) {
 export function PersonRules({ peerId, compact }: { peerId: string; compact?: boolean }) {
   const all = useApp((st) => st.gateway.rules);
   const rules = all.filter((r) => r.peerId === peerId);
-  if (!rules.length) return <div className={s.empty}>No rules yet. Choosing Always on one of their requests makes one.</div>;
+  if (!rules.length) return <div className={s.empty}>No rules for them.</div>;
   return (
     <div className={cx(s.cardRules, compact && s.compact)} role="list" aria-label="Rules">
       {rules
@@ -203,21 +203,19 @@ export function PersonRules({ peerId, compact }: { peerId: string; compact?: boo
 /** Every rule, by person. */
 export function RuleSettings() {
   const rules = useApp((st) => st.gateway.rules);
+  // Requests no longer make rules: only what you have already shows, to change or delete.
+  if (!rules.length) return null;
   const people = [...new Map(rules.map((r) => [r.peerId, r.peerName])).entries()];
   return (
     <Group title="Rules for people’s requests">
-      {people.length ? (
-        <div role="list" aria-label="Rules by person">
-          {people.map(([peerId, name]) => (
-            <div key={peerId} role="listitem" aria-label={`Rules for ${name}`}>
-              <div className={s.person}>{name}</div>
-              <PersonRules peerId={peerId} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className={s.empty}>No rules yet. When you choose Always on a friend’s request, the rule it makes shows up here, and you can change or delete it.</div>
-      )}
+      <div role="list" aria-label="Rules by person">
+        {people.map(([peerId, name]) => (
+          <div key={peerId} role="listitem" aria-label={`Rules for ${name}`}>
+            <div className={s.person}>{name}</div>
+            <PersonRules peerId={peerId} />
+          </div>
+        ))}
+      </div>
     </Group>
   );
 }

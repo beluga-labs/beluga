@@ -1,4 +1,5 @@
 import type { AgentRef, ProviderUsage } from '../../protocol.js';
+import type { BriefView, RequestBrief } from '../../shared/request-brief.js';
 import { type Capabilities, DEFAULT_CAPABILITIES, type Rule } from './access.js';
 import type { DialogueEnvelope, Expects, LiveState, Need, ResultStatus, TaskKind, TaskQuestionItem } from './protocol.js';
 import { YOUR_COMPUTER } from '../../shared/assistant.js';
@@ -86,6 +87,10 @@ export interface TaskView {
   readonly ask: string;
   /** The few words the requester's Claude chose for notifications (the full ask is `ask`). */
   readonly summary?: string;
+  /** Sent: what your agent says it comes down to, for them to decide on. */
+  readonly said?: RequestBrief;
+  /** Received: what you decide on, and who wrote it. */
+  readonly brief?: BriefView;
   readonly needs: readonly Need[];
   readonly project?: string;
   readonly expects?: Expects;
@@ -232,25 +237,36 @@ export function reduceGateway(state: GatewaySlice, action: GatewayAction): Gatew
 
 // ---- for screens
 
-/** One line of an ask, for titles ("Kayra's Claude wants to: …"). */
+/** One line of an ask, for titles ("Kayra's agent wants to: …"). */
 export const oneLine = (text: string, max = 120): string => {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 };
 
 /** The approval card's title for a request that reached you (screens find the card by it). */
-export const approvalTitle = (t: Pick<TaskView, 'peerName' | 'by' | 'ask'> & Partial<Pick<TaskView, 'kind' | 'command' | 'path' | 'summary' | 'secret' | 'via' | 'runsOn'>>): string => {
+export const approvalTitle = (t: Pick<TaskView, 'peerName' | 'by' | 'ask'> & Partial<Pick<TaskView, 'kind' | 'command' | 'path' | 'summary' | 'brief' | 'secret' | 'via' | 'runsOn'>>): string => {
   const where = t.runsOn ? oneLine(t.runsOn, 60) : YOUR_COMPUTER;
   const on = t.runsOn ? ` (on ${where})` : '';
   const who = `${t.peerName}${t.by === 'agent' ? "'s agent" : ''}${t.via ? ` (via ${oneLine(t.via)})` : ''}`;
   if (t.kind === 'file' && t.secret) return `${who} wants ${t.secret.label}${on}`;
+  if (t.brief) return `${who} wants to ${t.brief.what}${on}`;
   if (t.kind === 'run' && t.command) return `${who} wants to run on ${where}: ${oneLine(t.command)}`;
   if (t.kind === 'file' && t.path) return `${who} wants a file from ${where}: ${oneLine(t.path)}`;
   return `${who} wants to: ${requestGist(t)}${on}`;
 };
 
-/** The few words a request is shown by: the summary its sender chose, else the start of the ask. */
-export const requestGist = (t: Pick<TaskView, 'ask'> & Partial<Pick<TaskView, 'summary'>>, max = 120): string => oneLine(t.summary?.trim() || t.ask, max);
+/** The few words a request is shown by: what you decided on, else the summary its sender chose, else the start of the ask. */
+export const requestGist = (t: Pick<TaskView, 'ask'> & Partial<Pick<TaskView, 'summary' | 'brief'>>, max = 120): string => oneLine(t.brief?.what || t.summary?.trim() || t.ask, max);
+
+/** The request itself, word for word: all of it that your agent will read. */
+export const originalOf = (t: Pick<TaskView, 'kind' | 'ask' | 'command' | 'path' | 'expects'>): string => {
+  if (t.kind === 'run') return `$ ${t.command ?? ''}${t.ask && t.ask !== t.command ? `\n\nWhy: ${t.ask}` : ''}`;
+  if (t.kind === 'file') return `${t.path ?? ''}${t.ask && !t.ask.startsWith('Send me ') ? `\n\nWhy: ${t.ask}` : ''}`;
+  return `${t.ask}${shapeOf(t) ? `\n\nThe shape they want the answer in:\n${shapeOf(t)}` : ''}`;
+};
+
+/** The JSON schema a request asks its answer in, as text. */
+export const shapeOf = (t: Pick<TaskView, 'expects'>): string | undefined => (t.expects && t.expects !== 'files' ? JSON.stringify(t.expects, null, 2) : undefined);
 
 /** The channel of a room's own chat: the same name in every room you join. */
 export const ROOM_CHANNEL = 'room';

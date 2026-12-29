@@ -16,8 +16,6 @@ pub struct TrayRequest {
     pub id: String,
     /// "mia's Claude wants to: review the landing copy".
     pub title: String,
-    /// It can be answered with Always (a rule for requests like it).
-    pub always: bool,
 }
 
 /// What the menu-bar menu shows besides its fixed items: your status and the requests waiting.
@@ -79,7 +77,7 @@ pub fn set_tray_requests(app: AppHandle, requests: Vec<TrayRequest>) {
 pub const MAX_LISTED: usize = 6;
 
 /// The notification buttons, by action type: (id, title) in order. A friend's request can be
-/// answered from the notification ("Always" there lasts a week; the request sheet offers the rest);
+/// answered from the notification;
 /// anything else (your own Claude's tools) is only reviewed in the window. The first button is
 /// what a click on "Options" itself reports, so it's the harmless one: Review.
 pub fn action_sets() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
@@ -88,8 +86,7 @@ pub fn action_sets() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
             "beluga-request",
             vec![
                 ("review", "Review…"),
-                ("approve", "Approve"),
-                ("always", "Always Allow for a Week"),
+                ("approve", "Allow"),
                 ("decline", "Decline"),
             ],
         ),
@@ -124,7 +121,6 @@ pub fn request_action(action_id: &str) -> Option<&'static str> {
     match action_id {
         "review" | "tap" => Some("review"),
         "approve" => Some("approve"),
-        "always" => Some("always"),
         "decline" => Some("decline"),
         _ => None,
     }
@@ -183,18 +179,15 @@ mod tests {
             .unwrap()
             .1;
         assert_eq!(request[0].0, "review");
-        assert!(request
-            .iter()
-            .any(|(id, title)| *id == "always" && title.contains("Week")));
     }
 
     #[test]
     fn buttons_map_to_answers_and_a_click_reviews() {
         assert_eq!(request_action("approve"), Some("approve"));
-        assert_eq!(request_action("always"), Some("always"));
         assert_eq!(request_action("decline"), Some("decline"));
         assert_eq!(request_action("tap"), Some("review"));
         assert_eq!(request_action("review"), Some("review"));
-        assert_eq!(request_action("snooze"), None);
+        // One Allow, for this request: no button of Beluga's says Always.
+        assert_eq!(request_action("always"), None);
     }
 }

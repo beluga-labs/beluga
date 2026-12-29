@@ -309,7 +309,7 @@ function argumentSuggestions(cmd: string, partial: string, ctx: SuggestContext):
   }
   if (cmd === 'open' || cmd === 'e' || cmd === 'get') return openSuggestions(partial, ctx).map((s) => ({ ...s, value: s.value.replace(/^\/open /, `/${cmd} `) }));
   if (cmd === 'policy') {
-    const opts = { ask: 'approve each request', auto: 'run without asking', deny: 'refuse all requests' } as const;
+    const opts = { ask: 'approve each request', auto: 'approve each, from their agent’s summary', deny: 'refuse all requests' } as const;
     return (Object.keys(opts) as Array<keyof typeof opts>)
       .filter((k) => k.startsWith(lower))
       .map((k) => ({ label: k, hint: opts[k], value: `/policy ${k}`, enter: 'submit' as const, kind: 'option' as const }));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PRIORITY_INFO, STATUS_INFO, isOpen } from '../src/core/board/model.js';
 import { LABEL_COLOR_INFO } from '../src/core/board/labels.js';
-import { CAP_INFO, CAP_LEVEL_INFO, DECISION_INFO, EXPIRY_INFO } from '../src/core/gateway/access.js';
+import { CAP_INFO, CAP_LEVEL_INFO, DECISION_INFO } from '../src/core/gateway/access.js';
 import { AUTONOMY_INFO, TESTS_AT_INFO } from '../src/core/plans/model.js';
 import { TILE_INFO } from '../src/core/sentinel/dashboard-model.js';
 import { ACCESS_INFO, KEEP_CHATS_INFO, RUN_STATE_INFO, STEP_INFO, TRIGGER_INFO } from '../src/core/sentinel/model.js';
@@ -35,7 +35,7 @@ describe('knownOr', () => {
 });
 
 describe('every table a value from another computer is looked up in', () => {
-  const tables: Record<string, unknown> = { STATUS_INFO, PRIORITY_INFO, LABEL_COLOR_INFO, CAP_INFO, CAP_LEVEL_INFO, DECISION_INFO, EXPIRY_INFO, AUTONOMY_INFO, TESTS_AT_INFO, TILE_INFO, ACCESS_INFO, KEEP_CHATS_INFO, RUN_STATE_INFO, STEP_INFO, TRIGGER_INFO, GRANT_INFO, TRUST_INFO, CAN_INFO, GRAPH_STATUS_INFO };
+  const tables: Record<string, unknown> = { STATUS_INFO, PRIORITY_INFO, LABEL_COLOR_INFO, CAP_INFO, CAP_LEVEL_INFO, DECISION_INFO, AUTONOMY_INFO, TESTS_AT_INFO, TILE_INFO, ACCESS_INFO, KEEP_CHATS_INFO, RUN_STATE_INFO, STEP_INFO, TRIGGER_INFO, GRANT_INFO, TRUST_INFO, CAN_INFO, GRAPH_STATUS_INFO };
 
   it.each(Object.keys(tables))('%s answers a newer value, named by it', (name) => {
     const entry = (tables[name] as Record<string, unknown>)[NEWER];

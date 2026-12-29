@@ -10,12 +10,15 @@ import type { AgentBackend, AgentPlace, BoardTools, TaskTools } from '../../agen
 import { mentionsSecret, outsideEditOf, writesCode } from '../../agent/policy.js';
 import { OutsideGrants, editFolderOf, outsideEditTitle } from '../outside-edits.js';
 import type { ClaudeAnswer, ClaudeQuestion } from '../../protocol.js';
+import { type BriefAsk, heldToLooking, scopeNote } from '../../agent/request-brief.js';
+import { type BriefView, MAX_TALK_TURNS, fileBrief, talkBrief } from '../../shared/request-brief.js';
+import { type Summarize, briefFor, needsOwnBrief } from '../request-briefer.js';
 import { isNeverSent, isSecretPath, secretKindOf, lookAhead } from '../shares.js';
 import type { TrustLevel } from '../trust.js';
-import { type AccessDecision, CAP_INFO, type Capabilities, Decision, type RequestFacts, type Rule, capFor, declineReason, ruleKindOf } from './access.js';
+import { type AccessDecision, CAP_INFO, type Capabilities, Decision, type RequestFacts, capFor, declineReason, ruleKindOf } from './access.js';
 import { REQUEST_MAX_AGE_MS, type TaskBook } from './book.js';
 import { type SystemPort, captureScreen, describeDevice, deviceInfo, realSystem } from './device.js';
-import { type TaskOutcome, type TaskView, approvalTitle, isFinal, requestGist, secretLabel, secretNoun } from './model.js';
+import { type TaskOutcome, type TaskView, approvalTitle, isFinal, originalOf, requestGist, shapeOf, secretLabel, secretNoun } from './model.js';
 import { type FileGet, MAX_FILES, MAX_QUESTIONS, MAX_RESULT_PROBLEMS, type Need, type ResultStatus, type TaskAnswer, type TaskCancel, type TaskRequest } from './protocol.js';
 import { type Asking, notShown } from './own-approvals.js';
 import { filesOutside, oneLine, parseAnswer, readResultFiles, taskPrompt } from './result.js';
@@ -29,9 +32,10 @@ import { startRunClock } from './run-clock.js';
 /**
  * The receiving side of the gateway: a friend's Claude asks yours, runs a command here, or asks
  * for a file. Your rules and capability settings decide first (access.ts): declined, let in at
- * once (you trust them, or a rule of yours covers it), or you're asked: the request sheet,
- * notification or menu-bar item says "Kayra's Claude wants to: …" with Approve once / Always
- * (a rule for requests like this one) / Decline. Then your Claude works on it in the project it
+ * once (you trust them fully, or a rule of yours covers it), or you're asked, once: a card says in
+ * plain words what they want and what it does here (core/request-briefer.ts), with Allow / Decline.
+ * A yes covers exactly that request, and all it takes: your agent isn't stopped to ask you again,
+ * and what you allowed as read only only reads. Then your Claude works on it in the project it
  * names (or a fresh scratch folder) with the tools you allowed (the screen, device info); its
  * steps go back as updates, its questions go back to the requester, and its final answer goes
  * back as the result, with screenshots and files (big ones fetched in pieces), to them only.
@@ -44,6 +48,8 @@ export interface ApproveOpts {
   readonly once?: boolean;
   /** The chat the request is in (its card is there, BLG-207): the approval and its notification point at it. */
   readonly conversation?: string;
+  /** What you decide on, in plain words; the request itself is behind See more. */
+  readonly brief?: BriefView;
   /** Another computer of yours asks (own-approvals.ts): its card's id there. */
   readonly mirror?: string;
 }
@@ -85,7 +91,6 @@ export type ServeShell = (from: string, ask: ShellAsk, hooks: { onAsking: () => 
 /** Rules and capabilities, as the server uses them (see rule-book.ts). */
 export interface AccessPort {
   decide(facts: RequestFacts, trust: TrustLevel): AccessDecision;
-  remember(facts: RequestFacts, peerName: string, decision: Pick<Decision, 'scope' | 'command' | 'expiry'>): Rule;
   capabilities(): Capabilities;
 }
 
@@ -103,6 +108,8 @@ export interface ServeContext {
   readonly agent: () => AgentBackend | undefined;
   /** Ask you; `task` links the card to the request it's about (the sheet and notifications find it). `once`: only Allow once / Decline (a secret). */
   readonly approve: (kind: 'request' | 'tool', title: string, detail: string, peer: string, task?: string, opts?: ApproveOpts) => Pending;
+  /** Your agent sums up a request for you to decide on. Unset, or it can't: the card says so. */
+  readonly summarize?: Summarize;
   /** The same question on your other computers (BLG-1786, own-approvals.ts). Unset: only here. */
   readonly askElsewhere?: (a: Asking) => { readonly answer: Promise<Decision>; readonly done: () => void };
   /** This computer's name while you have others linked: a request says which one it runs on. */
@@ -168,7 +175,7 @@ const SCREENSHOT_COMMAND = /(?:^|[\s;&|(`/])(?:screencapture|gnome-screenshot|sc
 export const takesScreenshot = (tool: string, input: Record<string, unknown>): boolean => tool === 'Bash' && typeof input.command === 'string' && SCREENSHOT_COMMAND.test(input.command);
 
 /** Every capability a tool call uses: a command that takes a screenshot needs the screen too. */
-const toolNeeds = (tool: string, input: Record<string, unknown>): Need[] => {
+export const toolNeeds = (tool: string, input: Record<string, unknown>): Need[] => {
   const need = TOOL_NEEDS[tool];
   if (!need) return [];
   return takesScreenshot(tool, input) ? [need, 'screen'] : [need];
@@ -232,13 +239,16 @@ export class NotAllowedHere extends Error {}
 type QuestionWaiter = { readonly task: string; readonly from: string; readonly resolve: (a: ClaudeAnswer) => void };
 
 export class TaskServer {
-  private readonly queue: Array<{ task: TaskView; req: TaskRequest; facts: RequestFacts }> = [];
+  /** `allowed`: you said yes to it, having read this. */
+  private readonly queue: Array<{ task: TaskView; req: TaskRequest; allowed?: BriefView }> = [];
+  /** Talks between agents you said yes to (talkOf), and the turns that yes still covers (until Beluga quits). */
+  private readonly talks = new Map<string, number>();
   /** Tasks that started here (runHere): their end is heard here, and nothing of them is sent. */
   private readonly here = new Map<string, { readonly ask: HereAsk; readonly end: (status: ResultStatus, summary: string) => void }>();
   private running = 0;
   private readonly controllers = new Map<string, AbortController>();
   private readonly approvals = new Map<string, () => void>();
-  /** Answers given on the request sheet (with the scope of "Always"), by task. */
+  /** Answers given on the request sheet, by task. */
   private readonly deciders = new Map<string, (d: Decision) => void>();
   /** "person:tool" pairs you said Always to (until Beluga quits). */
   private readonly alwaysTools = new Set<string>();
@@ -363,7 +373,7 @@ export class TaskServer {
       });
       if (ask.signal.aborted) return stop();
       ask.signal.addEventListener('abort', stop, { once: true });
-      this.queue.push({ task, req, facts: { peerId: ask.from, kind: 'task', needs, ...(ask.project ? { project: ask.project } : {}) } });
+      this.queue.push({ task, req });
       void this.pump();
     });
   }
@@ -406,34 +416,39 @@ export class TaskServer {
     // not only the folders you share. A rule doesn't reach that far (its folder could be your home).
     // A secret is always asked about: trust, rules and Always never cover it.
     const youChose = decided.verdict === 'ask' || Boolean(secret);
+    const talk = this.talkOf(req);
+    let allowed: BriefView | undefined;
     if (secret) {
       const answer = await this.ask(this.current(task), 'request', approvalTitle(this.current(task)), this.secretDetail(req, name, secret.label), { once: true });
       if (this.isOver(task.id)) return;
       if (answer.answer === 'no') return this.refused(task, answer);
-      // Beluga's screens offer no "Always" for it; one that comes anyway counts once and writes nothing.
       allowedBy = `you approved sending ${secretNoun(secret.label)}, this once`;
+    } else if (decided.verdict === 'ask' && talk && level === 'trusted' && (this.talks.get(talk) ?? 0) > 0) {
+      this.talks.set(talk, this.talks.get(talk)! - 1);
+      allowedBy = 'you allowed this talk';
     } else if (decided.verdict === 'ask') {
-      const answer = await this.ask(task, 'request', approvalTitle(task), this.detail(req, name, decided));
+      const brief = await this.briefOf(task, req, level);
+      if (this.isOver(task.id)) return;
+      // You may have blocked them while your agent read it.
+      if (ctx.trustFor(from) === 'blocked') return this.finish(this.current(task), 'declined', `${me} doesn't take requests from you`);
+      this.update(task.id, { brief });
+      const answer = await this.ask(this.current(task), 'request', approvalTitle(this.current(task)), originalOf(this.current(task)), { brief });
       if (this.isOver(task.id)) return;
       if (answer.answer === 'no') return this.refused(task, answer);
-      if (answer.answer === 'always') {
-        try {
-          ctx.access.remember(facts, name, answer);
-        } catch (err) {
-          return this.finish(this.current(task), 'failed', `${me} said yes, but the rule couldn't be saved, so it didn't run: ${errorText(err)}`);
-        }
-        allowedBy = 'you approved it and made a rule for requests like it';
-      } else allowedBy = 'you approved it';
+      if (talk && req.dialogue) this.talks.set(talk, Math.min(req.dialogue.cap, MAX_TALK_TURNS) - 1);
+      // One yes, to this request: an "always" (an older phone of yours) is no more than that.
+      allowed = brief;
+      allowedBy = 'you approved it';
     } else {
       allowedBy = decided.by === 'rule' ? 'a rule of yours allows it' : 'you trust them';
-      const what = req.kind === 'run' ? `run \`${oneLine(req.command ?? '', 60)}\` on ${YOUR_COMPUTER}` : req.kind === 'file' ? `get ${path.basename(req.path ?? '')} from ${YOUR_COMPUTER}` : `ask your agent to: ${requestGist(req, 80)}`;
+      const what = req.kind === 'run' ? `run \`${oneLine(req.command ?? '', 60)}\` on ${YOUR_COMPUTER}` : req.kind === 'file' ? `get ${path.basename(req.path ?? '')} from ${YOUR_COMPUTER}` : `ask your agent to: ${requestGist({ ask: req.ask, ...(req.summary ? { summary: req.summary } : {}) }, 80)}`;
       ctx.notify(`${name}${req.by === 'agent' ? "'s agent" : ''}${req.via ? ` (via ${oneLine(req.via.name)})` : ''} wants to ${what}`, `It runs without asking: ${allowedBy}`);
     }
     if (this.isOver(task.id)) return;
     this.update(task.id, { allowedBy });
     if (req.kind === 'run') return this.runCommand(this.current(task), req);
     if (req.kind === 'file') return this.sendFile(this.current(task), req, facts, youChose, secret?.label);
-    this.queue.push({ task: this.current(task), req, facts });
+    this.queue.push({ task: this.current(task), req, ...(allowed ? { allowed } : {}) });
     if (this.running >= MAX_RUNNING) this.update(task.id, { state: 'queued' }, 'Waiting for your agent to finish another request');
     void this.pump();
   }
@@ -466,6 +481,11 @@ export class TaskServer {
     this.ctx.courier.send(from, await this.offers.chunk(from, msg), false);
   }
 
+  /** You blocked someone: what of theirs waits or runs here stops. */
+  stopBlocked(): void {
+    for (const t of this.ctx.book.all()) if (t.direction === 'received' && !isFinal(t.state) && this.ctx.trustFor(t.peerId) === 'blocked') this.halt(t, `${this.ctx.selfName()} doesn't take requests from you`, 'declined');
+  }
+
   /** You stop a friend's task on your Mac. */
   stopTask(id: string): boolean {
     const task = this.ctx.book.get(id);
@@ -475,8 +495,8 @@ export class TaskServer {
   }
 
   /**
-   * Your answer on the request sheet (or a notification, the menu bar): once, always (with the
-   * scope and expiry of the rule it writes), or no (with a reason). False if it isn't waiting.
+   * Your answer on the request sheet (or a notification, the menu bar): yes, or no (with a reason).
+   False if it isn't waiting.
    */
   decide(id: string, decision: Decision): boolean {
     const resolve = this.deciders.get(id);
@@ -497,7 +517,7 @@ export class TaskServer {
     return { ...base, folder: req.kind === 'file' ? path.dirname(real) : real };
   }
 
-  /** What the sheet shows of where it would run (and the scope "Always" would write). */
+  /** What the sheet shows of where it would run. */
   private folderOf(facts: RequestFacts): Partial<TaskView> {
     return facts.folder ? { folder: facts.folder } : {};
   }
@@ -513,17 +533,29 @@ export class TaskServer {
     this.offers.drop(task.id);
   }
 
-  private detail(req: TaskRequest, name: string, decided: AccessDecision): string {
-    const where = req.kind === 'file' ? `from ${req.path}` : req.project ? `in your project ${req.project}` : req.kind === 'run' ? `in ${req.cwd ?? 'your shared folder'}` : 'in a new scratch folder (~/.beluga/tasks/work)';
-    const needs = req.needs.length ? req.needs.map((n) => NEED_WORDS[n]).join(', ') : 'nothing special';
-    const back = req.kind === 'run' ? 'the output' : req.kind === 'file' ? 'the file' : req.expects === 'files' ? 'files' : req.expects ? 'structured data (JSON)' : 'a summary';
-    const why = decided.by === 'rule' ? ' · a rule of yours says to ask' : decided.caps?.length ? ` · you asked to be asked before friends’ agents ${decided.caps.map((n) => NEED_WORDS[n]).join(' or ')}` : '';
-    return [
-      req.kind === 'run' ? `$ ${req.command ?? ''}${req.ask !== req.command ? `\nwhy: ${req.ask.slice(0, 500)}` : ''}` : req.ask.slice(0, 2000),
-      '',
-      `Needs: ${needs} · runs ${where} · sends back ${back}${req.deadline ? ` · by ${new Date(req.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${why}`,
-      `Always = allow requests like this from ${name} (same kind and needs${req.project ? `, in ${req.project}` : ''}); it becomes a rule you can change in Settings › People & access`,
-    ].join('\n');
+  /** What a turn that only talks is part of: the person, the dialogue, and all your yes to it was about (a turn elsewhere, or on something else, asks again). Undefined: not a talk. */
+  private talkOf(req: TaskRequest): string | undefined {
+    return req.kind === 'ask' && req.dialogue && req.dialogue.mode !== 'work' ? JSON.stringify([req.from, req.dialogue.id, req.dialogue.mode, req.dialogue.topic, req.project ?? null, [...req.needs].sort(), req.expects ?? null]) : undefined;
+  }
+
+  /** What you read before you decide: by Beluga where it knows exactly, else by their agent or yours, as you trust them. */
+  private async briefOf(task: TaskView, req: TaskRequest, trust: TrustLevel): Promise<BriefView> {
+    if (req.kind === 'file') return fileBrief(path.basename(req.path ?? ''), task.peerName);
+    if (req.dialogue && this.talkOf(req)) return talkBrief(req.dialogue.topic, Math.min(req.dialogue.cap, MAX_TALK_TURNS), task.peerName);
+    const needs = req.needs.map((n) => NEED_WORDS[n]);
+    const shape = shapeOf(task);
+    const ask: BriefAsk = {
+      from: task.peerName,
+      kind: req.kind,
+      text: req.kind === 'run' ? (req.command ?? '') : req.ask,
+      ...(req.kind === 'run' && req.ask !== req.command ? { why: req.ask } : {}),
+      where: req.project ? `in the project ${req.project}` : req.kind === 'run' ? `in the folder ${task.folder ?? 'they start in'}` : 'in a new, empty folder',
+      ...(needs.length ? { needs } : {}),
+      ...(shape ? { shape } : {}),
+      back: req.kind === 'run' ? 'what the command prints' : req.expects === 'files' ? 'files' : 'an answer in words',
+    };
+    if (needsOwnBrief(trust, req.brief)) this.update(task.id, {}, 'Reading the request, to sum it up');
+    return briefFor({ trust, sent: req.brief, ask, summarize: this.ctx.summarize });
   }
 
   /** What a secret's approval says: where it is, why, and that nothing covers it next time. */
@@ -532,7 +564,7 @@ export class TaskServer {
       `${req.path ?? ''}${req.ask && !req.ask.startsWith('Send me ') ? `\nwhy: ${req.ask.slice(0, 500)}` : ''}`,
       '',
       `This is a secret (${secretNoun(label)}). If you allow it, Beluga sends this one file to ${name}, and ${name}'s agent is told you approved it.`,
-      "You're asked each time: trust, your rules and Always never cover a secret.",
+      "You're asked each time: trust and your rules never cover a secret.",
     ].join('\n');
   }
 
@@ -577,7 +609,7 @@ export class TaskServer {
       const next = this.queue.shift()!;
       if (this.isOver(next.task.id)) continue;
       this.running++;
-      void this.runAsk(this.current(next.task), next.req).finally(() => {
+      void this.runAsk(this.current(next.task), next.req, next.allowed).finally(() => {
         this.running--;
         void this.pump();
       });
@@ -622,8 +654,10 @@ export class TaskServer {
     return tools;
   }
 
-  private async runAsk(task: TaskView, req: TaskRequest): Promise<void> {
+  /** `allowed`: what you read and said yes to; it runs with all your agent may do, for this request only. */
+  private async runAsk(task: TaskView, req: TaskRequest, allowed?: BriefView): Promise<void> {
     const { ctx } = this;
+    if (ctx.trustFor(task.peerId) === 'blocked') return this.finish(task, 'declined', `${ctx.selfName()} doesn't take requests from you`);
     const agent = ctx.agent();
     if (!agent) return this.finish(task, 'failed', `${ctx.selfName()}'s agent isn't running`);
     await lookAhead('', this.ctx.access.capabilities().folders);
@@ -634,25 +668,30 @@ export class TaskServer {
     const picked = ctx.agentRef ? agentForFriend(agentForAsk(req.agent, ctx.agentRef(), ctx.agents?.() ?? [], ctx.runs), ctx.agents?.() ?? [], ctx.runs) : undefined;
     if (picked) this.ranOn.set(task.id, picked.agent);
     // A talk (or cross-reference) dialogue's turn changes nothing, on any agent: no edits, even in a scratch folder.
+    // Nor does a request you allowed as read only, on an agent whose steps Beluga can't check one by one (Codex: its sandbox keeps it).
     const withAgent = picked ? { ...found.place, agent: picked.agent } : found.place;
-    const place = task.dialogue && task.dialogue.mode !== 'work' ? { ...withAgent, autoEdit: false } : withAgent;
+    const gated = !picked || picked.agent.runtime === CLAUDE_AGENT.runtime;
+    const place = (task.dialogue && task.dialogue.mode !== 'work') || (allowed && !allowed.changes && !gated) ? { ...withAgent, autoEdit: false } : withAgent;
     // Settings' model is Claude's: another agent takes its own pick, or its default.
     const settings = ctx.model();
     const model = picked ? (picked.agent.model ?? (picked.agent.runtime === 'claude' ? settings.model : undefined)) : settings.model;
     const runModel = { ...(model ? { model } : {}), ...(settings.effort ? { effort: settings.effort } : {}) };
     const trust = ctx.trustFor(task.peerId);
-    const full = trust === 'full';
+    // A turn of a talk only looks, in its own folders: it neither reaches further nor asks you.
+    const talking = Boolean(this.talkOf(req));
+    const full = trust === 'full' || Boolean(allowed && !talking);
+    // Allowed as read only: held to it here, whoever wrote so.
+    const looking = Boolean(allowed && !allowed.changes);
     const tools = this.toolsFor(task, req);
     const started = this.here.get(task.id)?.ask;
     // Working in one of your projects, a friend you trust gets its board too (BLG-701): Full trust
     // freely, Trusted with each change asking you (a talk dialogue only looks: none).
-    const talking = Boolean(task.dialogue && task.dialogue.mode !== 'work');
     // A whale's step has its own whale's tools, and none of your board's.
     const inProject = Boolean(req.project) && found.where !== 'in a scratch folder' && !started;
-    const board = req.project && inProject && (full || trust === 'trusted') && !talking ? ctx.board?.(req.project, { id: task.peerId, name: task.peerName }, task.chat) : undefined;
+    const board = req.project && inProject && (full || trust === 'trusted') && !talking && !looking ? ctx.board?.(req.project, { id: task.peerId, name: task.peerName }, task.chat) : undefined;
     // In one of your projects it orchestrates (BLG-1172): code changes start a worktree of their own,
     // which reports back to them; never a worktree or a clone made by hand (a scratch folder may clone).
-    const orchestrate = inProject && !talking ? buildOrchestrateAppend({ canStart: Boolean(board?.tools), askedBy: task.peerName }) : undefined;
+    const orchestrate = inProject && !talking && !looking ? buildOrchestrateAppend({ canStart: Boolean(board?.tools), askedBy: task.peerName }) : undefined;
     const toolNames = [...(tools.screenshot ? ['screenshot'] : []), ...(tools.deviceInfo ? ['device_info'] : [])];
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
@@ -706,7 +745,7 @@ export class TaskServer {
     });
     try {
       const final = await agent.run({
-        prompt: taskPrompt(req, me, where, { tools: toolNames, folders, minutes: Math.round(limitMs / 60_000), worktree: Boolean(orchestrate && board?.tools) }),
+        prompt: taskPrompt(req, me, where, { tools: toolNames, folders, minutes: Math.round(limitMs / 60_000), worktree: Boolean(orchestrate && board?.tools), ...(allowed?.changes && !talking ? { asks: false } : {}), ...(allowed && !talking ? { scope: scopeNote(allowed, me, task.peerName) } : {}) }),
         requesterName: task.peerName,
         viaAgent: req.by === 'agent',
         context: [],
@@ -721,9 +760,10 @@ export class TaskServer {
         },
         onFileTouched: () => undefined,
         // A talk (or cross-reference) dialogue's turn only looks, here too; then their limits as for any task.
-        vetTool: (tool, input) => (talking ? talkReadOnly(tool, input) : undefined) ?? vetChatRun(tool, input, Boolean(board?.tools), { clones: !inProject }) ?? this.vetTool(this.current(task), tool, input),
-        canUseTool: (tool, input) => this.authorizeTool(task, tool, input, full, place.cwd, [place.cwd, ...folders]),
-        askUser: (question) => this.askRequester(task, question, controller.signal),
+        vetTool: (tool, input) => (talking ? talkReadOnly(tool, input) : looking ? heldToLooking(tool, input, inProject ? undefined : place.cwd) : undefined) ?? (allowed && trust !== 'full' ? this.neverOutside(tool, input, place.cwd, folders) : undefined) ?? vetChatRun(tool, input, Boolean(board?.tools), { clones: !inProject }) ?? this.vetTool(this.current(task), tool, input),
+        canUseTool: async (tool, input) => !(talking && !full) && this.authorizeTool(task, tool, input, full, place.cwd, [place.cwd, ...folders]),
+        // What they answer would join a request you already allowed: one that changes things goes by its best judgment.
+        askUser: (question) => (allowed?.changes ? Promise.resolve(SKIP) : this.askRequester(task, question, controller.signal)),
         ...(toolNames.length ? { taskTools: tools } : {}),
         ...(started?.tools ?? {}),
         ...(orchestrate ? { orchestrateBrief: orchestrate } : {}),
@@ -803,8 +843,15 @@ export class TaskServer {
   private toolAccess(task: TaskView, tool: string, input: Record<string, unknown>): { needs: Need[]; decided: AccessDecision } | undefined {
     const needs = toolNeeds(tool, input);
     if (!needs.length) return undefined;
-    const facts: RequestFacts = { peerId: task.peerId, kind: 'task', needs, ...(task.project ? { project: task.project } : {}) };
+    const facts: RequestFacts = { peerId: task.peerId, kind: 'task', needs, step: true, ...(task.project ? { project: task.project } : {}) };
     return { needs, decided: this.ctx.access.decide(facts, this.ctx.trustFor(task.peerId)) };
+  }
+
+  /** Settings' "Edits outside shared folders: Never" holds for a request you allowed too. */
+  private neverOutside(tool: string, input: Record<string, unknown>, cwd: string, folders: readonly string[]): string | undefined {
+    if (this.ctx.outsideEdits?.() !== 'never') return undefined;
+    const file = outsideEditOf(tool, input, { cwd, roots: [cwd, ...folders], scope: 'folder' });
+    return file ? `${this.ctx.selfName()} never lets friends' requests edit files outside the shared folders (${path.basename(file)}). Don't try another way; say so in your answer.` : undefined;
   }
 
   /** Why one more screenshot can't be taken (undefined: it can). */
@@ -826,6 +873,7 @@ export class TaskServer {
 
   /** Checked before every tool call of a friend's task: a capability that is Off, or a Decline rule, holds even with full trust. */
   private vetTool(task: TaskView, tool: string, input: Record<string, unknown>): string | undefined {
+    if (this.ctx.trustFor(task.peerId) === 'blocked') return `${this.ctx.selfName()} no longer takes requests from this person. Stop here.`;
     // A command that takes a screenshot is the screen: only for a request let in to see it, and it counts toward the cap.
     if (takesScreenshot(tool, input)) {
       if (!task.needs.includes('screen')) return `This request wasn't let in to see ${this.ctx.selfName()}'s screen. Don't try another way; say so in your answer.`;

@@ -13,8 +13,9 @@ export const FOR_MESSAGE = 'Allow for this message';
  * other rows, the Inspector and the phone offer the same. None for a chain, a secret asked once, or
  * any other `once` card but your agent's Chrome in a project.
  */
-export function alwaysChoices(a: Pick<Approval, 'kind' | 'once' | 'project' | 'words' | 'message'>): AlwaysChoice[] {
-  if (a.kind === 'chain' || a.words) return [];
+export function alwaysChoices(a: Pick<Approval, 'kind' | 'once' | 'project' | 'words' | 'message' | 'brief'>): AlwaysChoice[] {
+  // A friend's request: one yes, to this request.
+  if (a.kind === 'chain' || a.kind === 'request' || a.words || a.brief) return [];
   const forProject = a.project ? [{ answer: 'project' as const, label: `Always for ${a.project}` }] : [];
   // A .env file: Always for its project, or in every project.
   if (a.kind === 'secret') return a.once ? [] : [...forProject, { answer: 'always', label: 'Always' }];

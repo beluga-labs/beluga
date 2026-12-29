@@ -45,7 +45,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `/close` | `session.submit` → `runCommand` | typed in the composer · Viewer › Close |
 | `/stop` | `session.submit` → `runCommand` | typed in the composer · ⌘K › Stop your agent everywhere (stopping in one conversation: `host.stopRun`, Mac only) |
 | `/policy` | `session.submit` → `runCommand` | typed in the composer · Settings › People & access |
-| `/trust` | `session.submit` → `runCommand` | typed in the composer · a friend's card (their conversation › Info › Trust, the one place it's set) · the room's new-person trust card · a request's “Trust them instead” |
+| `/trust` | `session.submit` → `runCommand` | typed in the composer · a friend's card (their conversation › Info › Trust, the one place it's set) · the room's new-person trust card |
 | `/untrust` | `session.submit` → `runCommand` | typed in the composer · a friend's card › Trust |
 | `/people` | `session.submit` → `runCommand` | typed in the composer · Sidebar › Friends (your room's people are friend rows, or Not friends yet) · the room part of your card at the sidebar's foot |
 | `/share` | `session.submit` → `runCommand` | typed in the composer · File › Share a Folder… |
@@ -841,7 +841,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `gateway.ask` | ✓ Requests › Ask someone's agent… |
 | `gateway.setAskFreely` | ✓ Settings › Access: “Your agent asks them without checking” › Ask Me First (Always on the card turns it on) |
 | `gateway.setNote` | ✓ Requests › your “Ask me for…” note |
-| `gateway.decide` | ✓ the request sheet (Approve once / Always, with its scope and expiry / Decline with a reason), the notification's and the menu bar's Approve / Always / Decline, and the request's card in the friends' chat it came from (BLG-207); a secret only Allow Once / Decline (BLG-209) |
+| `gateway.decide` | ✓ the request sheet (what they want in plain words, See more, Allow / Decline with a reason), the pop-up's, the notification's and the menu bar's Allow / Decline, and the request's card in the friends' chat it came from (BLG-207); a secret only Allow Once / Decline (BLG-209) |
 | `gateway.answer` | ✓ a sent task's card when their agent asks something: pick an answer or write one, or Let them decide |
 | `gateway.saveRule` | ✓ Settings › People & access › Rules, and a friend's card: change a rule's answer or expiry |
 | `gateway.removeRule` | ✓ Settings › People & access › Rules, and a friend's card: Delete |

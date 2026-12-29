@@ -386,14 +386,14 @@ export function Setup() {
         <SetupRow index={0} label="Your name" detail="What friends see when you work together.">
           <input className={s.input} aria-label="Your name" value={name} placeholder="Your name" maxLength={64} onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => e.key === 'Enter' && saveName()} />
         </SetupRow>
-        <SetupRow index={1} label="When a friend asks your agent" detail={policy === 'ask' ? 'Recommended: you see and approve every request.' : policy === 'auto' ? 'Requests from friends run without asking.' : 'Only you can use your agent.'}>
+        <SetupRow index={1} label="When a friend asks your agent" detail={policy === 'ask' ? 'Recommended: your agent reads each request and tells you what it does. You approve it.' : policy === 'auto' ? 'You approve each request. Their agent tells you what it does.' : 'Only you can use your agent.'}>
           <Choice
             label="Friends' requests"
             value={policy}
             onChange={(v) => void api.session.setClaudeSharing(v)}
             options={[
               { value: 'ask', label: 'Ask Me' },
-              { value: 'auto', label: 'Allow' },
+              { value: 'auto', label: 'Trust' },
               { value: 'deny', label: 'Private' },
             ]}
           />

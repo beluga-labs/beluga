@@ -107,7 +107,13 @@ export async function startDemoNetwork(store: Store, name: string): Promise<Netw
 
   // Their Claudes answer your Claude's tasks (core/gateway/demo.ts). You trust bob; mia asks you each time.
   const responders = { bob: demoResponder(bob, 'bob', meId, base), mia: demoResponder(mia, 'mia', meId, base) };
-  store.dispatch({ type: 'remembered', people: { ...store.getState().remembered, [bob.peerId]: { name: 'bob', trust: 'trusted' } } });
+  // The demo saves nothing, and the saved list is read again now and then: bob goes back on it each time.
+  const trustBob = (): void => {
+    if (store.getState().remembered[bob.peerId]) return;
+    store.dispatch({ type: 'remembered', people: { ...store.getState().remembered, [bob.peerId]: { name: 'bob', trust: 'trusted' } } });
+  };
+  const offTrust = store.subscribe(trustBob);
+  trustBob();
 
   // BELUGA_DEMO_SCENE=people (screenshots of BLG-210): a channel with someone offline and a secret waiting on you.
   let ata: Mesh | undefined;
@@ -177,6 +183,7 @@ export async function startDemoNetwork(store: Store, name: string): Promise<Netw
     mesh: me.mesh,
     stop: async () => {
       stopped = true;
+      offTrust();
       stopTeam?.();
       for (const off of [...boards, ...whales]) off();
       callers.stop();

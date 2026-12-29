@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULT_CAPABILITIES, type Rule, decideAccess, ruleFor } from '../src/core/gateway/access.js';
+import { DEFAULT_CAPABILITIES, type Rule, decideAccess } from '../src/core/gateway/access.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { decideTool } from '../src/agent/policy.js';
 import type { RoomBridge } from '../src/agent/types.js';
@@ -143,7 +143,7 @@ describe('running a command on a friend', () => {
     expect(bob.state().inbox[0]?.title).toContain('kay ran');
   });
 
-  it('declines when they say no, and remembers Always for this person', async () => {
+  it('declines when they say no; an Always (from an older phone) is a yes to that command only', async () => {
     hub = await startHub({ keys });
     const kay = peer('kay');
     const bob = peer('bob');
@@ -157,33 +157,24 @@ describe('running a command on a friend', () => {
     await waitFor(() => bob.state().approvals.length === 1);
     bob.session.answerApproval('always');
     expect(await second).toContain('two');
-    expect(await kay.session.runOnPeer('bob', 'echo three')).toContain('three');
-    expect(bob.state().approvals).toHaveLength(0);
+    const third = kay.session.runOnPeer('bob', 'echo three');
+    await waitFor(() => bob.state().approvals.length === 1);
+    bob.session.answerApproval('no');
+    expect(await third).toContain('declined');
   });
 
-  it('with the app’s rules attached, Always writes a rule for that command there (not every command), and a decline rule holds', async () => {
+  it('with the app’s rules attached, an allow rule from before runs its command, and a decline rule holds', async () => {
     hub = await startHub({ keys });
     const kay = peer('kay');
     const bob = peer('bob');
     await room(kay, bob);
-    let rules: Rule[] = [];
-    bob.session.peerRun.useAccess({
-      decide: (facts, trust) => decideAccess({ trust, caps: DEFAULT_CAPABILITIES, rules, facts, now: Date.now() }),
-      remember: (facts, name, d) => void (rules = [...rules, ruleFor(facts, name, d, Date.now(), `r_test${rules.length}xyz`)]),
-    });
-    const first = kay.session.runOnPeer('bob', 'echo one');
-    await waitFor(() => bob.state().approvals.length === 1);
-    expect(bob.state().approvals[0]!.detail).toContain('Always = run this command from kay in this folder');
-    bob.session.answerApproval('always');
-    expect(await first).toContain('one');
-    expect(rules).toEqual([expect.objectContaining({ kind: 'command', command: 'echo one', folder: bob.root, decision: 'allow' })]);
+    const allow: Rule = { id: 'r_allowone', peerId: kay.session.selfId, peerName: 'kay', kind: 'command', needs: [], command: 'echo one', decision: 'allow', createdAt: 1 };
+    let rules: Rule[] = [allow];
+    bob.session.peerRun.useAccess({ decide: (facts, trust) => decideAccess({ trust, caps: DEFAULT_CAPABILITIES, rules, facts, now: Date.now() }) });
     expect(await kay.session.runOnPeer('bob', 'echo one')).toContain('one');
     expect(bob.state().approvals).toHaveLength(0);
-    const other = kay.session.runOnPeer('bob', 'echo two');
-    await waitFor(() => bob.state().approvals.length === 1);
-    bob.session.answerApproval('no');
-    expect(await other).toContain('declined');
-    rules = [...rules, { ...rules[0]!, id: 'r_declineall', command: undefined, decision: 'decline' }];
+    const { command: _any, ...anyCommand } = allow;
+    rules = [allow, { ...anyCommand, id: 'r_declineall', decision: 'decline' }];
     expect(await kay.session.runOnPeer('bob', 'echo one')).toBe('bob did not run it: bob has a rule that declines requests like this one');
   });
 

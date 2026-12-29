@@ -1,3 +1,4 @@
+import { RequestBrief } from './shared/request-brief.js';
 import { z } from 'zod';
 import { EmojiSchema } from './shared/reactions.js';
 
@@ -231,6 +232,8 @@ export const AgentRequestBody = z.object({
    * task), so it doesn't start a new one. Only your own requests keep it. An older Mac drops it.
    */
   chain: z.object({ chainId: shortStr, hop: z.number().int().min(0).max(1000) }).optional().catch(undefined),
+  /** What it comes down to, by the sender's agent (shared/request-brief.ts): shown to someone who trusts them. An older Beluga drops it, or sends none; a malformed one is dropped alone. */
+  brief: RequestBrief.optional().catch(undefined),
 });
 
 export const AgentEventKind = z.enum([
@@ -625,6 +628,8 @@ export const ShellRequestBody = z.object({
   /** An external agent of theirs asked: their card says so. */
   via: MessageVia.optional(),
   why: z.string().max(500).default(''),
+  /** As in agent_request. */
+  brief: RequestBrief.optional().catch(undefined),
 });
 export const ShellResultBody = z.object({
   kind: z.literal('shell_result'),

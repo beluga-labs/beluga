@@ -74,6 +74,7 @@ describe('a room message naming an agent runs that agent on that person’s comp
     const kay = mac('kay', [claude]);
     const bob = mac('bob', [claude, codex]);
     await waitFor(() => kay.state().peers.length === 2 && bob.state().peers.length === 2);
+    bob.session.people.setTrust(kay.session.selfId, 'full', true);
     kay.session.submit('@bob:codex check the api');
     await waitFor(() => answers(kay.state()).length === 1);
     expect(bob.runs[0]?.model).toBe('gpt-5');

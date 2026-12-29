@@ -1,3 +1,5 @@
+import type { RequestBrief } from '../../shared/request-brief.js';
+import type { Summarize } from '../request-briefer.js';
 import { handle } from '../agent-message.js';
 import { type AgentRef, CLAUDE_AGENT, defaultAgentOf, type MessageVia } from '../../protocol.js';
 import { usagesOf } from '../../agent/usage.js';
@@ -55,6 +57,8 @@ export interface GatewayDeps {
   readonly runs?: (agent: AgentRef) => boolean;
   /** Ask you (today's approval cards, linked to the task they're about), with a way to take the question back. */
   readonly approve: (kind: 'request' | 'tool', title: string, detail: string, peer: string, task?: string, opts?: ApproveOpts) => Pending;
+  /** Your own agent sums up a friend's request before you're asked (Session.briefRequest). */
+  readonly summarize?: Summarize;
   /** ~/.beluga/rules.json (null or missing: rules stay in memory). */
   readonly rulesFile?: string | null;
   /** Your capability settings (what friends' Claudes may do here), and saving them. */
@@ -106,6 +110,8 @@ export interface AskInput {
   readonly ask: string;
   /** A few words for their notification; the full ask is behind See more. */
   readonly summary?: string;
+  /** What your agent says it comes down to: what someone who trusts you decides on. */
+  readonly brief?: RequestBrief;
   readonly kind?: TaskKind;
   /** file: the file on their Mac. */
   readonly path?: string;
@@ -275,7 +281,8 @@ export class Gateway {
       put: (t) => this.put(t),
       agent: deps.agent,
       approve: deps.approve,
-      access: { decide: (facts, trust) => this.rules.decide(facts, trust), remember: (facts, name, d) => this.rules.remember(facts, name, d), capabilities: () => this.rules.capabilities() },
+      ...(deps.summarize ? { summarize: deps.summarize } : {}),
+      access: { decide: (facts, trust) => this.rules.decide(facts, trust), capabilities: () => this.rules.capabilities() },
       ...(deps.serveShell ? { serveShell: deps.serveShell } : {}),
       projectRoot: deps.projectRoot,
       ...(deps.board ? { board: deps.board } : {}),
@@ -334,6 +341,15 @@ export class Gateway {
     }
     this.offStore.push(deps.store.onAction((a) => this.onAction(a)));
     this.offStore.push(deps.store.subscribe(() => this.queueCards()));
+    let trust = deps.store.getState();
+    this.offStore.push(
+      deps.store.subscribe(() => {
+        const now = deps.store.getState();
+        if (now.levels === trust.levels && now.remembered === trust.remembered && now.policy === trust.policy) return;
+        trust = now;
+        this.server.stopBlocked();
+      }),
+    );
     this.ticker = setInterval(() => this.tick(), TICK_MS);
     this.ticker.unref();
     this.ready = true;
@@ -516,6 +532,7 @@ export class Gateway {
       kind,
       ask,
       ...(input.summary?.trim() ? { summary: oneLine(input.summary, MAX_REQUEST_SUMMARY) } : {}),
+      ...(input.brief ? { said: input.brief } : {}),
       needs: [...new Set(input.needs ?? (kind === 'run' ? ['shell'] : kind === 'file' ? ['files'] : []))] as Need[],
       by: input.by,
       ...(input.via ? { via: input.via.name, viaId: input.via.id } : {}),
@@ -688,7 +705,9 @@ export class Gateway {
     this.confirmTimers.delete(id);
     if (!yes) return this.finishLocal(task, 'cancelled', why ?? `Not sent: ${this.deps.selfName()} said not now`);
     const ask = edited?.trim() ? edited.trim().slice(0, 16_000) : task.ask;
-    const sent = this.put({ ...task, ask, state: 'sent', confirmed: true, updatedAt: this.now() });
+    // Changed by you: what your agent said of the old words no longer holds, so it isn't sent.
+    const { said, summary, ...rest } = task;
+    const sent = this.put({ ...rest, ...(ask === task.ask ? { ...(said ? { said } : {}), ...(summary ? { summary } : {}) } : {}), ask, state: 'sent', confirmed: true, updatedAt: this.now() });
     this.transmit(sent);
     return this.book.get(id) ?? sent;
   }
@@ -1027,6 +1046,7 @@ export class Gateway {
         kind: task.kind,
         ask: task.ask,
         ...(task.summary ? { summary: task.summary } : {}),
+        ...(task.said ? { brief: task.said } : {}),
         needs: [...task.needs],
         by: task.by,
         ...(task.via && task.viaId ? { via: { id: task.viaId, name: task.via, creationSource: 'mcp' as const } } : {}),

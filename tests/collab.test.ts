@@ -96,7 +96,7 @@ describe("Claude's questions and plans", () => {
     });
     const kay = peer('kay');
     await room(bob, kay);
-    bob.session.store.dispatch({ type: 'trust', peerId: kay.session.selfId, trusted: true });
+    bob.session.store.dispatch({ type: 'trust_level', peerId: kay.session.selfId, level: 'full' });
     kay.session.submit('@claude:bob plan the auth work');
     const q = await waitFor(() => kay.state().questions[0]);
     expect(q.question.kind).toBe('plan');

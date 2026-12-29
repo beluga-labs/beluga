@@ -27,7 +27,7 @@ export function PeoplePane() {
             onChange={(v) => void api.session.setClaudeSharing(v)}
             options={[
               { value: 'ask', label: 'Ask me each time' },
-              { value: 'auto', label: 'Allow everyone' },
+              { value: 'auto', label: TRUST_INFO.trusted.label },
               { value: 'deny', label: 'Keep it private' },
             ]}
           />
@@ -41,8 +41,8 @@ export function PeoplePane() {
             value={state.prefs.outsideEdits}
             onChange={(v) => void api.session.setPrefs({ outsideEdits: v })}
             options={[
-              { value: 'ask', label: 'Ask me', description: 'Allow once, Always for that folder, or Deny' },
-              { value: 'never', label: 'Never', description: 'Refused: share the folder to allow edits there' },
+              { value: 'ask', label: 'Ask me', description: 'Your Allow for the request covers it' },
+              { value: 'never', label: 'Never', description: 'Refused, also in a request you allowed' },
             ]}
           />
         </Row>
