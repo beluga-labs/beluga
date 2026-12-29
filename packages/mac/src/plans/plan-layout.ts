@@ -134,8 +134,8 @@ export function milestoneHeadWidth(h: MilestoneHead, measure: MeasureText = gues
   return 32 + 22 + 10 + titles + (live ? 10 + live : 0) + (h.button ? 34 : 0) + 2;
 }
 
-/** The gate bar: a head row, then a row per criterion (one or two lines each). */
-export const GATE = { head: 34, line: 16, row: 5, foot: 12, padX: 14, bullet: 22 } as const;
+/** The gate bar: a head row, then a row per criterion (one or two lines each); with none, the head row alone (`bare`). */
+export const GATE = { bare: 40, head: 34, line: 16, row: 5, foot: 12, padX: 14, bullet: 22 } as const;
 /** A folded milestone: one summary row, as wide as its title needs (beside `chrome`: its tick, counts, chip and chevron) within these. */
 export const FOLDED = { height: 56, minWidth: 340, maxWidth: 520, chrome: 330 } as const;
 /** Room between milestones side by side, between rows of them (their lines run there), and around the plan. */
@@ -167,11 +167,11 @@ const CRITERION_FONT = 11.5;
  * A criterion shows at most two lines, so all it takes is whether it fits on one.
  */
 export function gateHeight(criteria: readonly string[], width: number, measure: MeasureText = guessWidth): number {
+  if (!criteria.length) return GATE.bare;
   // A pixel short of the room, so rounding never puts a criterion on one line that the screen wraps.
   const room = width - 2 * GATE.padX - GATE.bullet - 1;
-  const lines = criteria.length ? criteria.reduce((n, c) => n + (measure(c, CRITERION_FONT) > room ? 2 : 1), 0) : 1;
-  const rows = Math.max(1, criteria.length);
-  return Math.round(GATE.head + lines * GATE.line + (rows - 1) * GATE.row + GATE.foot);
+  const lines = criteria.reduce((n, c) => n + (measure(c, CRITERION_FONT) > room ? 2 : 1), 0);
+  return Math.round(GATE.head + lines * GATE.line + (criteria.length - 1) * GATE.row + GATE.foot);
 }
 
 /** A milestone box laid out: its size, its gate's place in it, and how far its tasks shift across (to centre them). */

@@ -443,31 +443,30 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
           id: 'groundwork',
           title: 'Groundwork',
           goal: 'The pieces everything else builds on.',
-          criteria: ['The new data model is migrated and tested', 'CI is green'],
           tasks: [
-            { id: 'model', ...at(first), title: 'Data model and migration', goal: 'Store what the feature needs.', context: 'Postgres via `src/db.ts`.', acceptance: ['Migration runs up and down', 'Model has tests'], estimate: 2, touches: ['src/db', 'migrations'] },
-            { id: 'api-shape', ...at(first), title: 'API shape', goal: 'Agree the endpoints and their errors.', acceptance: ['Routes and payloads written down in docs/api.md'], estimate: 1, touches: ['docs/api.md'] },
+            { id: 'model', ...at(first), title: 'Data model and migration', goal: 'Store what the feature needs, so the API and the screens read it from one place.', context: 'The app talks to Postgres through `src/db.ts`, and each table has a file in `migrations`. Add the table there first, then its model beside the others.\n\nChecks:\n- Run the migration up, then down, then up again.\n- Run the model’s own tests.', estimate: 2, touches: ['src/db', 'migrations'] },
+            { id: 'api-shape', ...at(first), title: 'API shape', goal: 'Agree the endpoints and their errors before anyone builds on them.', context: '`docs/api.md` lists every route today. Add the new ones in the same form, with their payloads and errors.\n\nChecks:\n- Read each new route against the data model: every field has a place.', estimate: 1, touches: ['docs/api.md'] },
           ],
         },
         {
           id: 'build',
           title: 'Build it',
           goal: 'The feature works end to end.',
-          criteria: ['The happy path works end to end in the demo', 'Errors are handled and tested'],
           tasks: [
-            { id: 'endpoints', ...at(first), title: 'Endpoints', goal: 'The API from the agreed shape.', acceptance: ['Every route has tests', 'Errors match docs/api.md'], blockedBy: ['model', 'api-shape'], estimate: 3, touches: ['src/routes'] },
-            { id: 'ui', ...at(second), title: 'Screens', goal: 'The admin screens for it.', acceptance: ['Works on narrow windows', 'Empty and error states'], blockedBy: ['api-shape'], estimate: 3, touches: ['admin'] },
-            { id: 'e2e', ...at(first), title: 'End-to-end test', acceptance: ['One test walks the whole flow'], blockedBy: ['endpoints', 'ui'], estimate: 2, touches: ['e2e'] },
+            { id: 'endpoints', ...at(first), title: 'Endpoints', goal: 'Build the API in the shape `docs/api.md` agreed.', context: 'Routes live in `src/routes`, one file for each resource. Follow the ones there for validation and errors.\n\nChecks:\n- Run the route tests.\n- Call one route with a bad payload: the error matches `docs/api.md`.', blockedBy: ['model', 'api-shape'], estimate: 3, touches: ['src/routes'] },
+            { id: 'ui', ...at(second), title: 'Screens', goal: 'Build the admin screens for it.', context: 'The admin is in `admin`. Reuse its list and form components.\n\nChecks:\n- Open each screen in a narrow window.\n- Look at the empty state and the error state.', blockedBy: ['api-shape'], estimate: 3, touches: ['admin'] },
+            { id: 'e2e', ...at(first), title: 'End-to-end test', goal: 'One test that walks the whole flow, from the screens to the data.', context: 'The other flows are in `e2e`.\n\nChecks:\n- Run the new test.\n- Go through the milestone once by hand: it does what its goal says.', blockedBy: ['endpoints', 'ui'], estimate: 2, touches: ['e2e'] },
           ],
         },
         {
           id: 'ship',
           title: 'Ship',
           goal: 'Out to everyone, safely.',
-          criteria: ['Docs updated', 'Released behind no flag'],
+          criteria: ['The happy path works end to end', 'Errors are handled and tested', 'Docs say what changed'],
+          dependsOn: ['build'],
           tasks: [
-            { id: 'docs', title: 'Docs and changelog', acceptance: ['README and CHANGELOG say what changed'], estimate: 1, touches: ['README.md', 'CHANGELOG.md'] },
-            { id: 'release', ...at(first), title: 'Release', goal: 'Tag and deploy.', acceptance: ['Deployed', 'Smoke test passes'], assignee: 'me', estimate: 1 },
+            { id: 'docs', title: 'Docs and changelog', goal: 'README and CHANGELOG say what changed and how to use it.', context: 'Checks:\n- Follow the README’s new steps once, as written.', estimate: 1, touches: ['README.md', 'CHANGELOG.md'] },
+            { id: 'release', ...at(first), title: 'Release', goal: 'Tag and deploy.', assignee: 'me', estimate: 1 },
           ],
         },
       ],
@@ -488,7 +487,7 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
   const milestone = /\[id ([\w-]+)\][^\n]*(?:in progress|not started|draft)/.exec(plan.get())?.[1] ?? /\[id ([\w-]+)\]/.exec(plan.get())?.[1] ?? 'build';
   let result: string;
   try {
-    result = plan.update([{ op: 'add_task', milestone, task: { title: added.charAt(0).toUpperCase() + added.slice(1), goal: input.prompt.trim().slice(0, 400), acceptance: ['Covered by a test'], estimate: 2 } }], 'what you asked for');
+    result = plan.update([{ op: 'add_task', milestone, task: { title: added.charAt(0).toUpperCase() + added.slice(1), goal: input.prompt.trim().slice(0, 400), context: 'Checks:\n- Run the test that covers it.', estimate: 2 } }], 'what you asked for');
   } catch (err) {
     return `I couldn’t change the plan: ${err instanceof Error ? err.message : String(err)}`;
   }

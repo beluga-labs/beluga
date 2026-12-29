@@ -281,10 +281,10 @@ export function wakePrompt(issue: Issue, reason: string, run: RunInfo | undefine
     `You stopped before handing off ${issue.key} “${issue.title}” (${reason}). Here is where you were:`,
     ...(run?.step ? [`- Your last step: ${run.step}`] : []),
     ...(said ? [`- The last thing you said: “${said.length > 400 ? `${said.slice(0, 400)}…` : said}”`] : []),
-    open.length ? `- Not true yet: ${open.map((c) => `“${c}”`).join('; ')}` : '- Check the acceptance criteria in the task’s brief.',
+    open.length ? `- Not true yet: ${open.map((c) => `“${c}”`).join('; ')}` : '- Do the checks its brief ends with, and fix what they find.',
     ...(waited.length ? ['', 'Messages that waited for you while you were stopped:', ...waited.map((w) => `---\n${w.trim()}`), '---'] : []),
     '',
-    'Go on from there until every acceptance criterion is true; then commit, rewrite the handoff and call task_update with status in_review.',
+    'Go on from there until the work is done and its checks pass; then commit, rewrite the handoff and call task_update with status in_review.',
     ASK_YOU,
     ...(milestone ? ['Then go on with the next task of your milestone (your instructions list them in order), without stopping.'] : []),
   ].join('\n');

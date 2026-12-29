@@ -13,7 +13,7 @@ import { DataSheet } from '../../sentinel/DataSheet.js';
 import { PodVariablesSheet } from '../../sentinel/PodVariables.js';
 import { ShareProjectSheet } from './ShareProjectSheet.js';
 import { SyncSheet } from '../../tasks/SyncSheet.js';
-import { NewPlanSheet, PlanModeSheet, PlanStyleSheet, SendBackSheet } from '../../plans/PlanSheets.js';
+import { NewPlanSheet, PlanCriteriaSheet, PlanModeSheet, PlanStyleSheet, SendBackSheet } from '../../plans/PlanSheets.js';
 import { PlanSettingsSheet } from '../../plans/PlanSettingsSheet.js';
 import { useState } from 'react';
 import { channelOf } from '@beluga/core/store.js';
@@ -253,6 +253,8 @@ export function NativeSheets() {
       return <CheckInPendingSheet key={sheet.wsId} wsId={sheet.wsId} into={sheet.into} close={close} />;
     case 'plan_send_back':
       return <SendBackSheet planId={sheet.planId} milestone={sheet.milestone} close={close} />;
+    case 'plan_criteria':
+      return <PlanCriteriaSheet planId={sheet.planId} milestone={sheet.milestone} {...(sheet.task ? { task: sheet.task } : {})} close={close} />;
     case 'plan_mode':
       return <PlanModeSheet key={sheet.planId} planId={sheet.planId} close={close} />;
     case 'plan_settings':

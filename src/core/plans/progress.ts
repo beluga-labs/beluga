@@ -462,7 +462,7 @@ function nextStep(plan: Plan, v: Omit<PlanView, 'next'>): NextStep {
   // Yours to pass only once there's something to go on: Claude's check came back (or there's
   // nothing to check). While the head Claude checks, on every mode, the plan waits on Claude.
   // On Autopilot only once its merge failed (Autopilot won't pass it again, so Pass Again is yours), or while it waits for your Start.
-  const yoursToPass = v.open.find((m) => m.state === 'gate' && (m.run.check || !m.milestone.criteria.length) && (m.run.mergeFailed || plan.held || !(m.autonomy === 'autopilot' && m.milestone.criteria.length)));
+  const yoursToPass = v.open.find((m) => m.state === 'gate' && (m.run.check || !m.milestone.criteria.length) && (m.run.mergeFailed || plan.held || m.autonomy !== 'autopilot'));
   if (yoursToPass) return { kind: 'pass', milestone: yoursToPass };
   const autonomyOfTask = new Map(v.open.map((m) => [m.milestone.id, m.autonomy]));
   // Tasks for you, or (step by step, or switched and waiting for your Start) every task, wait for your click.

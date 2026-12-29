@@ -1048,7 +1048,7 @@ const GateNode = memo(function GateNode({ data }: NodeProps<Node<GateData, 'gate
         <span className={c.gateMark}>
           <Icon name={state === 'passed' ? 'check' : state === 'failed' ? 'x' : 'flag'} size={10} />
         </span>
-        <span className={c.gateTitle}>Pass criteria</span>
+        <span className={c.gateTitle}>{criteria.length ? 'Pass criteria' : 'Passes when its tasks are done'}</span>
         {criteria.length ? <span className={c.gateCount}>{criteria.length}</span> : null}
         {passable ? (
           <span className={c.gateActions}>
@@ -1101,9 +1101,7 @@ const GateNode = memo(function GateNode({ data }: NodeProps<Node<GateData, 'gate
             </li>
           ))}
         </ul>
-      ) : (
-        <div className={c.gateNone}>Passes when its tasks are done</div>
-      )}
+      ) : null}
       <span className={c.gatePort} aria-hidden="true" />
     </div>
   );

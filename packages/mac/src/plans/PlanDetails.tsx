@@ -201,6 +201,8 @@ function TaskDetails({ view, t, canStart }: { view: PlanView; t: TaskView; canSt
   // The board's checklist when it has one (ticked, or explained with its reason: deferred, not done), else the plan's.
   const onBoard = criteria(t.issue?.brief.acceptance);
   const checks: readonly Criterion[] = onBoard.length ? onBoard : t.task.acceptance.map((text) => ({ text, state: 'open' as const }));
+  // On the board with a checklist, that one is edited on its task page.
+  const editable = !readOnly && !FINISHED.has(t.state) && !onBoard.length;
   const startWith = useStartWith(t.task.project);
   const mine = useMyAgent();
   // Its own agent, else the plan's: who Start uses. The ▾ (BLG-506): another, this start only.
@@ -308,6 +310,7 @@ function TaskDetails({ view, t, canStart }: { view: PlanView; t: TaskView; canSt
           <Markdown text={t.task.context} />
         </section>
       ) : null}
+      {editable ? <CriteriaButton planId={view.plan.id} milestone={t.milestoneId} task={t.task.id} has={checks.length > 0} /> : null}
     </>
   );
 }
@@ -411,9 +414,9 @@ function GateDetails({ plan, m, onPick }: { plan: Plan; m: MilestoneView; onPick
           <Markdown text={m.milestone.goal} />
         </section>
       ) : null}
-      <section className={p.detailsSection}>
-        <h4>Passes when</h4>
-        {m.milestone.criteria.length ? (
+      {m.milestone.criteria.length ? (
+        <section className={p.detailsSection}>
+          <h4>Passes when</h4>
           <ul className={p.checks}>
             {m.milestone.criteria.map((c) => (
               <li key={c} className={m.state === 'passed' ? p.checkDone : undefined}>
@@ -422,10 +425,9 @@ function GateDetails({ plan, m, onPick }: { plan: Plan; m: MilestoneView; onPick
               </li>
             ))}
           </ul>
-        ) : (
-          <p className={p.muted}>No criteria: you pass it when its tasks are done.</p>
-        )}
-      </section>
+        </section>
+      ) : null}
+      {!readOnly && m.state !== 'passed' && m.state !== 'merging' ? <CriteriaButton planId={plan.id} milestone={m.milestone.id} has={m.milestone.criteria.length > 0} /> : null}
       {check ? (
         <section className={p.detailsSection}>
           <h4>{check.verdict === 'pass' ? 'The agent’s check: passes' : 'The agent’s check: not yet'}</h4>
@@ -433,6 +435,17 @@ function GateDetails({ plan, m, onPick }: { plan: Plan; m: MilestoneView; onPick
         </section>
       ) : null}
     </>
+  );
+}
+
+/** Pass criteria are optional: one quiet button adds them (or changes the ones there). */
+function CriteriaButton({ planId, milestone, task, has }: { planId: string; milestone: string; task?: string; has: boolean }) {
+  return (
+    <div className={p.detailsActions}>
+      <Button size="small" variant="quiet" icon={has ? 'pencil' : 'plus'} onClick={() => openSheet({ kind: 'plan_criteria', planId, milestone, ...(task ? { task } : {}) })}>
+        {has ? 'Edit Pass Criteria…' : 'Add Pass Criteria…'}
+      </Button>
+    </div>
   );
 }
 

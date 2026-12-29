@@ -342,6 +342,23 @@ describe('running a plan', () => {
     expect(t.plans.need(t.plan.id).activity.some((a) => a.text.includes('was cut off when Beluga stopped: it goes on'))).toBe(true);
   });
 
+  it('autopilot: only the last milestone has pass criteria: the first passes with no check and never asks you, the last is checked', async () => {
+    const t = setup();
+    const plan = t.plans.create({ projectId: 'api', home: 'ws:main', autonomy: 'autopilot' }, t.claude);
+    t.work.forRun('ws:main', 'p-me')!.tools!.write({ title: 'P', goal: 'g', milestones: [{ id: 'one', title: 'One', tasks: [{ id: 'a', title: 'First' }] }, { id: 'two', title: 'Two', criteria: ['It works'], dependsOn: ['one'], tasks: [{ id: 'b', title: 'Second' }] }] });
+    t.work.approve(plan.id);
+    await tick(5);
+    t.board.update(issue({ ...t, plan }, 'First').id, { status: 'done' }, t.me);
+    expect(planView(t.plans.need(plan.id), t.store.getState().board).next.kind).not.toBe('pass');
+    await vi.waitFor(() => expect(t.plans.need(plan.id).runs.one?.passedAt).toBeDefined());
+    const checks = () => t.asked.filter((a) => a.prompt.includes('Check its pass criteria'));
+    expect(checks()).toHaveLength(0);
+    t.board.update(issue({ ...t, plan }, 'Second').id, { status: 'done' }, t.me);
+    await vi.waitFor(() => expect(checks()).toHaveLength(1));
+    // The one outside look is told of the milestone nobody else checked.
+    expect(checks()[0]!.prompt).toContain(`“One”: ${issue({ ...t, plan }, 'First').key}`);
+  });
+
   it('autopilot: a passing check moves on by itself; a failing one stops there', async () => {
     const t = await running('autopilot');
     for (const title of ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once']) t.board.update(issue(t, title).id, { status: 'done' }, t.me);

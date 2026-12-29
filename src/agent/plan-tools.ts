@@ -24,9 +24,9 @@ const AUTONOMY = z.enum(['step', 'gated', 'autopilot']);
 const TASK = z.object({
   id: id.optional(),
   title: z.string().min(1).max(200),
-  goal: z.string().max(4000).optional().describe('What it’s for, in your own words'),
-  context: z.string().max(8000).optional().describe('What someone new needs: files, how it works today'),
-  acceptance: lines(20).optional().describe('Checkable statements: done means all are true'),
+  goal: z.string().max(4000).optional().describe('What changes and why, in your own words: enough to understand the task on its own'),
+  context: z.string().max(8000).optional().describe('What someone new needs, in whole sentences: how it works today, the files that matter, the approach and why, edge cases. Its last item is the checks: a line "Checks:", then what its own agent runs or looks at once it is done'),
+  acceptance: lines(20).optional().describe('Leave out by default. Pass criteria for this one task, only when the user asked for them'),
   blocked_by: z.array(z.string().max(40)).max(12).optional().describe('Ids of tasks whose code this one builds on (same or earlier milestone)'),
   parent: z.string().max(40).optional().describe('A sub-task’s parent (id, same milestone)'),
   priority: PRIORITY.optional(),
@@ -70,7 +70,7 @@ const MILESTONE = z.object({
   id: id.optional(),
   title: z.string().min(1).max(200),
   goal: z.string().max(4000).optional(),
-  criteria: lines(12).describe('Pass criteria: concrete, checkable'),
+  criteria: lines(12).optional().describe('Pass criteria: concrete, checkable. Only on the last milestone (a separate agent checks them at the end of the plan); leave out on the others unless the user asked for them'),
   autonomy: AUTONOMY.optional(),
   depends_on: DEPENDS_ON.optional(),
   builder: BUILDER.optional(),
@@ -178,7 +178,7 @@ export function taskInput(t: Partial<Task>): Partial<TaskInput> & { readonly iss
 
 const OP = z.discriminatedUnion('op', [
   z.object({ op: z.literal('retitle'), title: z.string().max(200).optional(), goal: z.string().max(4000).optional() }),
-  z.object({ op: z.literal('add_milestone'), milestone: MILESTONE.partial({ tasks: true, criteria: true }), after: z.string().max(40).optional() }),
+  z.object({ op: z.literal('add_milestone'), milestone: MILESTONE.partial({ tasks: true }), after: z.string().max(40).optional() }),
   z.object({ op: z.literal('update_milestone'), id: z.string().max(40), title: z.string().max(200).optional(), goal: z.string().max(4000).optional(), criteria: lines(12).optional(), autonomy: AUTONOMY.optional(), depends_on: DEPENDS_ON.optional(), builder: BUILDER.nullable().optional(), runs_on: RUNS_ON.nullable().optional() }),
   z.object({ op: z.literal('remove_milestone'), id: z.string().max(40) }),
   z.object({ op: z.literal('add_task'), milestone: z.string().max(40), task: TASK, after: z.string().max(40).optional() }),
@@ -227,7 +227,7 @@ export function createPlanToolDefs(plan: PlanTools) {
     tool('plan_get', 'The plan: its decisions, milestones with their pass criteria, tasks with ids, what waits on what, warnings about the draft, and (once approved) each task’s state: who’s working, in review, done, and since when (UTC times, with how long ago).', {}, () => guarded(() => plan.get()), { annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false } }),
     tool(
       'plan_write',
-      'Write the whole plan (replaces the draft). Milestones in order, each with pass criteria and its tasks; milestones run side by side unless depends_on (or a task’s blocked_by) ties them to an earlier one. Keep ids you used before; two items with one id are refused. decisions: what the plan has decided (left out, they stay as they were). Nothing reaches the board until the user approves. The answer lists warnings to fix.',
+      'Write the whole plan (replaces the draft). Milestones in order, each with its tasks; only the last one has pass criteria unless the user asks for more; milestones run side by side unless depends_on (or a task’s blocked_by) ties them to an earlier one. Keep ids you used before; two items with one id are refused. decisions: what the plan has decided (left out, they stay as they were). Nothing reaches the board until the user approves. The answer lists warnings to fix.',
       { title: z.string().min(1).max(200), goal: z.string().max(4000), milestones: z.array(MILESTONE).min(1), decisions: z.array(DECISION).max(60).optional() },
       (a) => guarded(() => plan.write({ title: a.title, goal: a.goal, milestones: a.milestones.map(milestoneInput), ...(a.decisions ? { decisions: a.decisions.map(decisionInput) } : {}) } as BodyInput)),
     ),

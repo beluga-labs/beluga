@@ -22,7 +22,7 @@ export type Autonomy = (typeof AUTONOMIES)[number];
 export const AUTONOMY_INFO: Readonly<Record<Autonomy, { readonly label: string; readonly summary: string; readonly hint: string }>> = knownOr({
   step: { label: 'Step by Step', summary: 'You start each task', hint: 'Your agent lines up what can start; you start each task' },
   gated: { label: 'Check-ins', summary: 'Runs, then waits for you at each milestone', hint: 'Tasks start by themselves; each milestone waits for you to pass it' },
-  autopilot: { label: 'Autopilot', summary: 'Runs to the end, stops only if something fails', hint: 'Milestone to milestone on its own: your agent checks each one; it stops only when something fails' },
+  autopilot: { label: 'Autopilot', summary: 'Runs to the end, stops only if something fails', hint: 'Milestone to milestone on its own, checked at the end; it stops only when something fails' },
 }, (v) => ({ label: v, summary: '', hint: '' }));
 
 /** When a plan runs its e2e and full test suites: once per milestone at its check, or only at the end. */
@@ -30,8 +30,8 @@ export const TESTS_AT = ['milestone', 'end'] as const;
 export type TestsAt = (typeof TESTS_AT)[number];
 
 export const TESTS_AT_INFO: Readonly<Record<TestsAt, { readonly label: string; readonly hint: string }>> = knownOr({
-  milestone: { label: 'Each Milestone', hint: 'Tasks run typecheck and the tests they touched; each milestone’s check runs the full suites once' },
-  end: { label: 'Only at the End', hint: 'Milestone checks read the code and diffs; the full suites run once, in the final step' },
+  milestone: { label: 'Each Milestone', hint: 'Tasks run typecheck and the tests they touched; the full suites run once as each milestone ends' },
+  end: { label: 'Only at the End', hint: 'Tasks run typecheck and the tests they touched; the full suites run once, in the final step' },
 }, (v) => ({ label: v, hint: '' }));
 
 /** A new plan's autonomy. */
@@ -55,7 +55,7 @@ export type PlanRole = (typeof PLAN_ROLES)[number];
 export const PLAN_ROLE_INFO: Readonly<Record<PlanRole, { readonly label: string; readonly verb: string; readonly hint: string }>> = {
   planner: { label: 'Planner', verb: 'Planned', hint: 'Writes the plan with you, in its own conversation' },
   builder: { label: 'Builder', verb: 'built', hint: 'Works the milestones and tasks, each in its worktree' },
-  checker: { label: 'Checker', verb: 'checked', hint: 'Checks each milestone against its criteria, and reviews drafts' },
+  checker: { label: 'Checker', verb: 'checked', hint: 'Checks the finished plan against its pass criteria, and reviews drafts' },
 };
 
 /** One task of a plan, before and after it's on the board. */
@@ -65,7 +65,7 @@ export interface PlanTask {
   readonly title: string;
   readonly goal?: string;
   readonly context?: string;
-  /** Done means all of these are true. */
+  /** Optional: done means all of these are true. By default none: its own agent does the checks its context ends with. */
   readonly acceptance: readonly string[];
   /** Tasks of this plan that must be finished first (ids). */
   readonly blockedBy: readonly string[];
@@ -97,7 +97,7 @@ export interface PlanMilestone {
   readonly id: string;
   readonly title: string;
   readonly goal?: string;
-  /** Pass criteria: what must be true to call the milestone done (checked by Claude, passed by you or Claude). */
+  /** Pass criteria: what must be true to call the milestone done (checked by a separate agent). By default only the last milestone has any. */
   readonly criteria: readonly string[];
   readonly tasks: readonly PlanTask[];
   /** This milestone's own autonomy (else the plan's). */

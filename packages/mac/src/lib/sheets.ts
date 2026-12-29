@@ -80,6 +80,8 @@ export type NativeSheet =
   | { readonly kind: 'plan_style' }
   /** Not yet: what a milestone still needs, for the plan's head Claude. */
   | { readonly kind: 'plan_send_back'; readonly planId: string; readonly milestone: string }
+  /** Pass criteria of a milestone, or of one task (optional: a plan has them only at its end by default). */
+  | { readonly kind: 'plan_criteria'; readonly planId: string; readonly milestone: string; readonly task?: string }
   /** How a running plan runs (its mode), with what a change means from now on. */
   | { readonly kind: 'plan_mode'; readonly planId: string }
   | { readonly kind: 'plan_settings'; readonly planId: string }
