@@ -7,8 +7,8 @@ import { rejoined, unbroken } from './unbroken.js';
 
 /**
  * A chat's mention in the message box, written short as a worktree's link is (worktree-box.ts):
- * "[@\u2007Title]", its title in brackets after an @ and a figure space, held together (unbroken.ts) so it never wraps. The chip is drawn over the
- * room those characters take, so the box shows the title only, never the ref. Out it goes as
+ * "[@\u2007Title]", its title in brackets after an @ and a figure space, held together
+ * (unbroken.ts) so it never wraps. The chip is drawn over the room those characters take, so the box shows the title only, never the ref. Out it goes as
  * "@Title (chat: <ref>)" again, so the agent still gets the ref. The box keeps which chat each title
  * is; a box from before a restart finds it by its title. Pure, but for the memory of what was put.
  */
@@ -55,14 +55,18 @@ export function boxedChats(text: string, refOf: ChatRefOf): BoxedChat[] {
   });
 }
 
-/** The words as they go out: every short mention back to "@Title (chat: <ref>)" (one whose chat is gone: its title as it was). */
+/** The words as they go out: every short mention back to "@Title (chat: <ref>)", without what holds a title together. */
 export function plainChats(text: string, refOf: ChatRefOf): string {
-  if (!text.includes(GAP)) return text;
-  return text.replace(CHAT_BOX, (raw: string, name: string) => {
-    const label = rejoined(name);
-    const ref = parseChatRef(refOf(label) ?? '');
-    return (ref && chatMention(label, ref)) || rejoined(raw);
-  });
+  let out = '';
+  let at = 0;
+  for (const c of boxedChats(text, refOf)) {
+    const ref = parseChatRef(c.ref);
+    const words = ref && chatMention(c.label, ref);
+    if (!words) continue;
+    out += text.slice(at, c.start) + words;
+    at = c.end;
+  }
+  return rejoined(out + text.slice(at));
 }
 
 /** The chat last written under a title in a box, for two with the same title. */

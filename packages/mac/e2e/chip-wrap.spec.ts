@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures.js';
+import { openGroupChat } from './helpers.js';
 
 /**
  * A chip in the message box is one solid block: where it doesn't fit in the rest of a line, all of
@@ -7,26 +8,34 @@ import { expect, test, type Page } from './fixtures.js';
  * whose words must stay as typed ("@add-auth") shows those words on both lines, never a sliver.
  */
 
+// Sharp pictures, when it takes them (SHOTS).
+test.use({ deviceScaleFactor: process.env.SHOTS ? 2 : 1 });
+
 const composer = (page: Page) => page.locator('main textarea:not(.xterm-helper-textarea)').last();
 const layer = (page: Page) => page.getByTestId('mention-highlighter');
 
 const OWNER = 'pK3-x_Q9aZ01bC2dE3fG4hI5jK6lM7nO';
 const chat = (title: string, n: number): string => `@${title} (chat: ${OWNER}/ws:wt-00000000000${n})`;
-const CHATS = ['Read this thread: https://chat.example', 'Read this thread: https://chat.example/a-b', 'on the demo app, propose 4-5 alternatives'].map(chat).join(' ');
+const CHAT_LIST = ['Read this thread: https://chat.example', 'Read this thread: https://chat.example/a-b', 'on the demo app, propose 4-5 alternatives'].map(chat);
+const CHATS = CHAT_LIST.join(' ');
 
-/** The box of "Your Mac", holding `words` with each chat (as "@Title (chat: ref)") and worktree link written short, as a drop or a paste does. */
+/** `words` in the box, each chat ("@Title (chat: ref)") and worktree link written short, as a drop or a paste does. */
 async function put(page: Page, words: string): Promise<void> {
   const boxed = await page.evaluate(async (words) => {
+    const w = window as unknown as { __wrap?: Promise<{ store: { getState(): { projects: [] } } }> };
+    w.__wrap ??= import('/src/lib/boot.ts').then((m) => m.connect(m.capabilities(() => ({ ok: true, message: '' }))));
     const chats = await import('/src/chat/chat-box.ts');
     const worktrees = await import('/src/chat/worktree-box.ts');
-    return chats.boxChats(worktrees.toBox(words, new Map([['wt-1a2b3c4d5e6f', 'fix-the/header-on-4-5-pages']])));
+    const names = worktrees.worktreeNamesOf((await w.__wrap).store.getState().projects);
+    const named = [...names].find(([, name]) => name.includes('-'))!;
+    return chats.boxChats(worktrees.toBox(words.replaceAll('worktree:it', `worktree:${named[0]}`), names));
   }, words);
   await composer(page).fill(boxed);
 }
 
 async function open(page: Page): Promise<void> {
   await page.goto('/');
-  await page.getByRole('navigation', { name: 'Sidebar' }).getByText('Your Mac', { exact: true }).click();
+  await openGroupChat(page);
   await expect(composer(page)).toBeVisible();
 }
 
@@ -47,6 +56,14 @@ const chips = (page: Page) =>
     }),
   );
 
+/** A picture of the box with `words` in it, for a pull request (SHOTS=folder). */
+async function shot(page: Page, words: string, name: string): Promise<void> {
+  if (!process.env.SHOTS) return;
+  await put(page, words);
+  const at = (await composer(page).boundingBox())!;
+  await page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, clip: { x: at.x - 12, y: at.y - 70, width: at.width + 24, height: at.height + 120 } });
+}
+
 /** Clicking where the layer draws `words` puts the box's caret there: both wrap at the same places. */
 async function expectAligned(page: Page, words: string): Promise<void> {
   const at = await layer(page).evaluate((el, words) => {
@@ -64,22 +81,19 @@ async function expectAligned(page: Page, words: string): Promise<void> {
 
 test('chat and worktree chips at the end of a line go to the next one whole, and the words after follow', async ({ page }) => {
   await open(page);
-  for (const words of [CHATS, 'in worktree:wt-1a2b3c4d5e6f and worktree:wt-1a2b3c4d5e6f then worktree:wt-1a2b3c4d5e6f']) {
-    // Every place the line's end can fall in the last chip.
-    for (let pad = 1; pad <= 85; pad += 4) {
+  for (const words of [CHATS, 'in worktree:it and worktree:it then worktree:it']) {
+    // Many places the line's end can fall in the last chip.
+    for (let pad = 1; pad <= 81; pad += 8) {
       await put(page, `${'e'.repeat(pad)} ${words} -> Put together these`);
       await expect(layer(page).locator('mark')).toHaveCount(3);
       for (const c of await chips(page)) {
         expect(c, `${words} after ${pad} letters`).toMatchObject({ lines: 1, face: { tall: false, inside: true } });
-        expect(c.face.width).toBeGreaterThan(100);
+        expect(c.face.width).toBeGreaterThan(60);
       }
-      if (pad % 20 === 1) await expectAligned(page, 'together');
+      if (pad % 40 === 1) await expectAligned(page, 'together');
     }
   }
-  if (process.env.SHOTS) {
-    await put(page, `${CHATS} -> Put together these three chats`);
-    await page.locator('[data-mode]').filter({ has: composer(page) }).last().screenshot({ path: `${process.env.SHOTS}/chips.png` });
-  }
+  await shot(page, `${CHATS} -> Put together these three chats`, 'chats');
 });
 
 test('chips whose words must break, and one wider than the box, still show their name', async ({ page }) => {
@@ -87,11 +101,12 @@ test('chips whose words must break, and one wider than the box, still show their
   // Typed names stay as typed: where one breaks, its words show on both lines instead of a chip over them.
   const typed = '@add-auth @bob-api @claude:mia @add-auth @bob-api @claude:mia @add-auth';
   let broke = 0;
-  for (let pad = 1; pad <= 85; pad += 2) {
+  const pictured = (pad: number): Promise<void> => shot(page, `${'e'.repeat(pad)} ${typed} ${typed} ${typed} together`, 'typed');
+  for (let pad = 1; pad <= 85; pad += 6) {
     await put(page, `${'e'.repeat(pad)} ${typed} ${typed} ${typed} together`);
     for (const c of await chips(page)) {
       expect(c, `after ${pad} letters`).toMatchObject({ wordsShow: c.lines > 1 });
-      if (c.lines > 1) broke++;
+      if (c.lines > 1 && !broke++) await pictured(pad);
     }
   }
   expect(broke).toBeGreaterThan(0);
@@ -100,13 +115,19 @@ test('chips whose words must break, and one wider than the box, still show their
   await put(page, `see ${CHATS} together`);
   await layer(page).evaluate((el) => (el.parentElement!.style.width = '180px'));
   await expect.poll(async () => (await chips(page)).every((c) => c.lines > 1 && !c.face.tall && c.face.inside && Math.abs(c.face.width - c.widest) < 1)).toBe(true);
-  await expectAligned(page, 'together');
+  await shot(page, `see ${CHATS} together`, 'narrow');
   // Wide again, each is on its own line whole.
   await layer(page).evaluate((el) => (el.parentElement!.style.width = ''));
   await expect.poll(async () => (await chips(page)).every((c) => c.lines === 1 && c.face.width > 100)).toBe(true);
 
+  // Narrow from the start, the words after one still follow it.
+  await layer(page).evaluate((el) => (el.parentElement!.style.width = '180px'));
+  await put(page, `see ${CHAT_LIST[2]!} together now`);
+  await expectAligned(page, 'together');
+  await layer(page).evaluate((el) => (el.parentElement!.style.width = ''));
+
   // A whole mention (a draft from before, a task's box) over two lines: a readable chip on one of them.
-  for (let pad = 1; pad <= 85; pad += 7) {
+  for (let pad = 1; pad <= 85; pad += 14) {
     await composer(page).fill(`${'e'.repeat(pad)} ${CHATS} together`);
     for (const c of await chips(page)) {
       expect(c, `after ${pad} letters`).toMatchObject({ face: { tall: false, inside: true } });

@@ -23,8 +23,9 @@ describe('a chat mention is written short in the message box', () => {
     const whole = `see @${title} (chat: ${NOTES})`;
     expect(plainChats(`see ${chatBox(title)}`, ref)).toBe(whole);
     expect(plainChats(`see [@\u2007${label}]`, ref)).toBe(whole);
-    // The longest title is still found, and one whose chat is gone goes out as it was.
+    // The longest title is still found; one whose chat is gone, or half deleted, goes out clean.
     expect(boxedChats(chatBox('a-'.repeat(60)), () => NOTES)).toHaveLength(1);
     expect(plainChats(chatBox('Gone-chat'), () => undefined)).toBe('[@\u2007Gone-chat]');
+    expect(plainChats(chatBox('Half-gone').slice(0, -4), ref)).toBe('[@\u2007Half-go');
   });
 });

@@ -6,6 +6,7 @@ import { Kbd, Tip, cx } from '../components/ui.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
 import type { Args } from '@beluga/ipc/api.js';
+import { plainWords } from './chat-box.js';
 import { FIRST_PRESET, type SchedulePreset, clockHint, presetHint, presetLabel, presetRepeats, scheduleDraft, schedulePresets, whenLabel, whenWords } from './schedule-model.js';
 import { NO_TIME, type TimeDetect, escape as escapeTime, offerTime, pickPreset, scheduleWhen, typed as typedTime } from './schedule-detect.js';
 import type { SpokenTime } from './schedule-words.js';
@@ -152,7 +153,7 @@ export function useScheduleMode({ channel, can, words, clear }: { channel: strin
   /** The full sheet, with the message and the time its words say (when they're the When). */
   const custom = (): void => {
     const { message: rest, said: time } = scheduleWhen(detect, words(), picked, Date.now());
-    const prompt = rest.trim();
+    const prompt = plainWords(rest.trim(), client.store.getState());
     // Made there: the words it took leave the box, and the box is a message again.
     openSheet({
       kind: 'schedule',

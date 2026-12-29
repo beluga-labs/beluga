@@ -3,8 +3,8 @@ import { rejoined, unbroken } from './unbroken.js';
 
 /**
  * A worktree's link in the message box (BLG-887), written short as an image's is: "[\u2007name]",
- * a figure space and its name in brackets, held together (unbroken.ts) so it never wraps. The chip is drawn
- * over exactly the room those characters take, and the brackets and space pay for its icon and
+ * a figure space and its name in brackets, held together (unbroken.ts) so it never
+ * wraps. The chip is drawn over exactly the room those characters take, and the brackets and space pay for its icon and
  * padding, so the chip is as wide as its name and the words after it follow right on. Out it goes
  * as "worktree:wt-…" again. A bare "worktree:wt-…" in the box (⌘⇧V, a draft from before) still
  * shows as a chip, over its longer room. Pure.
@@ -12,7 +12,7 @@ import { rejoined, unbroken } from './unbroken.js';
 
 const GAP = '\u2007';
 
-/** "[\u2007name]", its name up to 80 characters and what holds them together: no digit before the space (that's an image's, "[1\u2007name]"). */
+/** "[\u2007name]", no digit before the space (that's an image's, "[1\u2007name]"). Up to 80 characters, and one between each. */
 const WORKTREE_BOX = /\[\u2007([^\]\n\u2007]{1,159})\]/g;
 
 /** A name as the box writes it: spaces that never break, nothing that would end it early. */
@@ -70,13 +70,18 @@ export function boxedWorktrees(text: string, names: WorktreeNames): BoxedWorktre
   });
 }
 
-/** The words as they go out: every short link back to "worktree:wt-…" (one to a worktree that's gone: its name as it was). */
+/**
+ * The words as they go out: every short link back to "worktree:wt-…". What holds names together
+ * never goes out, also not from one whose worktree is gone or a chip half deleted.
+ */
 export function plainWorktrees(text: string, names: WorktreeNames): string {
-  if (!text.includes(GAP)) return text;
-  return text.replace(WORKTREE_BOX, (raw: string, name: string) => {
-    const id = worktreeOf(rejoined(name), names);
-    return id ? worktreeRef(id) : rejoined(raw);
-  });
+  let out = '';
+  let at = 0;
+  for (const w of boxedWorktrees(text, names)) {
+    out += text.slice(at, w.start) + worktreeRef(w.id);
+    at = w.end;
+  }
+  return rejoined(out + text.slice(at));
 }
 
 /** Each worktree you have (not a chat or a main folder), by id, with its name. */
