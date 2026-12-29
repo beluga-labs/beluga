@@ -1,23 +1,51 @@
 import type { ReactNode } from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { Icon } from '../components/Icon.js';
 import { Rise, Words } from './fx.js';
-import { Mark } from './Mark.js';
 import { JOIN_DEVICES } from './onboarding-model.js';
+import { Creature } from '../sentinel/bot/Creature.js';
+import { GUIDE, HIT_S } from './voyage-model.js';
 import s from './onboarding.module.css';
 
-/** The welcome: the beluga leaps in, one promise, one button. */
-export function Hello({ onStart, onJoin }: { readonly onStart: () => void; readonly onJoin: () => void }) {
+/** How each letter lies as the splash throws it up. */
+const TURNS = [-38, 26, -18, 32, -28, 40] as const;
+
+/** The name, thrown up out of the water by the splash, letter by letter, and afloat in the air. */
+function Wordmark({ at }: { readonly at: number }) {
+  const still = useReducedMotion() ?? false;
+  return (
+    <h1 className={s.name} aria-label="Beluga">
+      {[...'Beluga'].map((letter, i) => (
+        <motion.span
+          key={i}
+          aria-hidden="true"
+          className={s.letter}
+          initial={still ? false : { opacity: 0, y: '2.4em', x: `${(2.5 - i) * 0.32}em`, rotate: TURNS[i], scale: 0.3 }}
+          animate={{ opacity: 1, y: 0, x: 0, rotate: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 150, damping: 12, mass: 0.9, delay: at + Math.abs(2.5 - i) * 0.05, opacity: { duration: 0.12, delay: at + Math.abs(2.5 - i) * 0.05 } }}
+        >
+          <span className={s.afloat} style={{ animationDelay: `${-i * 0.7}s` }}>
+            {letter}
+          </span>
+        </motion.span>
+      ))}
+    </h1>
+  );
+}
+
+/** The welcome. `falling`: it waits for the splash (Voyage.tsx). */
+export function Hello({ falling, onStart, onJoin }: { readonly falling: boolean; readonly onStart: () => void; readonly onJoin: () => void }) {
+  const at = falling ? HIT_S : 0.15;
   return (
     <div className={s.hello}>
-      <Mark size={112} />
-      <h1 className={s.heroTitle}>
-        <Words text="Welcome to Beluga." delay={0.7} />
-      </h1>
-      <Rise delay={1} className={s.heroBody}>
-        Hand your coding tasks to AI agents and let them work side by side. Setup takes about a minute.
+      <Wordmark at={at} />
+      <Rise delay={at + 0.5} className={s.tagline}>
+        An agent for every task.
       </Rise>
-      <Rise delay={1.2} className={s.heroActions}>
+      <Rise delay={at + 0.62} className={s.heroBody}>
+        Hand them your coding tasks. They work side by side, and you decide what lands.
+      </Rise>
+      <Rise delay={at + 0.75} className={s.heroActions}>
         <BigButton onClick={onStart}>
           Get Started <Icon name="arrowRight" size={13} />
         </BigButton>
@@ -32,7 +60,7 @@ export function Hello({ onStart, onJoin }: { readonly onStart: () => void; reado
 /** A step's one main button. */
 export function BigButton({ children, onClick }: { readonly children: ReactNode; readonly onClick: () => void }) {
   return (
-    <motion.button type="button" className={s.bigButton} onClick={onClick} whileTap={{ scale: 0.97 }}>
+    <motion.button type="button" className={s.bigButton} onClick={onClick} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
       {children}
     </motion.button>
   );
@@ -41,12 +69,14 @@ export function BigButton({ children, onClick }: { readonly children: ReactNode;
 /** Nothing to look around in yet: the last step asks for a project. `loading`: still finding them, so into the app. */
 export const needsProject = (projects: number, loading: boolean): boolean => projects === 0 && !loading;
 
-/** The last step: your first project (or the ones already here), then into the app. */
+/** The last step: your first project (or the ones already here), then through the wormhole into the app. The whales over it are Drifters.tsx. */
 export function Ready({ projects, loading, onAddProject, onOpen }: { readonly projects: number; readonly loading: boolean; readonly onAddProject: () => void; readonly onOpen: () => void }) {
   const add = needsProject(projects, loading);
+  // Without motion there is no wormhole to float in: the beluga is simply here.
+  const still = useReducedMotion() ?? false;
   return (
-    <div className={s.hello}>
-      <Mark size={88} />
+    <div className={s.ready} data-still={still || undefined}>
+      {still ? <Creature bot={GUIDE} mood="happy" size={210} still /> : null}
       <h1 className={s.heroTitle}>{add ? <Words text="Now add a project." delay={0.4} /> : <Words text="You’re all set." delay={0.4} />}</h1>
       <Rise delay={0.65} className={s.heroBody}>
         {add

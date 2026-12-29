@@ -2,7 +2,8 @@ import { motion } from 'motion/react';
 import { cx } from '../components/ui.js';
 import { Rise, SPRING, Words } from './fx.js';
 import { FirstTask } from './scenes/FirstTask.js';
-import { FIRST_TASK_BEATS, FIRST_TASK_REST, PARTS, partOf } from './scenes/first-task-model.js';
+import { useGuide } from './guide.js';
+import { FIRST_TASK_BEATS, FIRST_TASK_REST, MERGED, PARTS, partOf, tasksAt } from './scenes/first-task-model.js';
 import { useBeatControl } from './scenes/use-beats.js';
 import s from './onboarding.module.css';
 
@@ -12,10 +13,14 @@ const COPY: ReadonlyArray<{ readonly title: string; readonly body: string }> = [
   { title: 'You check it, then merge', body: 'Look at what changed. Your own files stay as they are until you merge.' },
 ];
 
+/** The guide's word on each part. */
+const SAYS = ['Just tell us.', 'One whale per task!', 'Nothing lands without you.'] as const;
+
 /** How Beluga works, on one task from the first words to the merge. The three parts light up as it plays; click one to see it. */
 export function HowStep() {
   const { beat, go } = useBeatControl(FIRST_TASK_BEATS, { rest: FIRST_TASK_REST });
   const at = partOf(beat);
+  useGuide({ says: SAYS[at]!, tasks: tasksAt(beat), cheer: beat >= MERGED ? 1 : 0 });
   return (
     <div className={s.split}>
       <div className={s.splitText}>

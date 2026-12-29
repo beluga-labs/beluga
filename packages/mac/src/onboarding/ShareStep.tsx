@@ -4,7 +4,11 @@ import { PrivacyNoticeLink, TelemetryLevels } from '../components/TelemetryLevel
 import { useApi, useApp } from '../lib/beluga.js';
 import { TELEMETRY_FOOT, TELEMETRY_TITLE } from '../lib/telemetry.js';
 import { Rise, Words } from './fx.js';
+import { useGuide } from './guide.js';
 import s from './onboarding.module.css';
+
+/** The guide takes every answer well, Off too: it never nudges. */
+const SAYS: Readonly<Record<TelemetryLevel | 'none', string>> = { none: 'It’s up to you.', off: 'Not a word, then.', limited: 'Thank you!', on: 'Thank you!' };
 
 /**
  * Usage statistics (BLG-922): Off, Essential or On, with nothing picked. Only a click
@@ -16,6 +20,7 @@ export function ShareStep({ onPick }: { readonly onPick?: () => void }) {
   const level = useApp((st) => st.telemetry.level);
   // Yours at once (the daemon's copy follows a moment later).
   const [picked, setPicked] = useState<TelemetryLevel | undefined>(level);
+  useGuide({ says: SAYS[picked ?? 'none'], cheer: picked ?? 'none' });
   const pick = (l: TelemetryLevel): void => {
     setPicked(l);
     onPick?.();

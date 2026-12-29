@@ -3,6 +3,7 @@ import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import { Rise, SPRING, Words } from './fx.js';
+import { useGuide } from './guide.js';
 import s from './onboarding.module.css';
 
 type Asks = 'never' | 'ask';
@@ -53,6 +54,7 @@ function Example({ asks }: { readonly asks: Asks }) {
 export function AsksStep() {
   const api = useApi();
   const asks = useApp((st) => st.prefs.selfApproval);
+  useGuide({ says: asks === 'ask' ? 'I’ll knock first.' : 'Full steam ahead!', cheer: asks });
   return (
     <div className={s.narrow}>
       <h2 className={s.title}>

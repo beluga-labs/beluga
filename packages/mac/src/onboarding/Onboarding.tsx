@@ -16,7 +16,9 @@ import { useSignInWithFile } from '../dialogs/AccountSettings.js';
 import { JoinYourDevices } from '../machines/JoinYourDevices.js';
 import { HowStep } from './HowStep.js';
 import { SHOW_WELCOME, type Step, afterAccountFile, clearPlace, resumeAt, saveMark, savePlace, shouldShow, stepBy, stepIndex, stepsFor, wasDone } from './onboarding-model.js';
-import { Sea } from './Sea.js';
+import { type Cue, GuideContext } from './guide.js';
+import { Drifters } from './Drifters.js';
+import { Voyage } from './Voyage.js';
 import { ShareStep } from './ShareStep.js';
 import { Hello, Ready, needsProject } from './Steps.js';
 import s from './onboarding.module.css';
@@ -102,7 +104,8 @@ function Progress({ step, steps, go }: { readonly step: Step; readonly steps: re
 /**
  * The first time Beluga opens: a welcome, how it works, your agent, how much it asks, usage
  * statistics, your first project. One idea and one main button a step; everything else has a good
- * default and waits in Settings. A full window of its own over the app (which is already there
+ * default and waits in Settings. The beluga goes with you, from the sky to the wormhole
+ * (Voyage.tsx, Drifters.tsx). A full window of its own over the app (which is already there
  * underneath, so finishing simply lifts this away).
  */
 export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, onPick }: { readonly start?: Step; readonly fade?: boolean; readonly onClose: (how: 'finished' | 'skipped') => void; readonly onArrive?: () => void; readonly onPick?: () => void }) {
@@ -119,6 +122,10 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
   // Kept as it goes: quitting halfway the first time brings you back to this step.
   useEffect(() => savePlace(localStorage, step), [step]);
   const [dir, setDir] = useState(1);
+  // Out of the sky, the first time the welcome shows; coming back to it, everyone is in the water already.
+  const [falling, setFalling] = useState(start === 'hello' && !still);
+  // What the step tells the beluga behind it (guide.ts).
+  const [cue, setCue] = useState<Cue>({});
   const [leaving, setLeaving] = useState<'finished' | 'skipped'>();
   // Finishing (not skipping) ends in the wormhole: through it, out into the light, onto the app.
   // When the warp began (performance.now()); the tunnel waits behind the last step until then.
@@ -132,6 +139,8 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
 
   const go = (to: Step): void => {
     setDir(stepIndex(to) >= stepIndex(step) ? 1 : -1);
+    setFalling(false);
+    setCue({});
     setStep(to);
     void api.telemetry.mark('onboarding_step', to).catch(() => undefined);
   };
@@ -225,11 +234,13 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
         aria-modal="true"
         aria-label="Welcome to Beluga"
         data-welcome=""
+        // On the last step the welcome goes see-through: the wormhole waits behind it.
+        data-clear={step === 'ready' && !still ? '' : undefined}
         initial={fade && !still ? { opacity: 0 } : false}
         animate={finale ? { opacity: inside ? 0 : 1 } : leaving ? { opacity: 0, scale: 1.04, filter: 'blur(14px)' } : { opacity: 1, scale: 1, filter: 'blur(0px)' }}
         transition={finale ? { duration: 0.12 } : { duration: leaving ? 0.6 : 0.8, ease: EASE_OUT }}
       >
-        <Sea high={step === 'hello' || step === 'ready'} still={still} />
+        <Voyage step={step} cue={cue} falling={falling} still={still} />
         <div className={s.titlebar} data-tauri-drag-region />
         {step !== 'ready' ? (
           <button type="button" className={s.skip} onClick={() => finish('skipped')}>
@@ -239,6 +250,7 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
 
         <motion.main className={s.content} animate={finale ? { scale: 1.7, opacity: 0 } : { scale: 1, opacity: 1 }} transition={{ duration: WORMHOLE.enter, ease: [0.55, 0, 0.8, 0.3] }}>
           {/* Not initial={false}: that would also skip the first step's own entrance (the beluga leaping in). */}
+          <GuideContext.Provider value={setCue}>
           <AnimatePresence mode="wait" custom={dir}>
             <motion.section
               key={step}
@@ -257,7 +269,7 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
               exit="exit"
               transition={{ duration: 0.45, ease: EASE_OUT }}
             >
-              {step === 'hello' ? <Hello onStart={next} onJoin={() => setJoining(true)} /> : null}
+              {step === 'hello' ? <Hello falling={falling} onStart={next} onJoin={() => setJoining(true)} /> : null}
               {step === 'how' ? <HowStep /> : null}
               {step === 'yourAgents' ? <AgentsStep /> : null}
               {step === 'asks' ? <AsksStep /> : null}
@@ -265,6 +277,7 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
               {step === 'ready' ? <Ready projects={projects} loading={loadingProjects} onOpen={() => finish('finished')} onAddProject={addProject} /> : null}
             </motion.section>
           </AnimatePresence>
+          </GuideContext.Provider>
         </motion.main>
 
         <AnimatePresence>
@@ -282,7 +295,12 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
         </AnimatePresence>
       </motion.div>
       {/* Under the welcome while it waits; over the app once the welcome is gone. */}
-      {step === 'ready' && !still ? <Wormhole theme={theme} since={warpAt} out={out} /> : null}
+      {step === 'ready' && !still ? (
+        <>
+          <Wormhole theme={theme} since={warpAt} out={out} />
+          <Drifters pulled={finale} />
+        </>
+      ) : null}
       {accountFile.sheet}
       {joining ? (
         <JoinYourDevices

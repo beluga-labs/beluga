@@ -10,6 +10,10 @@ export const TESTING = 4;
 export const DONE = 5;
 export const MERGED = 6;
 
+/** When each task starts. The first is yours; the others start while it runs. */
+export const STARTS = [SENT, EDITING, TESTING] as const;
+export const tasksAt = (beat: number): number => STARTS.filter((from) => beat >= from).length;
+
 /** What a still scene (Reduce Motion) holds on: the change, ready to look at. */
 export const FIRST_TASK_REST = DONE;
 

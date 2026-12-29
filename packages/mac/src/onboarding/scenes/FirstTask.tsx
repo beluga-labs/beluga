@@ -1,7 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { EASE_OUT, SPRING } from '../fx.js';
-import { DONE, EDITING, MERGED, READING, SENT, TESTING } from './first-task-model.js';
+import { CreatureFace } from '../../sentinel/bot/Creature.js';
+import { TASK_MATES } from '../voyage-model.js';
+import { DONE, EDITING, MERGED, READING, SENT, STARTS, TESTING } from './first-task-model.js';
 import s from './first-task.module.css';
 
 /**
@@ -19,18 +21,20 @@ const STEPS: ReadonlyArray<{ readonly from: number; readonly icon: IconName; rea
 
 /** More tasks that start while the first one runs. */
 const OTHERS: ReadonlyArray<{ readonly from: number; readonly name: string }> = [
-  { from: EDITING, name: 'Fix the sign-in bug' },
-  { from: TESTING, name: 'Faster search' },
+  { from: STARTS[1], name: 'Fix the sign-in bug' },
+  { from: STARTS[2], name: 'Faster search' },
 ];
 
 type State = 'working' | 'ready' | 'merged';
 const ICON: Readonly<Record<State, IconName>> = { working: 'refresh', ready: 'eye', merged: 'check' };
 
-function Task({ name, state, on }: { readonly name: string; readonly state: State; readonly on?: boolean }) {
+/** Each task with its own whale: the same ones are in the water behind the step (Voyage.tsx). */
+function Task({ name, state, on, whale }: { readonly name: string; readonly state: State; readonly on?: boolean; readonly whale: number }) {
   return (
     <motion.div layout className={s.task} data-on={on ? '' : undefined} data-state={state} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={SPRING}>
-      <Icon name={ICON[state]} size={11} className={state === 'working' ? s.spin : undefined} />
+      <CreatureFace bot={TASK_MATES[whale]!.who} size={20} />
       <span>{name}</span>
+      <Icon name={ICON[state]} size={11} className={state === 'working' ? s.spin : undefined} />
     </motion.div>
   );
 }
@@ -50,9 +54,9 @@ export function FirstTask({ beat, go }: { readonly beat: number; readonly go: (t
           <Icon name="folder" size={12} /> my-app
         </span>
         <AnimatePresence initial={false}>
-          {sent ? <Task key="first" name="Dark mode" state={state} on /> : null}
-          {OTHERS.filter((o) => beat >= o.from).map((o) => (
-            <Task key={o.name} name={o.name} state="working" />
+          {sent ? <Task key="first" name="Dark mode" state={state} on whale={0} /> : null}
+          {OTHERS.filter((o) => beat >= o.from).map((o, i) => (
+            <Task key={o.name} name={o.name} state="working" whale={i + 1} />
           ))}
         </AnimatePresence>
       </div>

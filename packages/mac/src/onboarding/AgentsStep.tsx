@@ -12,6 +12,7 @@ import { oneAtATime } from '../lib/one-at-a-time.js';
 import { everyWhileShown } from '../lib/window-active.js';
 import { AGENT_RECHECK_MS, type AgentRow, INSTALLS, agentRows, awaitingAgent, fixLabel, pickDefault, shownAgents } from './agent-setup.js';
 import { Rise, SPRING, Words } from './fx.js';
+import { useGuide } from './guide.js';
 import s from './onboarding.module.css';
 
 /** Where Settings › Agent keeps its local models (Settings.tsx), to scroll to. */
@@ -150,6 +151,7 @@ export function AgentsStep() {
     if (to !== mine) choose(rows.find((r) => r.id === to)!);
   });
   const { ready, first, rest } = shownAgents(rows);
+  useGuide({ says: !checked ? 'Having a look around…' : !ready.length ? 'I need a brain first.' : ready.length === 1 ? 'Found one!' : 'So many friends!', ...(checked && ready.length ? { cheer: mine } : {}) });
   const line = (row: AgentRow): ReactNode => <AgentLine key={row.id} row={row} on={row.id === mine} onChoose={() => choose(row)} onFix={() => act(row)} />;
   const title = !checked ? 'Looking for your agents…' : ready.length === 0 ? 'Sign in to your agent.' : ready.length === 1 ? `${ready[0]!.label} is ready.` : 'Pick your agent.';
   return (
