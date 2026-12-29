@@ -1,7 +1,7 @@
 import type { Complete } from '../../agent/runtime/types.js';
 import { botChannel, botOf } from './bot.js';
 import type { SentinelChats } from './chat.js';
-import { type EndNote, type LooseEnd, TRUST_AFTER, dismiss, dueEnds, endsBrief, isOpen, isShown, keyOf, looked, note, provenIn, putOff, reminded, remindersDue, reopen, settle, take, takeBrief } from './ends.js';
+import { type EndNote, type LooseEnd, TRUST_AFTER, dismiss, dueEnds, endsBrief, handedBack, isOpen, isShown, keyOf, looked, note, provenIn, putOff, reminded, remindersDue, reopen, settle, take, takeBrief } from './ends.js';
 import { PodLedger } from './ledger.js';
 import type { Sentinel } from './model.js';
 import { type LookInput, type Signals, habitOffers, mayInvite, offersShown, whyNoLook } from './offers.js';
@@ -34,6 +34,8 @@ export interface PodDeps {
   readonly says: (s: Sentinel, end: LooseEnd) => void;
   /** Your agent, asked as your word in its chat → whether it could be. */
   readonly ask: ((prompt: string, channel: string, shown: string) => string | undefined) | undefined;
+  /** Ends when that turn does, however it went. */
+  readonly wait: ((request: string) => Promise<unknown>) | undefined;
   /** The same as nobody's word: it goes only as far as its own access. */
   readonly quietly: ((s: Sentinel, prompt: string) => boolean) | undefined;
   readonly asksTrust: (s: Sentinel, sort: string, times: number) => void;
@@ -163,8 +165,19 @@ export class Pod {
     const option = end.options.find((o) => o.label === label);
     if (!option) throw new Error('That is not one of its options any more');
     if (!this.deps.ask) throw new Error('This needs the Beluga app with your agent on');
-    if (!this.deps.ask(takeBrief(end, option), botChannel(s.id), label)) throw new Error('Your agent couldn’t be asked: try again');
+    const request = this.deps.ask(takeBrief(end, option), botChannel(s.id), label);
+    if (!request) throw new Error('Your agent couldn’t be asked: try again');
     this.ledger.putEnds([take(end, label, this.deps.now())]);
+    this.back(id, request);
+  }
+  /** Once its agent is done: what it neither settled nor put work on waits for you again. */
+  private back(id: string, request: string): void {
+    const done = (): void => {
+      const e = this.ledger.ends().find((x) => x.id === id);
+      const next = e && handedBack(e, this.deps.now());
+      if (next && next !== e && !this.stopping.signal.aborted) this.ledger.putEnds([next]);
+    };
+    void this.deps.wait?.(request).then(done, done);
   }
   settleBy(id: string, how: 'done' | 'ignored' | 'open'): void {
     const { end } = this.need(id);

@@ -121,7 +121,7 @@ describe('the measure step', () => {
     // The first number made the first dashboard, once.
     expect(st.dashboards).toHaveLength(1);
     expect(st.dashboards![0]).toMatchObject({ name: 'Everything', auto: true, compare: 'previous' });
-    expect(st.dashboards![0]!.tiles.map((t) => t.kind)).toEqual(['status', 'says', 'next', 'series']);
+    expect(st.dashboards![0]!.tiles.map((t) => t.kind)).toEqual(['open', 'status', 'says', 'next', 'series']);
     s.sentinels.dashboards.remove(st.dashboards![0]!.id);
     const again = s.sentinels.start(made.id, 'you');
     await until(() => s.sentinels.runGet(again.id).run.state === 'done');

@@ -29,7 +29,7 @@ describe('beluga_sentinel', () => {
     const run = s.sentinels.start(s.sentinels.create(brief).id, 'you');
     await until(() => s.asked.length === 1);
     const inside = createSentinelToolDefs(s.sentinels.forRun(s.asked[0]!.channel, 'p-me')!.tools);
-    expect(inside.map((d) => `mcp__beluga_sentinel__${d.name}`)).toEqual([...SENTINEL_TOOL_NAMES.filter((n) => ONLY_IN_A_RUN.test(n)), 'mcp__beluga_sentinel__sentinel_think_again', ...ANYWHERE]);
+    expect(inside.map((d) => `mcp__beluga_sentinel__${d.name}`)).toEqual([...SENTINEL_TOOL_NAMES.filter((n) => /_(stop|tell_user|ask_user|think_again|loose_end|loose_end_close)$/.test(n)), ...ANYWHERE]);
     // A sentinel run never turns one on, nor runs a paused one: what it read could steer it.
     const other = s.sentinels.create({ ...brief, name: 'Other' });
     expect(await call(inside, 'sentinel_resume', { id: other.id })).toMatchObject({ isError: true });

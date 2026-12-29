@@ -474,6 +474,7 @@ export class Sentinels {
       },
       says: (s, end) => this.voice.reminds(s, end),
       ask: claude ? (prompt, channel, shown) => claude.ask(prompt, channel, shown) : undefined,
+      wait: claude ? (request) => claude.wait(request) : undefined,
       quietly: claude?.quietly ? (s, prompt) => claude.quietly!(prompt, botChannel(s.id), randomUUID(), s) !== undefined : undefined,
       asksTrust: (s, sort, times) => this.voice.asksTrust(s, sort, times),
       changed: (keys) => {

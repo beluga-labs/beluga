@@ -167,6 +167,14 @@ describe('in a run', () => {
     expect(end().state).toBe('working');
     expect(() => s.sentinels.pod.tap(end().id, 'Lock the Table')).toThrow(/on it already/);
     expect(() => run.tools.closeEnd!('something-else', 'x')).toThrow();
+    // Its agent ended with nothing to show for it: the buttons are back. With work on it, it goes on.
+    asked.answer('Here is the log.');
+    await until(() => end().state === 'waiting');
+    s.sentinels.pod.tap(end().id, 'Lock the Table');
+    run.tools.looseEnd!(found({ link: 'https://github.com/acme/vaas/pull/7' }));
+    s.asked.at(-1)!.answer('Opened a pull request.');
+    await new Promise((r) => setImmediate(r));
+    expect(end().state).toBe('working');
     run.tools.closeEnd!('rls-off', 'Asked the project again: a stranger is refused');
     expect(end()).toMatchObject({ state: 'closed', outcome: 'fixed' });
   });

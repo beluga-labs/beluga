@@ -32,7 +32,7 @@ export function PodOffers() {
         {look
           ? `${look.with} looked at ${look.projects} ${look.projects === 1 ? 'project' : 'projects'} and what you asked lately, ${agoWords(look.at, now)}: one question of about ${look.words.toLocaleString()} words, from what was left of your week.`
           : 'Counted on this computer, from what you asked lately. No agent was used.'}{' '}
-        <button type="button" onClick={() => openSettings(ui, 'claude', 'pod-looks')}>
+        <button type="button" onClick={() => openSettings(ui, 'claude')}>
           Settings
         </button>
       </p>

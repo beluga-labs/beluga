@@ -165,6 +165,8 @@ export const dismiss = (e: LooseEnd, outcome: 'done' | 'ignored', at: number): L
 export const putOff = (e: LooseEnd, until: number, at: number): LooseEnd => ({ ...e, remindAt: until, updatedAt: at, history: beat(e, at, 'You put it off') });
 /** You tapped one of its options (`alone`: the whale did, for a sort you let it do). */
 export const take = (e: LooseEnd, label: string, at: number, alone = false): LooseEnd => ({ ...without(e, 'remindAt'), state: 'working', picked: { label, at }, checkAt: at + WORK_QUIET_MS, updatedAt: at, history: beat(e, at, `${alone ? 'I started' : 'You tapped'}: ${label}`) });
+/** Its agent is done, and neither settled it nor put work on it that goes on: it waits for you again. */
+export const handedBack = (e: LooseEnd, at: number): LooseEnd => (e.state === 'working' && !e.link ? { ...without(e, 'picked'), state: e.options.length ? 'waiting' : 'open', checkAt: at + LOOK_AGAIN[e.urgency], updatedAt: at, history: beat(e, at, `Did: ${e.picked?.label ?? 'looked'}`) } : e);
 /** You reopen one you closed. */
 export const reopen = (e: LooseEnd, at: number): LooseEnd => ({ ...without(e, 'outcome', 'closedAt', 'proof', 'picked'), state: e.options.length ? 'waiting' : 'open', checkAt: at, updatedAt: at, history: beat(e, at, 'You opened it again') });
 /** It was looked at and nothing came of it: not again before its time. */

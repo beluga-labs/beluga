@@ -254,7 +254,8 @@ export const brokenWords = (s: Sentinel): string | undefined => (s.paused && s.p
 export function sidebarLine(state: SentinelState): { readonly text: string; readonly problem: boolean } {
   const broken = state.items.map(brokenWords).find((w) => w !== undefined);
   if (broken) return { text: broken, problem: true };
-  const watching = state.items.filter((s) => !s.paused);
+  const now = Date.now();
+  const watching = state.items.filter((s) => !s.paused && !silentOf(state, s, now));
   if (!state.items.length) return { text: 'Nothing watching yet', problem: false };
   if (!watching.length) return { text: `Nothing watching · ${state.items.length} paused`, problem: false };
   const soonest = watching.map((s) => state.nextAt[s.id]).filter((n): n is number => n !== undefined).sort((a, b) => a - b)[0];
@@ -1002,9 +1003,12 @@ export function startingPoints(recipes: readonly Recipe[], per = 4): Array<{ rea
 export function sentinelSubtitle(state: SentinelState, friends = 0): string {
   if (!state.items.length) return 'Things Beluga keeps an eye on for you';
   const needs = needsOf(state).length + friends;
-  const on = state.items.filter((s) => !s.paused);
+  const now = Date.now();
+  const awake = state.items.filter((s) => !s.paused);
+  const on = awake.filter((s) => !silentOf(state, s, now));
+  const silent = awake.length - on.length;
   const soonest = on.map((s) => state.nextAt[s.id]).filter((n): n is number => n !== undefined).sort((a, b) => a - b)[0];
-  return [on.length ? `${on.length} watching` : 'Nothing watching', ...(soonest !== undefined ? [`next at ${clockOf(soonest)}`] : []), ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');
+  return [on.length ? `${on.length} watching` : 'Nothing watching', ...(soonest !== undefined ? [`next at ${clockOf(soonest)}`] : []), ...(silent ? [`${silent} not heard from`] : []), ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');
 }
 
 /**

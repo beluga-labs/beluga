@@ -47,7 +47,7 @@ function Stands({ e, now }: { e: LooseEnd; now: number }) {
     return (
       <span className={s.stands} data-is="working">
         <i aria-hidden="true" />
-        {e.picked ? `${e.picked.label}: at it since ${agoWords(e.picked.at, now).replace(' ago', '')}` : 'At it'}
+        {e.picked ? `${e.picked.label}: at it for ${agoWords(e.picked.at, now).replace(' ago', '')}` : 'At it'}
       </span>
     );
   }
@@ -84,7 +84,7 @@ export function End({ e, item, bare, own, lead }: { e: LooseEnd; item: Sentinel;
       {own ? null : <button type="button" className={s.whose} title={`Open ${me.name}`} aria-label={`Open ${me.name}`} onClick={() => a.open(item.id)}>
         <CreatureFace bot={me} mood={e.state === 'working' ? 'working' : 'idle'} size={34} />
       </button>}
-      <div className={s.what}>
+      <div className={s.what} translate="no">
         <strong>{e.title}</strong>
         <p>{e.why}</p>
         <span className={s.from}>

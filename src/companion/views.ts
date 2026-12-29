@@ -1659,7 +1659,7 @@ function lookOfTile(s: SentinelState, t: Tile, bot: MoodOf): Partial<DashboardTi
     return { ...who, pod: all.slice(0, 24).flatMap((x) => { const topic = sentinelTopic(x.id); return topic ? [{ bot: bot(x), topic, name: clip(x.name, 100), runs: went(x) }] : []; }), wrong: wrong.slice(0, 6) };
   }
   if (t.kind === 'next') {
-    const next = s.items.flatMap((x) => { const topic = sentinelTopic(x.id); const at = s.nextAt[x.id]; return at !== undefined && !x.paused && topic ? [{ bot: bot(x), topic, name: clip(x.name, 100), at: Math.round(at) }] : []; });
+    const next = s.items.flatMap((x) => { const topic = sentinelTopic(x.id); const at = s.nextAt[x.id]; return at !== undefined && !x.paused && topic && !silentOf(s, x, Date.now()) ? [{ bot: bot(x), topic, name: clip(x.name, 100), at: Math.round(at) }] : []; });
     return { ...who, next: next.sort((a, b) => a.at - b.at).slice(0, 6) };
   }
   return who;
