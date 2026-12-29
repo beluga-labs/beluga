@@ -608,6 +608,10 @@ charge of the others.
   worktree does the task. The friend's Mac keeps the message until a computer that can take it
   has it, also while that computer sleeps. A request (a knock, an `.env` ask, a review) is handled
   once, never on two computers.
+- **What a teammate shares shows on all of them** (BLG-1910). A shared plan, the project's context and what
+  a teammate says of their `.env` keys (names and fingerprints, never a value) reach one computer of yours,
+  and your computers pass them on. The project's context follows you without a team-up too. An offer to ask
+  for `.env` keys, or a share of them to use, is shown on the computer it reached.
 - **You're one person to your team.** Your teammates see you once, whichever computers you use. You
   are working on a task while any computer of yours is. When two tasks get the same number, one
   computer of yours settles it (the first with the repository by its address), the same one

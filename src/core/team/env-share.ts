@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { MAX_TEAM_ENV_BYTES, MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS, TEAM_ENV_KEPT, type TeamEnvAsk, type TeamEnvChoice, type TeamEnvKeyRef, type TeamEnvKeyStatus, type TeamEnvOffer, type TeamEnvSharedKey, type TeamEnvVersion, type TeamEnvWant, UNSHARED, keyList, missingFrom, newerVersion, pickWants, teamEnvDetail, teamEnvWords, teamOfferWords, teamKeyOk, teamShareDetail, teamShareWords, teamValueOk, wantedKeys, wantsLeft, wantsPrint } from '../../shared/team-env.js';
+import { z } from 'zod';
 import { trustOf } from '../trust.js';
+import { canon } from './crdt.js';
 import type { TeamState } from './model.js';
-import type { TeamMsg } from './protocol.js';
+import { EnvStateFiles, type TeamMsg } from './protocol.js';
 import type { TeamBoards, TeamLink, TeamPart, TeamRoute } from './service.js';
 import { readTeamEnv, teamPathOk, writeTeamKeys } from './env-files.js';
 import { type Book, type BookEntry, type PeerFiles, bookKey, highest, linkHash, localHash, mineOf, teamStatus, wireFiles } from './env-book.js';
@@ -26,6 +28,10 @@ import { type EnvKept, MAX_PASSED, type ShareRec, loadKept, moveLink, saveKept }
  * a Mac that was off hears it when it's back: Use Them (or at once, from someone they trust fully,
  * unless it would replace a change made there), or Not Now. The value comes from whichever
  * teammate has that version and is online.
+ *
+ * On all your computers (BLG-1910): a teammate's word on what they have reaches one computer of yours,
+ * and the `team-env` store brings it to the others (names, versions and fingerprints; never a value), so
+ * each shows how its own .env stands. An offer to ask, or a share to use, is said once, where it came.
  *
  * Never a loop, never older over newer: a value is only ever taken when it's newer than yours, or
  * you chose it (Use Theirs); a share older than what you have is dropped; nothing shares by itself.
@@ -70,6 +76,9 @@ interface Asked {
 
 type EnvFiles = Map<string, Map<string, string>>;
 const RETELL_MS = 5 * 60_000;
+export const ENV_STORE = 'team-env';
+/** What a teammate said they have, between your own computers: `l` the team-up, `link` the id its fingerprints are for. */
+const SeenItem = z.object({ l: z.string().min(1).max(60), link: z.string().min(1).max(60), at: z.number().int().min(0), files: EnvStateFiles });
 const newId = (): string => `te_${randomBytes(9).toString('base64url')}`;
 const OFFER_NEED = 'team-env-offer:';
 
@@ -98,6 +107,7 @@ export class TeamEnv implements TeamPart {
   private readonly queue = new Map<string, Promise<void>>();
   private kept: EnvKept;
   private timer: NodeJS.Timeout | undefined;
+  private off: (() => void) | undefined;
 
   constructor(
     private readonly team: TeamBoards,
@@ -106,10 +116,45 @@ export class TeamEnv implements TeamPart {
     this.kept = loadKept(deps.dir);
     this.timer = setInterval(() => this.retell(), deps.retellMs ?? RETELL_MS);
     this.timer.unref?.();
+    this.off = team.deps.mesh.account?.add({ name: ENV_STORE, versions: () => new Map(this.seenItems().map((i) => [i.l, `${i.at}.${createHash('sha256').update(canon(i)).digest('base64url').slice(0, 16)}`])), items: (keys) => this.seenItems().filter((i) => keys.includes(i.l)), take: (items) => this.takeSeen(items) });
   }
 
   stop(): void {
     clearInterval(this.timer);
+    this.off?.();
+  }
+
+  // ------------------------------------------------------------------ your other computers
+
+  /** What teammates said, by team-up (its own id: every computer of yours names it the same). */
+  private seenItems(): Array<z.input<typeof SeenItem>> {
+    return Object.entries(this.kept.seen).flatMap(([id, s]) => {
+      const link = this.team.account.byId(id);
+      return link ? [{ l: link.id, link: s.link ?? id, at: s.at, files: s.files.map((f) => ({ path: f.path, keys: [...f.keys] })) }] : [];
+    });
+  }
+
+  private takeSeen(raw: readonly unknown[]): void {
+    const taken: string[] = [];
+    const had = new Map(this.seenItems().map((i) => [i.l, i]));
+    for (const one of raw) {
+      const parsed = SeenItem.safeParse(one);
+      const link = parsed.success ? this.team.account.byId(parsed.data.l) : undefined;
+      if (!parsed.success || !link || !this.team.account.idsOf(link.id).includes(parsed.data.link)) continue;
+      const i = parsed.data;
+      const mine = had.get(link.id);
+      if (mine && (mine.at > i.at || (mine.at === i.at && canon(mine) >= canon(i)))) continue;
+      const id = this.team.account.knownIds(link.id)[0]!;
+      this.kept = { ...this.kept, seen: { ...this.kept.seen, [id]: { files: i.files, at: i.at, ...(i.link !== id ? { link: i.link } : {}) } } };
+      taken.push(link.id);
+    }
+    if (!taken.length) return;
+    this.save();
+    this.team.deps.mesh.account?.changed(ENV_STORE, taken);
+    for (const id of taken) {
+      const here = this.team.linkById(id);
+      if (here) void this.refresh(here.projectId).catch(fail(this.deps.log));
+    }
   }
 
   // ------------------------------------------------------------------ this Mac's env
@@ -254,7 +299,9 @@ export class TeamEnv implements TeamPart {
 
   /** `named`: the link id they used, which their fingerprints are for. */
   private async onState(link: TeamLink, files: Extract<TeamMsg, { k: 'env_state' }>['files'], named: string): Promise<void> {
-    this.kept = { ...this.kept, seen: { ...this.kept.seen, [link.id]: { files, at: this.team.now(), ...(named !== link.id ? { link: named } : {}) } } };
+    this.kept = { ...this.kept, seen: { ...this.kept.seen, [link.id]: { files, at: Math.max(this.team.now(), (this.kept.seen[link.id]?.at ?? 0) + 1), ...(named !== link.id ? { link: named } : {}) } } };
+    const own = this.team.account.byId(link.id);
+    if (own) this.team.deps.mesh.account?.changed(ENV_STORE, [own.id]);
     await this.serial(link.projectId, async () => {
       // Their value is the same as mine and a newer version: mine is that version too (nothing travels).
       const mine = await this.mine(link.projectId);

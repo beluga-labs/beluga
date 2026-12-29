@@ -1,5 +1,6 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { z } from 'zod';
 import { readJson, writeJson } from '../../net/mesh/files.js';
 import { PlanOpSchema } from '../../ipc/plans-api.js';
 import type { PlanOp } from '../plans/edit.js';
@@ -7,7 +8,8 @@ import { type Plan, type PlanBody, planPlaces, planTitle, shownBody } from '../p
 import { clean } from '../store.js';
 import type { Action } from '../store.js';
 import type { MyPlanShare, PlanReview, PlanReviewKind, SharedPlan, TeamState } from './model.js';
-import type { TeamMsg } from './protocol.js';
+import { canon } from './crdt.js';
+import { SharedPlanSchema, type TeamMsg } from './protocol.js';
 import type { TeamBoards, TeamLink, TeamPart, TeamRoute } from './service.js';
 
 /**
@@ -17,6 +19,11 @@ import type { TeamBoards, TeamLink, TeamPart, TeamRoute } from './service.js';
  * You're notified, and apply a suggestion in one click (it goes in as your edit). Every change to
  * the plan reaches them as it happens; Stop Sharing takes it back. A plan across several repositories
  * goes to your teammates on any of them.
+ *
+ * What teammates share with you is your account's (BLG-1910): their message reaches one computer of
+ * yours, and the `team-plans` store (net/mesh/account-sync.ts) brings it to the others, by repository.
+ * A computer without that repository keeps it for the rest, and shows nothing. Yours stay where the
+ * plan is, and reviews go to that computer (`route`).
  *
  * File: `team-plans.json` (what you share and its reviews, and what teammates share with you).
  */
@@ -30,10 +37,28 @@ export interface PlanShareDeps {
 const newId = (): string => `rv_${randomBytes(9).toString('base64url')}`;
 const keyOf = (owner: string, id: string): string => `${owner}/${id}`;
 const MAX_REVIEWS = 200;
+/** Plans no longer shared are remembered this long, so a computer that was away doesn't bring one back. */
+const GONE_MS = 90 * 24 * 3_600_000;
+export const PLANS_STORE = 'team-plans';
+
+/** A teammate's plan as your computers keep it: `repo` says which project it's about, on each of them. */
+interface Received extends SharedPlan {
+  /** Missing: from before BLG-1910, only this computer's until its owner sends it again. */
+  readonly repo?: string;
+}
+
+const Item = z.discriminatedUnion('k', [
+  z.object({ k: z.literal('p'), owner: z.string().min(1).max(200), ownerName: z.string().max(80), repo: z.string().min(1).max(400), at: z.number().int().min(0), plan: SharedPlanSchema }),
+  z.object({ k: z.literal('x'), owner: z.string().min(1).max(200), id: z.string().min(1).max(60), at: z.number().int().min(0) }),
+]);
+const digestOf = (v: unknown): string => createHash('sha256').update(canon(v)).digest('base64url').slice(0, 16);
 
 export class TeamPlans implements TeamPart {
   private shares: Record<string, MyPlanShare> = {};
-  private received: Record<string, SharedPlan> = {};
+  private received: Record<string, Received> = {};
+  /** Plans no longer shared with you, and when that was. */
+  private gone: Record<string, number> = {};
+  private off: (() => void) | undefined;
   /** What each teammate last got of a plan (so an unchanged plan isn't sent again). */
   private readonly sent = new Map<string, string>();
 
@@ -42,6 +67,84 @@ export class TeamPlans implements TeamPart {
     private readonly deps: PlanShareDeps,
   ) {
     this.load();
+    const account = team.deps.mesh.account;
+    if (account) this.off = account.add({ name: PLANS_STORE, versions: () => this.versions(), items: (keys) => this.items(keys), take: (items) => this.take(items) });
+  }
+
+  stop(): void {
+    this.off?.();
+  }
+
+  /** The project here a teammate's plan is about (none: its repository isn't on this computer). */
+  private projectOf(p: Received): string | undefined {
+    return p.repo ? this.team.projectFor(p.repo) : p.projectId;
+  }
+
+  // ------------------------------------------------------------------ your other computers
+
+  /** A time after what's known of this plan (a clock that only goes up, whichever computer hears of it). */
+  private after(key: string): number {
+    return Math.max(this.team.now(), (this.received[key]?.updatedAt ?? 0) + 1, (this.gone[key] ?? 0) + 1);
+  }
+
+  private changed(key: string): void {
+    this.save();
+    this.team.deps.mesh.account?.changed(PLANS_STORE, [key]);
+  }
+
+  private itemOf(p: Received): z.input<typeof Item> | undefined {
+    if (!p.repo) return undefined;
+    const plan = { id: p.id, title: p.title, body: p.body, rev: p.rev, status: p.status, reviews: p.reviews.map((r) => ({ ...r })) };
+    return { k: 'p', owner: p.owner, ownerName: p.ownerName, repo: p.repo, at: p.updatedAt, plan: plan as unknown as z.input<typeof SharedPlanSchema> };
+  }
+
+  private items(keys: readonly string[]): unknown[] {
+    return keys.flatMap((key): unknown[] => {
+      const p = this.received[key];
+      if (p) return [this.itemOf(p) ?? []].flat();
+      const at = this.gone[key];
+      const cut = key.indexOf('/');
+      return at === undefined ? [] : [{ k: 'x', owner: key.slice(0, cut), id: key.slice(cut + 1), at }];
+    });
+  }
+
+  private versions(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const [key, p] of Object.entries(this.received)) {
+      const item = this.itemOf(p);
+      if (item) out.set(key, `${p.updatedAt}.${digestOf(item)}`);
+    }
+    for (const [key, at] of Object.entries(this.gone)) out.set(key, `${at}.x`);
+    return out;
+  }
+
+  /** What another computer of yours heard: the later word wins; at the same time, no longer shared, then the larger. */
+  private take(raw: readonly unknown[]): void {
+    const taken: string[] = [];
+    for (const one of raw) {
+      const parsed = Item.safeParse(one);
+      if (!parsed.success) continue;
+      const i = parsed.data;
+      const key = keyOf(i.owner, i.k === 'p' ? i.plan.id : i.id);
+      const had = this.received[key];
+      const goneAt = this.gone[key];
+      if (i.k === 'x') {
+        if (i.at <= (goneAt ?? -1) || i.at < (had?.updatedAt ?? 0)) continue;
+        delete this.received[key];
+        this.gone[key] = i.at;
+      } else {
+        if (i.at <= (goneAt ?? -1) || i.at < (had?.updatedAt ?? 0)) continue;
+        const next: Received = { ...(i.plan as unknown as Pick<SharedPlan, 'id' | 'title' | 'body' | 'rev' | 'status' | 'reviews'>), owner: i.owner, ownerName: i.ownerName, repo: i.repo, projectId: '', updatedAt: i.at };
+        if (had && i.at === had.updatedAt && digestOf(this.itemOf(next)) <= digestOf(this.itemOf(had) ?? '')) continue;
+        delete this.gone[key];
+        this.received[key] = next;
+      }
+      taken.push(key);
+    }
+    if (!taken.length) return;
+    this.save();
+    this.team.deps.mesh.account?.changed(PLANS_STORE, taken);
+    this.team.publish();
   }
 
   private plan(id: string): Plan | undefined {
@@ -141,7 +244,7 @@ export class TeamPlans implements TeamPart {
   review(owner: string, planId: string, input: { readonly kind: PlanReviewKind; readonly text?: string; readonly ops?: readonly unknown[] }): PlanReview {
     const plan = this.received[keyOf(owner, planId)];
     if (!plan) throw new Error('That plan isn’t shared with you any more');
-    const link = this.team.linksOf(plan.projectId).find((l) => l.peerId === owner);
+    const link = this.team.linksOf(this.projectOf(plan) ?? '').find((l) => l.peerId === owner);
     if (!link) throw new Error('You’re no longer a team with them');
     const text = input.text?.trim().slice(0, 8000);
     if (input.kind === 'comment' && !text) throw new Error('Nothing to say');
@@ -151,8 +254,9 @@ export class TeamPlans implements TeamPart {
     const review: PlanReview = { id: newId(), by: this.team.self, name: this.selfName(), kind: input.kind, ...(text ? { text } : {}), ...(ops ? { ops } : {}), rev: plan.rev, at: this.team.now() };
     this.team.send(owner, { k: 'review', link: link.id, plan: planId, review: { id: review.id, kind: review.kind, ...(text ? { text } : {}), ...(ops ? { ops: [...ops] } : {}), rev: review.rev, at: review.at } });
     // Shown at once here; the owner's next copy has it for everyone.
-    this.received[keyOf(owner, planId)] = { ...plan, reviews: [...plan.reviews, review].slice(-MAX_REVIEWS) };
-    this.save();
+    const key = keyOf(owner, planId);
+    this.received[key] = { ...plan, reviews: [...plan.reviews, review].slice(-MAX_REVIEWS), updatedAt: this.after(key) };
+    this.changed(key);
     this.team.publish();
     return review;
   }
@@ -189,14 +293,16 @@ export class TeamPlans implements TeamPart {
       ownerName,
       id: p.id,
       projectId: link.projectId,
+      repo: link.repo,
       title: clean(p.title),
       body: p.body as unknown as PlanBody,
       rev: p.rev,
       status: p.status,
       reviews: p.reviews.map((r) => ({ ...r, name: clean(r.name), ...(r.text ? { text: clean(r.text) } : {}) })),
-      updatedAt: this.team.now(),
+      updatedAt: this.after(key),
     };
-    this.save();
+    delete this.gone[key];
+    this.changed(key);
     this.team.publish();
     if (!before) this.team.deps.notify?.({ kind: 'needsYou', tag: 'plan', title: `${ownerName} shared the plan “${clean(p.title)}” with you`, body: 'Read it, comment or suggest changes. Its owner approves it.', need: `team-plan:${link.peerId}:${p.id}`, key: `team-plan:${link.peerId}:${p.id}` });
   }
@@ -204,9 +310,14 @@ export class TeamPlans implements TeamPart {
   private forget(owner: string, id: string): void {
     const key = keyOf(owner, id);
     if (!this.received[key]) return;
-    delete this.received[key];
-    this.save();
+    this.drop(key);
+    this.changed(key);
     this.team.publish();
+  }
+
+  private drop(key: string): void {
+    this.gone[key] = this.after(key);
+    delete this.received[key];
   }
 
   private onReview(link: TeamLink, planId: string, r: Extract<TeamMsg, { k: 'review' }>['review']): void {
@@ -226,6 +337,12 @@ export class TeamPlans implements TeamPart {
   }
 
   joined(link: TeamLink, fresh: boolean): void {
+    // From before BLG-1910: its project here says which repository it's about, and your other computers get it.
+    for (const [key, p] of Object.entries(this.received)) {
+      if (p.repo || p.owner !== link.peerId || p.projectId !== link.projectId) continue;
+      this.received[key] = { ...p, repo: link.repo };
+      this.changed(key);
+    }
     if (!fresh) return;
     // A new teammate gets the plans already shared with the team.
     for (const share of Object.values(this.shares)) {
@@ -239,8 +356,12 @@ export class TeamPlans implements TeamPart {
 
   left(link: TeamLink): void {
     for (const [id, share] of Object.entries(this.shares)) if (share.peers.includes(link.peerId)) this.shares[id] = { ...share, peers: share.peers.filter((p) => p !== link.peerId) };
-    for (const [key, p] of Object.entries(this.received)) if (p.owner === link.peerId && p.projectId === link.projectId) delete this.received[key];
+    // Still a team, only not on this computer any more (its project went): your other computers keep the plan.
+    const on = this.team.account.byId(link.id) !== undefined;
+    const gone = on ? [] : Object.entries(this.received).filter(([, p]) => p.owner === link.peerId && (p.repo ? p.repo === link.repo : p.projectId === link.projectId)).map(([key]) => key);
+    for (const key of gone) this.drop(key);
     this.save();
+    if (gone.length) this.team.deps.mesh.account?.changed(PLANS_STORE, gone);
   }
 
   onAction(action: Action): void {
@@ -255,22 +376,28 @@ export class TeamPlans implements TeamPart {
   }
 
   view(): Partial<TeamState> {
-    return { plans: Object.values(this.received), planShares: { ...this.shares } };
+    const plans = Object.values(this.received).flatMap(({ repo, ...p }): SharedPlan[] => {
+      const projectId = this.projectOf({ ...p, ...(repo ? { repo } : {}) });
+      return projectId ? [{ ...p, projectId }] : [];
+    });
+    return { plans, planShares: { ...this.shares } };
   }
 
   // ------------------------------------------------------------------ the file
 
   private load(): void {
     if (!this.deps.dir) return;
-    const saved = readJson(path.join(this.deps.dir, 'team-plans.json')) as { shares?: unknown; received?: unknown } | undefined;
+    const saved = readJson(path.join(this.deps.dir, 'team-plans.json')) as { shares?: unknown; received?: unknown; gone?: unknown } | undefined;
     if (Array.isArray(saved?.shares)) this.shares = Object.fromEntries((saved.shares as MyPlanShare[]).filter((s) => s && typeof s.planId === 'string').map((s) => [s.planId, s]));
-    if (Array.isArray(saved?.received)) this.received = Object.fromEntries((saved.received as SharedPlan[]).filter((p) => p && typeof p.owner === 'string' && typeof p.id === 'string').map((p) => [keyOf(p.owner, p.id), p]));
+    if (Array.isArray(saved?.received)) this.received = Object.fromEntries((saved.received as Received[]).filter((p) => p && typeof p.owner === 'string' && typeof p.id === 'string').map((p) => [keyOf(p.owner, p.id), p]));
+    const since = this.team.now() - GONE_MS;
+    if (saved?.gone && typeof saved.gone === 'object') this.gone = Object.fromEntries(Object.entries(saved.gone).filter((e): e is [string, number] => typeof e[1] === 'number' && e[1] > since));
   }
 
   private save(): void {
     if (!this.deps.dir) return;
     try {
-      writeJson(path.join(this.deps.dir, 'team-plans.json'), { shares: Object.values(this.shares), received: Object.values(this.received) });
+      writeJson(path.join(this.deps.dir, 'team-plans.json'), { shares: Object.values(this.shares), received: Object.values(this.received), gone: this.gone });
     } catch {
       // Best effort.
     }
