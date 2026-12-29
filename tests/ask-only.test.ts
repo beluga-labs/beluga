@@ -29,6 +29,7 @@ describe('isReadOnlyCommand', () => {
       'git log --oneline -20',
       'git diff origin/main --stat',
       'git show HEAD~1:src/a.ts',
+      'git check-attr -a docs/a.md',
       'git branch -a',
       'git branch --list "klaud/*"',
       'git branch -a --contains 45406fbbe',
