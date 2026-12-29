@@ -116,6 +116,8 @@ export interface MilestoneHead {
   readonly live?: { readonly label: string; readonly sub?: string };
   /** It has a button at its end (collapse its tasks, or show them all). */
   readonly button?: boolean;
+  /** With no gate, passing it is in its head: what that button says. */
+  readonly pass?: string;
 }
 
 /** The live pill never grows past this (.agentNow's max-width). */
@@ -131,11 +133,11 @@ export function milestoneHeadWidth(h: MilestoneHead, measure: MeasureText = gues
   const sub = measure(h.state, 11.5, 500) + 8 + measure(h.count, 11.5) + 8 + 48 + (h.auto ? 8 + 12 + measure(h.auto, 10.5, 600) : 0);
   const titles = Math.max(measure(h.title, 13.5, 650), sub);
   const live = h.live ? Math.min(LIVE_MAX, 20 + 11 + 6 + measure(h.live.label, 11.5, 600) + (h.live.sub ? 6 + measure(h.live.sub, 11.5, 500) : 0) + 6 + 18) : 0;
-  return 32 + 22 + 10 + titles + (live ? 10 + live : 0) + (h.button ? 34 : 0) + 2;
+  return 32 + 22 + 10 + titles + (live ? 10 + live : 0) + (h.button ? 34 : 0) + (h.pass ? 10 + 28 + measure(h.pass, 11.5, 600) + 26 : 0) + 2;
 }
 
-/** The gate bar: a head row, then a row per criterion (one or two lines each); with none, the head row alone (`bare`). */
-export const GATE = { bare: 40, head: 34, line: 16, row: 5, foot: 12, padX: 14, bullet: 22 } as const;
+/** The gate bar: a head row, then a row per criterion (one or two lines each). A milestone with no criteria has no gate bar. */
+export const GATE = { head: 34, line: 16, row: 5, foot: 12, padX: 14, bullet: 22 } as const;
 /** A folded milestone: one summary row, as wide as its title needs (beside `chrome`: its tick, counts, chip and chevron) within these. */
 export const FOLDED = { height: 56, minWidth: 340, maxWidth: 520, chrome: 330 } as const;
 /** Room between milestones side by side, between rows of them (their lines run there), and around the plan. */
@@ -167,7 +169,7 @@ const CRITERION_FONT = 11.5;
  * A criterion shows at most two lines, so all it takes is whether it fits on one.
  */
 export function gateHeight(criteria: readonly string[], width: number, measure: MeasureText = guessWidth): number {
-  if (!criteria.length) return GATE.bare;
+  if (!criteria.length) return 0;
   // A pixel short of the room, so rounding never puts a criterion on one line that the screen wraps.
   const room = width - 2 * GATE.padX - GATE.bullet - 1;
   const lines = criteria.reduce((n, c) => n + (measure(c, CRITERION_FONT) > room ? 2 : 1), 0);
@@ -200,9 +202,11 @@ export function milestoneFrame(inner: Size, criteria: readonly string[], folded:
   const width = Math.max(MILESTONE.minWidth, Math.round(inner.width), Math.min(MILESTONE.maxWidth, Math.ceil(head)));
   const gateWidth = width - 2 * MILESTONE.inset;
   const gateH = gateHeight(criteria, gateWidth, measure);
-  const natural = Math.max(MILESTONE.head, Math.round(inner.height)) + MILESTONE.gateGap + gateH + MILESTONE.inset;
+  // With no gate, its tasks end with the same room below them as beside them, and its lines leave from its own foot.
+  const foot = gateH ? MILESTONE.gateGap + gateH + MILESTONE.inset : MILESTONE.side;
+  const natural = Math.max(MILESTONE.head, Math.round(inner.height)) + foot;
   const tall = Math.max(natural, Math.round(height ?? 0));
-  return { folded, width, height: tall, gate: { x: MILESTONE.inset, y: tall - MILESTONE.inset - gateH, width: gateWidth, height: gateH }, shiftX: Math.max(0, Math.round((width - inner.width) / 2)) };
+  return { folded, width, height: tall, gate: { x: MILESTONE.inset, y: gateH ? tall - MILESTONE.inset - gateH : tall, width: gateWidth, height: gateH }, shiftX: Math.max(0, Math.round((width - inner.width) / 2)) };
 }
 
 /**

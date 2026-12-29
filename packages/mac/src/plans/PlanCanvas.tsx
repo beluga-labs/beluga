@@ -75,6 +75,9 @@ interface MilestoneData extends Record<string, unknown> {
   readonly starting?: boolean;
   /** Picked: its details are open (the same pick as its gate's). */
   readonly selected: boolean;
+  readonly planId: string;
+  /** The plan runs (not a draft): with no gate, a milestone waiting for you is passed from its head. */
+  readonly canPass: boolean;
   readonly onFold: (milestoneId: string, folded: boolean) => void;
   /** It can collapse (it's long): its columns, whether they show now, and whether it's at work (you can switch). */
   readonly columns?: Pick<Collapsed, 'columns' | 'arrows'>;
@@ -284,7 +287,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
           view.milestones.map((m) => {
             const live = milestoneNowWords(m, 0);
             const count = m.state !== 'draft' ? `${m.finished}/${m.total}` : tr(`${m.milestone.tasks.length} tasks`);
-            const head = { title: m.milestone.title, state: tr(MILESTONE_STATE[m.state].label), count, ...(m.milestone.autonomy ? { auto: tr(AUTONOMY_INFO[m.autonomy].label) } : {}), ...(live && m.agent ? { live: { label: tr(live.label) } } : {}), ...(working.has(m.milestone.id) ? { button: true } : {}) };
+            const head = { title: m.milestone.title, state: tr(MILESTONE_STATE[m.state].label), count, ...(m.milestone.autonomy ? { auto: tr(AUTONOMY_INFO[m.autonomy].label) } : {}), ...(live && m.agent ? { live: { label: tr(live.label) } } : {}), ...(working.has(m.milestone.id) ? { button: true } : {}), ...(!m.milestone.criteria.length && (m.state === 'gate' || m.run.checker) ? { pass: tr(gateLabel(m)) } : {}) };
             return [m.milestone.id, Math.ceil(milestoneHeadWidth(head, measureText))];
           }),
         ),
@@ -440,6 +443,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
     if (!laid) return [];
     const out: PlanNode[] = [];
     const widths = JSON.parse(widthKey) as Record<string, number>;
+    const canPass = !readOnly && Boolean(view.plan.body) && !view.plan.draft;
     for (const m of view.milestones) {
       const id = m.milestone.id;
       const box = laid.places.get(groupId(id));
@@ -455,7 +459,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
         width: box.width,
         height: box.height,
         measured: { width: box.width, height: box.height },
-        data: { view: m, current, folded: away, waitsOn, gated: m.dependsOn.some((d) => byMs.has(d)), ...(view.plan.branch ? { branch: view.plan.branch } : {}), ...(starting.has(id) ? { starting: true } : {}), selected: selected === gateId(id), onFold, onCollapse, onList, ...(laid.columns.has(id) ? { columns: laid.columns.get(id)!, collapsed: collapsed.has(id), atWork: working.has(id) } : {}) },
+        data: { view: m, current, folded: away, waitsOn, gated: m.dependsOn.some((d) => byMs.has(d)), ...(view.plan.branch ? { branch: view.plan.branch } : {}), ...(starting.has(id) ? { starting: true } : {}), selected: selected === gateId(id), planId: view.plan.id, canPass, onFold, onCollapse, onList, ...(laid.columns.has(id) ? { columns: laid.columns.get(id)!, collapsed: collapsed.has(id), atWork: working.has(id) } : {}) },
         selectable: false,
         draggable: false,
         zIndex: -1,
@@ -486,9 +490,10 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
           data: { view: t, ...(shape ? { shape } : {}), ...(key ? { key } : {}), ...(mark ? { mark } : {}), canStart: startable.has(t.task.id), onStart, selected: selected === t.task.id, linked: linked.has(taskNodeId(t.task.id)), ...(quietAgents ? { quietAgent: true } : {}), ...(sayProject ? { sayProject: true } : {}) },
         });
       }
-      const gate = laid.places.get(gateId(id));
+      // No criteria, no gate: passing it is in the milestone's head.
+      const gate = m.milestone.criteria.length ? laid.places.get(gateId(id)) : undefined;
       if (gate) {
-        out.push({ id: gateId(id), type: 'gate', parentId: groupId(id), position: { x: gate.x, y: gate.y }, width: gate.width, height: gate.height, measured: { width: gate.width, height: gate.height }, draggable: false, ...hidden, data: { view: m, current, folded: away, selected: selected === gateId(id), planId: view.plan.id, canPass: !readOnly && Boolean(view.plan.body) && !view.plan.draft } });
+        out.push({ id: gateId(id), type: 'gate', parentId: groupId(id), position: { x: gate.x, y: gate.y }, width: gate.width, height: gate.height, measured: { width: gate.width, height: gate.height }, draggable: false, ...hidden, data: { view: m, current, folded: away, selected: selected === gateId(id), planId: view.plan.id, canPass } });
       }
     }
     return out;
@@ -538,7 +543,7 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
             if (j) join = { ...j, stem: cut.stem };
           }
         }
-        return { id: e.id, source: e.from, target: e.to, ariaLabel: tr(`${titleOf(e.from)} leads to ${titleOf(e.to)}`), type: 'line', data: { kind: 'next', state: link.state, current: now(e), ...(route ? { route } : {}), ...(label ? { label } : {}), ...(siblings.length > 1 ? { joined: true } : {}), ...(join ? { join } : {}) } };
+        return { id: e.id, source: from && !from.milestone.criteria.length ? groupId(from.milestone.id) : e.from, target: e.to, ariaLabel: tr(`${titleOf(e.from)} leads to ${titleOf(e.to)}`), type: 'line', data: { kind: 'next', state: link.state, current: now(e), ...(route ? { route } : {}), ...(label ? { label } : {}), ...(siblings.length > 1 ? { joined: true } : {}), ...(join ? { join } : {}) } };
       }
       const state: LineData['state'] = finished(e.from) ? 'done' : working(e.from) ? 'live' : 'waiting';
       const look: LineData['look'] = folded.has(lane.get(e.from) ?? '') || collapsed.has(lane.get(e.from) ?? '') ? 'gone' : focus ? (e.from === focus || e.to === focus ? 'hot' : 'dim') : undefined;
@@ -863,6 +868,67 @@ function gateLabel(m: MilestoneView): string {
   return m.state === 'passed' ? 'Passed' : m.state === 'checking' ? 'Checking…' : m.state === 'failed' ? 'Failed check' : m.state === 'gate' ? (checked ? 'Checked · pass it' : 'Pass it') : 'Not yet';
 }
 
+/**
+ * How a milestone stands at its end, and what you can do about it: pass it, or open its check. In its
+ * gate; in its head when it has no criteria, so no gate (`quiet`: the head already says its state).
+ */
+function GateActions({ m, planId, canPass, quiet }: { m: MilestoneView; planId: string; canPass: boolean; quiet?: boolean }) {
+  const label = gateLabel(m);
+  const checking = m.state === 'checking';
+  // Its checker's conversation, one click from its state (“Checking…”); the rest of the gate still opens its details.
+  const checker = useCheckerChat(m);
+  const { api, act, openWorktree } = usePlanActions();
+  // Waiting for you, its label (“Checked · pass it”) does what it says; the check's chat sits beside it.
+  const passable = m.state === 'gate' && canPass;
+  const [passing, setPassing] = useState(false);
+  const pass = (): void => {
+    if (passing) return;
+    setPassing(true);
+    void act(() => api.pass(planId, m.milestone.id)).finally(() => setPassing(false));
+  };
+  return passable ? (
+    <span className={c.gateActions}>
+      {checker ? (
+        <button
+          type="button"
+          className={cx(c.gateEye, 'nodrag', 'nopan')}
+          title="Open the check"
+          aria-label={`Open the Check of ${m.milestone.title}`}
+          onClick={(e) => (e.stopPropagation(), openWorktree(checker))}
+        >
+          <Icon name="eye" size={11} />
+          <TaskChatMark worktree={checker} />
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className={cx(c.gatePass, 'nodrag', 'nopan')}
+        disabled={passing}
+        title={`Pass “${m.milestone.title}”`}
+        aria-label={`${label}: Pass ${m.milestone.title}`}
+        onClick={(e) => (e.stopPropagation(), pass())}
+      >
+        <Icon name="check" size={10} />
+        {passing ? 'Passing…' : label}
+      </button>
+    </span>
+  ) : checker ? (
+    <button
+      type="button"
+      className={cx(c.gateState, c.gateWatch, 'nodrag', 'nopan')}
+      title={checking ? 'Watch the check' : 'Open the check'}
+      aria-label={`${label}: ${checking ? 'Watch the Check' : 'Open the Check'}`}
+      onClick={(e) => (e.stopPropagation(), openWorktree(checker))}
+    >
+      <Icon name="eye" size={11} />
+      {label}
+      <TaskChatMark worktree={checker} />
+    </button>
+  ) : quiet ? null : (
+    <span className={c.gateState}>{label}</span>
+  );
+}
+
 const MilestoneNode = memo(function MilestoneNode({ data }: NodeProps<Node<MilestoneData, 'milestone'>>) {
   const m = data.view;
   const info = MILESTONE_STATE[m.state];
@@ -970,6 +1036,7 @@ const MilestoneNode = memo(function MilestoneNode({ data }: NodeProps<Node<Miles
             Locked
           </span>
         ) : null}
+        {m.milestone.criteria.length ? null : <GateActions m={m} planId={data.planId} canPass={data.canPass} quiet />}
         {data.atWork ? (
           <button
             type="button"
@@ -1001,7 +1068,7 @@ function criterionState(m: MilestoneView): 'met' | 'checking' | 'unmet' | 'pendi
 }
 
 /**
- * A milestone's gate: a bar across its foot listing what must be true to pass it, and how it stands
+ * The gate of a milestone with pass criteria: a bar across its foot listing what must be true to pass it, and how it stands
  * (not yet, checking, waiting for you, failed, passed). Its line to what it unlocks leaves from the
  * middle of its foot. Picked, the details say more.
  */
@@ -1023,17 +1090,6 @@ const GateNode = memo(function GateNode({ data }: NodeProps<Node<GateData, 'gate
     (m.state === 'gate' || checking) && !data.folded,
   );
   const state = m.state === 'merging' ? 'passed' : m.state;
-  // Its checker's conversation, one click from its state (“Checking…”); the rest of the gate still opens its details.
-  const checker = useCheckerChat(m);
-  const { api, act, openWorktree } = usePlanActions();
-  // Waiting for you, its label (“Checked · pass it”) does what it says; the check's chat sits beside it.
-  const passable = m.state === 'gate' && data.canPass && !data.folded;
-  const [passing, setPassing] = useState(false);
-  const pass = (): void => {
-    if (passing) return;
-    setPassing(true);
-    void act(() => api.pass(data.planId, m.milestone.id)).finally(() => setPassing(false));
-  };
   return (
     <div
       ref={gate}
@@ -1048,60 +1104,18 @@ const GateNode = memo(function GateNode({ data }: NodeProps<Node<GateData, 'gate
         <span className={c.gateMark}>
           <Icon name={state === 'passed' ? 'check' : state === 'failed' ? 'x' : 'flag'} size={10} />
         </span>
-        <span className={c.gateTitle}>{criteria.length ? 'Pass criteria' : 'Passes when its tasks are done'}</span>
-        {criteria.length ? <span className={c.gateCount}>{criteria.length}</span> : null}
-        {passable ? (
-          <span className={c.gateActions}>
-            {checker ? (
-              <button
-                type="button"
-                className={cx(c.gateEye, 'nodrag', 'nopan')}
-                title="Open the check"
-                aria-label={`Open the Check of ${m.milestone.title}`}
-                onClick={(e) => (e.stopPropagation(), openWorktree(checker))}
-              >
-                <Icon name="eye" size={11} />
-                <TaskChatMark worktree={checker} />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className={cx(c.gatePass, 'nodrag', 'nopan')}
-              disabled={passing}
-              title={`Pass “${m.milestone.title}”`}
-              aria-label={`${label}: Pass ${m.milestone.title}`}
-              onClick={(e) => (e.stopPropagation(), pass())}
-            >
-              <Icon name="check" size={10} />
-              {passing ? 'Passing…' : label}
-            </button>
-          </span>
-        ) : checker ? (
-          <button
-            type="button"
-            className={cx(c.gateState, c.gateWatch, 'nodrag', 'nopan')}
-            title={checking ? 'Watch the check' : 'Open the check'}
-            aria-label={`${label}: ${checking ? 'Watch the Check' : 'Open the Check'}`}
-            onClick={(e) => (e.stopPropagation(), openWorktree(checker))}
-          >
-            <Icon name="eye" size={11} />
-            {label}
-            <TaskChatMark worktree={checker} />
-          </button>
-        ) : (
-          <span className={c.gateState}>{label}</span>
-        )}
+        <span className={c.gateTitle}>Pass criteria</span>
+        <span className={c.gateCount}>{criteria.length}</span>
+        <GateActions m={m} planId={data.planId} canPass={data.canPass && !data.folded} />
       </div>
-      {criteria.length ? (
-        <ul className={c.gateList}>
-          {criteria.map((text, i) => (
-            <li key={i} className={c.criterion} data-state={each} title={text}>
-              <span className={c.criterionMark} aria-hidden="true" />
-              <span className={c.criterionText}>{text}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <ul className={c.gateList}>
+        {criteria.map((text, i) => (
+          <li key={i} className={c.criterion} data-state={each} title={text}>
+            <span className={c.criterionMark} aria-hidden="true" />
+            <span className={c.criterionText}>{text}</span>
+          </li>
+        ))}
+      </ul>
       <span className={c.gatePort} aria-hidden="true" />
     </div>
   );
