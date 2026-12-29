@@ -117,7 +117,7 @@ describe('the policy in a sync run', () => {
 
   it('without the sync scope, a main folder stays questions only', () => {
     expect(decideTool('Bash', bash('git pull --ff-only'), askOnly)).toBe('deny');
-    expect(denyReason('Bash', bash('git pull'), askOnly)).toBe(ASK_ONLY_REASON);
+    expect(denyReason('Bash', bash('git pull'), askOnly)).toContain(ASK_ONLY_REASON);
     expect(decideTool('Edit', { file_path: '/work/app/src/a.ts' }, askOnly)).toBe('deny');
     expect(decideTool('Bash', bash('git status'), sync)).toBe('ask');
   });

@@ -2,7 +2,8 @@
  * Shell commands that only look: what Claude may run in a project's main folder, where nothing
  * may change (work happens in worktrees). Deliberately conservative: anything not clearly
  * read-only (redirects into files, command substitution, unknown programs, flags that write or
- * run other programs) counts as a change. Browser-safe: no Node imports.
+ * run other programs) counts as a change. PowerShell is read by rules of its own, as its words
+ * and quotes aren't Bash's. Browser-safe: no Node imports.
  */
 
 /** Programs that never write, with flags that would make them write or run something else. */
@@ -52,6 +53,8 @@ const GIT_READ = new Set([
 
 /** Flags that make `git branch` list rather than create, rename or delete. */
 const BRANCH_LIST = /^(-a|-r|-l|-v|-vv|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=.*)?|--sort=.*|--format=.*|--contains|--no-contains|--merged|--no-merged|--points-at|--column|--no-column|--abbrev=.*)$/;
+/** Flags that make git list branches whatever else is there: a name after them is a commit or a pattern, never a new branch. */
+const BRANCH_FILTER = /^(-l|--list|--(no-)?contains|--(no-)?merged|--points-at)$/;
 
 /** Split a command line into its simple commands (on |, ||, &&, ;, & and newlines), keeping quotes intact. */
 export function segments(command: string): string[] | undefined {
@@ -119,8 +122,7 @@ function gitReads(args: readonly string[]): boolean {
   const positional = rest.filter((a) => !a.startsWith('-'));
   switch (sub) {
     case 'branch':
-      // Listing, optionally with a pattern after --list / -l.
-      return rest.every((a) => !a.startsWith('-') || BRANCH_LIST.test(a)) && (positional.length === 0 || rest.includes('--list') || rest.includes('-l'));
+      return rest.every((a) => !a.startsWith('-') || BRANCH_LIST.test(a)) && (positional.length === 0 || rest.some((a) => BRANCH_FILTER.test(a)));
     case 'tag':
       return rest.length === 0 || rest.includes('-l') || rest.includes('--list');
     case 'remote':
@@ -185,7 +187,11 @@ function simpleReads(segment: string): boolean {
   // A bare assignment changes the shell for what follows: not a read.
   if (start < 0) return false;
   if (!all.slice(0, start).every((w) => SAFE_ENV.test(w))) return false;
-  const [program, ...args] = all.slice(start);
+  return programReads(all.slice(start));
+}
+
+/** One program with its arguments, as the program gets them. */
+function programReads([program, ...args]: readonly string[]): boolean {
   if (!program) return true;
   if (program === 'git') return gitReads(args);
   // Plastic's cm, only what looks (never diff: with two revisions it opens a window).
@@ -201,14 +207,113 @@ function simpleReads(segment: string): boolean {
   return !args.some((a) => banned.some((b) => a === b || a.startsWith(`${b}=`)));
 }
 
-/** True when running `command` can't change anything (files, git, processes). `also`: other simple commands to take. */
-export function isReadOnlyCommand(command: string, also: (segment: string) => boolean = () => false): boolean {
-  const text = command.trim();
-  if (!text) return false;
-  // Command and process substitution run commands we can't see; here-docs and redirects write.
-  if (/\$\(|`|<\(|>\(|<</.test(text)) return false;
-  if (text.replace(HARMLESS_REDIRECT, '').includes('>')) return false;
-  const parts = segments(text.replace(HARMLESS_REDIRECT, ''));
-  if (!parts?.length) return false;
-  return parts.every((part) => simpleReads(part) || also(part));
+/**
+ * PowerShell commands that only look or format, and their aliases. Not ForEach-Object: it calls a
+ * method by name (`ForEach-Object Delete`). No alias that is another program on macOS or Linux and writes there (`compare`, `write`).
+ */
+const POWERSHELL_READS = new Set(
+  (
+    'get-childitem gci dir ls get-content gc cat type get-item gi get-itemproperty gp get-filehash get-location gl pwd set-location sl cd ' +
+    'get-process gps ps get-service get-command gcm get-date get-member gm test-path resolve-path split-path join-path ' +
+    'select-object select select-string sls where-object where sort-object sort group-object group measure-object measure compare-object diff ' +
+    'convertfrom-json convertto-json format-list fl format-table ft out-string out-null write-output echo'
+  ).split(' '),
+);
+
+/** Parameters every cmdlet has that set a variable (`-OutVariable x`). */
+const POWERSHELL_SETS = /^-([oewip]v|(out|error|warning|information)v\w*|pi\w*)(:|$)/i;
+/** Typographic quotes and dashes, which PowerShell takes as plain ones, and a line break JavaScript doesn't count as a space. */
+const POWERSHELL_LOOKALIKE = /[\u0085\u2013-\u2015\u2018-\u201e]/;
+/** Output that goes nowhere, or to the terminal. */
+const POWERSHELL_QUIET = /[\d*]?>\s*\$null(?=[\s;|]|$)|[2-6*]>&1(?=[\s;|]|$)/iy;
+/** A quoted piece that ends its word: `"a"b` is two words to PowerShell, and `""` in quotes is a quote. */
+const POWERSHELL_QUOTED = /(?:'([^']*)'|"((?:[^"`$]|\$(?:env:\w+|HOME|PWD)\b)*)")(?=[\s;|,]|$)/iy;
+/** Plain characters, and the variables a read may name. */
+const POWERSHELL_PLAIN = /(?:[^\s'"`$(){}<>;|&,]|\$(?:env:\w+|HOME|PWD)\b)+/iy;
+
+/**
+ * A PowerShell line's commands, as words; or the text from where it can't be told what runs:
+ * parentheses, braces, `$(…)`, `&`, a redirect, a backtick, another variable, a comment.
+ */
+function powerShellParts(command: string): readonly string[][] | string {
+  const parts: string[][] = [[]];
+  let open = false; // The last word goes on.
+  for (let i = 0; i < command.length; ) {
+    const take = (re: RegExp): RegExpExecArray | null => ((re.lastIndex = i), re.exec(command));
+    const add = (text: string): void => {
+      const words = parts.at(-1)!;
+      if (open) words.push(words.pop()! + text);
+      else words.push(text);
+      open = true;
+    };
+    // With no command before it, `2>&1` is the name of one.
+    const quiet = parts.at(-1)!.length ? take(POWERSHELL_QUIET) : null;
+    if (quiet) {
+      i += quiet[0].length;
+      open = false;
+      continue;
+    }
+    const ch = command[i]!;
+    if (/[\s;|,]/.test(ch) || command.startsWith('&&', i)) {
+      if (/[;|&\r\n]/.test(ch)) parts.push([]);
+      open = false;
+      i += ch === '&' ? 2 : 1;
+      continue;
+    }
+    const quoted = take(POWERSHELL_QUOTED);
+    const plain = quoted ? null : take(POWERSHELL_PLAIN);
+    // A comment, a splat (`@args`), a bracket (`]a` is two words), and `--%`, after which nothing is read as usual.
+    if ((!quoted && !plain) || (plain && !open && /^([#@[\]]|--%)/.test(plain[0]))) return command.slice(i);
+    // Inside a word, a quote only after `=` (`--format="%h %s"`): `."a"` is two words.
+    if (quoted && open && !parts.at(-1)!.at(-1)!.endsWith('=')) return command.slice(i);
+    add(quoted ? (quoted[1] ?? quoted[2] ?? '') : plain![0]);
+    i += (quoted ?? plain)![0].length;
+  }
+  return parts.filter((p) => p.length);
 }
+
+function powerShellReads([name, ...args]: readonly string[]): boolean {
+  const cmdlet = name!.toLowerCase();
+  if (POWERSHELL_READS.has(cmdlet)) return !args.some((a) => POWERSHELL_SETS.test(a) || (cmdlet === 'sort' && /^-o|^--output/.test(a)));
+  // Windows PowerShell passes a quote, or a backslash before the closing quote, on as it is: the program can then see other words.
+  return !args.some((a) => a === '' || /"|\s[^]*\\$/.test(a)) && programReads([name!, ...args]);
+}
+
+/** A piece of a command, short enough for a refusal. */
+const shown = (text: string): string => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return `"${line.length > 80 ? `${line.slice(0, 80)}…` : line}"`;
+};
+const notARead = (part: string): string => `Beluga can't tell that ${shown(part)} only reads`;
+
+function whyNotPowerShell(command: string): string | undefined {
+  if (POWERSHELL_LOOKALIKE.test(command)) return 'it has a typographic quote or dash, which PowerShell takes as a plain one';
+  const parts = powerShellParts(command);
+  if (typeof parts === 'string') return `Beluga can't check a PowerShell command from ${shown(parts)} on`;
+  if (!parts.length) return 'it is empty';
+  const part = parts.find((p) => !powerShellReads(p));
+  return part && notARead(part.join(' '));
+}
+
+/**
+ * Why `command` may change something (files, git, processes), in words for the agent that ran it;
+ * undefined when it only looks. `also`: other simple commands to take (Bash only).
+ */
+export function whyNotReadOnly(command: string, shell: 'Bash' | 'PowerShell' = 'Bash', also: (segment: string) => boolean = () => false): string | undefined {
+  if (shell === 'PowerShell') return whyNotPowerShell(command);
+  const text = command.trim();
+  if (!text) return 'it is empty';
+  // Command and process substitution run commands we can't see; here-docs and redirects write.
+  const hidden = /\$\(|`|<\(|>\(|<</.exec(text);
+  if (hidden) return `Beluga can't check what runs inside ${shown(text.slice(hidden.index))}`;
+  const plain = text.replace(HARMLESS_REDIRECT, '');
+  if (plain.includes('>')) return `${shown(plain.slice(plain.indexOf('>')))} can write to a file`;
+  const parts = segments(plain);
+  if (!parts?.length) return "Beluga can't tell where its quoted text ends";
+  const part = parts.find((p) => !simpleReads(p) && !also(p));
+  if (part && /^(for|while|until|if|case|select)\b/.test(part)) return `Beluga can't check a loop or a condition (${shown(part)}): run its commands one by one`;
+  return part && notARead(part);
+}
+
+/** True when running `command` in Bash can't change anything (see whyNotReadOnly). */
+export const isReadOnlyCommand = (command: string, also?: (segment: string) => boolean): boolean => whyNotReadOnly(command, 'Bash', also) === undefined;

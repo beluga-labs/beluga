@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ASK_ONLY_REASON, DENY_REASON, decideTool, denyReason } from '../src/agent/policy.js';
-import { isReadOnlyCommand } from '../src/agent/read-only.js';
+import { isReadOnlyCommand, whyNotReadOnly } from '../src/agent/read-only.js';
 import { carrySession } from '../src/agent/session-carry.js';
 import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
 import { status } from '../src/workspaces/git.js';
@@ -31,6 +31,8 @@ describe('isReadOnlyCommand', () => {
       'git show HEAD~1:src/a.ts',
       'git branch -a',
       'git branch --list "klaud/*"',
+      'git branch -a --contains 45406fbbe',
+      'git branch --no-merged origin/main',
       'git -C ../other status',
       'rg "TODO" src && wc -l src/*.ts',
       'find . -name "*.ts" -not -path "./node_modules/*"',
@@ -53,6 +55,10 @@ describe('isReadOnlyCommand', () => {
       'git checkout -b x',
       'git branch -D old',
       'git branch new-one',
+      'git branch -v new-one',
+      'git branch --contains HEAD -D old',
+      'for i in --output=x; do git diff $i; done',
+      'git diff $(echo --output=x)',
       'git stash',
       'git tag v1',
       'git config user.name x',
@@ -179,6 +185,67 @@ describe('isReadOnlyCommand: what the shell would really run', () => {
     expect(isReadOnlyCommand('A=--output=/tmp/x; git diff $A')).toBe(false);
     expect(isReadOnlyCommand('GIT_EXTERNAL_DIFF=/tmp/evil git diff')).toBe(false);
     expect(isReadOnlyCommand('GIT_PAGER=cat git log -3')).toBe(true);
+  });
+});
+
+describe('PowerShell in a main folder', () => {
+  const reads = (c: string) => whyNotReadOnly(c, 'PowerShell') === undefined;
+
+  it('lets through what only looks or formats', () => {
+    for (const c of [
+      "Get-Process | Where-Object ProcessName -like '*beluga*' | Select-Object ProcessName, StartTime, Path | Format-List",
+      'Get-ChildItem -Recurse -Filter *.ts src 2>$null | Measure-Object',
+      'get-content "$env:LOCALAPPDATA\\app\\log.txt" -Tail 20',
+      "Select-String -Path src\\*.ts -Pattern 'a|b; c > d (e)'",
+      'git log --format="%h %s" -5; git branch --contains HEAD',
+      'ls && cat README.md',
+    ])
+      expect(whyNotReadOnly(c, 'PowerShell'), c).toBeUndefined();
+  });
+
+  it('refuses what could change something, by PowerShell’s own rules for words and quotes', () => {
+    for (const c of [
+      '',
+      'Remove-Item a',
+      'echo (Remove-Item a)',
+      'Get-Process | ForEach-Object { Stop-Process $_ }',
+      'Get-ChildItem | ForEach-Object Delete',
+      "Get-ChildItem | Select-Object @{n='x';e={Remove-Item a}}",
+      'Get-Content a > b',
+      'Get-Content a >$nullb',
+      'Get-Content a | Set-Content b',
+      'Get-Content "$(Remove-Item a)"',
+      'Get-Content a & Remove-Item a',
+      '& ./run.ps1',
+      '. ./run.ps1',
+      'ls `\nRemove-Item a',
+      '$env:PATH = "x"; git status',
+      'ls -OutVariable x',
+      'git push',
+      'git branch new-one',
+      // One word to Bash, two to PowerShell.
+      'git diff "a"--output=x',
+      'git diff ]--output=x',
+      'git diff ."--output=x"',
+      'git diff --out"put=x"',
+      // Windows PowerShell 5.1 hands these to git as a flag of their own.
+      `git diff 'a" "--output=x'`,
+      `git diff 'a b\\' ' --output=x'`,
+      'git diff --% --output=x',
+      'git diff ‘a’; Remove-Item a',
+    ])
+      expect(reads(c), c).toBe(false);
+  });
+
+  it('is judged so by the policy, secrets included, and the refusal names the part', () => {
+    const ps = (command: string) => decideTool('PowerShell', { command }, main);
+    expect(ps('Get-Process | Format-List')).toBe('ask');
+    expect(ps('Get-Content .env')).toBe('deny');
+    expect(ps('Get-Content $HOME\\.ssh\\id_rsa')).toBe('deny');
+    const why = denyReason('PowerShell', { command: 'Get-Process; Stop-Process 1' }, main);
+    expect(why).toContain('Stop-Process 1');
+    expect(why).not.toContain('Get-Process');
+    expect(why).toContain(ASK_ONLY_REASON);
   });
 });
 
