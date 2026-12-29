@@ -900,6 +900,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.answer` | ✓ a sentinel's chat: the answers under what it asked (a run's question, or Beluga's own offer to put its numbers on a dashboard); the phone's needs-you card and the same buttons in its chat (docs/sentinel-bots.md) |
 | `sentinel.putBack` | ✓ a sentinel's chat: Put It Back, under what it says it put right in itself after a failed run (while nothing else changed it since); the same in its chat on the phone |
 | `sentinel.think` | ✓ a sentinel's Details › About › On my mind › Think Now: it thinks in the background, and what comes of it is in its chat |
+| `sentinel.endTap` | ✓ a loose end's own buttons: on the Pod page, under the words about it in a whale's chat, in Details › Now and on a dashboard; on the phone in its page and its chat |
+| `sentinel.endSettle` | ✓ a loose end's •••: Done, Not Important; Open Again on a settled one; the same on the phone |
+| `sentinel.endLater` | ✓ a loose end's ••• › Remind Me; the same on the phone |
+| `sentinel.endAlone` | ✓ a whale's Details › What I may do: × on a sort of fix it does without asking |
+| `sentinel.offerAnswer` | ✓ Pod: Make This Whale or Not Now on an offer |
+| `sentinel.podInvited` | ✓ the one invitation in the window's corner, for somebody who never had a whale |
 | `sentinel.momentDrop` | ✓ a sentinel's Details › About › On my mind: × on a moment it set itself to think again |
 | `sentinel.forChat` | a chat's Info panel › Schedules (worktree, project and Your Mac chats): each sentinel whose chat step wakes it, with its status dot, when it runs, Run Now and an on/off switch; a click opens its page (BLG-399) · the sidebar's chat rows: a clock mark on a chat a sentinel wakes (dimmed when all its schedules are off) · phone: the conversation's ••• › Schedules (the conversation view's `schedules`, 1.57) with Run and Pause / Turn On only (BLG-401) |
 | `sentinel.runs` | ✓ a sentinel's Details › About (a bubble a day; a click on one opens its runs) and Under the Hood › Runs (the dot strip, then the runs as rows); what each found is in its chat; the phone's sentinel page draws the same runs from its `sentinel:<id>` topic |

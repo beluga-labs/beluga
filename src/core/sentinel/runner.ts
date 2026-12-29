@@ -240,6 +240,8 @@ export interface YourAnswer {
 }
 
 export interface RunnerDeps {
+  /** Its loose ends for its agent's brief (ends.ts). */
+  readonly ends?: (s: Sentinel) => readonly string[];
   readonly now: () => number;
   readonly claude?: SentinelClaude;
   readonly places?: SentinelPlaces;
@@ -1100,7 +1102,7 @@ export class SentinelRunner {
     }
     const release = turn.value;
     try {
-      const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(active.sentinel), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(active.sentinel.id), steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}), ...this.filesOf(active.sentinel) });
+      const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(active.sentinel), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(active.sentinel.id), steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}), ...this.filesOf(active.sentinel), ends: this.deps.ends?.(active.sentinel) ?? [] });
       // Known before the run starts, so the run is told what it is (Sentinels.forRun).
       active.claude = { stepId: step.id, channel, brief };
       // On the run from now, not from the step's end: what its agent causes while it works is the run's

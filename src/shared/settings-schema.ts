@@ -225,6 +225,8 @@ export const Settings = z.object({
   heavyWork: HeavyWork.catch(HEAVY_WORK_DEFAULT),
   /** How many chats Your Pod keeps open (shared/chat-limit.ts); 0: no limit. */
   chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX).catch(CHAT_LIMIT_DEFAULT),
+  /** When your week has clear room left near its end, your agent may look once, quietly, for whales to offer on the pod page (core/sentinel/offers.ts). */
+  podLooks: z.boolean().catch(true).default(true),
   /** Your agents may start child threads (core/threads). On until you turn it off. */
   agentThreads: z.boolean().default(true),
   /** You chose agent threads yourself. Older files saved `agentThreads: false` as a default nobody picked, so without this it reads as on. */

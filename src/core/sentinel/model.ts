@@ -1,3 +1,4 @@
+import type { PodView } from './pod-sense.js';
 import type { RunMade } from './whale-file-model.js';
 import type { Manner } from './personality.js';
 import type { AgentRef } from '../../protocol.js';
@@ -544,8 +545,12 @@ export interface BotAsk {
   readonly runId?: string;
   /** Beluga's own offer: the first choice does this at once, with no agent. `mend`: the change it wants to make to itself. */
   /** `whale`: a friend's whale lacks something here (core/friend-share/whales.ts). */
-  /** `reach`: where it tells you (bot-tips.ts). */
-  readonly offer?: 'tile' | 'mend' | 'whale' | 'reach';
+  /** `reach`: where it tells you (bot-tips.ts). `trust`: to do this sort of fix without asking (pod.ts). */
+  readonly offer?: 'tile' | 'mend' | 'whale' | 'reach' | 'trust';
+  /** For `trust`: the sort of fix. */
+  readonly sort?: string;
+  /** The pod interrupted you enough for now (pod-sense.ts): it waits where you find it, and nobody comes by. */
+  readonly quiet?: true;
   /** One thing more it could do: turning a few down ends them. */
   readonly tip?: true;
   /** Something it noticed: what its agent is asked, by the answer you tap; an answer that isn't here is only an answer. */
@@ -571,6 +576,10 @@ export interface BotMark {
   readonly made?: readonly RunMade[];
   /** It put itself right, and says so: this undoes it, while nothing else changed it. */
   readonly mended?: string;
+  /** Said here only: the pod interrupted you enough for now (pod-sense.ts). */
+  readonly quiet?: true;
+  /** The loose end it reminds you of (ends.ts). */
+  readonly endId?: string;
 }
 
 export interface Sentinel {
@@ -882,6 +891,8 @@ export function chatSchedules(state: Pick<SentinelState, 'items' | 'nextAt' | 'r
 // ---------------------------------------------------------------- the state
 
 export interface SentinelState {
+  /** Loose ends, what belongs together, and what the pod page offers (pod.ts; none: an older Beluga). */
+  readonly pod?: PodView;
   /** Sentinel runs (the Mac app's daemon); off elsewhere. */
   readonly enabled: boolean;
   readonly items: readonly Sentinel[];
@@ -1119,9 +1130,11 @@ export type SentinelAction =
   /** How the factory that covers for this computer stands (none: off). */
   | { type: 'sentinel_cover'; cover?: CoverView }
   | { type: 'sentinel_lacks'; lacks: Readonly<Record<string, string>> }
+  /** The loose ends, or what the pod makes of them, changed. */
+  | { type: 'sentinel_pod'; pod: PodView }
   | { type: 'sentinel_off' };
 
-export const SENTINEL_ACTIONS: ReadonlySet<string> = new Set(['sentinel_init', 'sentinel_put', 'sentinel_remove', 'sentinel_run', 'sentinel_ask', 'sentinel_trouble', 'sentinel_webhook', 'sentinel_metric', 'sentinel_dashboards', 'sentinel_refresh', 'sentinel_dashboard_ask', 'sentinel_output', 'sentinel_chats', 'sentinel_thinking', 'sentinel_off']);
+export const SENTINEL_ACTIONS: ReadonlySet<string> = new Set(['sentinel_init', 'sentinel_put', 'sentinel_remove', 'sentinel_run', 'sentinel_ask', 'sentinel_trouble', 'sentinel_webhook', 'sentinel_metric', 'sentinel_dashboards', 'sentinel_refresh', 'sentinel_dashboard_ask', 'sentinel_output', 'sentinel_chats', 'sentinel_thinking', 'sentinel_pod', 'sentinel_off']);
 
 /** The step a live run is on: the running one, else the first still waiting. */
 const liveStep = (run: RunSummary): string | undefined => (run.steps.find((s) => s.state === 'running') ?? run.steps.find((s) => s.state === 'waiting'))?.id;
@@ -1218,6 +1231,8 @@ export function reduceSentinel(state: SentinelSlice, action: SentinelAction): Se
     }
     case 'sentinel_lacks':
       return { sentinel: { ...s, lacks: action.lacks } };
+    case 'sentinel_pod':
+      return { sentinel: { ...s, pod: action.pod } };
     case 'sentinel_off':
       return { sentinel: NO_SENTINEL };
     default:

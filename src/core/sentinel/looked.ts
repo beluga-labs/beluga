@@ -20,6 +20,8 @@ const OWN: Readonly<Record<string, string>> = {
   sentinel_think_again: 'Set myself a time to look again',
   sentinel_tell_user: 'Wrote to you on the way',
   sentinel_ask_user: 'Left you a question',
+  sentinel_loose_end: 'Wrote down a loose end',
+  sentinel_loose_end_close: 'Settled a loose end',
   sentinel_conclude: '',
   sentinel_stop: '',
   metric_list: 'Looked at the numbers I keep',

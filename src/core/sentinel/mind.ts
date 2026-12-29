@@ -183,6 +183,8 @@ export interface ThoughtBriefInput {
   readonly learned: readonly string[];
   /** How it is with the user (mannerLines). */
   readonly manner: readonly string[];
+  /** Its loose ends, and how it keeps them (ends.ts). */
+  readonly ends?: readonly string[];
   /** Its other moments still ahead. */
   readonly ahead: readonly string[];
   /** Its last thoughts, newest last. */
@@ -232,6 +234,7 @@ export function thoughtBrief(i: ThoughtBriefInput): string {
     'Set when to think again (think_again) when there is a reason: after a deploy, before a meeting, when a number crosses a line. Leave it out when your next run tells you enough.',
     ...i.manner,
     ...VOICE,
+    ...(i.ends ?? []),
     block('why_now', i.about),
     block('your_runs', i.runs),
     block('your_numbers', i.metrics),
