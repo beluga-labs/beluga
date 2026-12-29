@@ -145,7 +145,7 @@ export const effectsOn = (look: FireLook, effort: string | undefined): boolean =
 const tuningOf = (id: string): Tuning => PRESETS.find((p) => p.id === id)!.look;
 
 /**
- * The welcome's three (onboarding › Fire): the two kinds of fire side by side, pixel and flame, and
+ * The welcome's three (onboarding › Make it yours): the two kinds of fire side by side, pixel and flame, and
  * none at all. Both fires burn from the start (never only while typing), so the step shows them
  * before anyone types. Flame is the app's default look. None keeps the look for later.
  */

@@ -1,0 +1,325 @@
+/* The voyage behind the onboarding (Voyage.tsx, Drifters.tsx). Flat colour, a paper edge's soft shadow, no light effects. Transforms and opacity only. */
+.voyage {
+  --sky-top: #dcebf5;
+  --sky-low: #f7fafb;
+  --cloud: #ffffff;
+  --gust: rgb(110 150 178 / 0.35);
+  --l0: #cfe2ee;
+  --l1: #b5d2e4;
+  --l2: #97bfd8;
+  --l3: #75a8c8;
+  --l4: #5792b7;
+  --paper: rgb(28 70 100 / 0.16);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(var(--sky-top), var(--sky-low) 72%);
+  transition: opacity 0.9s 0.25s ease;
+}
+:global([data-theme='dark']) .voyage {
+  --sky-top: #0f161e;
+  --sky-low: #1b2733;
+  --cloud: #26333f;
+  --gust: rgb(150 185 210 / 0.2);
+  --l0: #22384a;
+  --l1: #1f3547;
+  --l2: #1a3042;
+  --l3: #162a3b;
+  --l4: #122332;
+  --paper: rgb(0 0 0 / 0.35);
+}
+/* The last step: the water sinks away, and the wormhole behind it shows. */
+.voyage[data-gone] {
+  opacity: 0;
+  pointer-events: none;
+}
+.voyage[data-gone][data-still] {
+  opacity: 1;
+}
+
+.far,
+.near,
+.rests {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+}
+.far {
+  height: 260vh;
+}
+.near {
+  height: 560vh;
+}
+.rests {
+  height: 100%;
+}
+.cloud,
+.wind {
+  position: absolute;
+  translate: -50% 0;
+}
+.cloud path {
+  fill: var(--cloud);
+}
+.far .cloud {
+  opacity: 0.6;
+}
+.rests .cloud {
+  opacity: 0.85;
+  animation: wander 19s ease-in-out infinite alternate;
+}
+.rests .cloud:nth-child(even) {
+  animation-duration: 25s;
+  animation-direction: alternate-reverse;
+}
+@keyframes wander {
+  from {
+    transform: translateX(-26px);
+  }
+  to {
+    transform: translateX(26px);
+  }
+}
+.wind {
+  width: 4px;
+  border-radius: 2px;
+  background: var(--gust);
+}
+
+.sea,
+.pod {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 900px;
+  pointer-events: none;
+}
+.pod {
+  height: 0;
+}
+.layer {
+  position: absolute;
+  left: 0;
+  width: max(200%, 2400px);
+  height: 900px;
+  animation: drift 60s linear infinite;
+}
+.layer path {
+  filter: drop-shadow(0 -2px 3px var(--paper));
+}
+.layer[data-layer='0'] path {
+  fill: var(--l0);
+}
+.layer[data-layer='1'] path {
+  fill: var(--l1);
+}
+.layer[data-layer='2'] path {
+  fill: var(--l2);
+}
+.layer[data-layer='3'] path {
+  fill: var(--l3);
+}
+.layer[data-layer='4'] path {
+  fill: var(--l4);
+}
+@keyframes drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* ---------- who is in it ---------- */
+
+.mate,
+.landing,
+.guide,
+.bowl {
+  /* Drops are the sea's own colour. */
+  --drop: var(--l1);
+  --edge: var(--l3);
+  position: absolute;
+  bottom: 0;
+}
+.guide {
+  left: 0;
+}
+.sized {
+  transform-origin: 50% 100%;
+}
+/* The drops are water, not their own colour. */
+.mate > span {
+  --drop: var(--l1);
+  --edge: var(--l3);
+}
+.crowns {
+  position: absolute;
+  left: 50%;
+  height: 0;
+  pointer-events: none;
+}
+.crown {
+  position: absolute;
+  bottom: -8px;
+  left: 0;
+  overflow: visible;
+  transform-origin: 50% 100%;
+}
+.crown path {
+  fill: var(--l1);
+  /* Round tips: it is water. */
+  stroke: var(--l1);
+  stroke-width: 17;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 -2px 3px var(--paper));
+}
+.crown[data-part='front'] path {
+  fill: var(--l2);
+  stroke: var(--l2);
+}
+.floats {
+  display: block;
+  animation: floats 3.6s ease-in-out infinite;
+}
+@keyframes floats {
+  0%,
+  100% {
+    transform: translateY(3px) rotate(1.4deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(-1.8deg);
+  }
+}
+.hopper {
+  position: relative;
+  display: block;
+  pointer-events: auto;
+}
+.hop {
+  display: block;
+  transform-origin: 50% 62%;
+  transition: transform 0.35s var(--ease-spring);
+}
+.hopper:hover .hop {
+  transform: translateY(-5px) rotate(-3deg);
+}
+.hop[data-up] {
+  animation: over 1.1s both;
+}
+@keyframes over {
+  0% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  17% {
+    transform: translateY(13%) rotate(-7deg);
+    animation-timing-function: cubic-bezier(0.2, 0.65, 0.4, 1);
+  }
+  46% {
+    transform: translateY(-84%) rotate(-8deg);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.8, 0.45);
+  }
+  74% {
+    transform: translateY(16%) rotate(25deg);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.45, 1);
+  }
+  88% {
+    transform: translateY(-5%) rotate(-5deg);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+.hopSplash {
+  --from: 0.12s;
+  --leap: 0.98s;
+  position: absolute;
+  inset: 0;
+}
+
+/* Its beanie, in your accent: the wool's own colours (shared/creature/wears.ts) taken over. */
+.hat path[fill='#dba853'] {
+  fill: var(--accent);
+}
+.hat path[fill='#ecca89'] {
+  fill: color-mix(in srgb, var(--accent) 55%, #fff);
+}
+.hat path[stroke='#a67a30'] {
+  stroke: color-mix(in srgb, var(--accent) 62%, #10202c);
+}
+
+/* What it says: over the water, beside the step, never on it. */
+.says {
+  position: absolute;
+  width: max-content;
+  max-width: 220px;
+  padding: 8px 14px;
+  border-radius: 16px 16px 16px 5px;
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--text);
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 0.5px var(--hairline-strong),
+    0 6px 16px -8px rgb(20 45 65 / 0.35);
+  pointer-events: none;
+}
+.thinks {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  width: max-content;
+  padding: 6px 11px;
+  border-radius: 13px 13px 13px 4px;
+  font-size: 12.5px;
+  font-weight: 550;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+  transform: translateX(-20%);
+}
+/* No room beside the step: it only swims. */
+@media (max-width: 1080px), (max-height: 660px) {
+  .says {
+    display: none;
+  }
+}
+
+/* ---------- in the wormhole (Drifters.tsx) ---------- */
+
+.drifters {
+  position: fixed;
+  inset: 0;
+  /* Over the tunnel, under the words. */
+  z-index: 84;
+  pointer-events: none;
+}
+.drifter {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.weightless {
+  display: block;
+  animation: weightless 7s ease-in-out infinite alternate;
+}
+@keyframes weightless {
+  0% {
+    transform: translate(-7px, 8px) rotate(-9deg);
+  }
+  50% {
+    transform: translate(5px, -9px) rotate(5deg);
+  }
+  100% {
+    transform: translate(9px, 6px) rotate(13deg);
+  }
+}
+
+.voyage[data-still] *,
+:global(:root[data-motion='reduce']) :is(.voyage *, .weightless) {
+  animation: none !important;
+}

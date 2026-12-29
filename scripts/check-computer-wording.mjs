@@ -61,8 +61,8 @@ export const EXEMPT_FILES = [
   'packages/mac/src/lib/os-words.ts',
   // macOS permissions: Notifications, Accessibility, Screen Recording, AppleScript (shown only on a Mac).
   'packages/mac/src/lib/sounds/access-model.ts',
-  'packages/mac/src/onboarding/access-copy.ts',
-  'packages/mac/src/onboarding/AccessSteps.tsx',
+  'packages/mac/src/dialogs/mac-permissions-copy.ts',
+  'packages/mac/src/dialogs/MacPermissions.tsx',
   'src/core/gateway/device.ts',
   'src/workspaces/trash.ts',
   'src/workspaces/regenerable.ts',

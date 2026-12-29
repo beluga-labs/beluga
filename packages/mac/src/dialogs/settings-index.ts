@@ -2,6 +2,8 @@ import type { IconName } from '../components/Icon.js';
 import { EDITABLE_PROMPTS } from '@beluga/shared/editable-prompts.js';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
 import { takeTurnsLabel, thisComputer, trayName } from '../lib/os-words.js';
+import { keyPlatform } from '../lib/shortcuts-model.js';
+import { MAC_PERMISSIONS, PERMISSIONS_GROUP } from './mac-permissions-copy.js';
 import type { PaneInfo, SettingEntry, SettingsPane } from '../lib/settings-search.js';
 // Relative, not @beluga/ui: the root's tests and typecheck read this file too.
 import { HIDEABLE_BUTTONS } from '../../../../src/ui/settings-menus.js';
@@ -199,6 +201,7 @@ export const SETTINGS: readonly Entry[] = [
     ['When a chat needs to change files', 'The chat gets a worktree of the project right away, or asks you first.', 'move worktree chat change files ask project'],
     ['Let your agents start threads', 'Child chats, each with its own agent, for parallel work.', 'threads child sub-agent family orchestrate parallel'],
   ]),
+  ...(keyPlatform() === 'mac' ? rows('claude', PERMISSIONS_GROUP, MAC_PERMISSIONS.map((p) => [p.name, p.why, 'macos permission permissions privacy security allow screenshot system settings'] as const)) : []),
   ...rows('claude', 'Autopilot', [['Wait for your answer', 'How long Autopilot waits for your answer to a question or plan before your agent carries on without it.', 'autopilot question plan timeout unanswered skip wait minutes step by step check-ins']]),
   ...rows('claude', 'Plans', [
     ['How new plans run', 'Every new plan starts this way.', 'plan autonomy autopilot step by step check-ins full'],

@@ -34,7 +34,7 @@ A build from source has no such file. It never asks, never shows the setting, an
 
 Nothing is sent before a level is chosen.
 
-- **New installs** choose on the last step of the onboarding. No level is picked for you: only a click on Essential or On shares. Skip, or Continue and Finish with nothing picked, is Off.
+- **New installs** choose near the end of the onboarding. No level is picked for you: only a click on Essential or On shares. Skip, or Continue with nothing picked, is Off.
 - **Installs that updated** get one ask, at a calm moment, never while one of your agents is running. No level is picked for you there either:
   - **Share** shares at the level you picked. It waits until you pick one.
   - **Keep It Off** (Off picked) is the same as No thanks.

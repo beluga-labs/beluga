@@ -5,6 +5,7 @@ import { Button, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { useClock } from '../lib/window-active.js';
+import { openExternal } from '../lib/system.js';
 import { QrCode } from '../network/QrCode.js';
 import { errorText, quietly } from '../network/use-net.js';
 import { Group, Row, Select } from '../dialogs/settings-controls.js';
@@ -204,7 +205,7 @@ function DeviceList({ now, control = false }: { now: number; control?: boolean }
   );
 }
 
-/** Pair a Phone…: the QR and the code while a pairing is open, and "Pair this phone?" once one is waiting (also on the welcome's phone step). */
+/** Pair a Phone…: the QR and the code while a pairing is open, and "Pair this phone?" once one is waiting (the welcome's too). */
 export function Pairing({ now }: { now: number }) {
   const { client } = useBeluga();
   const pairing = usePairing();
@@ -342,6 +343,9 @@ function OnTheCable() {
   return <Row label="On the cable" detail={`${name} is plugged in: your agent and the mirror use the cable, the fastest way.`}><span /></Row>;
 }
 
+/** Where the Android app is published: each release carries its APK. */
+const ANDROID_APP_URL = 'https://github.com/beluga-labs/beluga/releases/latest';
+
 /** Settings › Devices › Phone. */
 export function PhoneSettings() {
   const now = useMinute();
@@ -376,7 +380,9 @@ export function PhoneSettings() {
       ) : null}
       <Group title="Pair a phone">
         <Row label="The Beluga app" detail={`Your phone gets its own key, signed by ${yourComputer()}: it shows what your agent is doing and lets you answer, ask and chat. It never sees code. Up to 4 phones; Remove cuts one off at once.`}>
-          <span />
+          <Button size="small" icon="download" onClick={() => void openExternal(ANDROID_APP_URL)}>
+            Get the Android App
+          </Button>
         </Row>
         <div className={s.inSettings}>
           <Pairing now={now} />

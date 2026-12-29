@@ -1,33 +1,31 @@
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { Icon } from '../components/Icon.js';
 import { APP_VERSION } from '../lib/boot.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { useProjectsState } from '../lib/projects-state.js';
 import { stillLoading } from '../lib/projects-state-model.js';
 import { levelOnLeave } from '@beluga/core/telemetry-store.js';
 import { usePrefs } from '../lib/prefs.js';
-import { usePrivacyAccess } from '../lib/privacy.js';
-import { AccessStepView } from './AccessSteps.js';
 import { AgentsStep } from './AgentsStep.js';
-import { accessNext } from './access-copy.js';
-import { Backdrop } from './Backdrop.js';
-import { Glass, GlassBackdrop } from './Glass.js';
+import { hasPermissions } from '../dialogs/MacPermissions.js';
+import { AccessStep } from './AccessStep.js';
+import { AsksStep } from './AsksStep.js';
+import { agentRows } from './agent-setup.js';
 import { type Prepared, prepareWormhole } from './finale-sound.js';
 import { WORMHOLE, WORMHOLE_TOTAL, Wormhole } from './Wormhole.js';
 import { EASE_OUT, SPRING } from './fx.js';
 import { useSignInWithFile } from '../dialogs/AccountSettings.js';
 import { JoinYourDevices } from '../machines/JoinYourDevices.js';
-import { SHOW_WELCOME, type Step, afterAccess, afterAccountFile, afterTour, clearPlace, groupOf, inAccess, inTour, lastSettingOf, resumeAt, saveMark, savePlace, shouldShow, stepBy, stepIndex, stepsFor, tourPlace, wasDone } from './onboarding-model.js';
-import { PhoneStep } from './PhoneStep.js';
+import { HowStep } from './HowStep.js';
+import { LookStep } from './LookStep.js';
+import { ReachStep } from './ReachStep.js';
+import { SHOW_WELCOME, type Step, afterAccountFile, clearPlace, resumeAt, saveMark, savePlace, shouldShow, stepBy, stepIndex, stepsFor, wasDone } from './onboarding-model.js';
+import { type Cue, GuideContext } from './guide.js';
+import { Drifters } from './Drifters.js';
+import { Voyage } from './Voyage.js';
 import { ShareStep } from './ShareStep.js';
-import { TerminalStep } from './TerminalStep.js';
-import { Fire, Look, Popups, Setup } from './SetupSteps.js';
-import { Hello, Ready, Tour } from './Steps.js';
+import { Hello, Ready, needsProject } from './Steps.js';
 import s from './onboarding.module.css';
-
-/** How lit the backdrop is on each step: bright for the welcome and the end, calm behind settings. */
-const ENERGY: Record<Step, number> = { hello: 1, yourAgents: 0.8, parallel: 0.9, scratch: 0.9, tables: 0.9, machines: 0.9, friends: 0.9, together: 0.9, sentinel: 0.9, earnings: 0.9, archive: 0.9, look: 0.75, terminal: 0.7, fire: 0.7, setup: 0.65, screen: 0.6, accessibility: 0.6, disk: 0.6, automation: 0.6, popups: 0.6, phone: 0.7, share: 0.7, ready: 1 };
 
 /** How long the app takes to settle into place as the wormhole clears (Shell.module.css, `arrive`). */
 const ARRIVE_S = 1.6;
@@ -52,15 +50,14 @@ export function useOnboarding(): { open: boolean; start: Step; fade: boolean; cl
   // A level clicked in this onboarding (ShareStep): known here at once, before the daemon's copy comes back.
   const pickedHere = useRef(false);
   const [open, setOpen] = useState(() => shouldShow(localStorage, window.location.search));
-  // Where it opens: the step it was left on (macOS's "Quit & Reopen" after a permission), or the welcome.
+  // Where it opens: the step it was left on the first time through, or the welcome.
   const [start, setStart] = useState<Step>(() => resumeAt(localStorage) ?? 'hello');
   // Shown at launch it covers the window from its first frame (fading in, the app showed through
   // for a moment); asked for again from the menu, it fades in over the app.
   const [fade, setFade] = useState(false);
   useEffect(() => {
     // The first time only: quit halfway and it's back next launch. Seeing it again from Help
-    // leaves the mark as it was, so a replay you leave never brings it back on its own (only a
-    // permission step's reopen does, for a few minutes).
+    // leaves the mark as it was, so a replay you leave never brings it back on its own.
     if (open && !wasDone(localStorage)) saveMark(localStorage, APP_VERSION, 'started');
   }, []);
   useEffect(() => {
@@ -94,24 +91,13 @@ export function useOnboarding(): { open: boolean; start: Step; fade: boolean; cl
   };
 }
 
-/** The dots under every step: where you are, the tour's and the permissions' parts grouped, each one a way back. */
+/** The dots under the steps between the welcome and the end: where you are, each past one a way back. */
 function Progress({ step, steps, go }: { readonly step: Step; readonly steps: readonly Step[]; readonly go: (to: Step) => void }) {
   const at = stepIndex(step, steps);
   return (
     <div className={s.progress} role="group" aria-label="Steps">
       {steps.map((st, i) => (
-        <button
-          key={st}
-          type="button"
-          aria-current={st === step ? 'step' : undefined}
-          aria-label={`Step ${i + 1} of ${steps.length}`}
-          className={s.progressDot}
-          data-past={i < at}
-          // A little room where a group (the tour, the permissions) starts or ends.
-          data-gap={i > 0 && groupOf(st) !== groupOf(steps[i - 1]!) ? '' : undefined}
-          disabled={i > at}
-          onClick={() => go(st)}
-        >
+        <button key={st} type="button" aria-current={st === step ? 'step' : undefined} aria-label={`Step ${i + 1} of ${steps.length}`} className={s.progressDot} data-past={i < at} disabled={i > at} onClick={() => go(st)}>
           {st === step ? <motion.span layoutId="progress-on" className={s.progressOn} transition={SPRING} /> : null}
         </button>
       ))}
@@ -120,9 +106,10 @@ function Progress({ step, steps, go }: { readonly step: Step; readonly steps: re
 }
 
 /**
- * The first time Beluga opens: a welcome, a nine-part tour of what it does, a look and a few
- * settings, the macOS permissions (one a step, each optional), notifications, the phone app,
- * then the app. A full window of its own over the app (which is already there
+ * The first time Beluga opens: a welcome, how it works, your agent, how it looks, how much it asks,
+ * how it reaches you, the macOS permissions, usage statistics, your first project. One idea and one main button a step; everything else has a good
+ * default and waits in Settings. The beluga goes with you, from the sky to the wormhole
+ * (Voyage.tsx, Drifters.tsx). A full window of its own over the app (which is already there
  * underneath, so finishing simply lifts this away).
  */
 export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, onPick }: { readonly start?: Step; readonly fade?: boolean; readonly onClose: (how: 'finished' | 'skipped') => void; readonly onArrive?: () => void; readonly onPick?: () => void }) {
@@ -131,14 +118,19 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
   const prefs = usePrefs();
   const projects = useApp((st) => st.projects.filter((p) => p.root).length);
   const loadingProjects = stillLoading(useProjectsState());
-  const phones = useApp((st) => st.companion.devices.length);
-  // Usage statistics' step only in a build that can send them (BLG-922).
-  const steps = stepsFor(useApp((st) => st.telemetry.available));
+  const agentReady = useApp((st) => agentRows(st.runtimes, true).some((r) => r.state === 'ready'));
+  // Usage statistics only in a build that can send them (BLG-922), the permissions only on a Mac.
+  const share = useApp((st) => st.telemetry.available);
+  const steps = stepsFor({ share, access: hasPermissions() });
   const still = (useReducedMotion() ?? false) || prefs.reduceMotion;
   const [step, setStep] = useState<Step>(start);
-  // Kept as it goes: macOS's "Quit & Reopen" after a permission brings you back to this step.
+  // Kept as it goes: quitting halfway the first time brings you back to this step.
   useEffect(() => savePlace(localStorage, step), [step]);
   const [dir, setDir] = useState(1);
+  // Out of the sky, the first time the welcome shows; coming back to it, everyone is in the water already.
+  const [falling, setFalling] = useState(start === 'hello' && !still);
+  // What the step tells the beluga behind it (guide.ts).
+  const [cue, setCue] = useState<Cue>({});
   const [leaving, setLeaving] = useState<'finished' | 'skipped'>();
   // Finishing (not skipping) ends in the wormhole: through it, out into the light, onto the app.
   // When the warp began (performance.now()); the tunnel waits behind the last step until then.
@@ -149,16 +141,17 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
   // Out in the light: the tunnel clears to the app.
   const [out, setOut] = useState(false);
   const theme = prefs.appearance === 'system' ? (systemDark() ? 'dark' : 'light') : prefs.appearance;
-  const smoke = useRef<HTMLCanvasElement>(null);
-  // The permissions as macOS has them, checked while one of their steps shows.
-  const privacy = usePrivacyAccess(inAccess(step));
 
   const go = (to: Step): void => {
     setDir(stepIndex(to) >= stepIndex(step) ? 1 : -1);
+    setFalling(false);
+    setCue({});
     setStep(to);
     void api.telemetry.mark('onboarding_step', to).catch(() => undefined);
   };
-  const next = (): void => (step === 'ready' ? finish('finished') : go(stepBy(step, 1, steps)));
+  const addProject = (): void => finish('finished', () => ui.patch({ addProject: true }));
+  // On the last step, Return does what its main button does.
+  const next = (): void => (step !== 'ready' ? go(stepBy(step, 1, steps)) : needsProject(projects, loadingProjects) ? addProject() : finish('finished'));
   // I Have an Account File (BLG-1346): signed in with it, the setup goes on from your agents.
   const accountFile = useSignInWithFile(() => go(afterAccountFile()));
   // I Already Use Beluga (BLG-1398): joined your devices from another Mac or PC, the setup goes on the same way.
@@ -235,26 +228,24 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
-  const place = tourPlace(step);
   const showNav = step !== 'hello' && step !== 'ready';
+  // No agent to pick yet: signing in leads, going on is the quiet way out.
+  const later = step === 'yourAgents' && !agentReady;
   return (
-    <GlassBackdrop.Provider value={smoke}>
     <MotionConfig reducedMotion={still ? 'always' : 'never'}>
       <motion.div
         className={s.overlay}
-        // On the last step the welcome goes see-through: the wormhole waits behind it.
-        data-clear={step === 'ready' && !still ? '' : undefined}
         role="dialog"
         aria-modal="true"
         aria-label="Welcome to Beluga"
         data-welcome=""
+        // On the last step the welcome goes see-through: the wormhole waits behind it.
+        data-clear={step === 'ready' && !still ? '' : undefined}
         initial={fade && !still ? { opacity: 0 } : false}
         animate={finale ? { opacity: inside ? 0 : 1 } : leaving ? { opacity: 0, scale: 1.04, filter: 'blur(14px)' } : { opacity: 1, scale: 1, filter: 'blur(0px)' }}
         transition={finale ? { duration: 0.12 } : { duration: leaving ? 0.6 : 0.8, ease: EASE_OUT }}
       >
-        <div className={s.backdrop}>
-          <Backdrop theme={theme} energy={ENERGY[step]} still={still} paused={inside || (step === 'ready' && !still)} canvasRef={smoke} />
-        </div>
+        <Voyage step={step} cue={cue} falling={falling} still={still} />
         <div className={s.titlebar} data-tauri-drag-region />
         {step !== 'ready' ? (
           <button type="button" className={s.skip} onClick={() => finish('skipped')}>
@@ -264,6 +255,7 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
 
         <motion.main className={s.content} animate={finale ? { scale: 1.7, opacity: 0 } : { scale: 1, opacity: 1 }} transition={{ duration: WORMHOLE.enter, ease: [0.55, 0, 0.8, 0.3] }}>
           {/* Not initial={false}: that would also skip the first step's own entrance (the beluga leaping in). */}
+          <GuideContext.Provider value={setCue}>
           <AnimatePresence mode="wait" custom={dir}>
             <motion.section
               key={step}
@@ -282,53 +274,41 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
               exit="exit"
               transition={{ duration: 0.45, ease: EASE_OUT }}
             >
-              {step === 'hello' ? <Hello onStart={next} onJoin={() => setJoining(true)} /> : null}
+              {step === 'hello' ? <Hello falling={falling} onStart={next} onJoin={() => setJoining(true)} /> : null}
+              {step === 'how' ? <HowStep /> : null}
               {step === 'yourAgents' ? <AgentsStep /> : null}
-              {inTour(step) ? <Tour step={step} /> : null}
-              {step === 'look' ? <Look /> : null}
-              {step === 'terminal' ? <TerminalStep /> : null}
-              {step === 'fire' ? <Fire /> : null}
-              {step === 'setup' ? <Setup /> : null}
-              {inAccess(step) ? <AccessStepView step={step} access={privacy.access} recheck={privacy.recheck} go={go} /> : null}
-              {step === 'popups' ? <Popups /> : null}
-              {step === 'phone' ? <PhoneStep /> : null}
+              {step === 'look' ? <LookStep /> : null}
+              {step === 'asks' ? <AsksStep /> : null}
+              {step === 'reach' ? <ReachStep /> : null}
+              {step === 'access' ? <AccessStep /> : null}
               {step === 'share' ? <ShareStep onPick={onPick} /> : null}
-              {step === 'ready' ? <Ready projects={projects} loading={loadingProjects} onOpen={() => finish('finished')} onAddProject={() => finish('finished', () => ui.patch({ addProject: true }))} /> : null}
+              {step === 'ready' ? <Ready projects={projects} loading={loadingProjects} onOpen={() => finish('finished')} onAddProject={addProject} /> : null}
             </motion.section>
           </AnimatePresence>
+          </GuideContext.Provider>
         </motion.main>
 
         <AnimatePresence>
           {showNav ? (
             <motion.footer className={s.footer} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} transition={{ duration: 0.45, ease: EASE_OUT }}>
-              <Glass radius={28} className={s.navGlass}>
-              <button type="button" className={s.navBack} onClick={back} aria-label="Back">
-                <Icon name="back" size={14} />
+              <button type="button" className={s.navBack} onClick={back}>
+                Back
               </button>
-              <Progress step={step} steps={steps} go={go} />
-              <div className={s.navRight}>
-                {place ? (
-                  <button type="button" className={s.navSkipTour} onClick={() => go(afterTour())}>
-                    Skip Tour
-                  </button>
-                ) : null}
-                {inAccess(step) ? (
-                  <button type="button" className={s.navSkipTour} onClick={() => go(afterAccess())}>
-                    Skip Permissions
-                  </button>
-                ) : null}
-                <motion.button type="button" className={s.navNext} data-quiet={(inAccess(step) && privacy.access?.[step] !== 'granted') || (step === 'phone' && !phones) ? '' : undefined} onClick={next} whileTap={{ scale: 0.96 }}>
-                  {step === lastSettingOf(steps) ? 'Finish' : inAccess(step) ? accessNext(privacy.access?.[step]) : 'Continue'}
-                  <Icon name="arrowRight" size={13} />
-                </motion.button>
-              </div>
-              </Glass>
+              <Progress step={step} steps={steps.filter((st) => st !== 'hello' && st !== 'ready')} go={go} />
+              <motion.button type="button" className={s.navNext} data-quiet={later ? '' : undefined} onClick={next} whileTap={{ scale: 0.97 }}>
+                {later ? 'Do This Later' : 'Continue'}
+              </motion.button>
             </motion.footer>
           ) : null}
         </AnimatePresence>
       </motion.div>
       {/* Under the welcome while it waits; over the app once the welcome is gone. */}
-      {step === 'ready' && !still ? <Wormhole theme={theme} since={warpAt} out={out} /> : null}
+      {step === 'ready' && !still ? (
+        <>
+          <Wormhole theme={theme} since={warpAt} out={out} />
+          <Drifters pulled={finale} />
+        </>
+      ) : null}
       {accountFile.sheet}
       {joining ? (
         <JoinYourDevices
@@ -345,6 +325,5 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
         />
       ) : null}
     </MotionConfig>
-    </GlassBackdrop.Provider>
   );
 }

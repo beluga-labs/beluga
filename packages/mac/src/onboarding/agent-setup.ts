@@ -126,3 +126,13 @@ export function pickDefault(rows: readonly AgentRow[], mine: string): string | u
   if (rows.find((r) => r.id === mine)?.state === 'ready') return mine;
   return rows.find((r) => r.state === 'ready')?.id;
 }
+
+/**
+ * How the onboarding shows them: the ready ones first and the rest behind one line. With none ready,
+ * Claude's sign-in is first, as it comes with Beluga.
+ */
+export function shownAgents(rows: readonly AgentRow[]): { readonly ready: readonly AgentRow[]; readonly first: readonly AgentRow[]; readonly rest: readonly AgentRow[] } {
+  const ready = rows.filter((r) => r.state === 'ready');
+  const first = ready.length ? ready : rows.filter((r) => r.id === 'claude');
+  return { ready, first, rest: rows.filter((r) => !first.includes(r)) };
+}

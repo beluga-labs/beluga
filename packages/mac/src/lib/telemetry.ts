@@ -2,7 +2,7 @@ import { PRIVACY_NOTICE_URL, type TelemetryLevel } from '@beluga/core/telemetry-
 import { openExternal } from './system.js';
 
 /**
- * Usage statistics in words: the same three choices everywhere (the end of the onboarding, the ask
+ * Usage statistics in words: the same three choices everywhere (the onboarding, the ask
  * after an update, Settings › General). What each level sends exactly is in the code
  * (src/telemetry) and in docs/telemetry.md.
  */

@@ -124,7 +124,7 @@ export function paletteCommands(ctx: Ctx): PaletteCommand[] {
       keywords: ['popup', 'pop-up', 'request', 'notification', 'preview', 'test', 'friend'],
       run: previewRequestPopup,
     },
-    { id: 'cmd:welcome', label: 'Onboard Again', icon: 'spark', hint: 'The welcome, the tour and the first settings', keywords: ['onboarding', 'welcome', 'tour', 'intro'], run: () => void document.dispatchEvent(new CustomEvent(SHOW_WELCOME)) },
+    { id: 'cmd:welcome', label: 'Onboard Again', icon: 'spark', hint: 'The welcome and the first steps', keywords: ['onboarding', 'welcome', 'tour', 'intro'], run: () => void document.dispatchEvent(new CustomEvent(SHOW_WELCOME)) },
     ...(state.isHost
       ? [
           cmd('lock', 'lock', state.roomOpen ? 'Close the Room to New People' : 'Let New People Join', 'lock', () => void api.session.setRoomOpen(!state.roomOpen)),

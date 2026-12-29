@@ -198,8 +198,8 @@ export function FireSettings() {
   );
 }
 
-/** A box like the message box, burning with these settings: type or delete in it to try them (`className` replaces the stage's own look; the welcome's Fire step has its own). */
-export function Preview({ look, className, room = 200, label = 'Try the fire', onFocus }: { look: FireLook; className?: string; room?: number; label?: string; onFocus?: () => void }) {
+/** A box like the message box, burning with these settings: type or delete in it to try them. */
+export function Preview({ look, className, room = 200 }: { look: FireLook; /** Replaces the stage's own look (the welcome's). */ className?: string; /** For the flames, above the box. */ room?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
@@ -208,7 +208,7 @@ export function Preview({ look, className, room = 200, label = 'Try the fire', o
     <div className={className ?? f.stage} style={{ paddingTop: room }}>
       <div ref={box} data-fire={look.show} className={cx(f.fakeBox, look.show !== 'off' && look.border ? m.max : cx(f.plainBox, m.maxPlain))} style={fireVars(look) as React.CSSProperties}>
         <MaxFire box={box} input={input} look={look} />
-        <textarea ref={input} className={f.fakeInput} rows={2} value={text} placeholder="Type or delete here to try it" aria-label={label} onFocus={onFocus} onChange={(e) => setText(e.target.value)} />
+        <textarea ref={input} className={f.fakeInput} rows={2} value={text} placeholder="Type or delete here to try it" aria-label="Try the fire" onChange={(e) => setText(e.target.value)} />
       </div>
     </div>
   );

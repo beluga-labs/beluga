@@ -14,6 +14,7 @@ import { AcpAgentsSettings } from './AcpAgentsSettings.js';
 import { ChangeFilesRow, StartThreadsRow } from './AgentThreadsSettings.js';
 import { AutopilotWaitSettings } from './AutopilotWaitSettings.js';
 import { LocalModelsSettings } from './LocalModelsSettings.js';
+import { MacPermissions } from './MacPermissions.js';
 import { McpSettings } from './McpSettings.js';
 import { PlanDefaultsSettings } from './PlanDefaultsSettings.js';
 import { SubscriptionsSettings } from './SubscriptionsSettings.js';
@@ -130,6 +131,7 @@ export function AgentPane() {
         <ChangeFilesRow />
         <StartThreadsRow />
       </Group>
+      <MacPermissions />
       <AutopilotWaitSettings />
       <PlanDefaultsSettings />
       <UsageLimitSettings />
