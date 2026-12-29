@@ -27,14 +27,15 @@ function itemsOf(s: CcSession): TaskItem[] {
 
 /**
  * A workspace's: those the conversations there (and their agents) started, but an agent working
- * in its own worktree shows its commands there instead.
+ * in its own worktree shows its commands there instead. A worktree a chat works in
+ * has that chat's too: its agent is the chat's.
  */
-export function tasksForWorkspace(sessions: readonly CcSession[], ws: { readonly id: string; readonly path: string }): TaskItem[] {
+export function tasksForWorkspace(sessions: readonly CcSession[], ws: { readonly id: string; readonly path: string; readonly chat?: string }): TaskItem[] {
   return sessions
     .flatMap((s) =>
       itemsOf(s).filter((it) => {
         const own = it.task.agentId ? s.agents.find((a) => a.id === it.task.agentId)?.worktree?.path : undefined;
-        return own ? own === ws.path : s.workspaceId === ws.id;
+        return own ? own === ws.path : s.workspaceId === ws.id || (ws.chat !== undefined && s.workspaceId === ws.chat);
       }),
     )
     .sort(byLiveThenLatest);
