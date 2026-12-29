@@ -20,6 +20,15 @@ const FILLED = /\$\{?[A-Za-z_]/;
 const HERE_HOST = /^(localhost|127\.|0\.0\.0\.0|\[|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)|\.(local|internal|lan|home)$/i;
 const VALUE_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,99}$/;
 
+const addressHoldsKey = (url: URL): boolean => Boolean(url.username || url.password || url.hash) || [...url.searchParams].some(([k, v]) => holdsKey(k) || holdsKey(v)) || url.pathname.split('/').some((p) => KEY_SHAPE.test(p) || redactTokens(p) !== p);
+
+/** An address that means the same on another computer, is encrypted, and holds no key. */
+export function plainWebAddress(address: string): boolean {
+  if (FILLED.test(address) || !URL.canParse(address)) return false;
+  const url = new URL(address);
+  return url.protocol === 'https:' && !HERE_HOST.test(url.hostname) && !addressHoldsKey(url);
+}
+
 const KEY_WHY = 'Its settings hold a key. Add it there by hand, and type the key there.';
 
 export function toolOffers(entries: readonly OwnerMcpEntry[], home = homedir()): ToolOffer[] {
@@ -43,15 +52,11 @@ function configOf(c: Readonly<Record<string, unknown>>, home: string): { readonl
     if (c.type === 'sse') return { stays: 'It uses an older kind of connection that the factory doesn’t take.' };
     if (c.headersHelper !== undefined) return { stays: `A program on ${YOUR_COMPUTER} makes its key.` };
     if (FILLED.test(c.url)) return { stays: KEY_WHY };
-    let url: URL;
-    try {
-      url = new URL(c.url);
-    } catch {
-      return { stays: 'Its address can’t be read.' };
-    }
+    if (!URL.canParse(c.url)) return { stays: 'Its address can’t be read.' };
+    const url = new URL(c.url);
     if (HERE_HOST.test(url.hostname)) return { stays: `It runs on ${YOUR_COMPUTER}, or in its network.` };
     if (url.protocol !== 'https:') return { stays: 'Its connection isn’t encrypted.' };
-    if (url.username || url.password || url.hash || [...url.searchParams].some(([k, v]) => holdsKey(k) || holdsKey(v)) || url.pathname.split('/').some((p) => KEY_SHAPE.test(p) || redactTokens(p) !== p)) return { stays: KEY_WHY };
+    if (addressHoldsKey(url)) return { stays: KEY_WHY };
     const headers = names(c.headers);
     if (headers.some((n) => !VALUE_NAME.test(n))) return { stays: 'It is set up in a way the factory can’t use.' };
     return { kind: 'web', url: url.href, headers };

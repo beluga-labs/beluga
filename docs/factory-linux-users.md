@@ -16,7 +16,7 @@ starts as them:
 | `launchAs()` | the environment as it is | also the user to start as |
 
 The tokens of web tools don't move: the daemon keeps them and a run only gets an address
-(`src/factory/tools/door.ts`). A run of another user can't read them from then on.
+(`src/capabilities/adapters/relay.ts`). A run of another user can't read them from then on.
 
 ## Steps
 

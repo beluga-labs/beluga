@@ -148,6 +148,10 @@ export const Settings = z.object({
   othersRunHere: z.boolean().default(true),
   /** Your Devices Keep the Same .env Files and Variables (BLG-1418): your Macs and PCs with the app sync them, no ask. Synced. */
   sameEnvOnDevices: z.boolean().default(true),
+  /** Your computers share Beluga's own MCP sign-ins (capabilities/device-sync.ts). Synced. */
+  sameSignInsOnDevices: z.boolean().default(true),
+  /** MCP servers you signed in to through Beluga are used through Beluga, in your own runs (capabilities/gateway.ts). Synced. */
+  mcpThroughBeluga: z.boolean().default(true),
   /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id. Synced. */
   standbyComputers: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(32).default([]),
   /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; BLG-1810). Synced. */

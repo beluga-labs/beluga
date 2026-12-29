@@ -416,7 +416,15 @@ off. As with accounts, there are two of each: yours, and the factory's own.
 **The factory's own** are under **Shared by Everyone**. Admins add them, sign them in, turn them off and
 remove them. Work on the factory's own accounts uses them: its own whales, and unlocked ones. A member's
 work does not, unless an admin picks **Let Everyone's Work Use It** in the tool's **•••**. That work then
-acts as the factory's account. If you have a tool of the same name, yours is used.
+acts as the factory's account.
+
+**When you and the factory both have one,** for example a Slack of yours and one that is open to everyone, your
+agent can use both and tells them apart by name (`slack` and `factory-slack`).
+
+- "Send it from my Slack" uses yours. "Post it as the bot" uses the factory's.
+- When it isn't clear and the step sends or changes something, the agent asks you once in that chat.
+- When only one of the two is there, or works, it uses that one without a question.
+- It never changes to the other account because one failed. It says what failed.
 
 **Before you sign in:** everything on a factory runs under one login. A teammate who can run commands
 there may be able to read sign-ins kept on it (see [What a factory is not](#what-a-factory-is-not)).

@@ -35,7 +35,9 @@ export async function openBackDoor(openMs = OPEN_MS): Promise<BackDoor> {
       close();
     };
     if (!code || code.length > 4_000) return done(false);
-    now.bring({ code, state: now.state }).then(() => done(true), () => done(false));
+    // Two names are no name: both stay, so neither matches.
+    const iss = url.searchParams.has('iss') ? url.searchParams.getAll('iss').join(' ').slice(0, 2_000) : null;
+    now.bring({ code, state: now.state, iss }).then(() => done(true), () => done(false));
   });
   const close = (): void => {
     clearTimeout(timer);

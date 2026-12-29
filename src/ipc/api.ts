@@ -33,6 +33,7 @@ import { CHROME_ACCESS_API } from './chrome-access-api.js';
 import { SUBSCRIPTIONS_API } from './subscriptions-api.js';
 import { ACP_API } from './acp-api.js';
 import { TRACES_API } from './traces-api.js';
+import { CAPABILITIES_API } from './capabilities-api.js';
 import { STATS_API } from './stats-api.js';
 import { WEB_API } from './web-api.js';
 import { DIAGNOSTICS_API } from './diagnostics-api.js';
@@ -123,6 +124,8 @@ export const PrefsPatch = z
     awakeWhileWorking: bool,
     othersRunHere: bool,
     sameEnvOnDevices: bool,
+    sameSignInsOnDevices: bool,
+    mcpThroughBeluga: bool,
     coverAuto: bool,
     hiddenWhales: z.array(z.string().max(80)).max(500),
     runOn: z.string().regex(RUN_ON),
@@ -768,6 +771,8 @@ export const API = {
   ...TRACES_API,
   // ---- your stats in the Usage tab: counted by the daemon, pastes and dictation from the Mac (stats-api.ts)
   ...STATS_API,
+  // ---- Beluga's own connections to your MCP servers (capabilities-api.ts)
+  ...CAPABILITIES_API,
   // ---- problem reports: the daemon's black box in one redacted file (diagnostics-api.ts)
   ...DIAGNOSTICS_API,
   ...CLAUDE_CODE_API,

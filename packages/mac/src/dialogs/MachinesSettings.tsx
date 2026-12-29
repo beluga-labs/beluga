@@ -72,6 +72,8 @@ function ComputersSettings() {
   const places = usePlaceMachines();
   const othersRunHere = useApp((st) => st.prefs.othersRunHere !== false);
   const sameEnv = useApp((st) => st.prefs.sameEnvOnDevices !== false);
+  const sameSignIns = useApp((st) => st.prefs.sameSignInsOnDevices !== false);
+  const connects = useApp((st) => st.prefs.mcpThroughBeluga !== false);
   const [machines, setMachines] = useState<readonly MachineView[] | undefined>();
   const [placement, setPlacement] = useState<Placement | undefined>();
   const [sync, setSync] = useState<SettingsSyncView | undefined>();
@@ -105,6 +107,11 @@ function ComputersSettings() {
         {machines?.some((m) => m.peer) ? (
           <Row label="Keep the Same .env Files and Variables" detail={sameEnv ? 'They stay in step with no ask. Keys and certificates never go.' : 'Each device keeps its own .env files and variables; they go only when you say so.'}>
             <Switch on={sameEnv} onChange={(on) => void client.api.session.setPrefs({ sameEnvOnDevices: on })} label="Keep the Same .env Files and Variables" />
+          </Row>
+        ) : null}
+        {machines?.some((m) => m.peer) && connects ? (
+          <Row label="Share MCP Sign-Ins" detail={sameSignIns ? 'Sign in to an MCP server once, and it works on all of your computers.' : 'Each computer uses only the sign-ins made on it.'}>
+            <Switch on={sameSignIns} onChange={(on) => void client.api.session.setPrefs({ sameSignInsOnDevices: on })} label="Share MCP Sign-Ins" />
           </Row>
         ) : null}
         {machines === undefined ? <div className={s.note}>Looking…</div> : machines.length === 0 ? <div className={s.note}>None yet. A Mac mini, a cloud server or a Linux box: add one, and your work can run there.</div> : machines.map((mc) => <Computer key={mc.id} machine={mc} onChange={refresh} />)}

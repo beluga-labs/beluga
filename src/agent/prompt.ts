@@ -114,7 +114,7 @@ export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AG
     'An MCP server that needs authentication ("Needs authentication", status needs-auth), or that is connected but whose tools',
     'could not be listed, is signed in from Beluga. When you',
     'have mcp__beluga_mcp__* (your own runs), call mcp__beluga_mcp__mcp_sign_in with its name: Beluga opens the sign-in page',
-    'in the user\'s browser and waits, and its tools load in this turn once they finish. Else the user signs in from the MCP',
+    'in the user\'s browser and waits, and its tools load once they finish, at the latest with their next message. Else the user signs in from the MCP',
     'chip under the message box, or Settings › Agent. Never tell them to run /mcp or to open a terminal: neither is part of Beluga.',
     '',
     'Be a good teammate: keep chat messages short, write longer findings to a report, and say which',

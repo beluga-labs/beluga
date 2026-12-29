@@ -49,6 +49,7 @@ const REASONS = {
     // BLG-1580: the every-list decision: an outside agent acts on its person's own work there, never on the factory's set-up.
     FACTORY_SETUP: 'A factory’s projects and how it looks after itself (cleanup, backups, disk, updates) are its admins’ to set, in the app.',
     FACTORY_GIVE: 'Giving a whale to a factory can’t be undone: its owner does it themselves, in the app.',
+    CONNECTIONS: 'Beluga\'s own connections are the owner\'s, past any grant\'s scope.',
     FACTORY_MAILBOX: 'A factory’s mailbox for outside friends, its address and each member’s own box are people’s switches, in the app.',
   },
   secret: {
@@ -107,7 +108,7 @@ const REASONS = {
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
 const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, MUTE, HOLD_UPDATES, KEEP_OR_REMOVE, PLASTIC_LABEL } = REASONS.approval;
-const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_GIVE, FACTORY_MAILBOX, FACTORY_CHATS, FACTORY_START } = REASONS.grant;
+const { GRANTS, CHROME, CONNECTIONS, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_GIVE, FACTORY_MAILBOX, FACTORY_CHATS, FACTORY_START } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
 const { INSTALLS, VIEW_SOURCE, COMPUTER_INSTALL, KEEP_RUNNING, COMPUTER_SETUP, FACTORY_INSTALL } = REASONS.install;
@@ -922,6 +923,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'stats.leaderboard': 'gated',
   'stats.note': { refused: SCREEN_REPORT },
   'stats.saveImage': { refused: SAVE_PANEL },
+  'capabilities.signOut': { refused: SIGN_IN },
   'preview.open': { refused: PREVIEW },
   'preview.snapshot': { refused: PREVIEW },
   'apps.get': { refused: MCP_APP },

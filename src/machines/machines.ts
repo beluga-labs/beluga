@@ -80,6 +80,9 @@ import { type Place, buildPlaces, placeMachines } from '../shared/places.js';
  */
 
 const SYNC_RETRY_MS = 60_000;
+/** A computer of yours syncs twice a minute: one that said nothing for this long is off. */
+const HEARD_LATELY_MS = 2 * 60_000;
+const EXCHANGE_MS = 3_000;
 const SYNC_TIMEOUT_MS = 15_000;
 const MAX_SYNC_BYTES = 1024 * 1024;
 /** How often the app asks each computer what it has free (BLG-778), and how long one unheard from still counts as online. */
@@ -248,6 +251,8 @@ export interface MachinesOptions {
   readonly settings?: SettingsSync;
   /** Your projects' .env files, the same on your devices with the app (env-sync.ts, BLG-1418): they ride every sync. */
   readonly envSync?: EnvSync;
+  /** Beluga's own MCP sign-ins, the same on your computers (capabilities/device-sync.ts): they ride every sync. Asked each time: it starts after this. */
+  readonly signIns?: () => import('../capabilities/device-sync.js').DeviceSync | undefined;
   /** Let a computer without the app on your friends network, or no longer (the synced standbyComputers): the settings follow. */
   readonly setStandby?: (ids: readonly string[]) => void;
   /**
@@ -664,6 +669,7 @@ export class Machines {
       // After the settings: the same sync may be what lets this computer on your network.
       this.takeStandby(cert, frame.standby);
       await this.takeEnv(cert, frame);
+      this.takeSignIns(cert, frame);
       if (!socket.isOpen) return;
       // An app of yours asking what this computer has free hears it too (BLG-778).
       const wantsInfo = frame.want?.includes('info') && roleOf(cert) === 'app' && this.opts.info;
@@ -682,7 +688,7 @@ export class Machines {
       // It says it runs the app: an app of yours that added it as a computer makes it a peer (BLG-1409).
       // Its app updates from your other device (BLG-1433), and how that goes now.
       const said = fresh && this.screenHere() ? { ...fresh, screen: true as const, ...this.appUpdateFrame() } : fresh;
-      const env = await this.envFor(cert);
+      const env = { ...(await this.envFor(cert)), ...this.signInsFor(cert) };
       if (!socket.isOpen) return;
       const answer: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.meFrame(), ...this.othersFor(cert), ...this.settingsFor(cert), ...this.netDevicesFor(cert), ...env, ...(said ? { info: said } : {}), ...(updated ? { updated } : {}), ...(setupRun ? { setupRun } : {}), ...(setupError ? { setupError } : {}) };
       socket.send(JSON.stringify(answer));
@@ -1654,6 +1660,7 @@ export class Machines {
     if (this.standsIn(id)) this.opts.setStandby?.(this.standbys().filter((x) => x !== id));
     this.opts.settings?.forget(id);
     this.opts.envSync?.forget(id);
+    this.opts.signIns?.()?.forget(id);
     this.outbox.drop(id);
     return { forgotten: cert.name };
   }
@@ -1734,7 +1741,7 @@ export class Machines {
     // It doesn't know this install yet: the first sync introduces it, with your identity's key.
     const intro = r.introduce ? this.intro() : undefined;
     const socket = await this.openLink(r, intro?.pair);
-    const env = await this.envFor(r.cert);
+    const env = { ...(await this.envFor(r.cert)), ...this.signInsFor(r.cert) };
     // A computer without the app you let on your network gets your account's key, once a run (BLG-1486).
     const key = info ? this.keyFor(r.cert) : undefined;
     const ask: MachineSync = { ...this.set.syncFrame(), ...this.reachFrame(), ...this.meFrame(), ...this.othersFor(r.cert), ...this.settingsFor(r.cert), ...this.netDevicesFor(r.cert), ...env, ...(info ? { want: ['info' as const] } : {}), ...(key ? { standby: key } : {}) };
@@ -1754,6 +1761,7 @@ export class Machines {
     if (this.set.holds(r.cert)) {
       this.takeSettings(r.cert, answer);
       await this.takeEnv(r.cert, answer);
+      this.takeSignIns(r.cert, answer);
     }
     if (answer.info?.screen) await this.promote(deviceId(r.cert));
     return true;
@@ -2072,6 +2080,34 @@ export class Machines {
     const env = this.opts.envSync;
     if (!env || frame.envFiles === undefined || !this.sameEnvWith(cert)) return;
     await env.merge({ id: deviceId(cert), name: cert.name }, frame.envFiles).catch((err: unknown) => void this.opts.log?.(`env-sync: couldn't take env files from ${cert.name}: ${err instanceof Error ? err.message : String(err)}`));
+  }
+
+  /** Whether `cert`'s device uses the same MCP sign-ins as this one: a Mac or PC of yours with the app, or a computer you keep your secrets in sync with. */
+  private sameSignInsWith(cert: DeviceCert): boolean {
+    const kind = kindOf(cert);
+    if (!this.set.holds(cert) || cert.device === this.set.self()?.device || roleOf(cert) === 'phone') return false;
+    return (this.isApp() && (kind === 'app' || kind === 'peer')) || Boolean(this.opts.settings?.secretsOn(deviceId(cert)));
+  }
+
+  private signInsFor(cert: DeviceCert): Pick<MachineSync, 'signIns'> {
+    const frame = this.sameSignInsWith(cert) ? this.opts.signIns?.()?.frame(deviceId(cert)) : undefined;
+    return frame ? { signIns: frame } : {};
+  }
+
+  private takeSignIns(cert: DeviceCert, frame: MachineSync): void {
+    if (frame.signIns !== undefined && this.sameSignInsWith(cert)) this.opts.signIns?.()?.merge({ id: deviceId(cert), name: cert.name }, frame.signIns);
+  }
+
+  /** This computer's id among those that share your sign-ins; undefined: it is the only one. */
+  signInsSelf(): string | undefined {
+    const self = this.set.self();
+    return self && this.book.all().some((r) => r.kind !== 'factory') ? deviceId(self) : undefined;
+  }
+
+  /** One sync now with each computer that shares your sign-ins and was heard from lately. One that is slow is not waited for. */
+  async exchangeSignIns(): Promise<void> {
+    const on = this.book.all().filter((r) => r.kind !== 'factory' && this.sameSignInsWith(r.cert) && Date.now() - (r.lastSeen ?? 0) < HEARD_LATELY_MS);
+    await Promise.all(on.map((r) => Promise.race([this.syncWith(r).catch(() => false), new Promise((done) => setTimeout(done, EXCHANGE_MS).unref())])));
   }
 
   /** Keep My Secrets in Sync With a computer (the one ask for it, in Settings), or stop; it hears at once. */

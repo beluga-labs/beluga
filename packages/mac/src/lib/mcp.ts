@@ -10,6 +10,7 @@ export const MCP_FROM: Record<McpServerRow['from'], (where?: string) => string> 
   project: (where) => (where ? `Set for ${where}` : 'Set for one project'),
   plugin: (where) => (where ? `From the ${where} plugin` : 'From a plugin'),
   'claude.ai': () => 'A claude.ai connector',
+  computer: (where) => `Set up on ${where ?? 'another computer of yours'}`,
 };
 
 /** How a server is, in words, with its dot. */
@@ -25,6 +26,13 @@ const MCP_STATUS: Record<McpServerRow['status'], { readonly words: string; reado
 export const mcpStatus = (row: McpServerRow): (typeof MCP_STATUS)[McpServerRow['status']] => (needsLook(row) ? { words: 'Connected, but no tools', tone: 'warn' } : MCP_STATUS[row.status]);
 
 const needsLook = (row: McpServerRow): boolean => row.status === 'connected' && row.canSignIn;
+
+/** Beluga's part in it: with which account, or that the agent goes on by itself for now. */
+export const mcpThrough = ({ beluga }: McpServerRow): string | undefined => {
+  if (!beluga) return undefined;
+  if (beluga.resting) return 'Beluga can’t reach it now, so your agent uses its own sign-in';
+  return beluga.account ? `Through Beluga as ${beluga.account.name}` : 'Through Beluga';
+};
 
 /** How long a list stays fresh: asking means starting its agent, so the box and Settings share one. */
 const FRESH_MS = 60_000;
@@ -82,6 +90,17 @@ export async function signInMcp(client: SocketClient, row: McpServerRow, runtime
   } finally {
     set(runtime, { signingIn: undefined });
   }
+}
+
+/** Sign out of the account Beluga keeps for it: in every agent, on all your computers. */
+export async function signOutMcp(client: SocketClient, row: McpServerRow, runtime?: string): Promise<void> {
+  if (!row.beluga?.account) return;
+  try {
+    await client.api.capabilities.signOut({ account: row.beluga.account.id });
+  } catch (err) {
+    toast(client, err instanceof Error ? err.message : String(err), 'error');
+  }
+  await checkMcp(client, runtime);
 }
 
 /** Turn one on or off (a row with canTurnOff), then look again how it is. */

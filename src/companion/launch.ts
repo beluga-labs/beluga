@@ -11,6 +11,7 @@ import { mentionedPlaces } from '../machines/mentioned-places.js';
 import { friendMention } from '../ui/suggest.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
+import { attachYourDevices, signInSyncOf } from '../capabilities/launch.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
 import { pruneSsh } from '../machines/ssh-access.js';
 import { modelsHere, startModelsHere } from '../machines/models-here.js';
@@ -402,6 +403,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     ...(opts.demo ? {} : { setUp: (ask: SetupAsk) => settingUpOf(opts.session, macName).ask(ask) }),
     ...(settings ? { settings } : {}),
     ...(envSync ? { envSync } : {}),
+    ...(opts.demo ? {} : { signIns: () => signInSyncOf(opts.session) }),
     // Renamed or a new icon from your app: this computer's own settings, so every device agrees.
     setLook: (look) => {
       saveSettings({ ...(look.name ? { computerName: look.name } : {}), ...(look.icon ? { computerIcon: look.icon } : {}) });
@@ -620,6 +622,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   whereTimer?.unref();
   attachCompanion(opts.session, host);
   attachMachines(opts.session, machines);
+  if (!opts.demo) attachYourDevices(opts.session, { self: () => machines.signInsSelf(), exchange: () => machines.exchangeSignIns() });
   // Computers' models used here listen again, on the same ports when free (BLG-1532). Only now: they need
   // your computers attached, and a problem here logs, never stops the daemon.
   if (!opts.demo) startModelsHere(opts.session, belugaHome(), opts.log);

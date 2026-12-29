@@ -48,6 +48,11 @@ export function AdvancedPane() {
         </Row>
         {p.nameChats ? <ChatNameModelRow /> : null}
       </Group>
+      <Group title="MCP servers">
+        <Row label="Use MCP Sign-Ins Through Beluga" detail="A server you signed in to in Beluga works in all your agents. Off: each agent uses only its own sign-ins.">
+          <Switch label="Use MCP Sign-Ins Through Beluga" on={p.mcpThroughBeluga !== false} onChange={(v) => void api.session.setPrefs({ mcpThroughBeluga: v })} />
+        </Row>
+      </Group>
       <LaunchFlagsSettings />
       <ClaudeCodePathSettings />
       <ChangedSettings />

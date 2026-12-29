@@ -292,6 +292,28 @@ its top, after you say yes once. Every other line of it stays as it was.
 To open a computer's folder in an editor, see [Open in Editor](#files) above. A factory is
 reached the same way. See [Factories](factory.md#ssh).
 
+## MCP sign-ins
+
+Sign in to an MCP server from Beluga once, and it works in Claude and Codex on all of your computers. Click **Sign
+In…** beside it (Settings › Agent › **MCP servers**, or the plug under the message box), or let your agent ask.
+
+- **A server that already works stays as it is.** To use one sign-in for it everywhere, choose **••• › Sign In
+  Through Beluga…**.
+- **Your Macs and PCs with the app** share the sign-ins with no ask. A computer without the app gets them only
+  when you say **Keep My Secrets in Sync With …** for it. A factory, a phone and a friend never do.
+- **A server that only one computer has** is there for the same agent on the others too, when it is a web server
+  with no key in its settings. A program stays where it is, and so does a project's server. What a computer has
+  or refuses in its own settings comes first there.
+- **When Beluga can't reach a server,** your agent uses its own sign-in, and the list says so.
+- **••• › Sign Out** signs you out in all your agents and on all your computers, also on one that was off.
+- **Before a computer renews a sign-in,** it asks the others that are on, as many services take a refresh token
+  only once. If a computer renews one and goes to sleep before another hears of it, the others may need you to
+  sign in. They work again by themselves when that computer is back.
+- **Settings › Devices › Share MCP Sign-Ins** turns the sharing off on all of them. Each then keeps the ones made
+  on it. **Settings › Advanced › Use MCP Sign-Ins Through Beluga** turns all of this off.
+
+Beluga never changes the settings or sign-ins of Claude Code and Codex, so they work as before outside Beluga.
+
 ## .env files
 
 ### Your devices with the app

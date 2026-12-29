@@ -529,6 +529,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'stats.leaderboard': 'all',
   'stats.note': 'all',
   'stats.saveImage': 'all',
+  // ---- the owner's own connections to MCP servers: their sign-ins, never a factory's
+  'capabilities.signOut': 'refuse',
   // ---- diagnostics
   'diagnostics.report': 'all',
   'diagnostics.windowProblem': 'admin',

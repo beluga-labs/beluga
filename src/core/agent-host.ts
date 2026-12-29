@@ -42,6 +42,7 @@ import { type ExternalLookup, externalRequester, isExternalRequester, requesterT
 import type { NameTask, WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
 import { TurnMoves } from './turn-moves.js';
+import { isOwnRun } from '../capabilities/domain/own-run.js';
 import { StepBook, importedKey, runKey } from './step-book.js';
 import { BeforeRuns } from './before-run.js';
 import { Compactor } from './compactor.js';
@@ -181,6 +182,10 @@ export interface AgentHostDeps {
   readonly nameTask?: NameTask;
   /** Where the details of Claude's steps are kept (default: in memory only). */
   readonly steps?: StepBook;
+  /** Beluga as the way to your MCP servers (src/capabilities/gateway.ts). Unset, or off: each agent keeps its own. */
+  readonly mcpGateway?: () => import('../agent/mcp-gateway.js').OpenGateway | undefined;
+  /** An agent's MCP servers with Beluga's part in them (capabilities/own-connections.ts). */
+  readonly mcpOf?: (agent: import('../capabilities/own-connections.js').McpBackend) => import('../capabilities/own-connections.js').McpBackend;
   /** How long slow commands took per project, so a rerun shows a filling bar (BLG-1378). */
   readonly commandTimes?: CommandTimes;
   /** Guests invited into one project only (not the whole room). */
@@ -2279,7 +2284,7 @@ export class AgentHost {
       toolsHere = yours ? await this.toolsThere?.(body.channel, () => acts.member) : undefined;
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
-      const mcpTools = (external ? undefined : toolsHere?.here.about) ?? (from === this.selfId && !external && openPage && agent.mcpSignIn && !this.deps.nobodyAt?.(body.channel) ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined);
+      const mcpTools = (external ? undefined : toolsHere?.here.about) ?? (from === this.selfId && !external && openPage && agent.mcpSignIn && !this.deps.nobodyAt?.(body.channel) ? mcpSignInTools(((own) => this.deps.mcpOf?.(own) ?? own)(agent.forCall?.({ channel: body.channel }) ?? agent), { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined);
       // Live previews (Settings › Advanced › Experimental): your own runs in a project's folder learn to show what they build.
       // In a project's conversations (a worktree, its main folder, its chats), a chat of your own
       // (which works in worktrees through its threads) and Your Mac: the chat draws previews there, a
@@ -2518,6 +2523,8 @@ export class AgentHost {
         // Your MCP servers (your logins: Figma, Linear…) are for runs you asked for, never a friend's.
         ...(yours ? { ownerMcp: true } : {}),
         ...(toolsHere ? { toolsHere: toolsHere.here } : {}),
+        // Only what you asked for yourself, on your own computer: Full trust doesn't make it yours, and a factory has no owner's sign-ins.
+        ...(!this.factoryQueue && isOwnRun({ requester: from, self: this.selfId, ...(external ? { external } : {}), guest: Boolean(this.deps.isGuest?.(from)) }) ? { mcpGateway: this.deps.mcpGateway?.() } : {}),
         // Its MCP Apps are drawn for you to see (a server may tell the model so and say less): not for a
         // Sentinel run's report, an external agent or another chat's agent, who read only the answer.
         ...(yours && !external && !sentinel?.inRun && !body.viaAgent ? { appsShown: true } : {}),
