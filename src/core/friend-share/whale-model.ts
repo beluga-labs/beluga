@@ -33,6 +33,10 @@ export interface WhaleShare {
   readonly lacks?: WhaleLacks;
   /** On their computer it can't step in now, for lack of these. */
   readonly theirLacks?: readonly string[];
+  /** Variables it lacks there that you have and don't share yet. `later`: you said no to them. */
+  readonly canGive?: { readonly names: readonly string[]; readonly later?: true };
+  /** Variables of yours it has there, by name. */
+  readonly gives?: readonly string[];
   /** Its times are its home's: that time zone, when it isn't yours. */
   readonly tz?: string;
   /** You left it to its home: it never runs here. */
@@ -58,6 +62,17 @@ export interface WhaleOffer {
   readonly clone?: true;
   /** What you fill in yourself, in words ("your email address"). */
   readonly blanks?: readonly string[];
+  /** Variables that come along when you accept, by name. */
+  readonly gives?: readonly string[];
+}
+
+/** A variable a whale of yours uses, before you share it: by name. */
+export interface WhaleShareVar {
+  readonly name: string;
+  /** You have it: it can go along. */
+  readonly set: boolean;
+  /** That friend is in the project's team, and the team has it already. */
+  readonly team?: true;
 }
 
 /** A friend's computer lacks a variable of a whale you share. */
@@ -89,6 +104,10 @@ export const varAskWords = (a: Pick<WhaleVarAsk, 'name' | 'variable' | 'whale'>)
 export const varAskSees = (a: Pick<WhaleVarAsk, 'name' | 'whale'>): string => `${a.whale} needs it on ${a.name}’s computer when it steps in there. The value goes straight to that computer, for this whale only.`;
 export const waitsWords = (s: Pick<WhaleShare, 'name'>, whale: string): string => `${s.name} changed ${whale}`;
 
+export const canGiveWords = (s: Pick<WhaleShare, 'name'>, whale: string, names: readonly string[]): string => `${s.name} needs ${names.length === 1 ? names[0]! : `${names.length} variables`} to run ${whale}`;
+export const canGiveSees = (s: Pick<WhaleShare, 'name'>, names: readonly string[]): string => `${s.name}’s computer lacks ${list(names)}. You have ${names.length === 1 ? 'it' : 'them'}. ${names.length === 1 ? 'The value goes' : 'The values go'} straight to that computer, for this whale only, and a change of yours follows.`;
+export const givesWords = (o: Pick<WhaleOffer, 'name' | 'gives'>): string | undefined => (o.gives?.length ? `${o.name} shares ${list(o.gives)} with it. ${o.gives.length === 1 ? 'It comes' : 'They come'} when you accept, for this whale only.` : undefined);
+
 /** What it may do on your computer, said before you accept. */
 export const ACCESS_THERE: Readonly<Record<Access, string>> = {
   look: 'It only looks. Nothing is changed.',
@@ -102,7 +121,8 @@ export function offerSees(o: WhaleOffer): string {
   if (o.clone) return `${o.def.name}. ${scheduleSentence(o.def.trigger)}: ${steps}. ${ACCESS_THERE[o.def.access]} ${cloneWords(o)}`;
   const lacks = lacksAny(o.lacks) ? ` To step in on your computer it lacks ${lacksWords(o.lacks)}.` : '';
   const where = o.only ? `It runs on ${o.name}’s computer only: it ${o.only}.` : `It runs on ${o.name}’s computer. When that one is off, it runs on yours instead.${lacks}`;
-  return `${o.def.name}. ${scheduleSentence(o.def.trigger)}: ${steps}. ${ACCESS_THERE[o.def.access]} ${where} You both get what it finds.`;
+  const gives = givesWords(o);
+  return `${o.def.name}. ${scheduleSentence(o.def.trigger)}: ${steps}. ${ACCESS_THERE[o.def.access]} ${where}${gives ? ` ${gives}` : ''} You both get what it finds.`;
 }
 
 export const runningWords = (s: Pick<WhaleShare, 'name'>): string => `Running on ${s.name}’s computer`;

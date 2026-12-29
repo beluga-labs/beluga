@@ -136,6 +136,16 @@ export function hasDatabase(env: Env): boolean {
   return DATABASE_URL_NAMES.some((key) => Boolean(env[key]?.trim())) || supabaseRef(env) !== undefined;
 }
 
+const supabasePart = (key: string): boolean => SUPABASE_URL_KEY.test(key) || [...SUPABASE_REF_KEYS, ...SUPABASE_PASSWORD_KEYS, ...SUPABASE_REGION_KEYS, ...SUPABASE_POOLER_KEYS].includes(key);
+/** A name a project's database is found by. */
+export const isDatabaseName = (key: string): boolean => (DATABASE_URL_NAMES as readonly string[]).includes(key) || supabasePart(key);
+
+/** The variables here that lead to the database: the connection string, or what a Supabase project is found by. */
+export function databaseNames(env: Env): string[] {
+  const url = DATABASE_URL_NAMES.find((key) => POSTGRES_URL.test(env[key]?.trim() ?? ''));
+  return url ? [url] : supabaseRef(env) ? Object.keys(env).filter((key) => env[key] && supabasePart(key)) : [];
+}
+
 /** Why a variable isn't a connection string, without its value. */
 function notAUrl(name: string, value: string): string {
   const hostOnly = HOST_ONLY.test(value);

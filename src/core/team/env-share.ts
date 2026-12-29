@@ -625,6 +625,22 @@ export class TeamEnv implements TeamPart {
     return this.give(ask);
   }
 
+  /**
+   * Of these variables, the ones that teammate may have without asking, as onAsk decides it: Always for
+   * This Team, someone you trust fully, or a value the team already shared.
+   */
+  async has(projectId: string, peerId: string, vars: Readonly<Record<string, string>>): Promise<string[]> {
+    const names = Object.keys(vars);
+    if (!this.team.linksOf(projectId).some((l) => l.peerId === peerId)) return [];
+    if (this.kept.always.includes(projectId) || trustOf(this.team.deps.store.getState(), peerId) === 'full') return names;
+    const book = this.book(projectId);
+    const shared = [...(await this.mine(projectId))].flatMap(([path, keys]) => [...keys].flatMap(([k, raw]) => {
+      const m = mineOf(book, path, k, raw);
+      return m.v.a !== '' && !m.changed && raw.trim().replace(/^(["'`])(.*)\1$/, '$2') === vars[k] ? [k] : [];
+    }));
+    return names.filter((n) => shared.includes(n));
+  }
+
   /** Take Always for This Team back: asked each time again. */
   forget(projectId: string): void {
     this.kept = { ...this.kept, always: this.kept.always.filter((p) => p !== projectId) };

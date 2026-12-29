@@ -417,7 +417,17 @@ Back home, the first word asks the friend's side how far it came. That side stop
 
 **Use It** takes the version its card showed, and no newer one. With **Full trust** in that friend all of it counts at once. Until Use It, that computer goes on with the version its owner said yes to, and both sides say so. A whale that mends itself changes it like anyone else; on the friend's computer it asks first.
 
-**What it needs there** is looked up by name: variables, programs, a GitHub sign-in, projects. It says in its chat what is missing, with answers to tap. For a variable: **Ask Theo for It**, **I'll Add It**, **Leave It to Theo**. Theo sees who asks and for which name, and says yes or no. A run that stops for lack of something is no failure: its home does it. A real failure there is looked into there, with the friend's rules, and each computer counts its own failures. No other whale of yours starts after a run on a friend's computer.
+**Its variables go along** (`whale-give.ts`). Sharing the whale means sharing what it needs to run.
+
+1. The sheet lists the variables the whale uses, all ticked, and says that the friend gets them. It also says which ones aren't set on your computer.
+2. The friend's card names the ones that come along.
+3. After **Accept**, the values go straight to the friend's computer. A change you make to a value later follows by itself. A value the friend set themselves stays.
+
+- **Something is missing later,** or the whale was shared before this: you get a card, “Mia needs 2 variables to run Doris”, with **Share** and **Not Now**. It is on the pod, in the sidebar and on the phone.
+- **You work in the same team.** A variable the project's team shares already (Share with the Team, Always for This Team), or a friend you trust fully: it goes without a question.
+- **A database that a step finds by itself** counts as `DATABASE_URL`, whatever it is called on your computer.
+
+**What else it needs there** is looked up by name: programs, a GitHub sign-in, projects. It says in its chat what is missing, with answers to tap. For a variable that doesn't come along: **Ask Theo for It**, **I'll Add It**, **Leave It to Theo**. Theo sees who asks and for which name, and says yes or no. A run that stops for lack of something is no failure: its home does it. A real failure there is looked into there, with the friend's rules, and each computer counts its own failures. No other whale of yours starts after a run on a friend's computer.
 
 **Run Now** works for both people (`whale-press.ts`). A person's press is not held to the rules for a clock.
 

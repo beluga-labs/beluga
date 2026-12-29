@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { type AnyShareMsg, type WhaleMsg, parseShareFrame } from '../../src/core/friend-share/protocol.js';
 import type { WhaleShares } from '../../src/core/friend-share/whale-model.js';
+import { givable, helps, lackedAfter } from '../../src/core/friend-share/whale-give.js';
 import { Whales, type WhalesDeps } from '../../src/core/friend-share/whales.js';
 import { botChannel } from '../../src/core/sentinel/bot.js';
 import { defOf } from '../../src/core/sentinel/whale-def.js';
@@ -25,6 +26,7 @@ function person(name: string, clock: { t: number }, dir: string | null, over: Pa
   const trust: { v: TrustLevel } = { v: 'ask' };
   const programs: { missing: string[] } = { missing: [] };
   const friend = { v: true };
+  const team: { v: readonly string[] } = { v: [] };
   let whales: Whales | undefined;
   let boot = (): void => undefined;
   let shown: WhaleShares = { shares: [], offers: [], asks: [] };
@@ -40,13 +42,13 @@ function person(name: string, clock: { t: number }, dir: string | null, over: Pa
   const ran: Array<{ env: Record<string, string>; bare: boolean }> = [];
   const sync = c.sentinels.syncPort();
   return {
-    ...c, name, vars, pod, trust, programs, friend, ran,
+    ...c, name, vars, pod, trust, programs, friend, team, ran,
     get whales() { return whales!; },
     restart: () => boot(),
     share: () => shown.shares[0], offers: () => shown.offers, asks: () => shown.asks,
     said: (id: string) => c.store.getState().log.flatMap((l) => (l.type === 'chat' && l.channel === botChannel(id) ? [l.text] : [])),
     connect: (deps: Pick<WhalesDeps, 'send' | 'isLinked' | 'cannot'>, other: string) => {
-      boot = () => (whales?.stop(), (whales = new Whales({ dir, self: () => name, port: c.sentinels.whalePort(), projectRef: (id) => sync.projectRef(id), findProject: (r) => sync.findProject(r), online: () => true, isFriend: (p) => friend.v && p === other, nameFor: (p) => p, trust: () => trust.v, vars: { of: (id) => vars[id] ?? {}, set: (id, k, v) => { const { [k]: _k, ...rest } = vars[id] ?? {}; vars[id] = v === undefined ? rest : { ...rest, [k]: v }; }, pod: () => pod.v }, look: async () => ({ programs: programs.missing, github: true }), tz: () => 'UTC', show: (s) => (shown = s), notify: (e) => void c.notices.push(e), now: () => clock.t, tickMs: 0, ...deps })), whales.start());
+      boot = () => (whales?.stop(), (whales = new Whales({ dir, self: () => name, port: c.sentinels.whalePort(), teamHas: async (_p, _who, v) => Object.keys(v).filter((k) => team.v.includes(k)), projectRef: (id) => sync.projectRef(id), findProject: (r) => sync.findProject(r), online: () => true, isFriend: (p) => friend.v && p === other, nameFor: (p) => p, trust: () => trust.v, vars: { of: (id) => vars[id] ?? {}, set: (id, k, v) => { const { [k]: _k, ...rest } = vars[id] ?? {}; vars[id] = v === undefined ? rest : { ...rest, [k]: v }; }, pod: () => pod.v }, look: async () => ({ programs: programs.missing, github: true }), tz: () => 'UTC', show: (s) => (shown = s), notify: (e) => void c.notices.push(e), now: () => clock.t, tickMs: 0, ...deps })), whales.start());
       c.sentinels.onRunEnd((s, r) => whales!.ran(s, r));
       c.sentinels.onChange((x) => !x.removed && whales!.onLocal(x.ids));
       c.sentinels.onAdopted((r) => whales!.adopted(r));
@@ -439,6 +441,97 @@ describe('one changes it, both have it', () => {
     w.theo.whales.receive('mia', { k: 'whale_def', id, def: { ...def, limits: { minutes: 5, pauseAfter: 1 } } as never, stamps: { steps: { at, by: 'mia', was: 0 }, limits: { at: at + 1, by: 'mia', was: 0 } }, uses: true });
     await w.settled();
     expect(w.theo.sentinels.need(his)).toMatchObject({ paused: true, limits: { minutes: 5 } });
+  });
+});
+
+describe('variables that go along', () => {
+  const needs = (): SentinelDraft => script('curl -H "$ORDERS_KEY" "$OTHER"');
+  const offer = async (vars: readonly string[], env = { ORDERS_KEY: 'theos-value-123', OTHER: 'x-other-1' }) => {
+    const w = await two();
+    const his = w.theo.sentinels.pause(w.theo.sentinels.create(needs()).id, false).id;
+    w.theo.vars[his] = env;
+    expect((await w.theo.whales.shareVars(his, 'mia')).map((v) => [v.name, v.set])).toEqual([['ORDERS_KEY', true], ['OTHER', true]]);
+    w.theo.whales.share(his, 'mia', vars);
+    await w.settled();
+    const card = w.mia.offers()[0]!;
+    const accept = async (): Promise<string> => {
+      const { sentinelId } = w.mia.whales.answer(card.id, true, card.version);
+      await w.settled();
+      await w.on(w.clock.t + MIN);
+      return sentinelId!;
+    };
+    return { w, his, card, accept };
+  };
+
+  it('what you said yes to while sharing is there once they accept, runs there, and follows your changes', async () => {
+    const { w, his, card, accept } = await offer(['ORDERS_KEY', 'OTHER']);
+    expect([card.gives, card.lacks.variables]).toEqual([['ORDERS_KEY', 'OTHER'], []]);
+    // Nothing before the yes.
+    expect(JSON.stringify(w.wire)).not.toContain('theos-value-123');
+    const hers = await accept();
+    expect(w.mia.vars[hers]).toEqual({ ORDERS_KEY: 'theos-value-123', OTHER: 'x-other-1' });
+    expect([w.mia.sentinels.need(hers).id, w.theo.share()?.canGive, w.mia.share()?.lacks?.variables]).toEqual([hers, undefined, []]);
+    w.theo.vars[his] = { ORDERS_KEY: 'theos-newer-456', OTHER: 'x-other-1' };
+    // One she put her own value in stays hers.
+    w.mia.vars[hers] = { ...w.mia.vars[hers]!, OTHER: 'mias-own' };
+    await w.on(w.clock.t + MIN);
+    w.theo.vars[his] = { ORDERS_KEY: 'theos-newer-456', OTHER: 'x-other-2' };
+    await w.on(w.clock.t + MIN);
+    expect(w.mia.vars[hers]).toEqual({ ORDERS_KEY: 'theos-newer-456', OTHER: 'mias-own' });
+    w.cut();
+    w.mia.sentinels.start(hers, 'you');
+    await w.settled();
+    expect(w.mia.ran[0]!.env.ORDERS_KEY).toBe('theos-newer-456');
+    // Live only: in nothing that waits in an outbox or a mailbox, and in no chat or notice.
+    expect(w.wire.filter((x) => x.kept && /theos-(value|newer)/.test(JSON.stringify(x.m)))).toEqual([]);
+    expect(JSON.stringify([w.mia.said(hers), w.theo.said(his), w.mia.notices, w.theo.notices, w.mia.store.getState().sentinel])).not.toMatch(/theos-(value|newer)/);
+  });
+
+  it('left out, or shared before this: the owner hears what is missing, and one yes sends it, also when they are away then', async () => {
+    const { w, his, accept } = await offer(['OTHER']);
+    const hers = await accept();
+    expect([w.mia.vars[hers], w.theo.share()?.canGive]).toEqual([{ OTHER: 'x-other-1' }, { names: ['ORDERS_KEY'] }]);
+    expect(w.theo.notices.filter((x) => x.need?.startsWith('whale-give:'))).toHaveLength(1);
+    w.cut();
+    w.theo.whales.giveNames(his, ['ORDERS_KEY'], true);
+    expect(w.mia.vars[hers]!.ORDERS_KEY).toBeUndefined();
+    await w.join();
+    await w.on(w.clock.t + MIN);
+    expect([w.mia.vars[hers]!.ORDERS_KEY, w.theo.share()?.canGive]).toEqual(['theos-value-123', undefined]);
+  });
+
+  it('a no is kept, and nothing goes', async () => {
+    const { w, his, accept } = await offer([]);
+    const hers = await accept();
+    w.theo.whales.giveNames(his, ['ORDERS_KEY', 'OTHER'], false);
+    await w.on(w.clock.t + 5 * MIN);
+    expect([w.mia.vars[hers] ?? {}, w.theo.share()?.canGive?.later]).toEqual([{}, true]);
+  });
+
+  it('what the project’s team shares already goes without a question', async () => {
+    const w = await two();
+    w.theo.team.v = ['ORDERS_KEY'];
+    const { his, hers } = await w.shared({ ...script('curl "$ORDERS_KEY"'), projectId: 'api' }, { ORDERS_KEY: 'theos-value-123' });
+    await w.on(w.clock.t + MIN);
+    expect([w.mia.vars[hers], w.theo.share()?.gives, w.theo.share()?.canGive]).toEqual([{ ORDERS_KEY: 'theos-value-123' }, ['ORDERS_KEY'], undefined]);
+    expect(w.theo.sentinels.need(his).projectId).toBe('api');
+  });
+
+  it('only the owner sends any, and only ones the whale names', async () => {
+    const { w, accept } = await offer(['OTHER']);
+    const hers = await accept();
+    const id = w.mia.share()!.id;
+    w.mia.whales.receive('theo', { k: 'whale_gives', id, vars: [{ name: 'LD_PRELOAD', value: 'x' }, { name: 'AWS_SECRET', value: 'x' }] });
+    w.theo.whales.receive('mia', { k: 'whale_gives', id, vars: [{ name: 'ORDERS_KEY', value: 'planted' }] });
+    await w.settled();
+    expect(w.mia.vars[hers]).toEqual({ OTHER: 'x-other-1' });
+    expect(Object.values(w.theo.vars).some((v) => v.ORDERS_KEY === 'planted')).toBe(false);
+  });
+
+  it('a database a step finds by itself is one it needs, whatever its owner calls it', async () => {
+    const def = defOf({ ...(await two()).theo.sentinels.create(script()), steps: [{ kind: 'measure', id: 'm', name: 'Count', source: { kind: 'postgres', query: 'select 1' }, metrics: [{ name: 'n', pick: 'n' }] }] } as never);
+    const env = { POSTGRES_URL: 'postgres://u:p@h/db', NEXT_PUBLIC_X: 'y' };
+    expect([givable(def, env), lackedAfter(def, []), lackedAfter(def, ['POSTGRES_URL']), helps(def, ['POSTGRES_URL'], ['DATABASE_URL'])]).toEqual([['POSTGRES_URL'], ['DATABASE_URL'], [], ['POSTGRES_URL']]);
   });
 });
 

@@ -302,6 +302,8 @@ export interface WhaleNeeds {
   readonly variables: readonly string[];
   /** Of those, the ones that stand in for each other (`process.env.A || process.env.B`): one of each group is enough. */
   readonly either: ReadonlyArray<readonly string[]>;
+  /** A step reads the project's own database, found by a name it doesn't say (views/database-url.ts). */
+  readonly database: boolean;
   readonly programs: readonly string[];
   /** Signed in to GitHub (gh). */
   readonly github: boolean;
@@ -356,5 +358,6 @@ export function whaleNeeds(d: WhaleDef): WhaleNeeds {
   const languages = d.steps.flatMap((st) => (st.kind === 'script' && st.code?.trim() && st.language && INTERPRETER[st.language] ? [INTERPRETER[st.language]!] : []));
   const github = d.trigger.kind === 'github' || d.steps.some((st) => st.kind === 'pr' || st.kind === 'merge') || calls.includes('gh');
   const projects = [...(d.project ? [d.project] : []), ...d.steps.flatMap((st) => (st.in ? [st.in] : []))];
-  return { variables, either, programs: [...new Set([...calls, ...languages, ...sources, ...(github ? ['gh'] : [])])], github, projects: projects.filter((p, i) => projects.findIndex((x) => x.name === p.name) === i) };
+  const database = d.steps.some((st) => st.kind === 'measure' && st.source?.kind === 'postgres' && !st.source.env && !st.source.url);
+  return { variables, either, database, programs: [...new Set([...calls, ...languages, ...sources, ...(github ? ['gh'] : [])])], github, projects: projects.filter((p, i) => projects.findIndex((x) => x.name === p.name) === i) };
 }

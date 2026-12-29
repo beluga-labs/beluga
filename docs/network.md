@@ -1439,7 +1439,7 @@ each, so one that comes late out of a mailbox says nothing; `saw` is the last wo
 and `whale_got`: a run's package in 128 KB pieces, 160 at most, one package at a time, over the link only. `whale_mind`, `whale_run` (they pressed Run, with
 `q`; `whale_here` answers at once with `going`, or `wont` with that `q` and the reason, and `answers` says that it does so. An older Beluga sends none of
 these, so a press waits longer for it),
-`whale_ask` (a variable, by name), `whale_var` (its value: over the live link or not at all, never the outbox or a mailbox) and
+`whale_ask` (a variable, by name), `whale_gives` (the variables the owner shares with it: `whale_offer` names them in `gives`; live link only), `whale_var` (its value: over the live link or not at all, never the outbox or a mailbox) and
 `whale_stop`. A friend's message about a share that another computer of yours keeps is passed to it (`share.whale` between your computers).
 
 **A whale given to a friend** (feature `share.whale.clone`). `whale_clone`: the definition, without what is the giver's own. Nothing is answered and

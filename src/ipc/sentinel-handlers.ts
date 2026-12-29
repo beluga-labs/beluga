@@ -121,13 +121,15 @@ const HERE = {
   'sentinel.coverChunk': (s, token, n) => needCoverHere(s).chunk(token, n),
   'sentinel.shareWith': (s, id, peer, own) => {
     const { id: sid } = needSentinel(s).need(id);
-    return own ? needWhales(s).giveOne(sid, peer, own.keep) : needWhales(s).share(sid, peer);
+    return own && 'clone' in own ? needWhales(s).giveOne(sid, peer, own.keep) : needWhales(s).share(sid, peer, own?.vars);
   },
   'sentinel.shareAnswer': (s, offer, yes, version) => needWhales(s).answer(offer, yes, version),
   'sentinel.shareStop': (s, id) => needWhales(s).end(id),
   'sentinel.shareUse': (s, id, yes, version) => needWhales(s).use(id, yes, version),
   'sentinel.shareStepIn': (s, id, yes) => needWhales(s).stepIn(id, yes),
   'sentinel.shareAsk': (s, id, name) => needWhales(s).ask(id, name),
+  'sentinel.shareVars': (s, id, peer) => needWhales(s).shareVars(needSentinel(s).need(id).id, peer),
+  'sentinel.shareGive': (s, id, names, yes) => needWhales(s).giveNames(id, names, yes),
   'sentinel.shareSend': (s, ask, yes) => needWhales(s).give(ask, yes),
   'sentinel.chatNew': (s) => needSentinel(s).chatNew(),
   'sentinel.chatOpen': (s, id) => needSentinel(s).chatOpen(id),

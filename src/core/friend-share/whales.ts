@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { JsonFile, readJson } from '../../net/mesh/files.js';
 import { redactTokens } from '../../shared/steps.js';
 import { teamKeyOk, teamValueOk } from '../../shared/team-env.js';
+import { GIVES_BYTES, GIVES_MOST, givable, helps, lackedAfter, lackedIn, markOf, usesIt } from './whale-give.js';
 import type { NoticeEvent } from '../notify.js';
 import { botChannel } from '../sentinel/bot.js';
 import { COVER_HOLD_MS, COVER_SAY_MS, COVER_SKEW_MS, COVER_WAKE_MS, coversNow, sameWork, waitsHere } from '../sentinel/cover.js';
@@ -14,10 +15,10 @@ import { MASK_MIN } from '../sentinel/mask.js';
 import { blanksIn, cloneOf } from '../sentinel/clone.js';
 import { changeWords } from '../sentinel/mend.js';
 import { CLAUDE_CHANGED, type Mind, type Run, type RunSummary, type RunTrigger, type Sentinel, capPayload, isLive, sameProject } from '../sentinel/model.js';
-import { type Stamps, StampsSchema, WHALE_DEF_MAX, WhaleDefSchema, type WhaleDef, type WhaleField, WHALE_FIELDS, type WhaleNeeds, beforeAfter, changesIn, defOf, differs, mergeWhale, onlyAtHome, readDef, same, stamped, variablesLacked, whaleLine, whaleNeeds, wireDef, withFields } from '../sentinel/whale-def.js';
+import { type Stamps, StampsSchema, WHALE_DEF_MAX, WhaleDefSchema, type WhaleDef, type WhaleField, WHALE_FIELDS, type WhaleNeeds, beforeAfter, changesIn, defOf, differs, mergeWhale, onlyAtHome, readDef, same, stamped, whaleLine, whaleNeeds, wireDef, withFields } from '../sentinel/whale-def.js';
 import type { TrustLevel } from '../trust.js';
 import { WHALE_CURSOR_MAX, WHALE_PIECES, type WhaleMsg } from './protocol.js';
-import { NO_WHALES, type WhaleLacks, type WhaleOffer, type WhaleShare, type WhaleShares, type WhaleVarAsk, lacksAny, lacksWords, offerWords, runningWords, varAskWords } from './whale-model.js';
+import { NO_WHALES, type WhaleLacks, type WhaleOffer, type WhaleShare, type WhaleShareVar, type WhaleShares, type WhaleVarAsk, canGiveSees, canGiveWords, lacksAny, lacksWords, offerWords, runningWords, varAskWords } from './whale-model.js';
 import { ANSWER_MS, UNANSWERED_MS, type Want, byHand, pressWay, wantNext } from './whale-press.js';
 import { keepNumbers, keepRun, packHistory, packRun, piecesOf, readPack } from './whale-pack.js';
 
@@ -82,8 +83,8 @@ const leaveIt = (name: string): string => `Leave It to ${name}`;
 const LOOK_AGAIN = 'Look Again';
 
 const id = z.string().min(1).max(80);
-const Offer = z.object({ id, peer: id, def: WhaleDefSchema, stamps: StampsSchema, at: z.number(), clone: z.literal(true).optional() });
-type Offer = { readonly id: string; readonly peer: string; readonly def: WhaleDef; readonly stamps: Stamps; readonly at: number; readonly clone?: true };
+const Offer = z.object({ id, peer: id, def: WhaleDefSchema, stamps: StampsSchema, at: z.number(), clone: z.literal(true).optional(), gives: z.array(z.string()).optional() });
+type Offer = { readonly id: string; readonly peer: string; readonly def: WhaleDef; readonly stamps: Stamps; readonly at: number; readonly clone?: true; readonly gives?: readonly string[] };
 const There = z.object({ n: z.number(), seen: z.number(), left: z.number().optional(), alone: z.boolean(), going: z.boolean(), can: z.boolean(), lacks: z.array(z.string()), answers: z.boolean().optional() });
 type There = Readonly<z.infer<typeof There>>;
 const NOBODY: There = { n: 0, seen: 0, alone: false, going: false, can: false, lacks: [] };
@@ -133,6 +134,13 @@ const Link = z.object({
   /** Variables it was asked about in its chat here, and those that came from the friend. */
   asked: z.array(z.string()),
   given: z.array(z.string()),
+  /** Those values' marks: a newer one of the friend's takes the place of theirs, never of this person's own. */
+  marks: z.record(z.string(), z.string()).optional(),
+  /** At its home: the variables its owner shares with the friend's copy, and those they said no to. By name. */
+  grants: z.array(z.string()).optional(),
+  refused: z.array(z.string()).optional(),
+  /** At the friend's: names its owner said come along. */
+  promised: z.array(z.string()).optional(),
 });
 interface Link extends Omit<z.infer<typeof Link>, 'newest' | 'agreed' | 'stamps'> {
   readonly newest: WhaleDef;
@@ -170,6 +178,10 @@ export interface WhalesDeps {
   /** You have other computers, linked now or not. */
   readonly others?: () => boolean;
   readonly vars: { readonly of: (sid: string) => Readonly<Record<string, string>>; readonly set: (sid: string, name: string, value: string | undefined) => void; /** The pod's, which each whale of yours gets too. */ readonly pod?: () => Readonly<Record<string, string>> };
+  /** The variables of a project's .env files, which a step may read by itself. */
+  readonly projectVars?: (projectId: string) => Readonly<Record<string, string>>;
+  /** Of these variables, the ones the project's team shares with that friend already (team/env-share.ts). */
+  readonly teamHas?: (projectId: string, peer: string, vars: Readonly<Record<string, string>>) => Promise<readonly string[]>;
   /** Another computer of yours, or a factory, goes on with it while this one is away. */
   readonly elsewhere?: (sid: string) => boolean;
   /** Of these programs, the ones that aren't here; and whether gh is signed in, when it is asked. */
@@ -225,6 +237,10 @@ export class Whales {
   private readonly waited = new Map<string, { readonly from: number; readonly to?: number }>();
   /** The whale this service starts for a person whose wait is over. */
   private taking: string | undefined;
+  /** What of its variables the friend's copy was sent, by share and name, and when. */
+  private readonly sentVars = new Map<string, { readonly mark: string; readonly at: number }>();
+  /** What was looked up with the team, so it is asked once for each lack. */
+  private readonly teamAsked = new Map<string, string>();
   private started = 0;
   private until = 0;
   private quietUntil = 0;
@@ -358,7 +374,7 @@ export class Whales {
   private lacking(def: WhaleDef, own: Readonly<Record<string, string>>, found: { readonly programs: readonly string[]; readonly github: boolean } | undefined): WhaleLacks {
     const needs = whaleNeeds(def);
     return {
-      variables: variablesLacked(needs, (n) => own[n] !== undefined),
+      variables: lackedIn(needs, own),
       others: [
         ...needs.projects.filter((p) => !this.deps.findProject(p)).map((p) => `the project ${p.name}`),
         ...(found?.programs ?? []).map((p) => `the program ${p}`),
@@ -389,7 +405,8 @@ export class Whales {
   // ---------------------------------------------------------------- offer and accept
 
   /** Offer one of yours to a friend. Nothing is theirs before they accept. */
-  share(sid: string, peer: string): void {
+  /** `vars`: the variables of yours that go along, by name; each goes once they accepted. */
+  share(sid: string, peer: string, vars: readonly string[] = []): void {
     const s = this.item(sid);
     if (!s) throw new Error('That whale is gone');
     if (s.friend) throw new Error(`${s.friend.name} shares this whale with you: they can share it, you can’t pass it on`);
@@ -405,10 +422,22 @@ export class Whales {
     const def = this.defHere(s);
     if (this.hasKey(sid, def)) throw new Error('One of its steps has a key written in it. Put the key in a variable of the whale and name it there, like $API_KEY. Then share it');
     if (JSON.stringify(def).length > WHALE_DEF_MAX) throw new Error('Its steps are too long to share');
-    const link: Link = { id: `wh_${newId()}`, sid, peer, name: this.deps.nameFor(peer), home: true, state: 'offered', newest: def, stamps: {}, agreed: def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(def), asked: [], given: [], ...(def.paused ? { sleeps: true } : {}) };
+    const grants = givable(def, this.varsOf(s)).filter((n) => vars.includes(n));
+    const link: Link = { id: `wh_${newId()}`, sid, peer, name: this.deps.nameFor(peer), home: true, grants, state: 'offered', newest: def, stamps: {}, agreed: def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(def), asked: [], given: [], ...(def.paused ? { sleeps: true } : {}) };
     this.links = [...this.links, link];
-    this.deps.send(peer, { k: 'whale_offer', id: link.id, def: wireDef(def), stamps: {}, at: this.now() }, { reliable: true, key: `whale:${link.id}` });
+    this.deps.send(peer, { k: 'whale_offer', id: link.id, def: wireDef(def), stamps: {}, at: this.now(), ...(grants.length ? { gives: grants } : {}) }, { reliable: true, key: `whale:${link.id}` });
     this.changed();
+  }
+
+  /** The variables one of yours uses, before you share it with this friend: names, and whether you have each. */
+  async shareVars(sid: string, peer: string): Promise<WhaleShareVar[]> {
+    const s = this.item(sid);
+    if (!s) throw new Error('That whale is gone');
+    const def = this.defHere(s);
+    const vars = this.varsOf(s);
+    const names = givable(def, vars);
+    const team = await this.teamHas(s, peer, names, vars);
+    return [...names.map((name): WhaleShareVar => ({ name, set: true, ...(team.includes(name) ? { team: true as const } : {}) })), ...lackedIn(whaleNeeds(def), vars).map((name) => ({ name, set: false }))];
   }
 
   /**
@@ -436,7 +465,7 @@ export class Whales {
     const now = this.now();
     if (now - m.at > OFFER_TTL_MS || this.byId(m.id) || this.offers.some((o) => o.id === m.id)) return;
     if (this.offers.filter((o) => o.peer === from).length >= OFFERS_FROM_ONE || this.links.length >= SHARES_MAX) return;
-    const offer: Offer = { id: m.id, peer: from, def: readDef(m.def), at: now, ...(m.k === 'whale_clone' ? { stamps: {}, clone: true as const } : { stamps: m.stamps as Stamps }) };
+    const offer: Offer = { id: m.id, peer: from, def: readDef(m.def), at: now, ...(m.k === 'whale_clone' ? { stamps: {}, clone: true as const } : { stamps: m.stamps as Stamps, ...(m.gives?.length ? { gives: m.gives } : {}) }) };
     this.offers = [...this.offers, offer];
     this.look(offer.id, offer.def);
     const view = { name: this.deps.nameFor(from), def: offer.def, ...(offer.clone ? { clone: true as const } : {}) };
@@ -466,13 +495,18 @@ export class Whales {
     const now = this.now();
     const sid = `sn_${randomBytes(6).toString('hex')}`;
     // Its id here is made here: theirs could be one of yours.
-    const link: Link = { id: offer.id, sid, peer: offer.peer, name, home: false, state: 'on', newest: offer.def, stamps: offer.stamps, agreed: offer.def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(offer.def), asked: [], given: [] };
+    const link: Link = { id: offer.id, sid, peer: offer.peer, name, home: false, state: 'on', newest: offer.def, stamps: offer.stamps, agreed: offer.def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(offer.def), asked: [], given: [], ...(offer.gives ? { promised: [...offer.gives] } : {}) };
     this.links = [...this.links, link];
     const item: Sentinel = { id: sid, name: offer.def.name, icon: offer.def.icon, friend: { id: offer.peer, name }, trigger: offer.def.trigger, steps: [], access: 'look', limits: offer.def.limits, notify: 'mac', paused: true, failures: 0, remember: 90, lastScheduledAt: now, createdAt: now, updatedAt: now };
     this.put(this.with(item, offer.def));
     this.say(link, `Hi, I’m ${offer.def.look.name}. ${name} shares me with you. What I find comes to both of you, and this chat is only yours.`);
     this.look(link.id, link.agreed);
+    // Its home hears at once what it lacks here, and sends what it shares.
+    this.beat(this.byId(link.id)!, true);
     this.changed();
+    // Your yes is on disk with the whale: a quit in this moment loses neither.
+    this.deps.port.flush();
+    this.file?.flush();
     return { sentinelId: sid };
   }
 
@@ -681,6 +715,7 @@ export class Whales {
     if (soon || waits || (l.they.left !== undefined && l.home) || l.left.length || l.took.length || l.they.going || this.saidGoing.get(l.id) !== this.deps.port.going(l.sid) || this.now() - last >= COVER_SAY_MS) this.sayHere(l, 'here');
     this.sendDef(l);
     this.sendMind(l);
+    this.giveVars(l);
     this.handOver(l);
   }
 
@@ -734,6 +769,8 @@ export class Whales {
     if (l.home) this.hearFriend(l, m, they);
     else this.hearHome(l, m, they);
     this.answered(l, m);
+    if (l.home) this.giveVars(this.byId(l.id)!);
+    if (l.home) this.offerVars(this.byId(l.id)!);
     this.stand();
     this.changed();
   }
@@ -1077,7 +1114,7 @@ export class Whales {
   /** Ask the friend for a variable it lacks here. */
   ask(sid: string, variable: string): void {
     const l = this.need(sid);
-    if (!whaleNeeds(l.agreed).variables.includes(variable)) throw new Error(`This whale doesn’t use ${variable}`);
+    if (!usesIt(l.agreed, variable)) throw new Error(`This whale doesn’t use ${variable}`);
     const had = this.mine.find((a) => a.share === l.id && a.variable === variable);
     const a: MyAsk = had ?? { q: newId(), share: l.id, variable, at: this.now() };
     this.mine = [...this.mine.filter((x) => x !== had), a].slice(-100);
@@ -1085,12 +1122,111 @@ export class Whales {
     this.changed();
   }
 
+  /** All the variables a whale of yours has here: what its steps get, and its project's .env files, which they may read themselves. */
+  private varsOf(s: Sentinel): Readonly<Record<string, string>> {
+    return { ...(s.projectId ? this.deps.projectVars?.(s.projectId) : {}), ...this.deps.port.env(s.projectId, s.id) };
+  }
+
+  private async teamHas(s: Sentinel, peer: string, names: readonly string[], vars: Readonly<Record<string, string>>): Promise<readonly string[]> {
+    if (!s.projectId || !names.length) return [];
+    return (await this.deps.teamHas?.(s.projectId, peer, Object.fromEntries(names.map((n) => [n, vars[n]!])))) ?? [];
+  }
+
+  /** At its home: what the friend's copy says it lacks, that is here and isn't shared yet. */
+  private canGive(l: Link): string[] {
+    const s = l.home && l.state === 'on' && l.they.lacks.length ? this.item(l.sid) : undefined;
+    if (!s || onlyAtHome(l.agreed)) return [];
+    const asked = this.asks.filter((a) => a.share === l.id).map((a) => a.variable);
+    return helps(l.agreed, givable(l.agreed, this.varsOf(s)), l.they.lacks).filter((n) => !l.grants?.includes(n) && !asked.includes(n));
+  }
+
+  /** The friend's copy lacks something you have: it goes at once when the team shares it already or you trust them fully, else you are asked. */
+  private offerVars(l: Link): void {
+    const names = this.canGive(l).filter((n) => !l.refused?.includes(n));
+    const what = names.join(' ');
+    const s = this.item(l.sid);
+    if (!s || !names.length || this.teamAsked.get(l.id) === what) return;
+    this.teamAsked.set(l.id, what);
+    const known = this.trusts(l) ? Promise.resolve(names) : this.teamHas(s, l.peer, names, this.varsOf(s));
+    void known.catch((): readonly string[] => []).then((had) => {
+      const now = this.closed ? undefined : this.byId(l.id);
+      if (!now) return;
+      if (had.length) this.grant(now, had);
+      const left = names.filter((n) => !had.includes(n));
+      if (left.length) this.deps.notify({ kind: 'needsYou', tag: 'question', title: canGiveWords(l, l.agreed.look.name, left), body: canGiveSees(l, left), need: `whale-give:${l.id}`, key: `whale-give:${l.id}:${what}`, channel: botChannel(l.sid) });
+      this.changed();
+    });
+  }
+
+  private grant(l: Link, names: readonly string[]): void {
+    this.edit(l.id, { grants: [...new Set([...(l.grants ?? []), ...names])], refused: (l.refused ?? []).filter((n) => !names.includes(n)) });
+    this.giveVars(this.byId(l.id)!);
+  }
+
+  /** Your answer: the friend's copy gets these variables of yours, now or once their computer is there. Or it doesn't. */
+  giveNames(sid: string, names: readonly string[], yes: boolean): void {
+    const l = this.need(sid);
+    if (!l.home) throw new Error(`${l.name} shares this whale with you: only ${l.name} shares its variables`);
+    const can = this.canGive(l);
+    const those = names.filter((n) => can.includes(n));
+    if (!those.length) throw new Error('There is nothing to share any more');
+    if (yes) this.grant(l, those);
+    else this.edit(l.id, { refused: [...new Set([...(l.refused ?? []), ...those])] });
+    this.changed();
+  }
+
+  /** What you share of its variables goes over the live link: each once, again when it changed, or when it didn't get there. */
+  private giveVars(l: Link): void {
+    const s = l.home && l.state === 'on' && l.grants?.length && l.they.answers && this.deps.isLinked(l.peer) ? this.item(l.sid) : undefined;
+    if (!s) return;
+    const now = this.now();
+    const all = this.varsOf(s);
+    let room = GIVES_BYTES;
+    const vars = givable(l.agreed, all).filter((n) => l.grants!.includes(n)).flatMap((name) => {
+      const value = all[name]!;
+      const last = this.sentVars.get(`${l.id} ${name}`);
+      const lost = last && helps(l.agreed, [name], l.they.lacks).length > 0 && now - last.at >= PACK_AGAIN_MS;
+      if ((last?.mark === markOf(value) && !lost) || room < value.length) return [];
+      room -= value.length;
+      return [{ name, value }];
+    }).slice(0, GIVES_MOST);
+    if (!vars.length || !this.deps.send(l.peer, { k: 'whale_gives', id: l.id, vars }, { reliable: false })) return;
+    for (const v of vars) this.wasSent(l, v.name, v.value);
+  }
+
+  private wasSent = (l: Link, name: string, value: string): void => void this.sentVars.set(`${l.id} ${name}`, { mark: markOf(value), at: this.now() });
+
+  /** Its owner shares these with it. One of this person's own is never replaced. */
+  private onGives(from: string, m: Extract<WhaleMsg, { k: 'whale_gives' }>): void {
+    const l = this.from(from, m.id);
+    if (!l || l.home || l.state !== 'on') return;
+    const own = this.deps.vars.of(l.sid);
+    const take = m.vars.filter(({ name, value }) => usesIt(l.agreed, name) && value !== '' && teamValueOk(value) && own[name] !== value && (own[name] === undefined || l.marks?.[name] === markOf(own[name])));
+    if (!take.length) return;
+    for (const { name, value } of take) this.deps.vars.set(l.sid, name, value);
+    const names = take.map((v) => v.name);
+    this.edit(l.id, { given: [...new Set([...l.given, ...names])], marks: { ...l.marks, ...Object.fromEntries(take.map((v) => [v.name, markOf(v.value)])) }, stuck: undefined });
+    this.mine = this.mine.filter((a) => a.share !== l.id || !names.includes(a.variable));
+    const fresh = names.filter((n) => own[n] === undefined);
+    const after = this.byId(l.id)!;
+    if (fresh.length) {
+      // What it asked you for is here now.
+      if (!lacksAny(this.lacks(after)) && this.deps.port.chats.askOf(l.sid)?.offer === 'whale') this.deps.port.chats.setAsk(l.sid, undefined);
+      this.say(l, `${l.name} shares ${changeWords(fresh)} with me, so I can work on your computer too.`);
+    }
+    this.stand();
+    this.changed();
+    this.beat(after, true);
+  }
+
   private onAsk(from: string, m: Extract<WhaleMsg, { k: 'whale_ask' }>): void {
     const l = this.from(from, m.id);
     if (!l || l.state !== 'on') return;
     // Only one this whale names, in the version you said yes to, and that you have.
-    const has = teamKeyOk(m.name) && whaleNeeds(l.agreed).variables.includes(m.name) && this.valueOf(l.sid, m.name) !== undefined;
-    if (!has) return void this.deps.send(from, { k: 'whale_var', id: l.id, q: m.q }, { reliable: true });
+    const value = usesIt(l.agreed, m.name) ? this.valueOf(l.sid, m.name) : undefined;
+    // You said yes to this one: a Beluga that can't be sent it by itself gets it as the answer.
+    if (value !== undefined && l.home && l.grants?.includes(m.name)) return void (this.deps.send(from, { k: 'whale_var', id: l.id, q: m.q, value }, { reliable: false }) && this.wasSent(l, m.name, value));
+    if (value === undefined) return void this.deps.send(from, { k: 'whale_var', id: l.id, q: m.q }, { reliable: true });
     if (this.asks.some((a) => a.id === m.q || (a.share === l.id && a.variable === m.name)) || !this.few(this.askedLately, l.id, ASKS_AN_HOUR)) return;
     const a: VarAsk = { id: m.q, share: l.id, variable: m.name, at: this.now() };
     this.asks = [...this.asks, a];
@@ -1105,8 +1241,11 @@ export class Whales {
     if (!a || !l) throw new Error('That question isn’t here any more');
     if (yes) {
       const value = this.valueOf(l.sid, a.variable);
-      if (value === undefined || !whaleNeeds(l.agreed).variables.includes(a.variable)) throw new Error(`${a.variable} isn’t set here any more, or the whale doesn’t use it now`);
+      if (value === undefined || !usesIt(l.agreed, a.variable)) throw new Error(`${a.variable} isn’t set here any more, or the whale doesn’t use it now`);
       if (!this.deps.isLinked(l.peer) || !this.deps.send(l.peer, { k: 'whale_var', id: l.id, q: a.id, value }, { reliable: false })) throw new Error(`${l.name}’s computer is off or out of reach. A value goes straight there and waits nowhere, so say yes again when it is on`);
+      // A yes to it is one to the value it has later too.
+      this.wasSent(l, a.variable, value);
+      if (l.home) this.edit(l.id, { grants: [...new Set([...(l.grants ?? []), a.variable])] });
     } else this.deps.send(l.peer, { k: 'whale_var', id: l.id, q: a.id }, { reliable: true });
     this.asks = this.asks.filter((x) => x !== a);
     this.changed();
@@ -1123,7 +1262,7 @@ export class Whales {
       return this.changed();
     }
     this.deps.vars.set(l.sid, a.variable, m.value);
-    this.edit(l.id, { given: [...new Set([...l.given, a.variable])], stuck: undefined });
+    this.edit(l.id, { given: [...new Set([...l.given, a.variable])], marks: { ...l.marks, [a.variable]: markOf(m.value) }, stuck: undefined });
     this.say(l, `${l.name} sent ${a.variable}. It is one of my variables here now.`);
     this.stand();
     this.changed();
@@ -1133,7 +1272,7 @@ export class Whales {
   /** One of the variables the whale has here, its project's and yours included: you share it by your yes. */
   private valueOf(sid: string, name: string): string | undefined {
     const s = this.item(sid);
-    const value = s?.friend ? this.deps.vars.of(sid)[name] : s && this.deps.port.env(s.projectId, sid)[name];
+    const value = s?.friend ? this.deps.vars.of(sid)[name] : s && this.varsOf(s)[name];
     return value !== undefined && value !== '' && teamValueOk(value) ? value : undefined;
   }
 
@@ -1142,7 +1281,7 @@ export class Whales {
     const { port } = this.deps;
     if (l.home || l.toHome || onlyAtHome(l.agreed) || port.chats.askOf(l.sid) || !this.missing.has(l.id)) return;
     const lacks = this.lacks(l);
-    const variable = lacks.variables.find((v) => !l.asked.includes(v));
+    const variable = lacks.variables.find((v) => !l.asked.includes(v) && !l.promised?.includes(v));
     const other = variable ? undefined : lacks.others.find((v) => !l.asked.includes(v));
     const what = variable ?? other;
     const s = this.item(l.sid);
@@ -1209,7 +1348,8 @@ export class Whales {
     this.links = this.links.filter((x) => x.id !== l.id);
     this.asks = this.asks.filter((a) => a.share !== l.id);
     this.mine = this.mine.filter((a) => a.share !== l.id);
-    for (const map of [this.sentDef, this.minds, this.missing, this.packs, this.coming, this.said, this.askedAt, this.lastN, this.pressed, this.askedLately, this.leftLately, this.ranLately, this.wants, this.unanswered, this.saidGoing]) map.delete(l.id);
+    for (const map of [this.sentDef, this.minds, this.missing, this.packs, this.coming, this.said, this.askedAt, this.lastN, this.pressed, this.askedLately, this.leftLately, this.ranLately, this.wants, this.unanswered, this.saidGoing, this.teamAsked]) map.delete(l.id);
+    for (const key of this.sentVars.keys()) if (key.startsWith(`${l.id} `)) this.sentVars.delete(key);
     this.heard.delete(l.id);
     const s = this.item(l.sid);
     if (s) {
@@ -1250,7 +1390,7 @@ export class Whales {
       this.offers = offers;
       this.changed();
     }
-    for (const l of this.links) if (l.state === 'on') this.askAbout(l);
+    for (const l of this.links) if (l.state === 'on') (l.home ? this.offerVars(l) : this.askAbout(l));
   }
 
   // ---------------------------------------------------------------- frames
@@ -1287,6 +1427,8 @@ export class Whales {
         return this.onAsk(from, m);
       case 'whale_var':
         return this.onVar(from, m);
+      case 'whale_gives':
+        return this.onGives(from, m);
       case 'whale_stop':
         return this.onStop(from, m);
     }
@@ -1346,7 +1488,9 @@ export class Whales {
     const s = this.item(sid);
     const own = this.deps.vars.of(sid);
     if (!s || s.friend) return own;
-    const all = Object.entries(this.deps.port.env(s.projectId, sid)).filter(([k, v]) => SECRET_NAME.test(k) || /:\/\/[^/\s:@]*:[^/\s@]+@/.test(v));
+    // Of its project's .env files, only what its friend was given: a step may read those by itself.
+    const files = Object.entries((s.projectId && this.deps.projectVars?.(s.projectId)) || {}).filter(([k]) => this.of(sid)?.grants?.includes(k));
+    const all = [...files, ...Object.entries(this.deps.port.env(s.projectId, sid))].filter(([k, v]) => SECRET_NAME.test(k) || /:\/\/[^/\s:@]*:[^/\s@]+@/.test(v));
     return { ...Object.fromEntries(all), ...this.deps.vars.pod?.(), ...own };
   }
 
@@ -1378,6 +1522,7 @@ export class Whales {
       const lacks = l.home ? undefined : this.lacks(l);
       const { waits } = whaleLine(l.agreed, l.newest, this.trusts(l), l.sleeps);
       const s = this.item(l.sid);
+      const give = this.canGive(l);
       const here = !l.home && this.whyNot(l) === undefined;
       const theirs = l.home && l.they.going && l.gaveAt !== undefined;
       const there = this.now() - l.they.seen < THERE_MS && l.they.left === undefined;
@@ -1393,6 +1538,8 @@ export class Whales {
         ...(only ? { only } : {}),
         ...(lacks ? { lacks } : {}),
         ...(l.home && l.they.lacks.length ? { theirLacks: l.they.lacks } : {}),
+        ...(give.length ? { canGive: { names: give, ...(give.every((n) => l.refused?.includes(n)) ? { later: true as const } : {}) } } : {}),
+        ...(l.home && l.grants?.length ? { gives: l.grants } : {}),
         ...(l.toHome ? { leftToHome: true as const } : {}),
         ...(!l.home && l.tz && l.tz !== this.deps.tz() ? { tz: l.tz } : {}),
         ...(waits.length ? { waits: { version: versionOf(l.newest), changes: waits, parts: beforeAfter(l.agreed, l.newest), at: l.waitsAt ?? this.now(), ...(l.later ? { later: true as const } : {}) } } : {}),
@@ -1403,7 +1550,7 @@ export class Whales {
       shares,
       offers: this.offers.map((o): WhaleOffer => {
         const only = onlyAtHome(o.def);
-        return { id: o.id, version: versionOf(o.def), peerId: o.peer, name: this.deps.nameFor(o.peer), def: o.def, ...(only ? { only } : {}), lacks: this.lacking(o.def, {}, this.missing.get(o.id)), at: o.at, ...(o.clone ? { clone: true as const, blanks: blanksIn(o.def) } : {}) };
+        return { id: o.id, version: versionOf(o.def), peerId: o.peer, name: this.deps.nameFor(o.peer), def: o.def, ...(only ? { only } : {}), lacks: { ...this.lacking(o.def, {}, this.missing.get(o.id)), variables: lackedAfter(o.def, o.gives ?? []) }, at: o.at, ...(o.gives?.length ? { gives: o.gives } : {}), ...(o.clone ? { clone: true as const, blanks: blanksIn(o.def) } : {}) };
       }),
       asks: this.asks.flatMap((a): WhaleVarAsk[] => {
         const l = this.byId(a.share);

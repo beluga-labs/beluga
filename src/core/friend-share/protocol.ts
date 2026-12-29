@@ -42,7 +42,7 @@ import { shareableBranch } from '../../workspaces/plastic-tasks.js';
  *   `whale_part`: a piece of a run that ended here (its report, outputs and numbers), `whale_got`: taken.
  *   `whale_mind`: what is on its mind. `whale_run`: they pressed Run (`whale_here` then says `going`, or `wont` with the reason). `whale_ask`: they lack a variable, by
  *   name; `whale_var`: its value, after a yes, over the live link only and never through the outbox or a
- *   mailbox. `whale_stop`: one of the two ended it.
+ *   mailbox. `whale_gives`: the variables the owner shares with it, the same way. `whale_stop`: one of the two ended it.
  */
 
 const id = z.string().regex(/^[\w:.-]{1,80}$/);
@@ -136,7 +136,7 @@ export const WHALE_CURSOR_MAX = 64 * 1024;
 const Cursor = z.unknown().refine((c) => (JSON.stringify(c) ?? '').length <= WHALE_CURSOR_MAX, 'Too big');
 
 export const WhaleMsg = z.discriminatedUnion('k', [
-  z.object({ k: z.literal('whale_offer'), id: whaleId, def: Def, stamps: StampsSchema, at: count }),
+  z.object({ k: z.literal('whale_offer'), id: whaleId, def: Def, stamps: StampsSchema, at: count, /** The variables that go along after a yes, by name. */ gives: z.array(VarName).max(100).optional() }),
   /** One to be theirs alone: nothing is linked, and nothing is answered (`share.whale.clone`). */
   z.object({ k: z.literal('whale_clone'), id: whaleId, def: Def, at: count }),
   z.object({ k: z.literal('whale_answer'), id: whaleId, yes: z.boolean() }),
@@ -173,6 +173,8 @@ export const WhaleMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('whale_run'), id: whaleId, q: z.string().regex(/^[\w-]{8,40}$/).optional() }),
   z.object({ k: z.literal('whale_ask'), id: whaleId, q: z.string().regex(/^[\w-]{8,40}$/), name: VarName }),
   z.object({ k: z.literal('whale_var'), id: whaleId, q: z.string().regex(/^[\w-]{8,40}$/), value: z.string().max(32_000).optional() }),
+  /** The variables its owner shares with the whale, only over the live link. */
+  z.object({ k: z.literal('whale_gives'), id: whaleId, vars: z.array(z.object({ name: VarName, value: z.string().max(32_000) })).max(60) }),
   z.object({ k: z.literal('whale_stop'), id: whaleId, why: z.enum(['stopped', 'gone', 'declined']) }),
 ]);
 export type WhaleMsg = z.infer<typeof WhaleMsg>;

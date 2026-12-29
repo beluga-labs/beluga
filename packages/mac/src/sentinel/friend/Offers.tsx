@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ACCESS_THERE, type WhaleOffer, cloneWords, lacksAny, lacksWords, offerWords } from '@beluga/core/friend-share/whale-model.js';
+import { ACCESS_THERE, type WhaleOffer, cloneWords, givesWords, lacksAny, lacksWords, offerWords } from '@beluga/core/friend-share/whale-model.js';
 import { STEP_INFO, scheduleSentence } from '@beluga/core/sentinel/model.js';
 import { limitsWords, stepText, whaleNeeds } from '@beluga/core/sentinel/whale-def.js';
 import { Icon, type IconName } from '../../components/Icon.js';
@@ -85,6 +85,7 @@ function Offer({ offer, onAnswer }: { offer: WhaleOffer; onAnswer: (yes: boolean
         <Fact icon={def.access === 'look' ? 'eye' : 'branch'} text={ACCESS_THERE[def.access]} />
         <Fact icon="laptop" text={offer.clone ? cloneWords(offer) : offer.only ? `It runs on ${offer.name}’s computer only: it ${offer.only}. You get what it finds.` : `It runs on ${offer.name}’s computer. When that one is off, it runs on yours instead, with its own variables and none of yours.`} />
         {offer.blanks?.length ? <Fact icon="pencil" text={`It asks you for ${offer.blanks.join(', ')} in its chat before it starts.`} /> : null}
+        {givesWords(offer) ? <Fact icon="key" text={givesWords(offer)!} /> : null}
         {works.length ? <Fact icon="folder" text={`It works in ${works.join(' and ')} on your computer, with your sign-ins there.`} /> : null}
         <Fact icon="gauge" text={limitsWords(def.limits)} />
         {(offer.clone || !offer.only) && lacksAny(offer.lacks) ? <Fact icon="alert" text={`Missing on your computer: ${lacksWords(offer.lacks)}. You can accept now and see to that later.`} /> : null}

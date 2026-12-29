@@ -175,6 +175,22 @@
   line-height: 1.5;
   text-wrap: pretty;
 }
+.vars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.vars > strong {
+  font-weight: 590;
+}
+.vars > span {
+  color: var(--text-2);
+}
 .warn {
   display: flex;
   gap: 9px;

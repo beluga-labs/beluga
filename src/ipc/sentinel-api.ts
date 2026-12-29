@@ -139,8 +139,13 @@ export const SENTINEL_API = {
   'sentinel.coverChunk': { args: z.tuple([z.string().uuid(), z.number().int().min(0).max(1000)]) },
   // Shared with a friend (docs/sentinel-bots.md, Shared with a friend; core/friend-share/whales.ts). Offer one of yours to
   // a friend, by their id: nothing is theirs before they accept.
+  // `vars`: the variables of yours that go along once they accept, by name.
   // `clone`: one like it that is theirs alone, nothing linked. What is yours in its steps is taken out, but for the texts in `keep`.
-  'sentinel.shareWith': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/), z.object({ clone: z.literal(true), keep: z.array(z.string().max(400)).max(200) }).optional()]) },
+  'sentinel.shareWith': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/), z.union([z.object({ clone: z.literal(true), keep: z.array(z.string().max(400)).max(200) }), z.object({ vars: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)).max(100) })]).optional()]) },
+  // The variables it uses, before you share it with that friend → WhaleShareVar[]: names, whether you have each, never a value.
+  'sentinel.shareVars': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/)]) },
+  // The friend's copy lacks variables you have (WhaleShare.canGive): share these with it, or not. Values go over the live link, never through here.
+  'sentinel.shareGive': { args: z.tuple([id, z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)).min(1).max(100), z.boolean()]) },
   // Your answer to a friend's offer, by the offer's id → { sentinelId? }, the whale here once you accepted.
   // `version`: the one the card showed (WhaleOffer.version); another one isn't taken.
   'sentinel.shareAnswer': { args: z.tuple([id, z.boolean(), z.string().max(40)]) },

@@ -1,5 +1,7 @@
 import { ownWorkOf } from '../../machines/own-work.js';
 import { type Feature, cannotTake } from '../../net/mesh/features.js';
+import { readDotenv } from '../env-vars.js';
+import { teamEnvOf } from '../team/env-registry.js';
 import { gatewayOf } from '../gateway/registry.js';
 import { NotAllowedHere } from '../gateway/serve.js';
 import { belugaHome } from '../home.js';
@@ -79,6 +81,11 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
     pass: (payload) => mesh()?.sendOwn(WHALE_CHANNEL, payload) ?? 0,
     others: () => (mesh()?.ownDevices() ?? []).some((d) => !d.self),
     vars: { of: (id) => session.env.sentinelVars(id), set: (id, name, value) => session.env.setSentinelVar(id, name, value), pod: () => session.env.podVars() },
+    projectVars: (id) => {
+      const root = st().projects.find((p) => p.id === id)?.root;
+      return root ? readDotenv(root) : {};
+    },
+    teamHas: async (id, peer, vars) => (await teamEnvOf(session)?.has(id, peer, vars)) ?? [],
     elsewhere: (id) => {
       const s = sentinels.get(id);
       const { cover } = st().sentinel;
