@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TRUST_INFO, defaultTrust, reachOf, requesterTrust, theirTrustIn, trustOf } from '../src/core/trust.js';
 import { People, type PeopleDeps } from '../src/core/people.js';
+import { TrustSync } from '../src/core/trust-sync.js';
 import { Store, initialState, reduce, type DomainState, type Policy } from '../src/core/store.js';
 import type { Settings } from '../src/core/settings.js';
 import type { PeerInfo } from '../src/protocol.js';
@@ -126,5 +127,44 @@ describe('People', () => {
     expect(store.getState().remembered).toEqual({ [ANN]: { name: 'ann', trust: 'ask' } });
     expect(store.getState().levels[BOB]).toBeUndefined();
     expect(people.remembered).not.toHaveProperty(BOB);
+  });
+});
+
+describe('trust on all your computers (BLG-1909)', () => {
+  const computer = (saved: Settings['people'] = {}) => {
+    const { people, store } = setup(saved);
+    const sync = new TrustSync(undefined, { people: () => people.remembered, set: (p, l) => people.adopt(p, l), changed: () => undefined });
+    people.onChange(() => sync.noteChoices());
+    sync.start(SELF);
+    return { people, store, sync };
+  };
+  type Computer = ReturnType<typeof computer>;
+  const everything = (c: Computer) => c.sync.items([...c.sync.versions().keys()]);
+  const meet = (a: Computer, b: Computer): void => {
+    const [fromA, fromB] = [everything(a), everything(b)];
+    a.sync.take(fromB);
+    b.sync.take(fromA);
+  };
+
+  it('a block on one blocks on the other; choices made apart about two people are both kept; old ones that differ settle to the stricter', () => {
+    const mac = computer({ [BOB]: { name: 'bob', trust: 'blocked' } });
+    const mini = computer({ [BOB]: { name: 'bob', trust: 'full' } });
+    // They know him by the level chosen in a room too, which wins over the saved one.
+    mini.store.dispatch({ type: 'trust_level', peerId: BOB, level: 'full' });
+    meet(mac, mini);
+    expect([trustOf(mac.store.getState(), BOB), trustOf(mini.store.getState(), BOB)]).toEqual(['blocked', 'blocked']);
+
+    mac.people.setTrust(BOB, 'trusted');
+    mini.people.setTrust(ANN, 'full');
+    meet(mac, mini);
+    for (const c of [mac, mini]) expect([trustOf(c.store.getState(), BOB), trustOf(c.store.getState(), ANN)]).toEqual(['trusted', 'full']);
+    expect([...mac.sync.versions()].sort()).toEqual([...mini.sync.versions()].sort());
+
+    // Taken away on one: gone on both, and an old copy doesn't bring it back.
+    const old = everything(mini);
+    mac.people.forget(ANN);
+    meet(mac, mini);
+    mac.sync.take(old);
+    for (const c of [mac, mini]) expect(c.people.remembered).not.toHaveProperty(ANN);
   });
 });

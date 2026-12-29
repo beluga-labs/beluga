@@ -531,6 +531,10 @@ and nobody picks one: friends see one of you, whichever of your computers is awa
   link; your friends and chats follow it over the network. **Not Now** keeps it a computer that only
   does work. Its **•••** › **Be Me While My Devices Sleep** changes your answer; turned off, its copy
   goes and it leaves the network.
+- **Who you trust is the same everywhere** (BLG-1909, `src/core/trust-sync.ts`). A friend's request can reach any
+  computer of yours, so a level you choose for them, or a block, counts on all of them. The later choice
+  wins. Levels from before that differed settle to the stricter one. Your default for new people stays each
+  computer's own. A computer on an older Beluga keeps its own levels until you update it.
 - **What still has one runner.** A few things must happen once, not on every computer. Your
   computers that are linked pick one for each, and when that one sleeps or quits, the next one takes
   over in a moment, with nobody seeing it:
