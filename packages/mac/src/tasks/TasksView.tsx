@@ -17,7 +17,7 @@ import { ProjectIcon } from '../components/ProjectIcon.js';
 import { PickMenu } from './PickMenu.js';
 import { LabelMark } from './marks.js';
 import { labelDef, labelTitle, labelsFor } from '@beluga/core/board/labels.js';
-import { type Display, SCOPES, TASK_SORTS, ago, type Scope, assigneesIn, boardChoices, boardRepos, boardToShow, checkedLabels, connected, doneCount, filterLabels, labelsFilterLabel, pickedRepos, reposLabel, scopeCounts, scoped, statusesFor, taskGraph, toggleLabel, untucked, workGoingOn } from './tasks-model.js';
+import { type Display, SCOPES, TASK_SORTS, ago, type Scope, assigneesIn, boardChoices, boardRepos, checkedLabels, connected, doneCount, filterLabels, labelsFilterLabel, pickedRepos, reposLabel, scopeCounts, scoped, statusesFor, taskGraph, toggleLabel, untucked, workGoingOn } from './tasks-model.js';
 import { BoardMark, RepoStack, ShowingBoardProvider, useDeleteBoard } from './boards.js';
 import { useTaskFileDrop } from './use-task-drop.js';
 import { revealSubTasks, setTasksPrefs, useBoard, usePipeline, useSelfId, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
@@ -26,6 +26,13 @@ import { TrackerLogo } from './TrackerLogo.js';
 import g from '../components/graph/graph.module.css';
 import { TeamOffers } from '../team/Team.js';
 import { BoardPeople } from './BoardPeople.js';
+import { boardPage } from './board-page.js';
+import { BoardOffline, BoardProblem } from './BoardProblem.js';
+import { useBoardsElsewhere } from './use-boards-elsewhere.js';
+import { MachineMark } from '../machines/MachineMark.js';
+import { onMachine } from '../machines/pane-model.js';
+import { whereLine } from '../machines/remote-work.js';
+import { useActions } from '../lib/actions.js';
 import { NoProjects } from '../work/NoProjects.js';
 import { isShortcut } from '../lib/shortcuts.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -41,7 +48,8 @@ const FlowGraph = lazy(() => import('../components/graph/FlowGraph.js'));
  * Active, Backlog or All, for everyone or one person when you work with others, as a list grouped
  * by status, a board to drag cards across, or a graph of what waits on what. A task opens into
  * its page. ⌘N (or C) makes a new one, ⌘F finds. The Archive (finished tasks put away) is a list,
- * emptied for good from here.
+ * emptied for good from here. The switcher also has the boards of projects only your other computers
+ * have, which open there; a board that can't open says why (board-page.ts, BLG-1908).
  */
 export function TasksView() {
   // Files dropped on a card or a row are added to its task.
@@ -59,7 +67,11 @@ export function TasksView() {
   const asked0 = view.kind === 'tasks' ? view.projectId : undefined;
   const boards = useMemo(() => boardChoices(board, projects), [board, projects]);
   // `project` is the board shown: a repo's own board has the repo's id, so most of what follows reads the same.
-  const project = boardToShow(board, boards, asked0, prefs.project, prefs.board);
+  const loaded = useApp((s) => s.projectsLoaded);
+  const elsewhere = useBoardsElsewhere();
+  const actions = useActions();
+  const page = boardPage({ board, boards, projects: allProjects, loaded, asked: asked0, lastRepo: prefs.project, lastBoard: prefs.board, elsewhere: elsewhere.length });
+  const project = page.kind === 'board' ? page.id : undefined;
   const here = boards.find((b) => b.id === project);
   // A board of several repos: the ones its tasks run in, and the ones you picked to see (none: all).
   const repos = useMemo(() => boardRepos(board, project, projects), [board, project, projects]);
@@ -136,19 +148,29 @@ export function TasksView() {
   }, [project, newTask.projectId]);
 
   if (!board.enabled) return <Empty icon="task" title="Tasks need the Beluga app" detail="Open the Beluga app to plan and track work here." />;
+  if (page.kind === 'broken' || page.kind === 'gone' || page.kind === 'elsewhere') return <BoardProblem page={page} elsewhere={elsewhere} />;
   if (!projects.length || !here) return <NoProjects icon="task" detail="Tasks belong to a project: a folder with your code. Add one, then plan its work here." />;
 
   const none = !board.issues.some((i) => showsOn(i, here.id));
   return (
     <div className={t.view}>
       {dropping}
+      <BoardOffline />
       <div className={t.bar}>
         <div className={cx(t.barGroup, t.barFilters)}>
         <PickMenu<string>
           label="Board"
-          choices={boards.map((b) => ({ value: b.id, label: b.name, mark: <BoardMark repos={b.repos} names={repoName} size={16} fit />, ...(boards.some((x) => x.own) ? { section: b.own ? 'Boards' : 'Projects' } : {}), hint: boardHint(board, b.id, b.repos.length) }))}
+          choices={[
+            ...boards.map((b) => ({ value: b.id, label: b.name, mark: <BoardMark repos={b.repos} names={repoName} size={16} fit />, ...(elsewhere.length || boards.some((x) => x.own) ? { section: b.own ? 'Boards' : 'Projects' } : {}), hint: boardHint(board, b.id, b.repos.length) })),
+            // Projects only your other computers have: their boards open there (BLG-1908).
+            ...elsewhere.map((b) => ({ value: thereKey(b), label: b.item.name, mark: <MachineMark machine={b.machine} size={14} />, section: 'On your computers', hint: [whereLine(b), b.item.open ? `${b.item.open} open` : ''].filter(Boolean).join(' · ') })),
+          ]}
           chosen={[here.id]}
-          onPick={(id) => openList(id)}
+          onPick={(id) => {
+            const there = elsewhere.find((b) => thereKey(b) === id);
+            if (there) actions.run({ type: 'view', view: onMachine(there.machine.id, { kind: 'tasks', projectId: there.item.id }) });
+            else openList(id);
+          }}
           actions={[
             { label: 'New Board…', icon: 'plus', onSelect: () => openSheet({ kind: 'task_board', repos: here.repos }) },
             { label: 'Board Settings…', icon: 'gear', onSelect: () => openSheet({ kind: 'task_board', boardId: here.id }) },
@@ -346,6 +368,9 @@ export function TasksView() {
     </div>
   );
 }
+
+/** A board on another computer, among this Mac's in the switcher: two computers can have the same project id. */
+const thereKey = (b: { readonly machine: { readonly id: string }; readonly item: { readonly id: string } }): string => `${b.machine.id}/${b.item.id}`;
 
 /** Tasks of these projects on your computers, tagged: matched by git origin, else by name; none this Mac has itself (BLG-1468, tasksHere). */
 function RemoteTasks({ projects, known }: { projects: readonly LocalProject[]; known: ReadonlyArray<{ readonly id: string; readonly movedTo?: string }> }) {

@@ -416,6 +416,12 @@
 .bodyGraph {
   overflow: hidden;
 }
+.problem {
+  width: 100%;
+  max-width: 40rem;
+  margin: auto;
+  padding: 0 16px 24px;
+}
 .foot {
   padding: 6px 16px;
   border-top: 1px solid var(--hairline);

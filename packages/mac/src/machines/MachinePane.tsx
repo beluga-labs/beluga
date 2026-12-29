@@ -12,6 +12,7 @@ import { MachineMark } from './MachineMark.js';
 import { conversationPage, loadShownConversation, onMachine, paneOf, paneViewFor, windowViewFor } from './pane-model.js';
 import { background, retryMachine, useMachinePane } from './pane-clients.js';
 import { useMachineView } from './use-machines.js';
+import { whereLine } from './remote-work.js';
 import { placeNameOf, usePlaceMachines } from './places.js';
 import { pickWorktree, setDesktopTab } from '../lib/panel.js';
 import c from './machines.module.css';
@@ -65,14 +66,18 @@ function MachinePane({ machine }: { machine: string }) {
   const view = useMachineView(home, machine);
   const name = view?.name ?? placeNameOf(machine) ?? 'that computer';
   if (!pane.client) {
+    // Offline with nothing kept to show: say so at once, not after the dial gives up (BLG-1908).
+    const offline = view?.status === 'offline';
+    const failed = Boolean(pane.error) || offline;
+    const why = view && offline ? `${whereLine({ machine: view, offline: true })}. Turn it on and connect it to the internet, with Beluga open there. This page opens when it is back.` : pane.error;
     return (
       <main className={s.main} data-tauri-drag-region>
         <Empty
           icon="server"
           {...(view ? { mark: <MachineMark machine={view} size={22} /> } : {})}
-          title={pane.error ? `${name} can’t be reached` : `Opening ${name}…`}
-          {...(pane.error ? { detail: pane.error } : {})}
-          {...(pane.error
+          title={failed ? `${name} can’t be reached` : `Opening ${name}…`}
+          {...(why ? { detail: why } : {})}
+          {...(failed
             ? {
                 action: (
                   <Button size="small" onClick={() => retryMachine(machine, home, windowUi)}>

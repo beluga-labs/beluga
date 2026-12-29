@@ -13424,5 +13424,16 @@
   "You approve each request, and their agent tells you what it does. One Allow covers that whole request.": "每个请求都由你批准，由他们的智能体告诉你它会做什么。一次“允许”涵盖整个请求。",
   "You approve each request, from their agent’s summary": "你根据他们智能体的摘要批准每个请求",
   "You approve each request. Their agent tells you what it does.": "每个请求都由你批准，由他们的智能体告诉你它会做什么。",
-  "Recommended: your agent reads each request and tells you what it does. You approve it.": "推荐：你的智能体会阅读每个请求并告诉你它会做什么，由你批准。"
+  "Recommended: your agent reads each request and tells you what it does. You approve it.": "推荐：你的智能体会阅读每个请求并告诉你它会做什么，由你批准。",
+  "Boards on your computers": "你的电脑上的看板",
+  "The {0} board can’t open": "无法打开 {0} 看板",
+  "Beluga can’t read its folder, {0}. Make sure the folder is still there and its disk is connected, then try again. Your tasks are kept. ({1})": "Beluga 无法读取它的文件夹 {0}。请确认文件夹仍在且磁盘已连接，然后重试。你的任务都还在。（{1}）",
+  "This board isn’t here": "这个看板不在这里",
+  "Its project isn’t in Beluga on {0}, or the board was deleted. Add the project again, or open another board.": "它的项目不在{0}的 Beluga 中，或者看板已被删除。请重新添加项目，或打开其他看板。",
+  "Open Another Board": "打开其他看板",
+  "Your boards are on another computer": "你的看板在另一台电脑上",
+  "There is no project on {0} yet. Open a board where its project is, or add the project here too.": "{0}上还没有项目。请在项目所在的电脑上打开看板，或者也在这里添加该项目。",
+  "Open Board": "打开看板",
+  "{0}. Turn it on and connect it to the internet, with Beluga open there. This page opens when it is back.": "{0}。请开机、连接网络，并在那台电脑上打开 Beluga。它恢复后，此页面会打开。",
+  "{0}. This is the board as it was then. You can change it when {1} is back.": "{0}。这是当时的看板。{1} 恢复连接后即可更改。"
 }
