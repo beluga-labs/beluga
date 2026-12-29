@@ -27,27 +27,8 @@ const LEFT: Pose = { rx: 14, ry: 13, rz: -1, x: 55 };
 const RIGHT: Pose = { rx: 14, ry: -13, rz: 1, x: -55 };
 
 export const STAGING: Record<string, Staging> = {
-  // Tilted by itself.
   parallel: { near: 1.22 },
   look: { near: 0.98 },
-  task: { pose: { rx: 11, ry: -12, rz: 1 } },
-  tables: { near: 0.94, pose: { rx: 12, ry: -14, rz: 1.2 } },
-  // The camera turns to whoever is doing something (Friends' beats): your Mac while yours works and
-  // asks, Ada's while she allows it and her agent works, yours again when the result comes back.
-  friends: {
-    near: 1.08,
-    shots: {
-      period: 11_400,
-      at: [
-        [0, LEFT],
-        [1300, LEFT],
-        [2200, RIGHT],
-        [8000, RIGHT],
-        [8900, LEFT],
-        [11_400, LEFT],
-      ],
-    },
-  },
   // Your chat on the left, Scratch filling up on the right: turned toward Scratch.
   scratch: { near: 1.04, pose: { rx: 12, ry: -13, rz: 1 } },
   // The Share sheet opens at the top right.

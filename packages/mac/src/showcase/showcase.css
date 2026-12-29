@@ -1,8 +1,7 @@
-/* The README's pictures (main.tsx): a scene over the sea, cut like a card. */
+/* The onboarding's scenes on a page of their own (main.tsx). */
 .frame {
   position: relative;
   overflow: hidden;
-  border-radius: 18px;
   font-size: 13px;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
@@ -14,35 +13,19 @@
   margin: 0;
   max-width: none;
 }
-/* Room for the water and whoever is in it. */
-.frame:not([data-scene='hello']) .act {
-  bottom: 164px;
+/* On the sea: cut like a card. */
+.frame[data-scene='look'] {
+  border-radius: 18px;
 }
 /* The sea lies lower than the window's foot, so the scene has more air (the page is as much taller: readme-scenes.mjs, DROP). */
-.frame:not([data-scene='hello']) [class*='_voyage_'] {
+.frame[data-scene='look'] .act {
+  bottom: 164px;
+}
+.frame[data-scene='look'] [class*='_voyage_'] {
   bottom: -44px;
 }
-/* A picture has no buttons to press. */
-.frame[data-scene='hello'] [class*='heroActions'] {
-  display: none;
-}
-/* Solid cards over the sea: no waves through the words. */
-.frame [class*='glass'],
-.frame [class*='_mac_'],
-.frame [class*='_repo_'],
-.frame [class*='_window_'] {
+
+.frame :is([class*='glass'], [class*='_mac_']) {
   background: var(--bg-raised);
   backdrop-filter: none;
-}
-/* The beluga is beside the table, not under it. */
-.frame[data-scene='tables'] .act {
-  bottom: 84px;
-}
-/* The whale that has the job is the one in the water. */
-.frame[data-scene='pod'] .act {
-  top: 26px;
-  bottom: 34px;
-}
-.frame[data-scene='pod'] [class*='_guide_'] {
-  display: none;
 }

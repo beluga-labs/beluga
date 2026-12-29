@@ -1,4 +1,4 @@
-// The README's pictures: the onboarding's scenes over its sea (src/showcase), one frame at a time.
+// The README's Make it yours, from the onboarding (src/showcase), one frame at a time. The film's cuts are readme-film.mjs.
 //   node scripts/readme-scenes.mjs [scene…]   → assets/scenes/<scene>-<dark|light>.gif, and a -still.png of each
 // Needs ffmpeg. Starts its own vite; no daemon. Time is stepped by hand (Playwright's clock for
 // timers and frames, and every CSS and Web animation moved to match), so each frame is exact at any
@@ -25,30 +25,15 @@ const TICK = 10;
 const BLEND_MS = 600;
 /** So many are recorded at a time. */
 const AT_ONCE = 6;
-/** The page is this much taller than the picture: the sea lies lower and leaves the scene its air (showcase.css). */
-const DROP = 44;
-/** GitHub's own page colours: the corners of each picture are cut out on them. */
+/** GitHub's own page colours: the pictures lie on them. */
 const THEMES = { dark: '#0d1117', light: '#ffffff' };
 
 /**
  * Each picture's size (CSS px, drawn at 1x) and which stretch of it to keep: `from` skips the first round
- * and `ms` is one round. `still`: how far into it (0 to 1) the still is, a moment that reads on its own.
+ * and `ms` is one round. `drop`: the page is this much taller than the picture, so the sea lies lower (showcase.css). `still`: how far into it (0 to 1) the still is, a moment that reads on its own.
  */
 const SCENES = {
-  // The fall, the splash, the name, the pod. It plays from the start.
-  hello: { w: 880, h: 520, ms: 7600, still: 0.85, drop: 0 },
-  task: { w: 880, h: 620, from: 15_400, ms: 15_400, still: 0.68 },
-  parallel: { w: 880, h: 520, from: 13_500, ms: 13_500, still: 0.3 },
-  scratch: { w: 880, h: 590, from: 8200, ms: 8200, still: 0.8 },
-  tables: { w: 880, h: 640, ms: 14_400, still: 0.55 },
-  look: { w: 880, h: 600, ms: 10_800, still: 0.5 },
-  friends: { w: 880, h: 580, from: 11_400, ms: 11_400, still: 0.93 },
-  // One friend invited to Work here.
-  together: { w: 880, h: 540, from: 19_400, ms: 9700, still: 0.88 },
-  // One whale of five and its job.
-  pod: { w: 880, h: 580, from: 12_800, ms: 12_800, still: 0.6 },
-  machines: { w: 880, h: 600, from: 10_300, ms: 10_300, still: 0.6 },
-  earnings: { w: 880, h: 500, from: 5400, ms: 5400, still: 0.75 },
+  look: { w: 880, h: 600, ms: 10_800, still: 0.5, drop: 44 },
 };
 
 /** Moves every CSS and Web animation on by `dt` (a new one starts at 0), and finishes what has run its course. */
@@ -72,7 +57,7 @@ function stepAnimations(dt) {
 
 async function frames(browser, base, name, scene, theme, dir) {
   const dt = 1000 / FPS;
-  const context = await browser.newContext({ viewport: { width: scene.w, height: scene.h + (scene.drop ?? DROP) }, deviceScaleFactor: 1, colorScheme: theme });
+  const context = await browser.newContext({ viewport: { width: scene.w, height: scene.h + (scene.drop ?? 0) }, deviceScaleFactor: 1, colorScheme: theme });
   const page = await context.newPage();
   // Time stands still between frames: only the steps below move it.
   const start = new Date('2026-11-02T09:00:00Z').getTime();
