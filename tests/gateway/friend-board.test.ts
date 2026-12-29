@@ -34,7 +34,7 @@ async function ask(level: TrustLevel, project?: string) {
   const theo = await node(net, `theo${n}`);
   await befriend(kay.person, theo.person);
   kay.trust(theo.id, level);
-  theo.trust(kay.id, 'trusted');
+  theo.trust(kay.id, 'full');
   const t = theo.gw.ask({ person: `kay${n}`, ask: 'open a task for emoji reactions', by: 'agent', ...(project ? { project, needs: ['project'] } : {}) });
   await settle(() => kay.approvals.length > 0 || kay.claude.runs.length > 0);
   if (!kay.claude.runs.length) {
@@ -61,10 +61,10 @@ describe('a friend’s DM request in your project and your board (BLG-701)', () 
     expect(run.vetTool?.('Bash', { command: 'git clone https://github.com/a/b' })).toMatch(/never makes a git worktree or a clone/);
   }, 30_000);
 
-  it('Trusted: the board, and its changes ask you', async () => {
+  it('Trusted: once you allow the request, the board freely too', async () => {
     const { run } = await ask('trusted', 'beluga');
     expect(run.board).toBeDefined();
-    expect(run.boardAsks).toBe('writes');
+    expect(run.boardAsks).toBeUndefined();
   }, 30_000);
 
   it('no project named (a scratch folder): no board', async () => {

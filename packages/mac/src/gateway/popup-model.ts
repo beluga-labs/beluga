@@ -1,6 +1,7 @@
 import type { Approval, DomainState } from '../../../../src/core/store.js';
-import { CAP_INFO } from '../../../../src/core/gateway/access.js';
-import { type TaskView, oneLine, requestGist } from '../../../../src/core/gateway/model.js';
+import { baseName } from '../../../../src/shared/os-path.js';
+import { type BriefView, briefLine } from '../../../../src/shared/request-brief.js';
+import { type TaskView, oneLine, originalOf, requestGist } from '../../../../src/core/gateway/model.js';
 import { placeName, planOfChannel } from '../../../../src/core/notify.js';
 import { isDecisionQid } from '../../../../src/core/plans/decisions.js';
 import { planTitle } from '../../../../src/core/plans/model.js';
@@ -10,8 +11,8 @@ import type { RequestAction } from './request-actions.js';
 
 /**
  * The floating card a friend's request gets on top of whatever you're doing (the app shell's
- * "request-popup" window): a few words of what they want, the full ask behind See more, and
- * Allow / Allow Always / Decline. This is what it shows, worked out from the shared state.
+ * "request-popup" window): what they want and what it does in plain words, the request itself
+ * behind See more, and Allow / Decline. This is what it shows, worked out from the shared state.
  * Plain data, so the app shell can hand it to the card's own window.
  */
 
@@ -24,14 +25,12 @@ export interface PopupRequest {
   /** Their Claude asks (not the person themself). */
   readonly claude: boolean;
   readonly kind: TaskView['kind'];
-  /** "take a screenshot of your desktop": the sender's summary, else the start of the ask. A command or a file is always named as it is. */
+  /** "see a picture of your screen": what follows "wants to". */
   readonly gist: string;
-  /** Under the gist: what the request really is when the gist is the sender's own words (the start of the ask, or their reason). */
-  readonly said?: string;
+  /** What it does, and who says so (none: a secret, or a request from an older computer of yours). */
+  readonly brief?: BriefView;
   /** Everything their Claude sent: the ask (or the command, or the file). */
   readonly full: string;
-  /** What it needs here, in words ("See the screen"). */
-  readonly needs: readonly string[];
   readonly where: string;
   readonly back: string;
   readonly askedAt: number;
@@ -51,23 +50,12 @@ const placeLine = (t: TaskView): string =>
 /** What goes back to them, in words. */
 export const backLine = (t: TaskView): string => (t.kind === 'run' ? 'The output and exit code' : t.kind === 'file' ? 'The file' : t.expects === 'files' ? 'Files' : t.expects ? 'Structured data (JSON)' : 'A summary of what your agent did');
 
-/** The sender chooses the summary, so a command or a file is named as it is, never by their words alone. */
-const gistOf = (t: TaskView): string => {
-  if (t.kind === 'run') return `run ${oneLine(t.command ?? '', 80)}`;
-  if (t.kind === 'file') return `get ${t.path ?? 'a file'}`;
+/** What they want, never a raw command: the brief's words, else what kind of thing it is. */
+export const gistOf = (t: TaskView): string => {
+  if (t.brief) return t.brief.what;
+  if (t.kind === 'run') return 'run a command on your computer';
+  if (t.kind === 'file') return `get a copy of ${baseName(t.path ?? '') || 'a file'}`;
   return requestGist(t, 90);
-};
-
-/** The sender's words beside a command or a file ("why"), or the real start of an ask they summarised. */
-const saidOf = (t: TaskView): string | undefined => {
-  if (t.kind !== 'ask') return t.summary ? `“${t.summary}”` : undefined;
-  return t.summary ? oneLine(t.ask, 140) : undefined;
-};
-
-const fullOf = (t: TaskView): string => {
-  if (t.kind === 'run') return `$ ${t.command ?? ''}${t.ask && t.ask !== t.command ? `\n\nWhy: ${t.ask}` : ''}`;
-  if (t.kind === 'file') return `${t.path ?? ''}${t.ask && !t.ask.startsWith('Send me ') ? `\n\nWhy: ${t.ask}` : ''}`;
-  return t.ask;
 };
 
 /**
@@ -89,9 +77,8 @@ export function popupRequests(approvals: readonly Approval[], tasks: readonly Ta
         claude: t.by === 'agent',
         kind: t.kind,
         gist: gistOf(t),
-        ...(saidOf(t) ? { said: saidOf(t)! } : {}),
-        full: fullOf(t),
-        needs: t.needs.map((n) => CAP_INFO[n].label),
+        ...(t.brief ? { brief: t.brief } : {}),
+        full: originalOf(t),
         where: whereLine(t),
         back: backLine(t),
         askedAt: a.askedAt ?? t.createdAt,
@@ -108,13 +95,11 @@ export const popupWho = (r: Pick<PopupRequest, 'peerName' | 'claude'>): string =
 /** What a button on the card does (answered by the main window, like a notification's). */
 export const POPUP_BUTTONS: ReadonlyArray<{ readonly action: RequestAction; readonly label: string }> = [
   { action: 'decline', label: 'Decline' },
-  { action: 'allow_always', label: 'Allow Always' },
   { action: 'approve', label: 'Allow' },
 ];
 
-/** The buttons one request gets: a file is allowed one at a time here (Always for files, with its folder spelled out, is on the request sheet; a secret never has one). */
-export const popupButtons = (r: Pick<PopupRequest, 'kind'> & { readonly secret?: string }): typeof POPUP_BUTTONS =>
-  r.secret ? POPUP_BUTTONS.filter((b) => b.action !== 'allow_always').map((b) => (b.action === 'approve' ? { ...b, label: 'Allow Once' } : b)) : r.kind === 'file' ? POPUP_BUTTONS.filter((b) => b.action !== 'allow_always') : POPUP_BUTTONS;
+/** The buttons one request gets: a secret's yes says that it's for this once. */
+export const popupButtons = (r: { readonly secret?: string }): typeof POPUP_BUTTONS => (r.secret ? POPUP_BUTTONS.map((b) => (b.action === 'approve' ? { ...b, label: 'Allow Once' } : b)) : POPUP_BUTTONS);
 
 // ------------------------------------------------------------------ when your own Claude needs you
 
@@ -199,7 +184,7 @@ export function popupNeeds(state: NeedState, opts: { readonly quiet: boolean; re
   const tasks = state.gateway.tasks;
   for (const a of [...state.approvals].reverse()) {
     if (friendsRequest(a, tasks) || showing(a.channel) || (a.channel !== undefined && quiet.has(a.channel))) continue;
-    out.push({ need: true, approval: `${NEED}a:${a.id}`, task: '', tag: 'approval', title: placeOf(state, a.channel), body: firstLine(a.detail ? `${a.title}: ${a.detail}` : a.title), ...(a.channel ? { channel: a.channel } : {}) });
+    out.push({ need: true, approval: `${NEED}a:${a.id}`, task: '', tag: 'approval', title: placeOf(state, a.channel), body: firstLine(a.brief ? `${a.title}. ${briefLine(a.brief)}` : a.detail ? `${a.title}: ${a.detail}` : a.title), ...(a.channel ? { channel: a.channel } : {}) });
   }
   for (const plan of state.plans.plans) {
     if (plan.status !== 'active' || !plan.body || plan.paused || plan.archivedAt || showing(plan.home, plan.id)) continue;
@@ -255,10 +240,9 @@ export function previewItems(now: number): PopupItem[] {
       peerName: 'Mia',
       claude: true,
       kind: 'ask',
-      gist: 'take a screenshot of your desktop and send it to me',
-      said: 'A preview: nothing is asked, and nothing is sent.',
-      full: 'This is how a friend’s request looks. Allow, Allow Always and Decline do nothing here.',
-      needs: ['See the screen'],
+      gist: 'see a picture of your screen',
+      brief: { what: 'see a picture of your screen', effects: ['Your agent takes one picture of your screen.', 'Mia gets that picture.'], changes: false, steps: ['Take one screenshot of the desktop', 'Send it to Mia'], by: 'own' },
+      full: 'This is a preview of how a friend’s request looks. Allow and Decline do nothing here: nothing is asked, and nothing is sent.',
       where: 'A new scratch folder, just for this request',
       back: 'Files',
       askedAt: now,

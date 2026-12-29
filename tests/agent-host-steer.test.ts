@@ -99,7 +99,8 @@ function backend(opts: { wedged?: boolean; interrupts?: boolean; process?: boole
 }
 
 function host(agent: AgentBackend) {
-  const store = new Store(initialState('room', 'auto'));
+  const store = new Store(initialState('room'));
+  store.dispatch({ type: 'trust_level', peerId: 'bob', level: 'full' });
   const toasts: string[] = [];
   const send = (body: { kind: string } & Record<string, unknown>): boolean => {
     if (body.kind !== 'agent_event') return true;

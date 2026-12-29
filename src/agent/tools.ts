@@ -1,3 +1,4 @@
+import { briefArgs, briefFrom } from './gateway-tools.js';
 import { either, tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import type { RoomBridge, SetupTools } from './types.js';
@@ -66,8 +67,9 @@ export function createRoomToolDefs(bridge: RoomBridge) {
           peer: z.string().describe('Name from list_peers (or @name, or their peer id)'),
           prompt: z.string().min(1).max(16000),
           project: z.string().min(1).max(80).optional().describe('One of their projects or shared workspaces (from list_peers) to work in'),
+          ...briefArgs,
         },
-        (a) => guarded(() => bridge.askAgent(a.peer, a.prompt, a.project)),
+        (a) => guarded(() => bridge.askAgent(a.peer, a.prompt, a.project, briefFrom(a).brief)),
       ),
       tool(
         'run_on_peer',
@@ -78,12 +80,13 @@ export function createRoomToolDefs(bridge: RoomBridge) {
           project: z.string().min(1).max(80).optional().describe('Run in one of their projects (from list_peers)'),
           cwd: z.string().max(4096).optional().describe('Folder on their computer (~ is their home). Default: their shared folder (home with full trust)'),
           timeout_sec: z.number().int().min(1).max(600).default(120).describe('Stop it after this long (max 600)'),
-          why: z.string().max(500).optional().describe('One line shown to them when they approve'),
+          why: z.string().max(500).optional().describe('Why you need it, in one line'),
+          ...briefArgs,
         },
         (a) =>
           guarded(() => {
             if (!bridge.runOnPeer) throw new Error('Running commands on other computers is not available here');
-            return bridge.runOnPeer(a.peer, a.command, { ...(a.cwd ? { cwd: a.cwd } : {}), ...(a.project ? { project: a.project } : {}), timeoutSec: a.timeout_sec, ...(a.why ? { why: a.why } : {}) });
+            return bridge.runOnPeer(a.peer, a.command, { ...(a.cwd ? { cwd: a.cwd } : {}), ...(a.project ? { project: a.project } : {}), timeoutSec: a.timeout_sec, ...(a.why ? { why: a.why } : {}), ...briefFrom(a) });
           }),
       ),
       tool(

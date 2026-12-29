@@ -59,14 +59,13 @@ describe('a friend asks for files', () => {
     };
   }
 
-  it('a no leaves the file out', async () => {
+  it('let in by a rule (this request was not read): files from elsewhere ask, and a no leaves them out', async () => {
     const [kay, bob] = await pair('sbB1', 'sbB2');
     const file = path.join(scratch('bob-home'), 'notes.md');
     writeFileSync(file, 'notes');
     answersWith(bob, file, []);
+    bob.gw.saveRule({ peerId: kay.id, peerName: 'sbB1', kind: 'task', needs: ['files'], decision: 'allow' });
     const t = kay.gw.ask({ person: 'sbB2', ask: 'send me notes.md', needs: ['files'], by: 'agent' });
-    await settle(() => bob.approvals.length === 1);
-    bob.approvals[0]!.answer('yes');
     await settle(() => bob.approvals.some((p) => p.kind === 'tool'));
     bob.approvals.find((p) => p.kind === 'tool')!.answer('no');
     await settle(() => task(kay, t.id)?.state === 'done');

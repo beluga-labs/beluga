@@ -222,7 +222,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
       const extraDirs = place ? place.additionalDirectories : opts.additionalDirectories;
       const askOnly = place?.askOnly;
       // A talk dialogue's turn only looks: Codex's sandbox writes nowhere (talkReadOnly gates only Beluga's tools).
-      const autoEdit = !askOnly && !input.dialogue?.readOnly && (place?.autoEdit ?? opts.autoEdit);
+      const autoEdit = !askOnly && !input.dialogue?.readOnly && !input.onlyLooks && (place?.autoEdit ?? opts.autoEdit);
       const fixup = place?.fixup;
       const syncMain = askOnly ? place?.syncMain : undefined;
       const policy = { cwd, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), ...(input.stepFolder ? { stepFolder: input.stepFolder } : {}), ...(input.whaleFolder ? { whaleFolder: input.whaleFolder } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
@@ -339,7 +339,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           // A friend's task gets none of your own Codex MCP servers: their names, to switch them off.
           const yourServers = trustRow(origin, input.scope).yourTools && !input.toolsHere?.member ? [] : await rpc.request<{ config?: { mcp_servers?: Record<string, unknown> } }>('config/read', {}).then((r) => Object.keys(r.config?.mcp_servers ?? {}), () => []);
           const writableRoots = planning || !autoEdit ? (fixup ? [fixup] : []) : [cwd, ...extraDirs, ...(fixup ? [fixup] : [])];
-          const confined = codexConfinement(origin, input.scope, { cwd, folders: [...extraDirs, ...(fixup ? [fixup] : [])], writable: writableRoots, ...(place?.ownFolder && !planning && !askOnly && !input.dialogue?.readOnly ? { ownFolder: place.ownFolder } : {}), yourServers, handed: isYourRun(input) });
+          const confined = codexConfinement(origin, input.scope, { cwd, folders: [...extraDirs, ...(fixup ? [fixup] : [])], writable: writableRoots, ...(place?.ownFolder && !planning && !askOnly && !input.dialogue?.readOnly && !input.onlyLooks ? { ownFolder: place.ownFolder } : {}), yourServers, handed: isYourRun(input) });
           approval = approvalFor(confined.row, { planning, ...(input.askBeforeCommands ? { askBeforeCommands: true } : {}) });
           if (!settled) {
             settled = true;

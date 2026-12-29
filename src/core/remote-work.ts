@@ -1,3 +1,5 @@
+import { type BriefView, fileBrief } from '../shared/request-brief.js';
+import { type Summarize, briefFor } from './request-briefer.js';
 import { randomUUID } from 'node:crypto';
 import { promises as fs, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -37,7 +39,9 @@ export interface RemoteWorkDeps {
   readonly controller?: WorkspaceController;
   readonly sharing: WorkspaceSharing;
   /** Ask the owner (you) to approve something for `peer`. */
-  readonly approve: (title: string, detail: string, peer: string) => Promise<boolean>;
+  readonly approve: (title: string, detail: string, peer: string, brief?: BriefView) => Promise<boolean>;
+  /** Your agent says what a request comes down to before you're asked (request-briefer.ts). */
+  readonly summarize?: Summarize;
   /** The same ask, telling a request nobody answered in time (`expired`) apart from a no. Unset: approve's answer. */
   readonly approveOrExpire?: (title: string, detail: string, peer: string) => Promise<'yes' | 'no' | 'expired'>;
   /** Run your Claude with text from someone else; their trust level decides what it may do. */
@@ -269,11 +273,13 @@ export class RemoteWork {
   }
 
   /** May this person start work here? Asks you unless you fully trust them. */
-  private async allowed(from: string, title: string, detail: string): Promise<boolean> {
+  private async allowed(from: string, detail: string, briefing: () => BriefView | Promise<BriefView>): Promise<boolean> {
     const level = trustOf(this.state, from);
     if (level === 'blocked') return false;
     if (level === 'full') return true;
-    return this.deps.approve(title, detail, from);
+    const brief = await briefing();
+    if (trustOf(this.state, from) === 'blocked') return false;
+    return this.deps.approve(`${this.who(from)} wants to ${brief.what}`, detail, from, brief);
   }
 
   /** As allowed(), telling a request nobody answered in time apart from a no. */
@@ -356,7 +362,7 @@ export class RemoteWork {
     const abs = await fs.realpath(asked).catch(() => asked);
     if (isSecretPath(asked, abs) || isSecretPath(abs, abs)) return void reply({ ok: false, error: `${unavailable}: it holds secrets, so Beluga never sends it` });
     // Whether a file exists is only revealed once you said yes (or fully trust them).
-    const ok = await this.allowed(from, `${this.who(from)} wants a file from your computer`, `${tilde(asked)}${body.why ? `\n${clean(body.why)}` : ''}`);
+    const ok = await this.allowed(from, `${tilde(asked)}${body.why ? `\n${clean(body.why)}` : ''}`, () => fileBrief(path.basename(asked), this.name(from)));
     if (!ok) return void reply({ ok: false, error: `${this.state.self?.name ?? 'The owner'} declined` });
     const stat = await fs.stat(abs).catch(() => undefined);
     if (!stat?.isFile()) return void reply({ ok: false, error: `There is no file at ${body.path}` });
@@ -454,7 +460,9 @@ export class RemoteWork {
     const project = ctl.manager.list.find((p) => p.root && p.name === body.project);
     if (!project) return void reply(false, { error: `there is no project called ${body.project} here` });
     const who = this.name(from);
-    const ok = await this.allowed(from, `${this.who(from)} wants to start a worktree in ${project.name} on your computer`, `${clean(body.task)}\n\n${this.yours(true)} does it on this computer, with what ${who} is allowed to do here. You can follow along and stop it any time.`);
+    const ok = await this.allowed(from, `${clean(body.task)}\n\nIn a new worktree of ${project.name}. ${this.yours(true)} does it on this computer, with what ${who} is allowed to do here. You can follow along and stop it any time.`, () =>
+      briefFor({ trust: trustOf(this.state, from), ask: { from: who, kind: 'ask', text: body.task, where: `in a new worktree of the project ${project.name}, a copy of its own`, back: 'they can follow the work' }, summarize: this.deps.summarize }),
+    );
     if (!ok) return void reply(false, { error: 'declined' });
     const name = await this.deps.nameTask(body.task, ctl.worktreeNameRule(project.id), project.id);
     const ws = await ctl.newWorktree(project.id, name, { quiet: true });

@@ -92,7 +92,7 @@ export function approvals(session: Pick<Session, 'host' | 'store'>): (kind: 'req
     const before = new Set(session.store.getState().approvals.map((a) => a.id));
     // A request from a chat points at that chat (its card is there); the rest at the room as before.
     let expired = false;
-    const answer = session.host.ask(kind, title, detail, peer, opts.conversation ?? 'room', { ...(task ? { task } : {}), ...(opts.once ? { once: true } : {}), ...(opts.mirror ? { mirror: opts.mirror } : {}), onExpired: () => (expired = true) });
+    const answer = session.host.ask(kind, title, detail, peer, opts.conversation ?? 'room', { ...(task ? { task } : {}), ...(opts.once ? { once: true } : {}), ...(opts.mirror ? { mirror: opts.mirror } : {}), ...(opts.brief ? { brief: opts.brief } : {}), onExpired: () => (expired = true) });
     // ask() shows its card right away: find it, so it can be withdrawn.
     const id = session.store.getState().approvals.find((a) => !before.has(a.id))?.id;
     return { id, answer, withdraw: () => void (id && session.host.answerApproval('no', id)), expired: () => expired };
@@ -123,6 +123,7 @@ export function launchGateway(host: GatewayHost): () => void {
     agent: () => session.backend,
     runs: (agent) => session.runsAgent(agent),
     approve: approvals(session),
+    summarize: (ask) => session.briefRequest(ask),
     rulesFile: path.join(host.demo ? dir : belugaHome(), 'rules.json'),
     loadCaps: () => (host.demo ? caps : loadSettings().capabilities),
     saveCaps: (next) => {
@@ -174,10 +175,8 @@ export function launchGateway(host: GatewayHost): () => void {
   });
   attachGateway(session, gateway);
   // Commands friends run here through the room (run_on_peer) follow the same rules and capabilities.
-  session.peerRun.useAccess({
-    decide: (facts, trust) => gateway.rules.decide(facts, trust),
-    remember: (facts, name, decision) => void gateway.rules.remember(facts, name, decision),
-  });
+  session.peerRun.useAccess({ decide: (facts, trust) => gateway.rules.decide(facts, trust) });
+  session.host.useFriendAccess((facts, trust) => gateway.rules.decide(facts, trust));
   // Your other computers (BLG-1486): a friend's ask runs on one of them, once (own-asks.ts).
   let offOwn = (): void => undefined;
   const offNetwork = watchNetwork(session, (service) => {
@@ -217,6 +216,7 @@ export function launchGateway(host: GatewayHost): () => void {
     offOwn();
     offPeers();
     session.peerRun.useAccess(undefined);
+    session.host.useFriendAccess(undefined);
     detachGateway(session);
     gateway.stop();
     if (host.demo) rmSync(dir, { recursive: true, force: true });

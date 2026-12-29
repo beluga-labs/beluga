@@ -106,7 +106,7 @@ export function WelcomeSheet({ menu, close }: NativeMenuProps<'welcome'>) {
           onChoose={(v) => pick(v)}
           rows={[
             { value: 'share-ask', name: 'Ask me each time', detail: 'Recommended: you approve every request' },
-            { value: 'share-auto', name: 'Everyone can use it', detail: 'Requests run without asking' },
+            { value: 'share-auto', name: 'Everyone can use it', detail: 'You approve each request, from their agent’s summary' },
             { value: 'share-deny', name: 'Keep it private', detail: 'Only you can use your agent' },
           ]}
         />

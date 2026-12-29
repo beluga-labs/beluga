@@ -111,24 +111,27 @@ describe('Session', () => {
     expect(kay.runs[0]?.context).toContain('kay: hi bob');
   });
 
-  it("asks the owner before running a friend's request, and honours 'always'", async () => {
+  it("asks the owner once for a friend's request: no more questions while it runs, and the next request asks again", async () => {
     hub = await startHub({ keys });
     const kay = peer('kay');
-    const bob = peer('bob');
+    const bob = peer('bob', { script: async (input) => ((await input.canUseTool('Bash', { command: 'npm test' })) ? 'ran' : 'blocked') });
     await room(kay, bob);
 
     kay.session.submit('@claude:bob check the api');
     await waitFor(() => bob.state().approvals.length === 1);
     // Kay hears of it over the hub, a moment after Bob is asked.
     await waitFor(() => agentItems(kay.state())[0]?.status === 'awaiting_approval');
+    // An "always" (an older phone) is a yes to this one, and trusts nobody.
     expect(bob.session.answerApproval('always')).toBe(true);
     await waitFor(() => agentItems(kay.state()).some((a) => a.type === 'agent' && a.status === 'done'));
-    expect(bob.runs[0]?.requesterName).toBe('kay');
-    expect(bob.state().levels[kay.session.selfId]).toBe('trusted');
+    expect(agentItems(kay.state())[0]).toMatchObject({ text: 'ran' });
+    expect(bob.runs[0]).toMatchObject({ requesterName: 'kay', scope: 'full' });
+    expect(bob.state().levels[kay.session.selfId]).toBeUndefined();
 
     kay.session.submit('@claude:bob again');
-    await waitFor(() => bob.runs.length === 2);
-    expect(bob.state().approvals).toHaveLength(0);
+    await waitFor(() => bob.state().approvals.length === 1);
+    expect(bob.runs).toHaveLength(1);
+    bob.session.answerApproval('no');
   });
 
   it('reports declined and denied requests', async () => {
@@ -209,6 +212,7 @@ describe('Session', () => {
       },
     });
     await room(kay, bob, nop);
+    bob.session.people.setTrust(kay.session.selfId, 'full', true);
     kay.session.submit('@claude coordinate');
     const done = await waitFor(() => agentItems(kay.state()).find((a) => a.type === 'agent' && a.owner === kay.session.selfId && a.status === 'done'));
     expect(JSON.parse(done.type === 'agent' ? done.text : '')).toEqual({
@@ -244,32 +248,12 @@ describe('Session hardening', () => {
     expect(agentItems(kay.state()).map((a) => (a.type === 'agent' ? a.text : ''))).toContain('Cancelled by owner');
   });
 
-  it('scopes "always" tool approval to one requester', async () => {
-    hub = await startHub({ keys });
-    const bob = peer('bob', {
-      policy: 'auto',
-      script: async (input) => ((await input.canUseTool('Bash', { command: 'ls' })) ? 'ran' : 'blocked'),
-    });
-    const kay = peer('kay');
-    const cat = peer('cat');
-    await room(bob, kay, cat);
-    kay.session.submit('@claude:bob go');
-    await waitFor(() => bob.state().approvals.length === 1);
-    bob.session.answerApproval('always');
-    await waitFor(() => bob.runs.length === 1 && bob.state().approvals.length === 0);
-    kay.session.submit('@claude:bob again');
-    await waitFor(() => agentItems(kay.state()).filter((a) => a.type === 'agent' && a.status === 'done').length === 2);
-    expect(bob.state().approvals).toHaveLength(0);
-    cat.session.submit('@claude:bob me too');
-    await waitFor(() => bob.state().approvals.length === 1); // cat still needs approval
-    bob.session.answerApproval('no');
-  });
-
   it('builds agent context from its own chat log, not the requester', async () => {
     hub = await startHub({ keys });
     const bob = peer('bob', { policy: 'auto' });
     const kay = peer('kay');
     await room(bob, kay);
+    bob.session.people.setTrust(kay.session.selfId, 'full', true);
     kay.session.submit('the plan is X');
     await waitFor(() => bob.state().log.some((l) => l.type === 'chat'));
     kay.session.submit('@claude:bob thoughts?');
@@ -304,7 +288,7 @@ describe('Session hardening', () => {
     expect(await kay.session.download({ owner: bob.session.selfId, share: 'proj', path: 'notes.md' }, { to: 'relative.md' })).toBeUndefined();
   });
 
-  it("runs friends' requests with their access level and shares plan usage", async () => {
+  it("shares plan usage from a friend's run", async () => {
     hub = await startHub({ keys });
     const bob = peer('bob', {
       policy: 'auto',
@@ -316,9 +300,9 @@ describe('Session hardening', () => {
     });
     const kay = peer('kay');
     await room(bob, kay);
+    bob.session.people.setTrust(kay.session.selfId, 'full', true);
     kay.session.submit('@claude:bob hi');
     await waitFor(() => bob.runs.length === 1);
-    expect(bob.runs[0]?.scope).toBe('folder');
     await waitFor(() => kay.state().peers.find((p) => p.name === 'bob')?.usage?.fiveHour?.pct === 42);
     // Each provider's usage lands on its own entry; the old field stays Claude's.
     await waitFor(() => (kay.state().peers.find((p) => p.name === 'bob')?.usages?.length ?? 0) === 2);
@@ -326,14 +310,6 @@ describe('Session hardening', () => {
     expect(shared.find((u) => u.agent.runtime === 'claude')?.fiveHour?.pct).toBe(42);
     expect(shared.find((u) => u.agent.runtime === 'codex')?.windows?.[0]?.pct).toBe(7);
     expect(shared.find((u) => u.agent.runtime === 'codex')?.fiveHour).toBeUndefined();
-
-    bob.session.setAccess(kay.session.selfId, 'full');
-    kay.session.submit('@claude:bob again');
-    await waitFor(() => bob.runs.length === 2);
-    expect(bob.runs[1]?.scope).toBe('full');
-    bob.session.submit('@claude mine');
-    await waitFor(() => bob.runs.length === 3);
-    expect(bob.runs[2]?.scope).toBe('full'); // your own requests always have full reach
   });
 
   it("shows a friend the images you send to the room, and only them", async () => {

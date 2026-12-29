@@ -199,7 +199,7 @@ export function welcomeMenu(state: AppState): MenuSpec {
     ],
     options: [
       { id: 'share-ask', label: 'Ask me each time', hint: 'recommended: approve every request' },
-      { id: 'share-auto', label: 'Yes, everyone can use it', hint: 'requests run without asking' },
+      { id: 'share-auto', label: 'Yes, everyone can use it', hint: 'you approve each request, from their agent’s summary' },
       { id: 'share-deny', label: 'No, keep my agent private', hint: 'only you can use it' },
     ],
   };

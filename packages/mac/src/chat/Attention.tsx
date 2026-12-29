@@ -14,6 +14,9 @@ import { macNoticeTarget } from '../lib/notices.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
 import { hostToBefriend } from '../network/net-model.js';
 import { befriend } from '../network/use-net.js';
+import { nameOf } from '@beluga/companion/needs-you.js';
+import { briefLine } from '@beluga/shared/request-brief.js';
+import { Effects, SeeMore } from '../gateway/Brief.js';
 import { Markdown } from './Markdown.js';
 import { EDIT_ANSWER_EVENT, GivenAnswer, QuestionHeadActions, SendGroup, useAskAt } from './QuestionGroup.js';
 import { useNow } from './Items.js';
@@ -87,6 +90,7 @@ function useApprovalsHere(channel?: string): Approval[] {
 export function ApprovalCard({ approvals, lead, button }: { approvals: readonly Approval[]; lead?: ReactNode; button?: ReactNode }) {
   const first = approvals[0];
   const now = useNow(Boolean(first?.askedAt));
+  const peer = useApp((st) => (first?.peer ? nameOf(st, first.peer) : undefined)) ?? 'they';
   const [showAll, setShowAll] = useState(false);
   if (!first) return null;
   const others = approvals.slice(1);
@@ -107,7 +111,12 @@ export function ApprovalCard({ approvals, lead, button }: { approvals: readonly 
         {button}
       </div>
       {first.why ? <p className={s.why}>{first.why}</p> : null}
-      {first.detail && first.kind !== 'transfer' ? readsWhole(first) ? <WholeDetail key={first.id} approval={first} /> : <Detail key={first.id} text={first.detail} /> : null}
+      {first.brief ? (
+        <div className={s.plain}>
+          <Effects brief={first.brief} />
+          <SeeMore key={first.id} brief={first.brief} peer={peer} original={first.detail} />
+        </div>
+      ) : first.detail && first.kind !== 'transfer' ? readsWhole(first) ? <WholeDetail key={first.id} approval={first} /> : <Detail key={first.id} text={first.detail} /> : null}
       {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
       {first.kind === 'transfer' ? (
         // A big file (BLG-1294): its own card, keyed so a typed confirm never carries over to the next one.
@@ -123,7 +132,7 @@ export function ApprovalCard({ approvals, lead, button }: { approvals: readonly 
             <li key={a.id} className={s.other}>
               <span className={s.otherText}>
                 <span className={s.otherTitle}>{brandText(a.title)}</span>
-                {a.detail && readsWhole(a) ? <WholeDetail approval={a} /> : a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
+                {a.brief ? <span className={s.hint}>{briefLine(a.brief)}</span> : a.detail && readsWhole(a) ? <WholeDetail approval={a} /> : a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
               </span>
               <ApprovalActions approval={a} primary={false} />
             </li>

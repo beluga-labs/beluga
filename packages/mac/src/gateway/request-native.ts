@@ -12,7 +12,7 @@ import { REQUEST_NOTIFICATION, type RequestAction, outsideStep, parseRequestMenu
 import { t as translate } from '../i18n/index.js';
 
 /**
- * Friends' requests outside the window: the floating pop-up (Allow / Allow Always / Decline,
+ * Friends' requests outside the window: the floating pop-up (Allow / Decline,
  * with See more), the same in the menu-bar menu, and the request sheet they open (one at a
  * time). The app shell (src-tauri) shows the pop-up and menu items; this side answers them.
  */
@@ -76,8 +76,7 @@ export async function runRequestAction(client: SocketClient, action: RequestActi
     if (step.kind === 'decide') await client.api.gateway.decide(step.task, step.decision);
     else await client.api.host.answerApproval(step.answer, step.id);
     const answer = step.kind === 'decide' ? step.decision.answer : step.answer;
-    const always = step.kind === 'decide' && step.decision.expiry === 'never' ? 'Allowed; requests like it run without asking (Settings › People & access)' : 'Approved; requests like it run without asking for a week';
-    say(answer === 'no' ? 'Declined' : answer === 'always' ? always : 'Approved', answer === 'no' ? 'info' : 'success');
+    say(answer === 'no' ? 'Declined' : 'Allowed', answer === 'no' ? 'info' : 'success');
   } catch (err) {
     say(`Couldn't answer it: ${message(err)}`, 'error');
   }

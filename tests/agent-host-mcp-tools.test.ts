@@ -60,7 +60,9 @@ describe('MCP sign-in tools in a run', () => {
 
   it('a friend’s request never gets them (your servers and your browser are yours)', async () => {
     const { host, runs } = setup([]);
-    await host.onAgentRequest('friend', { kind: 'agent_request', requestId: 'r2', prompt: 'hi', viaAgent: false, channel: 'room', urgent: false, plan: false });
+    void host.onAgentRequest('friend', { kind: 'agent_request', requestId: 'r2', prompt: 'hi', viaAgent: false, channel: 'room', urgent: false, plan: false });
+    // Allowed, all of it: still not your sign-ins.
+    await waitFor(() => host.answerApproval('yes'));
     await waitFor(() => runs.length > 0);
     expect(runs[0]!.mcpTools).toBeUndefined();
   });

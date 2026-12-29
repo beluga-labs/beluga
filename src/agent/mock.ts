@@ -1,3 +1,4 @@
+import { mockBrief } from './mock-brief.js';
 import type { AgentBackend, AgentRunInput, FollowUp, MacTools, RoomBridge, ThreadTools } from './types.js';
 import type { McpServerRow } from '../shared/mcp.js';
 import { demoAnswerFromPrompt } from '../core/chat/demo-answers.js';
@@ -496,6 +497,8 @@ async function mockPlanning(input: AgentRunInput, plan: NonNullable<AgentRunInpu
 
 /** "run the tests on bob's computer" / "check my machine": whose computer, and which command. */
 export function peerRunTarget(prompt: string, requester: string): { peer: string; command: string } | undefined {
+  // A friend's request: only their words, not what Beluga says around them ("on kay's computer").
+  prompt = /<request>\n([\s\S]*?)\n<\/request>/.exec(prompt)?.[1] ?? prompt;
   const named = /\bon (\w[\w.-]*)'s (computer|machine|laptop)\b/i.exec(prompt);
   const mine = /\b(on|check) my (computer|machine|laptop)\b/i.test(prompt);
   if (!named && !mine) return undefined;
@@ -1134,6 +1137,11 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     standIn: async (req) => {
       await sleep(700 * pace, req.signal ?? new AbortController().signal);
       return JSON.stringify({ approve: true, allow: true, answers: {}, why: 'It keeps to the goal you set and is what your agent recommended.' });
+    },
+    // A friend's request, summed up as your own Claude would: a moment, then plain words.
+    briefRequest: async (ask) => {
+      await new Promise((r) => setTimeout(r, 900 * pace));
+      return mockBrief(ask);
     },
     slackSummary: async (content) => {
       await new Promise((r) => setTimeout(r, 400 * pace));

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Check, ChevronLeft, ChevronRight, CircleCheck, Copy, ExternalLink, Flag, Hand, Monitor, MessageCircleQuestion, PenLine, PhoneIncoming, SquareTerminal, Wrench, X } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, ChevronDown, CircleAlert, CircleCheck, Copy, ExternalLink, Eye, Flag, Hand, Monitor, MessageCircleQuestion, PenLine, PhoneIncoming, SquareTerminal, Wrench, X } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -148,7 +148,7 @@ export function NeedFace({ item, full = false, onAnswered, more, bare = false }:
       <T v="heading" numberOfLines={full ? undefined : 3} style={{ fontSize: 18, lineHeight: 24 }}>
         {item.title}
       </T>
-      {item.detail ? (
+      {item.brief ? <Brief brief={item.brief} full={full} onMore={() => openDetail(item)} /> : item.detail ? (
         <T v="callout" numberOfLines={full ? undefined : 2}>
           {full ? item.detail : item.detail.replace(/\s*\n+\s*/g, ' · ')}
         </T>
@@ -163,7 +163,7 @@ export function NeedFace({ item, full = false, onAnswered, more, bare = false }:
           </T>
         </View>
       ) : null}
-      {!full && (item.title.length > 110 || (item.detail?.length ?? 0) > 120) ? (
+      {!full && !item.brief && (item.title.length > 110 || (item.detail?.length ?? 0) > 120) ? (
         <Press onPress={() => openDetail(item)} hitSlop={8} style={{ alignSelf: 'flex-start', marginTop: -4 }}>
           <T v="caption" c={color.info} style={{ fontWeight: '700' }}>
             Read all
@@ -205,6 +205,49 @@ export function NeedFace({ item, full = false, onAnswered, more, bare = false }:
             </Press>
           ) : null}
           {multi ? <Button label={`${item.answer?.label ?? 'Send'}${picked.length ? ` · ${picked.length}` : ''}`} Icon={Check} disabled={!picked.length} onPress={() => sendOwn(item, picked) && onAnswered?.()} /> : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const ACCESS = { read: { Icon: Eye, tone: 'mint' }, change: { Icon: PenLine, tone: 'peach' }, unclear: { Icon: CircleAlert, tone: 'butter' } } as const;
+
+/** A friend's request in plain words (1.88): whether it changes anything and what it does. The steps and the request itself are behind See more. */
+function Brief({ brief, full, onMore }: { readonly brief: NonNullable<NeedsYou['brief']>; readonly full: boolean; readonly onMore: () => void }) {
+  const [open, setOpen] = useState(false);
+  const { Icon, tone } = ACCESS[brief.access];
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <View style={{ gap: 8 }}>
+      <Pill label={brief.words} Icon={Icon} tone={tone} style={{ alignSelf: 'flex-start' }} />
+      {brief.effects.map((e) => (
+        <T key={e} v="callout" c={color.text}>
+          {e}
+        </T>
+      ))}
+      <Press onPress={() => (full ? setOpen(!open) : onMore())} hitSlop={8} accessibilityState={full ? { expanded: open } : undefined} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <T v="caption" c={color.info} style={{ fontWeight: '700' }}>
+          {open ? 'See less' : 'See more'}
+        </T>
+        <Chevron color={color.info} size={14} />
+      </Press>
+      {open ? (
+        <View style={{ gap: 8 }}>
+          {brief.steps.map((step, i) => (
+            <T key={i} v="callout">
+              {i + 1}. {step}
+            </T>
+          ))}
+          {brief.original ? (
+            <View style={{ padding: 12, borderRadius: 14, backgroundColor: color.sunken, gap: 4 }}>
+              <T v="caption">The request, word for word</T>
+              <T v="callout" c={color.text}>
+                {brief.original}
+              </T>
+            </View>
+          ) : null}
+          <T v="caption">{brief.author}</T>
         </View>
       ) : null}
     </View>

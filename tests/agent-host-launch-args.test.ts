@@ -15,7 +15,8 @@ function host() {
       return 'ok';
     },
   };
-  const store = new Store(initialState('room', 'auto'));
+  const store = new Store(initialState('room'));
+  store.dispatch({ type: 'trust_level', peerId: 'bob', level: 'full' });
   store.dispatch({ type: 'prefs', prefs: { claudeArgs: ['--dangerously-skip-permissions'], codexArgs: ['-c', 'a=b'] } });
   const h = new AgentHost({
     store,

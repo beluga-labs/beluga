@@ -393,19 +393,17 @@ describe('a friend\'s run keeps the agent\'s label at every trust level', () => 
     expect(f.item()?.requesterName).toBe('kay');
   });
 
-  describe.each([ROOM, WS])('in %s', (channel) => {
-    it.each(['trusted', 'full'] as const)('at %s: no card, and each event and the log item say who is behind it', async (level) => {
-      const f = friend(level);
-      await f.ask(channel);
-      await waitFor(() => f.events.some((e) => e.event === 'done'));
-      expect(f.store.getState().approvals).toEqual([]);
-      expect(f.events.length).toBeGreaterThan(1);
-      for (const e of f.events) {
-        expect(e.via?.name).toBe('GrokBot');
-        expect(e.requester).toBe(KAY);
-      }
-      expect(f.item()?.requesterName).toBe(LABEL);
-    });
+  it.each([[ROOM, 'full'], [WS, 'trusted'], [WS, 'full']] as const)('in %s at %s: no card, and each event and the log item say who is behind it', async (channel, level) => {
+    const f = friend(level);
+    await f.ask(channel);
+    await waitFor(() => f.events.some((e) => e.event === 'done'));
+    expect(f.store.getState().approvals).toEqual([]);
+    expect(f.events.length).toBeGreaterThan(1);
+    for (const e of f.events) {
+      expect(e.via?.name).toBe('GrokBot');
+      expect(e.requester).toBe(KAY);
+    }
+    expect(f.item()?.requesterName).toBe(LABEL);
   });
 
   it('at ask: the card title has the label', async () => {
@@ -421,7 +419,7 @@ describe('a friend\'s run keeps the agent\'s label at every trust level', () => 
   });
 
   it('the prompt has the label, and a queued follow-up of that request keeps it', async () => {
-    const f = friend('trusted', { hold: true });
+    const f = friend('full', { hold: true });
     await f.ask(ROOM);
     await waitFor(() => f.runs.length === 1);
     expect(buildPrompt(f.runs[0]!)).toContain(`Request from ${LABEL}`);
@@ -443,13 +441,51 @@ describe('a friend\'s run keeps the agent\'s label at every trust level', () => 
 
   it('a message sent into a run that waits on its background agents keeps the label', async () => {
     const sent: FollowUp[] = [];
-    const f = friend('trusted', { hold: true });
+    const f = friend('full', { hold: true });
     await f.ask(ROOM);
     await waitFor(() => f.runs.length === 1);
     f.runs[0]!.onFollowUps?.((followUp) => (sent.push(followUp), true));
     await f.ask(ROOM, { via: VIA, prompt: 'and this' }, 'r2');
     expect(sent[0]?.requesterName).toBe(LABEL);
     f.finish();
+  });
+
+  it('a request you allowed runs alone: what they send next never joins it, allowed or not', async () => {
+    const sent: FollowUp[] = [];
+    const f = friend('ask', { hold: true });
+    void f.ask(ROOM);
+    await waitFor(() => f.h.answerApproval('yes'));
+    await waitFor(() => f.runs.length === 1);
+    f.runs[0]!.onFollowUps?.((followUp) => (sent.push(followUp), true));
+    void f.ask(ROOM, { prompt: 'and this' }, 'r2');
+    await waitFor(() => f.h.answerApproval('yes'));
+    await waitFor(() => f.item('r2')?.status === 'queued');
+    f.finish();
+    await waitFor(() => f.runs.length === 2);
+    expect(sent).toEqual([]);
+    f.finish();
+  });
+
+  it('someone else’s message with the same id doesn’t get that yes', async () => {
+    const f = friend('ask');
+    void f.ask(ROOM);
+    await waitFor(() => f.h.answerApproval('yes'));
+    await waitFor(() => f.runs.length === 1);
+    expect(f.runs[0]!.scope).toBe('full');
+    // A worktree you share takes messages with no card: theirs runs with what they may do, and no more.
+    await f.h.onAgentRequest('peer-eve', { kind: 'agent_request', requestId: 'r1', prompt: 'hi', viaAgent: true, channel: WS, urgent: false, plan: false } as BodyOf<'agent_request'>);
+    await waitFor(() => f.runs.length === 2);
+    expect(f.runs[1]!.scope).toBe('folder');
+  });
+
+  it('a capability you turned off, or a Decline rule, holds in a room request you allowed', async () => {
+    const f = friend('ask');
+    f.h.useFriendAccess((facts) => ({ verdict: facts.needs.includes('screen') ? 'decline' : 'ask', by: 'capability' }));
+    void f.ask(ROOM);
+    await waitFor(() => f.h.answerApproval('yes'));
+    await waitFor(() => f.runs.length === 1);
+    expect(f.runs[0]!.vetTool?.('Bash', { command: 'screencapture /tmp/a.png' })).toContain('see the screen');
+    expect(f.runs[0]!.vetTool?.('Bash', { command: 'npm ls' })).toBeUndefined();
   });
 
   it('a via name with a line break stays on one line in the card, the log item and the prompt', async () => {
@@ -461,7 +497,7 @@ describe('a friend\'s run keeps the agent\'s label at every trust level', () => 
     expect(asked.store.getState().approvals[0]!.title).toContain(`(via ${oneLine})`);
     expect(asked.store.getState().approvals[0]!.title).not.toMatch(/\n/);
 
-    const f = friend('trusted');
+    const f = friend('full');
     await f.ask(ROOM, { via: forged });
     await waitFor(() => f.runs.length === 1);
     expect(f.item()?.requesterName).toBe(`kay (via ${oneLine})`);

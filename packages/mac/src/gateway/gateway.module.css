@@ -109,6 +109,13 @@
   color: var(--text);
   font: inherit;
 }
+/* A friend's request in plain words, with See more under it. */
+.plain {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
 .actions {
   display: flex;
   gap: 8px;

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type Capabilities, DEFAULT_CAPABILITIES, type RequestFacts, type Rule, capabilitiesFrom, decideAccess, offersFor, ruleFor, ruleMatches, within } from '../../src/core/gateway/access.js';
+import { type Capabilities, DEFAULT_CAPABILITIES, type RequestFacts, type Rule, capabilitiesFrom, decideAccess, offersFor, ruleMatches, within } from '../../src/core/gateway/access.js';
 import { RuleBook } from '../../src/core/gateway/rule-book.js';
 
 /** Rules and capabilities: who may have their Claude do what here, decided in a fixed order. */
@@ -24,13 +24,12 @@ describe('deciding a request', () => {
     expect(d).toMatchObject({ verdict: 'decline', by: 'capability', caps: ['screen'] });
   });
 
-  it('trust decides first for trusted and full trust when every capability it needs is Allow', () => {
-    expect(decide('trusted', task({ needs: ['files', 'device'] }))).toMatchObject({ verdict: 'allow', by: 'trust' });
+  it('only full trust runs unasked; Trusted is asked about each request, and its Allow counts for a step of work already let in', () => {
     expect(decide('full', task({ needs: ['screen', 'shell'] }))).toMatchObject({ verdict: 'allow', by: 'trust' });
-    // A capability set to "Ask me" still asks, for trusted people too…
-    expect(decide('trusted', task({ needs: ['screen'] }))).toMatchObject({ verdict: 'ask', by: 'default', caps: ['screen'] });
-    expect(decide('trusted', { peerId: KAY, kind: 'command', needs: [], command: 'npm test' })).toMatchObject({ verdict: 'ask' });
-    // …unless an allow rule covers it.
+    expect(decide('trusted', task())).toMatchObject({ verdict: 'ask', by: 'default' });
+    expect(decide('trusted', task({ needs: ['files'], step: true }))).toMatchObject({ verdict: 'allow', by: 'trust' });
+    expect(decide('trusted', task({ needs: ['shell'], step: true }))).toMatchObject({ verdict: 'ask', caps: ['shell'] });
+    // An allow rule from before still covers what it lists.
     expect(decide('trusted', task({ needs: ['screen'] }), [rule({ needs: ['screen'] })])).toMatchObject({ verdict: 'allow', by: 'rule' });
   });
 
@@ -46,7 +45,7 @@ describe('deciding a request', () => {
     expect(decide('trusted', task(), [rule({ decision: 'ask' })])).toMatchObject({ verdict: 'ask', by: 'rule' });
     expect(decide('trusted', task(), [rule({ decision: 'ask' }), rule({ id: 'r_test0002', decision: 'decline' }), rule({ id: 'r_test0003' })])).toMatchObject({ verdict: 'decline' });
     // A decline rule for the screen doesn't touch a request that doesn't need it.
-    expect(decide('trusted', task({ needs: ['files'] }), [rule({ decision: 'decline', needs: ['screen'] })])).toMatchObject({ verdict: 'allow', by: 'trust' });
+    expect(decide('full', task({ needs: ['files'] }), [rule({ decision: 'decline', needs: ['screen'] })])).toMatchObject({ verdict: 'allow', by: 'trust' });
   });
 
   it('your own requests always go through', () => {
@@ -88,18 +87,6 @@ describe('rules: scope and expiry', () => {
     expect(ruleMatches(rule({ expiresAt: NOW + 60_000 }), task(), NOW)).toBe(true);
     expect(decide('ask', task(), [rule({ expiresAt: NOW - 1 })])).toMatchObject({ verdict: 'ask' });
   });
-
-  it('"Always" writes a rule matching the request: person, kind, needs, project (or anywhere), expiry', () => {
-    const facts = task({ needs: ['shell'], project: 'landing' });
-    const here = ruleFor(facts, 'kay', { scope: 'this', command: 'this', expiry: 'day' }, NOW, 'r_fromreq01');
-    expect(here).toMatchObject({ peerId: KAY, kind: 'task', needs: ['shell', 'project'], project: 'landing', decision: 'allow', expiresAt: NOW + 86_400_000 });
-    const anywhere = ruleFor(facts, 'kay', { scope: 'any', command: 'this', expiry: 'never' }, NOW, 'r_fromreq02');
-    expect(anywhere.project).toBeUndefined();
-    expect(anywhere.expiresAt).toBeUndefined();
-    expect(ruleMatches(anywhere, task({ needs: ['shell'], project: 'api' }), NOW)).toBe(true);
-    const cmd = ruleFor({ peerId: KAY, kind: 'command', needs: ['shell'], command: 'npm test', folder: '/p/api' }, 'kay', { scope: 'this', command: 'this', expiry: 'week' }, NOW, 'r_fromreq03');
-    expect(cmd).toMatchObject({ kind: 'command', command: 'npm test', folder: '/p/api', needs: [] });
-  });
 });
 
 describe('capabilities', () => {
@@ -125,13 +112,9 @@ describe('the rule book', () => {
     const changes: number[] = [];
     const deps = { file, loadCaps: () => savedCaps, saveCaps: (c: Capabilities) => void (savedCaps = c), onChange: (rules: readonly Rule[]) => void changes.push(rules.length), now: () => now };
     const book = new RuleBook(deps);
-    const kept = book.remember(task({ needs: ['files'] }), 'kay', { scope: 'this', command: 'this', expiry: 'never' });
-    book.remember(task({ needs: ['files'] }), 'kay', { scope: 'this', command: 'this', expiry: 'day' });
-    // The same rule again replaces it (with the new expiry) rather than piling up.
-    expect(book.rules()).toHaveLength(1);
-    expect(book.rules()[0]!.expiresAt).toBe(NOW + 86_400_000);
+    const kept = book.save({ peerId: KAY, peerName: 'kay', kind: 'task', needs: ['files'], decision: 'allow', expiresAt: NOW + 86_400_000 });
     const edited = book.save({ ...book.rules()[0]!, decision: 'ask' });
-    expect(edited.id).not.toBe(kept.id);
+    expect(edited.id).toBe(kept.id);
     expect(book.rules()[0]!.decision).toBe('ask');
     expect(() => book.save({ peerId: KAY, peerName: 'kay', kind: 'task', needs: [], decision: 'allow', expiresAt: NOW - 5 })).toThrow('past');
     // Windows has no Unix modes: the user profile's own ACL keeps it private there.

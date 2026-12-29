@@ -6,6 +6,7 @@ import { Gateway, type GatewayDeps } from '../../src/core/gateway/gateway.js';
 import { meshNode } from '../../src/core/gateway/launch.js';
 import type { Answer, ServeShell } from '../../src/core/gateway/serve.js';
 import { Store, initialState } from '../../src/core/store.js';
+import type { BriefView } from '../../src/shared/request-brief.js';
 import type { TrustLevel } from '../../src/core/trust.js';
 import { type Crowd, type Person } from '../mesh/helpers.js';
 
@@ -48,6 +49,8 @@ export interface Pending {
   readonly task?: string;
   /** Only Allow once / Decline (a secret). */
   readonly once?: boolean;
+  /** What it's decided on, in plain words. */
+  readonly brief?: BriefView;
   /** The chat the request's card is in (BLG-207). */
   readonly conversation?: string;
   answer(a: Answer): void;
@@ -101,7 +104,7 @@ export async function node(net: Crowd, name: string, extra: Partial<GatewayDeps>
       let resolve!: (a: Answer) => void;
       const answer = new Promise<Answer>((r) => (resolve = r));
       let expired = false;
-      const p: Pending = { kind, title, detail, peer, ...(taskId ? { task: taskId } : {}), ...(opts?.once ? { once: true } : {}), ...(opts?.conversation ? { conversation: opts.conversation } : {}), answer: (a) => resolve(a), expire: () => ((expired = true), resolve('no')), withdrawn: false };
+      const p: Pending = { kind, title, detail, peer, ...(taskId ? { task: taskId } : {}), ...(opts?.once ? { once: true } : {}), ...(opts?.brief ? { brief: opts.brief } : {}), ...(opts?.conversation ? { conversation: opts.conversation } : {}), answer: (a) => resolve(a), expire: () => ((expired = true), resolve('no')), withdrawn: false };
       approvals.push(p);
       return {
         answer,

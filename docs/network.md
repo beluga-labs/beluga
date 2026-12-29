@@ -947,7 +947,7 @@ Code: `src/core/gateway/` (protocol, the gateway, the receiving side, files), `s
 (your agent's tools), the Mac app's `src/gateway/` (task cards, Requests). The daemon runs it
 (`launchGateway`), over today's room at once and over friends' links whenever the network is on.
 
-- **Messages** (`protocol.ts`): `task_request {id, from, to, kind: ask|run|file, ask, summary?, needs, project?,
+- **Messages** (`protocol.ts`): `task_request {id, from, to, kind: ask|run|file, ask, summary?, brief?, needs, project?,
   expects?: JSON schema | "files", deadline?, command?/cwd?/timeoutSec?, path?, by}`, `task_update {id,
   state: queued|awaiting_approval|working, step?}`, `task_result {id, status: done|declined|failed|
   cancelled, summary, data?, files[{name, size, b64? | ref + sha256, image?}], log, secret?}`, `task_cancel`,
@@ -968,22 +968,22 @@ Code: `src/core/gateway/` (protocol, the gateway, the receiving side, files), `s
   so a waiting result arrives first). A request that ends on your Mac without their answer leaves
   nothing in the outbox, and your Claude's conversation hears it like a result (BLG-705).
 - **Receiving**: your rules and capability settings decide (see *Approvals and rules* below):
-  declined (with the reason), let in at once (you trust them, or a rule of yours covers it), or you
-  are asked. It runs in the project it names (if there is one) or a scratch folder
-  (`~/.beluga/tasks/work/<task>`), with the usual tool approvals (none with full trust; commands
-  without asking where Run commands is Allow for their trust level). `run` tasks go through
+  declined (with the reason), let in at once (you trust them fully, or a rule of yours covers it), or
+  you are asked, once. It runs in the project it names (if there is one) or a scratch folder
+  (`~/.beluga/tasks/work/<task>`), with no more questions once you allowed it (as with full trust); one
+  that a rule let in still asks about its steps. `run` tasks go through
   PeerRun (`serveTask`: secrets never, limits per person); `file` tasks are sent by Beluga itself.
   The agent ends its answer with a fenced `beluga-result` block for data and files; data is checked
   against `expects` on both sides; files only from the folder it ran in (and the folders you chose;
-  anywhere with full trust), never secrets: up to 512 KB in all inline, bigger ones fetched in
+  anywhere with full trust, or once you allowed the request), never secrets: up to 512 KB in all inline, bigger ones fetched in
   pieces (see *Big files*). A file request someone said yes to (or that a rule of theirs covers) may
   come from anywhere on their Mac, not only the folders they share.
 - **Secrets** (BLG-209): a `file` request for a secret (`isSecretPath`: an SSH key, a `.env` file, cloud
   credentials, a token file, any other key) is never declined up front, and never let in either: its owner
   always gets a separate approval that says what it is ("kay's agent wants your private SSH key
   id_ed25519", `secretKindOf` / `secretLabel`), each time, with only Allow once / Decline (on the card,
-  the request sheet, the pop-up and the menu bar; its notification only offers Review…). Trust, Allow
-  rules and Always never cover it; a capability that is Off or a Decline rule still declines it. If
+  the request sheet, the pop-up and the menu bar; its notification only offers Review…). Trust and Allow
+  rules never cover it; a capability that is Off or a Decline rule still declines it. If
   they allow it, Beluga sends that one file and the `task_result` carries `secret: "private SSH key
   id_ed25519"`, so the requester's agent is told (outside the data block) that the owner approved it and
   hands it over instead of refusing. Still refused at once: Beluga's own private files in `~/.beluga`
@@ -1030,10 +1030,38 @@ A request from a friend is decided in this order; the first that applies wins:
    ("kay's Beluga doesn't let you see the screen");
 3. a **Decline** or **Ask** rule of yours catches it: declined, or you're asked. Rules can always
    narrow what trust allows;
-4. you trust them (Trusted or Full trust) and every capability it needs is **Allow**: it runs
-   (trust decides first; no rule needed);
+4. you trust them fully and every capability it needs is **Allow**: it runs;
 5. an **Allow** rule covers it: it runs;
-6. otherwise you're asked.
+6. otherwise you're asked, once for the whole request.
+
+**What you read first** (`src/shared/request-brief.ts`, `src/core/request-briefer.ts`). You decide on a
+*brief*, in plain words: what they want, **Read only** or **Makes changes**, and what it does and sends
+back. The steps, who wrote the brief, and the request word for word are behind **See more**. Your trust
+in them decides who writes it:
+
+| | You're asked | Who writes the brief |
+|---|---|---|
+| Ask me each time | yes | your own agent, from the request itself. What the sender says about it is not used |
+| Trusted | yes | their agent, sent with the request (`brief`). None came (an older Beluga, a person who typed it): your agent |
+| Full trust | no | nobody: it starts at once |
+
+Beluga writes it for a file (it sends the file itself) and for a talk between agents. Your agent writes
+it in one answer with no tools (`agent/request-brief.ts`), so reading a request can't do anything. It has
+45 seconds. When it can't, the card says so and is never shown as read only. A command that isn't clearly
+a look (`agent/only-looks.ts`, a short list of programs and flags) is never shown as read only: when their
+agent says it is, yours reads it instead.
+
+**What your Allow covers.** All of that request, and only that request. Your agent runs it as with full
+trust, and isn't stopped to ask you again. It is told what you read, and that anything clearly beyond it
+needs a new request. A request allowed as read only is held to that: a step that could change something
+is refused (`heldToLooking`, on Codex its sandbox), and it gets no web tools, as an address can carry out
+what was read. It gets the request you read and no other chat lines, and one that makes changes sends no
+questions back: an answer would add to what you allowed. In a talk between agents with someone you
+trust, one Allow covers its turns, up to the number the card says (20 at most), while its topic, project
+and needs stay the same; those turns only look, in their own folders. Blocking someone stops what of
+theirs runs. These hold after an
+Allow too: capabilities that are Off, Decline rules, *Edits outside shared folders: Never* (the agent's file tools; a
+command it runs can still write elsewhere), and secrets.
 
 A rule (`access.ts`, kept by `rule-book.ts`) is person × kind (`task`: their agent asks yours,
 with these needs; `command`: one command; `file`: one file) × scope (a project by name, or a
@@ -1043,7 +1071,7 @@ rule covers requests that need no more than it lists (a request naming a project
 kind when they list nothing). A command rule names the exact command (or any command); an Allow
 rule for any command must be limited to a folder or a project. Folders are saved where they
 really are (~ expanded, links followed); a command that names no folder is decided (and its
-"Always" scoped) for the folder it would run in. Expired rules are dropped as they're met. A
+rule matched) for the folder it would run in. Expired rules are dropped as they're met. A
 `rules.json` that can't be read is kept aside as `rules.json.bad-<time>` (never overwritten) and
 you're told; requests it covered ask you again.
 
@@ -1053,27 +1081,22 @@ a Decline rule, stops it even with full trust. Requests from people you blocked 
 nothing of them is kept. A request is decided before anything about your projects is said: a
 project that isn't there reads "That isn't available on Kay's Mac", like one they can't have.
 
-You're asked with today's approval card (linked to the task) and the **request sheet**: who
-(and your trust in them, with "Trust them instead"), what, what it needs (capabilities that are
-set to Ask me are marked), where it would run, what comes back. **Approve once**; **Always…**
-writes one rule for this person, kind and needs, with the scope spelled out and editable (this
-project or any; for a command, this command or any; for how long: until you change it, a day, a
-week); **Decline…** with an optional reason they see. While it runs, the sheet shows its steps
-and Stop. "Always" on the plain approval card (or a notification, or the menu bar) writes the same
-rule with the narrow defaults (this project, this command, no expiry); it no longer makes the
-person Trusted: that's a separate choice (the sheet's link, their card, Settings).
+You're asked with today's approval card (linked to the task) and the **request sheet**: the brief,
+See more, **Allow**, and **Decline…** with an optional reason they see. While it runs, the sheet shows its
+steps and Stop. Requests no longer offer Always. Rules you made before still apply, and Settings › People
+& access lists them to change or delete. An `always` from an older phone counts as a yes to that one
+request, and writes no rule.
 
-The same rules apply to commands friends run through a room (`run_on_peer`) while the app's
-gateway runs (PeerRun's "Always" writes a rule for that command in that folder); without it (the
-terminal on its own), trust alone decides as before.
+Requests, commands and files in a room (`ask_agent`, `run_on_peer`, `get_peer_file`) are asked about the
+same way. A room run you allowed takes no other message (`AgentHost.sendFollowUp`), so nothing sent later
+can use its yes. A message in a worktree you share is not a request like these: inviting someone there is
+your yes to their messages, and each risky step still asks you.
 
 **The pop-up.** A friend's request waiting for you gets a small card of its own in the top-right
 corner of the screen, above whatever app you're in, without taking the keyboard from it (the app
 shell's `request-popup` window, `src-tauri/src/popup.rs`; the card is `src/popup/`, what it shows is
-`gateway/popup-model.ts`): "mia's agent wants to take a screenshot of your desktop", what it needs,
-**See more** (everything their agent sent, where it would run, what goes back, and "Open in Beluga
-for more choices…"), and **Decline** / **Allow Always** / **Allow**. Allow Always writes the same
-rule as the approval card's Always (this project, this command, until you change it). Up to three
+`gateway/popup-model.ts`): "mia's agent wants to see a picture of your screen", the brief, **See more**
+(the steps, the request word for word, where it would run, what goes back), and **Decline** / **Allow**. Up to three
 requests show at once ("2 more waiting in Beluga"); × hides them until something new comes (they
 still wait in Beluga and the menu bar). In place of a banner, only the notification's sound plays.
 On Do Not Disturb (Beluga's, or your status) or while you appear offline it stays away. In a browser
@@ -1083,27 +1106,29 @@ On Do Not Disturb (Beluga's, or your status) or while you appear offline it stay
 macOS notification's buttons are still registered (and used in a browser): a friend's request on
 its own gets them (tauri-plugin-notification 2.7 shows actions on desktop: with several, macOS puts them in an
 "Options" menu, and a click on that menu's title reports the first action, so the first is the
-harmless **Review…**): Review… / Approve / Always Allow for a Week / Decline. Anything else (your
+harmless **Review…**): Review… / Allow / Decline. Anything else (your
 own agent's tools) only gets Review…: it's answered in the window. A click on the notification
 opens the request sheet. The **menu-bar menu** lists friends' requests waiting (up to six), each
-with Approve / Always Allow for a Week (tasks only) / Decline / Review…. "Always" from outside the
-window is this project, this command, for a week; the sheet offers the other choices. On **Do Not Disturb** or while you **appear offline**, friends'
+with Allow / Decline / Review…. On **Do Not Disturb** or while you **appear offline**, friends'
 requests still queue (cards, inbox, Requests, the menu bar) but make no notification; rules still
 let requests in, and those notices are quiet too.
 
 ### What your friends' agents can do here
 
 Settings › People & access › *What your friends' agents can do here*: each capability is Allow,
-Ask me or Off for each trust level (Ask me each time can only ask or be off; blocked people get
-nothing). Defaults:
+Ask me or Off for each trust level (below Full trust only Ask me or Off: you're asked once for the
+whole request; blocked people get nothing). Defaults:
 
 | | Ask me each time | Trusted | Full trust |
 |---|---|---|---|
 | Run commands | ask | ask | allow |
-| Read and write files (the folders you choose) | ask | allow | allow |
-| Work in projects | ask | allow | allow |
+| Read and write files (the folders you choose) | ask | ask | allow |
+| Work in projects | ask | ask | allow |
 | See the screen | ask | ask | allow |
-| Device info | ask | allow | allow |
+| Device info | ask | ask | allow |
+
+(A saved Allow for Trusted still counts for the steps of a whale they share with you and of a request a
+rule let in.)
 
 Your card tells each friend what you offer them (their agent sees it in `who_can`).
 
@@ -1128,8 +1153,8 @@ you get an approval card, "Let your agent keep working on kay's request?" (`gate
 BLG-1504): Allow gives it 30 more minutes and asks again before those end; Decline or no answer
 stops it as failed ("Stopped after 30 minutes: you didn't give it more time"). More time never
 passes a deadline the asker set. Its prompt says how long it has, and in one of your projects to
-start a worktree for long work (no time limit there, and it reports back). It asks you to approve its steps at most 8
-times; the next one stops it instead, and so do 2 declines in a row ("Stopped: kay declined 2 of
+start a worktree for long work (no time limit there, and it reports back). One that a rule let in, or a whale's
+step, asks you to approve its steps at most 8 times; the next one stops it instead, and so do 2 declines in a row ("Stopped: kay declined 2 of
 its steps in a row"); the requester hears why. One person has at most 5 requests open here. On the
 asking side, one conversation's agent sends the same person's agent at most 30 requests in 10
 minutes (commands and files aren't counted); past that, `ask_agent` tells it to stop and tell you,
@@ -1145,15 +1170,14 @@ of its own. That worktree has no time limit, and it reports back into the chat t
 1. **The instructions** (`agent/orchestrate.ts`). Runs in `room`, `dm:` and `group:` chats
    (`agent-host.ts`), and a friend's request that works in one of your projects
    (`gateway/serve.ts`), are told: stay quick, then `task_create` and `task_start` for code work,
-   one task per change. A run without the board (a friend on Ask me each time) says what to do,
+   one task per change. A run without the board (a request allowed as read only) says what to do,
    and that you start it. A worktree's own run and Your Mac are as before.
 2. **No worktree by hand.** These runs may not run `git worktree add` or `git clone`: the call
    is refused, and the refusal points at `task_start`. So no worktree lands outside
    `~/.beluga/workspaces` (the worktree on ~/Desktop of 2026-12-03 can't happen again). A friend's
    request in its own scratch folder may still clone a repo to look at it.
 3. **A friend may start the task.** A friend's run on its repo's board (BLG-701) may call
-   `task_start` there: at Full trust at once, at Trusted after you approve it, like any change
-   to the board. Settings' "Friends may start work here" set to No refuses it.
+   `task_start` there: at Full trust, or in a request you allowed that makes changes. Settings' "Friends may start work here" set to No refuses it.
 4. **The worktree remembers the chat** (`core/chat-work/`). `task_start`, and Your Mac's
    `start_task` and `start_worktree`, save where the work was asked on the worktree's record
    (`askedFrom`: the chat, who asked, the task's key). For a friend's request, the chat is the
