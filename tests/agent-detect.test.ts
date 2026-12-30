@@ -27,6 +27,9 @@ describe('which account an agent is signed in to', () => {
   it('Codex says it with ChatGPT; it goes with a sign-out', async () => {
     const codex = new ScriptedCodex();
     expect(await codexStatus({ connect: codex.connect })).toMatchObject({ state: 'ready', email: 'kay@example.com' });
+    // Its models unread: whose account it is still counts.
+    codex.models = null as never;
+    expect(await codexStatus({ connect: codex.connect })).toMatchObject({ models: [], email: 'kay@example.com' });
     codex.signedIn = false;
     expect(await codexStatus({ connect: codex.connect })).toMatchObject({ state: 'signed_out', email: null });
   });

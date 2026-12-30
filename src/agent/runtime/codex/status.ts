@@ -20,15 +20,18 @@ export async function codexStatus(deps: { readonly connect?: CodexConnect; reado
   if (!deps.connect && !bin) return { state: 'missing', fix: CODEX_MISSING, models: [] };
   const conn = await connectOn(deps.connect ?? spawnAppServer, deps.signInEnv)({ cwd: process.cwd(), ...(bin ? { bin } : {}) }).catch(() => undefined);
   if (!conn) return { state: 'missing', fix: CODEX_MISSING, models: [] };
+  // What it says of the account counts even when a later question gets no answer.
+  let said: { readonly email?: string | null } = {};
   try {
     const account = await conn.rpc.request<{ account: { readonly email?: unknown } | null; requiresOpenaiAuth: boolean }>('account/read', { refreshToken: true }, STATUS_TIMEOUT_MS);
     if (!account.account && account.requiresOpenaiAuth) return { state: 'signed_out', fix, models: [], email: null };
-    const models = await conn.rpc.request<{ data: Model[] }>('model/list', {}, STATUS_TIMEOUT_MS);
     // Signed in with ChatGPT it says whose account that is; with a key there's none.
     const email = account.account?.email;
-    return { state: 'ready', models: toCodexModelChoices(models.data), email: typeof email === 'string' && email ? email : null };
+    said = { email: typeof email === 'string' && email ? email : null };
+    const models = await conn.rpc.request<{ data: Model[] }>('model/list', {}, STATUS_TIMEOUT_MS);
+    return { state: 'ready', models: toCodexModelChoices(models.data), ...said };
   } catch {
-    return { state: 'signed_out', fix, models: [] };
+    return { state: 'signed_out', fix, models: [], ...said };
   } finally {
     await conn.proc.kill();
   }
