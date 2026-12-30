@@ -629,6 +629,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'board.syncDisconnect': 'drive',
   'board.syncNow': 'drive',
   'board.syncAuto': 'drive',
+  'board.syncPeople': 'drive',
   // ---- sentinel
   'sentinel.create': 'drive',
   'sentinel.update': 'drive',
@@ -1041,7 +1042,6 @@ export const MACHINE: Record<Method, MachineSide> = {
   // ---- voice
   'voice.models': 'drive',
   'voice.prepare': 'drive',
-  'voice.getGpu': 'drive',
   'voice.load': 'drive',
   'voice.transcribe': 'drive',
   'voice.shapeWarm': 'drive',

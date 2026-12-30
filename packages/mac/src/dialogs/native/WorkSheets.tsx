@@ -224,7 +224,7 @@ export function NativeSheets() {
     case 'new_label':
       return <NewLabelSheet key={sheet.projectId} projectId={sheet.projectId} {...(sheet.issueId ? { issueId: sheet.issueId } : {})} close={close} />;
     case 'task_sync':
-      return <SyncSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
+      return <SyncSheet key={sheet.projectId} projectId={sheet.projectId} people={sheet.people} close={close} />;
     case 'project_context':
       return <ProjectContextSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'task_pipeline':

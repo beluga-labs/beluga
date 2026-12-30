@@ -97,7 +97,7 @@ to the blackbox log. A relayed link is retried directly now and then and replace
 `proto: 1`; unknown kinds are ignored): `hello`, `presence`, `dm`/`dm_ack`/`dm_seen`,
 `dm_sum`/`dm_have`/`dm_fill` (a friend fills your gaps, below), `acct` (only between your own computers),
 `av_get`/`av_data` (profile pictures), `g_heads`/`g_sync`/`g_entries`, `tun_open`/`tun_in`/`tun_data`/`tun_close`, `gw` (the gateway), `share`
-(sharing with friends), `team` (team boards: friends on the same GitHub repository, see docs/tasks-and-plans.md phase 3).
+(sharing with friends), `team` (team boards: friends on the same GitHub repository or tracker project, see docs/tasks-and-plans.md phase 3).
 
 **After a wake or a network change** (`net-watch.ts`, BLG-1594). The DHT node keeps what it learned
 about the network it started on (its public address, whether it sits behind a firewall), and dht-rpc
@@ -919,9 +919,10 @@ conversation, and it's the same chat.
   the phrase's WAV goes in parts (`clip`) to the soonest one, which sends the words back
   (`clip-text`). So someone with no model, or a slow or busy Mac, still gets notes.
   **The best model, one language** (BLG-738): each Mac also says which voice models it has, and a
-  phrase goes to the best one in the call for its language (Whisper Turbo over Parakeet, which
-  doesn't know Turkish; a lesser model only when the best is far behind), its own Mac when that's
-  among the best. Each Mac counts how many seconds of its phrases came out in which language and
+  phrase goes to the best one in the call for its language (TinyASR in English, Turkish and Italian; a computer with an
+  older Beluga may have Whisper or Parakeet; a lesser model only when the best is far behind), its own
+  computer when that's among the best. A language that no computer in the call can write down is said on
+  the Notes button and in the notes, in place of your words. Each Mac counts how many seconds of its phrases came out in which language and
   says so too (`langs`); once one language clearly leads across the call (8 s heard, 60% of it),
   every phrase is written down in it (`lang` on `clip`), so a short Turkish phrase can't come out
   as Russian, and the early phrases that came out in another language are written down again. A

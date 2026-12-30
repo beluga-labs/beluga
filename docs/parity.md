@@ -416,9 +416,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `external.stopAll` | Settings › Connections › External agents › Stop All, the phone's External agents, and `beluga mcp stop --all` |
 | `external.setPaused` | Settings › Connections › External agents › Pause All, and `beluga mcp pause` / `unpause` |
 | `external.activity` | Settings › Connections › External agents › Activity, the phone's External agents, and `beluga mcp activity` |
-| `voice.models` | Settings › Voice: the models on this Mac, here or coming |
-| `voice.prepare` | Settings › Voice › Get now |
-| `voice.getGpu` | Settings › Voice › Graphics card › Get Now (Linux and Windows, where the computer has one) |
+| `voice.models` | Settings › Voice: TinyASR on this computer, here or coming |
+| `voice.prepare` | Settings › Voice › TinyASR › Get Now |
 | `voice.load` | – asked by a call's window now and then: how busy this Mac is, to decide who writes down whose words (BLG-718) |
 | `voice.shapeWarm` | A talk shortcut of your own (Settings › Voice › Your own shortcuts): its model opens as you begin to speak |
 | `voice.shape` | The same, when you stop: what you said through its prompt, then pasted where you're typing |
@@ -888,13 +887,14 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `board.createLabel` | ✓ a task's Labels menu › New Label… (a name, an icon, a color) |
 | `board.removeLabel` | ✓ the New Label sheet: a project label's remove button (under Labels of this project) |
 | `board.setContext` | ✓ Tasks › ⋯ › About This Project… (what the agent reads when it writes a task here; shared with teammates) |
-| `board.setPipeline` | ✓ Tasks › ⋯ › Pipeline… (add, rename, reorder and remove a board's stages; not on a board synced with Linear or Jira) |
+| `board.setPipeline` | ✓ Tasks › ⋯ › Pipeline… (add, rename, reorder and remove a board's stages; not on a board synced with a tracker) |
 | `board.setFinish` | ✓ Tasks › ⋯ › Pipeline… › Finished tasks (Plastic projects only: Merge into the task's branch, or Request a Plastic review) |
-| `board.syncTeams` | ✓ Tasks › ⋯ › Sync with Linear or Jira… (the sheet checks a Linear key, or Jira's site, email and token, and lists its teams or projects) |
-| `board.syncConnect` | ✓ the Sync with Linear or Jira sheet › Connect (a team or project, Autosync, Also Send Open Tasks) |
+| `board.syncTeams` | ✓ Tasks › ⋯ › Sync with a Tracker… (the sheet checks a Linear key, Jira's site, email and token, or YouTrack's address and token, and lists its teams or projects) |
+| `board.syncConnect` | ✓ the Sync with a Tracker sheet › Connect (a team or project, Autosync, Also Send Open Tasks) |
 | `board.syncDisconnect` | ✓ the sync sheet › Disconnect… |
-| `board.syncNow` | ✓ Tasks › ⋯ › Sync Now, and the sync sheet’s Sync Now (the Linear or Jira pill in the Tasks bar opens the sheet) |
+| `board.syncNow` | ✓ Tasks › ⋯ › Sync Now, and the sync sheet’s Sync Now (the tracker's pill in the Tasks bar opens the sheet) |
 | `board.syncAuto` | ✓ the sync sheet › Autosync |
+| `board.syncPeople` | ✓ the sync sheet › Invite People…, and a synced project's ••• › Invite from Linear, Jira or YouTrack… (who is on the tracker's team or project; Copy Invite makes a friend link for one person) |
 | `sentinel.create` | ✓ New Whale (⌘N on Pod, ⌘K › New Whale…, the sidebar's +): the New Whale card in the pod: a page where it greets you, and what you say makes it, in a chat of its own where it builds itself; it starts asleep · the agent's `sentinel_create` in any of your chats, a sentinel's own among them |
 | `sentinel.update` | ✓ a sentinel's name and what it does (over its chat), its character (a click on it: its name, the animal, its colour, what it wears, its personality, Another Name, Surprise Me; the New Whale page has the same picker), and its Details, where changes save at once: About (a step’s words and prompt, how often it thinks by itself, what it does when something comes up, its model, when it checks with you, how it reaches you: the corner, a notification, your phone, its voice; what it knows about you, how long it remembers its runs), and Under the Hood (its Pipeline: what starts it, then its steps, one added at the end or between two; each step's project, its model and fallbacks with every kind's fields; on a project kept on Plastic, Add a Step greys Open a pull request and Merge if acceptable: Needs a project on GitHub — an Ask Your Agent step's Agent pop-up picks the agent and model, BLG-497 —, Properties, whose Agent sets every agent step's; unticking the merge step's Ask Me Before Merging asks first) · the agent's `sentinel_update` (a change to what it can do pauses it) |
 | `sentinel.remove` | ✓ a sentinel's ⋯ and right-click › Delete… (confirms) · the agent's `sentinel_remove` (always asks your approval, even when your agent never asks otherwise: the card in the conversation and the phone's needs-you) |

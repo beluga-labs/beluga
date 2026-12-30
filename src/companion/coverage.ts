@@ -654,6 +654,8 @@ export const PHONE: Record<Method, Side> = {
   'board.syncConnect': 'mac',
   'board.syncDisconnect': 'mac',
   'board.syncAuto': 'mac',
+  // Part of the sync sheet.
+  'board.syncPeople': 'mac',
   // Sync Now is a tap that fits anywhere, but the phone shows no sync status yet.
   'board.syncNow': 'mac',
   'board.archive': 'mac',
@@ -995,7 +997,6 @@ export const PHONE: Record<Method, Side> = {
   // The Mac app's own microphone; the phone has companion.transcribe.
   'voice.models': 'mac',
   'voice.prepare': 'mac',
-  'voice.getGpu': 'mac',
   'voice.transcribe': 'mac',
   'voice.load': 'mac',
   'voice.shapeWarm': 'mac',
