@@ -1,6 +1,4 @@
-import { router } from 'expo-router';
-import { ArrowUp, Bot, Check, ChevronRight, CircleAlert, Hourglass, ImageIcon, Images, MessageSquare } from 'lucide-react-native';
-import { ProjectMark } from './ProjectMark';
+import { ArrowUp, Bot, Check, CircleAlert, Hourglass, ImageIcon, MessageSquare } from 'lucide-react-native';
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
@@ -14,10 +12,10 @@ import { TASK_LINK_SCHEME, codeChatRefs, codeWorktreeRefs, linkTaskKeys, readInl
 import { TaskChip, type TaskRef, useTaskIndex } from './render/TaskChip';
 import { InlineMath, type MathMap } from './render/MathBlock';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
-import { ago, useFile, useComputerWords } from '../lib/hooks';
+import { useFile, useComputerWords } from '../lib/hooks';
 import type { ConvSummary, ProseView, SubAgentView, Topic } from '../lib/link/protocol';
 import { color, tint, type } from '../lib/theme';
-import { Card, IconBadge, Press, T, type Tone, toneInk } from './ui';
+import { Press, T, type Tone, toneInk } from './ui';
 
 /** Pieces of a conversation: Claude's prose (code folded), the live step, sub-agents. */
 
@@ -285,52 +283,6 @@ const STATUS: Record<string, { Icon: typeof Bot; tone: Tone }> = {
 export const statusIcon = (s: string) => STATUS[s] ?? STATUS.idle!;
 
 /** A conversation in a list (Home's Running now). */
-/** One conversation as a card; `on`: it runs on that computer of yours (BLG-1432), named in its line, and opens there. */
-export function ConvCard({ c, on }: { readonly c: ConvSummary; readonly on?: { readonly id: string; readonly name: string } }) {
-  const st = statusIcon(c.needsYou ? 'waiting' : c.status);
-  const working = c.status === 'working';
-  return (
-    <Press scaleTo={0.985} onPress={() => router.push(convHref(c.topic, on?.id) as never)} style={{ marginHorizontal: 16 }}>
-      <Card style={{ padding: 14, gap: 8 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          {c.project && c.projectId ? (
-            <View>
-              <ProjectMark name={c.project} icon={c.icon} size={36} />
-              {/* What it's doing, as a small badge on the project's mark. */}
-              <View style={{ position: 'absolute', right: -4, bottom: -4, borderRadius: 10, borderWidth: 2, borderColor: color.card }}>
-                <IconBadge Icon={st.Icon} tone={st.tone} size={18} />
-              </View>
-            </View>
-          ) : (
-            <IconBadge Icon={st.Icon} tone={st.tone} size={36} />
-          )}
-          <View style={{ flex: 1 }}>
-            <T v="heading" numberOfLines={1}>
-              {c.title}
-            </T>
-            <T v="caption" numberOfLines={1}>
-              {[on?.name, c.project, c.needsYou ? 'needs you' : undefined, ago(c.lastAt)].filter(Boolean).join(' · ')}
-            </T>
-          </View>
-          {c.fresh ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, paddingHorizontal: 8, borderRadius: 12, backgroundColor: tint.sky }}>
-              <Images color={color.info} size={12} />
-              <T v="caption" c={color.info} style={{ fontWeight: '700' }}>
-                {c.fresh}
-              </T>
-            </View>
-          ) : null}
-          {/* Commits in its worktree its open PR doesn't have yet (BLG-840): merging now would leave them out. */}
-          {c.notOnPr ? <NotOnPrChip gap={c.notOnPr} /> : null}
-          {c.agents ? <AgentDots count={c.agents} /> : null}
-          <ChevronRight color={color.text3} size={18} />
-        </View>
-        {working && c.last ? <StepTicker step={c.last} /> : null}
-      </Card>
-    </Press>
-  );
-}
-
 /** "↑3": commits in a worktree its open PR doesn't have (BLG-840), the Mac row's chip; its label says it in words. */
 export function NotOnPrChip({ gap }: { readonly gap: NonNullable<ConvSummary['notOnPr']> }) {
   return (

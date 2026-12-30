@@ -1,4 +1,4 @@
-import { Check, Gauge } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -9,7 +9,7 @@ import { store } from '../lib/store';
 import { color, ink } from '../lib/theme';
 import { AgentMarkIcon, runtimeMark } from './AgentMark';
 import { Sheet } from './Sheet';
-import { Card, IconBadge, Pill, Press, T } from './ui';
+import { Pill, Press, T } from './ui';
 
 /**
  * Your allowance, one provider each: a pastel bar per plan window (5 hours, week) with its percent
@@ -115,34 +115,6 @@ export function UsageBars({ usage }: { readonly usage: UsageView }) {
         </T>
       ) : null}
     </View>
-  );
-}
-
-/** The allowance at a glance; tapping it opens every provider (`onOpen`: the screen shows the `UsageSheet`, at its own level). */
-export function UsageCard({ usage, title = 'Allowance', onOpen }: { readonly usage: readonly UsageView[]; readonly title?: string; readonly onOpen: () => void }) {
-  const main = usage[0];
-  if (!main) return null;
-  return (
-    <>
-      <Press scaleTo={0.985} onPress={onOpen} accessibilityLabel={`${title}: all providers`} style={{ marginHorizontal: 16 }}>
-        <Card style={{ padding: 16, gap: 14 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <IconBadge Icon={Gauge} tone="mint" size={30} />
-            <T v="heading" style={{ flex: 1 }}>
-              {title}
-            </T>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              {main.runtime ? <AgentMarkIcon mark={runtimeMark(main.runtime)} size={13} color={color.text2} /> : null}
-              <T v="caption">
-                {main.provider}
-                {usage.length > 1 ? ` +${usage.length - 1}` : ''}
-              </T>
-            </View>
-          </View>
-          <UsageBars usage={main} />
-        </Card>
-      </Press>
-    </>
   );
 }
 

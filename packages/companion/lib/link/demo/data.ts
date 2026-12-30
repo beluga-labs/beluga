@@ -1,6 +1,6 @@
 import { dashboardConv } from './render-demo';
 import { JOB_DOCS } from './dashboard';
-import type { AgentRefView, ChatMessageView, ConvSummary, ConvView, MergeView, NeedsYou, OutputView, PeopleView, PlanView, TaskPageView, Topic, TurnView, UsageView } from '../protocol';
+import type { AgentRefView, ChatMessageView, ConvSummary, ConvView, InboxNotice, MergeView, NeedsYou, OutputView, PeopleView, PlanView, TaskPageView, Topic, TurnView, UsageView } from '../protocol';
 import { DEMO_IMAGES, type DemoImage } from './images.generated';
 import { stripCode } from '../../render';
 import { agentLabel, agentName } from '../../../../../src/shared/agent-label';
@@ -45,6 +45,9 @@ export interface DemoWorld {
   readonly t0: number;
   usage: UsageView[];
   needs: NeedsYou[];
+  /** 1.90: the inbox, and the conversations whose agent just finished. */
+  notices: InboxNotice[];
+  finished: readonly Topic[];
   convs: Map<string, ConvView>;
   /** What a real Mac adds to Work's rows (1.47): each chat's mark, and the chat a child sits under. */
   threadRows: Readonly<Record<string, Pick<ConvSummary, 'harness'>>>;
@@ -867,6 +870,15 @@ export function makeWorld(now = Date.now()): DemoWorld {
     t0: now,
     usage,
     needs,
+    notices: [
+      { id: 9, kind: 'done', title: 'revenue-forecast-from-stripe', body: 'The forecast is ready: three charts and a short summary.', at: now - 30 * MIN, read: false, topic: 'conv:shop.forecast' },
+      { id: 8, kind: 'problems', title: 'Checks failed on Radar tiles flicker on zoom', body: 'One of 42 checks failed: tiles at zoom 11.', at: now - 2 * HOUR, read: false, topic: 'conv:weather.radar' },
+      { id: 7, kind: 'mentions', tag: 'message', title: 'Mia', body: 'Can you look at the onboarding copy when you have a minute?', at: now - 3 * HOUR, read: false },
+      { id: 6, kind: 'pr', title: 'Pull request #398 is ready to merge', body: 'Checks passed and Theo approved it.', at: now - 4 * HOUR, read: true, topic: 'conv:weather.radar' },
+      { id: 5, kind: 'done', title: 'Login redirect bug', body: 'Fixed and tested. The redirect keeps the page you came from.', at: now - 26 * HOUR, read: true, topic: 'conv:ws:wt-login-bug' },
+      { id: 4, kind: 'people', tag: 'joined', title: 'Theo joined beluga', at: now - 28 * HOUR, read: true },
+    ],
+    finished: ['conv:shop.forecast', 'conv:weather.radar', 'conv:weather.widget'],
     convs,
     threadRows,
     projects: [

@@ -179,7 +179,8 @@ export const spring = {
   bouncy: { stiffness: 320, damping: 36, mass: 0.9 },
 } as const;
 
-export const TAB_BAR_H = 64;
+/** The bottom dock: the Ask field over the tabs (components/TabBar.tsx). */
+export const TAB_BAR_H = 118;
 
 /**
  * Elevation, by tone and a hairline (never shadow alone: shadows don't show on dark grey).

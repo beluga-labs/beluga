@@ -19,8 +19,14 @@ import { haptic, T, toneBg, toneInk, type Tone } from './ui';
  * Later asks when in one sheet.
  */
 
+/** What a swipe uncovers: an icon and a word on its tone. */
+export interface SwipeLook {
+  readonly Icon: LucideIcon;
+  readonly label: string;
+  readonly tone: Tone;
+}
 /** Each action as it's drawn: its icon, its word, its tone. */
-export const TRIAGE_LOOK: Record<TriageOption, { readonly Icon: LucideIcon; readonly label: string; readonly sub: string; readonly tone: Tone }> = {
+export const TRIAGE_LOOK: Record<TriageOption, SwipeLook & { readonly sub: string }> = {
   settle: { Icon: Check, label: 'Settle', sub: 'Out of your inbox until something new happens', tone: 'mint' },
   snooze: { Icon: AlarmClock, label: 'Later', sub: 'Quiet until a time you pick, then a reminder', tone: 'butter' },
   wake: { Icon: Sun, label: 'Show now', sub: 'Back to your inbox now, no reminder', tone: 'sky' },
@@ -111,7 +117,10 @@ const COMMIT = 0.28;
  * leading one (Later). Past the line the action's color fills in and the phone ticks; letting go
  * there does it. Short of it, the row springs back. A tap still opens the row.
  */
-export function SwipeRow({ children, left, right, onLeft, onRight }: { readonly children: ReactNode; readonly left?: TriageOption | undefined; readonly right?: TriageOption | undefined; readonly onLeft?: () => void; readonly onRight?: () => void }) {
+export function SwipeRow({ children, left: leftLook, right: rightLook, onLeft, onRight }: { readonly children: ReactNode; readonly left?: SwipeLook | undefined; readonly right?: SwipeLook | undefined; readonly onLeft?: () => void; readonly onRight?: () => void }) {
+  // Only whether there is one goes to the UI thread (an icon component can't).
+  const left = Boolean(leftLook);
+  const right = Boolean(rightLook);
   const [width, setWidth] = useState(0);
   const x = useSharedValue(0);
   const armed = useSharedValue(0);
@@ -148,7 +157,7 @@ export function SwipeRow({ children, left, right, onLeft, onRight }: { readonly 
       const goLeft = Boolean(left) && (x.value < -line || (x.value < -40 && e.velocityX < -900));
       const goRight = Boolean(right) && (x.value > line || (x.value > 40 && e.velocityX > 900));
       armed.value = 0;
-      if (goLeft && left !== undefined) {
+      if (goLeft) {
         // Settle and the like slide out (the list drops the row); Later springs back and asks when.
         // Out, then back in place a moment later (by then the list has moved the row elsewhere).
         x.value = withSequence(withTiming(-width, { duration: 180 }), withDelay(700, withTiming(0, { duration: 0 })));
@@ -164,8 +173,8 @@ export function SwipeRow({ children, left, right, onLeft, onRight }: { readonly 
   const trailStyle = useAnimatedStyle(() => ({ opacity: x.value < 0 ? interpolate(-x.value, [0, width * COMMIT], [0.35, 1], 'clamp') : 0 }));
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ overflow: 'hidden' }}>
-      {right ? <Behind option={right} side="lead" style={leadStyle} /> : null}
-      {left ? <Behind option={left} side="trail" style={trailStyle} /> : null}
+      {rightLook ? <Behind look={rightLook} side="lead" style={leadStyle} /> : null}
+      {leftLook ? <Behind look={leftLook} side="trail" style={trailStyle} /> : null}
       <GestureDetector gesture={pan}>
         <Animated.View style={row}>
           <Swiped.Provider value={() => Date.now() - lastSwipe.current < 450}>{children}</Swiped.Provider>
@@ -176,8 +185,7 @@ export function SwipeRow({ children, left, right, onLeft, onRight }: { readonly 
 }
 
 /** What a swipe uncovers: the action's tone edge to edge, its icon and word at the side it comes from. */
-function Behind({ option, side, style }: { readonly option: TriageOption; readonly side: 'lead' | 'trail'; readonly style: object }) {
-  const look = TRIAGE_LOOK[option];
+function Behind({ look, side, style }: { readonly look: SwipeLook; readonly side: 'lead' | 'trail'; readonly style: object }) {
   return (
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: toneBg(look.tone), flexDirection: 'row', alignItems: 'center', justifyContent: side === 'lead' ? 'flex-start' : 'flex-end', paddingHorizontal: 22, gap: 8 }, style]}>
       <look.Icon color={toneInk(look.tone)} size={18} strokeWidth={2} />
