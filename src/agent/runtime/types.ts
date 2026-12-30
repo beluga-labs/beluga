@@ -59,11 +59,17 @@ export const INTERRUPT_TIMEOUT_MS = 10_000;
 export const BACKGROUND_LIMIT_MS = 3 * 60 * 60_000;
 
 /**
- * How long a run stays open after its last turn for a command or watch the main conversation left
- * running (no agents): the most Claude Code gives a background command (its `timeout`), so Beluga
- * never stops one that Claude Code still allows. The agent's prompt says it.
+ * How long a Claude run stays open after its last turn for a command or watch the main conversation
+ * left running (no agents): the most Claude Code gives a background command (its `timeout`), so
+ * Beluga never gives up on one that Claude Code still allows. The agent's prompt says it.
  */
 export const SHELL_LIMIT_MS = 2 * 60 * 60_000;
+
+/**
+ * The same for OpenCode's background work. Shorter: a result that came back inside a turn isn't
+ * reported, and such a run waits to this limit with nothing left to do. The agent's prompt says it.
+ */
+export const OPENCODE_SHELL_LIMIT_MS = 45 * 60_000;
 
 /** Which runtime: 'claude' or 'codex' (the AgentRef protocol work names the rest). */
 export type RuntimeId = string;

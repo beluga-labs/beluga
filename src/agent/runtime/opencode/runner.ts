@@ -17,7 +17,7 @@ import { ToolHost, type StdioServerConfig } from '../../tool-host.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
 import { ViewShelf } from '../../view-tools.js';
 import { clampEffort } from '../codex/runner.js';
-import { INTERRUPT_TIMEOUT_MS, SHELL_LIMIT_MS } from '../types.js';
+import { INTERRUPT_TIMEOUT_MS, OPENCODE_SHELL_LIMIT_MS } from '../types.js';
 import { type AcpMcpServer, type ConfigOption, type ContentBlock, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, permissionAnswer } from './acp.js';
 import { askOpenCodeBtw } from './btw.js';
 import { openCodeComplete } from './complete.js';
@@ -475,7 +475,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
               input.onFollowUps?.(send);
             }
             // shortcut: a result that came back inside a turn is not seen over ACP, so the run waits to this limit; needs OpenCode to report its background jobs.
-            if (Date.now() - lastTurnAt >= SHELL_LIMIT_MS) break;
+            if (Date.now() - lastTurnAt >= OPENCODE_SHELL_LIMIT_MS) break;
             let timer: NodeJS.Timeout | undefined;
             await Promise.race([new Promise<void>((resolve) => ((wake = resolve), (timer = setTimeout(resolve, opts.pollMs ?? 1_000)))), stopped.promise, abort.promise]).finally(() => {
               clearTimeout(timer);
