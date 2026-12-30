@@ -33,7 +33,7 @@ export interface WhaleShare {
   readonly lacks?: WhaleLacks;
   /** On their computer it can't step in now, for lack of these. */
   readonly theirLacks?: readonly string[];
-  /** Variables it lacks there that you have and don't share yet. `later`: you said no to them. */
+  /** Variables it lacks there that you have and don't share yet, and files its steps use since you shared it (a name with a `/`). `later`: you said no to them. */
   readonly canGive?: { readonly names: readonly string[]; readonly later?: true };
   /** Variables of yours it has there, by name. */
   readonly gives?: readonly string[];
@@ -42,9 +42,17 @@ export interface WhaleShare {
   /** You left it to its home: it never runs here. */
   readonly leftToHome?: true;
   /** Their change that runs something, until you tap Use It: in words, and side by side. */
-  readonly waits?: { /** What the card shows: a yes is to that one. */ readonly version: string; readonly changes: readonly string[]; readonly parts: readonly BeforeAfter[]; readonly at: number; /** You said Not Now: on its page only. */ readonly later?: true };
+  readonly waits?: { /** What the card shows: a yes is to that one. */ readonly version: string; /** Its files that are new or changed. */ readonly files?: readonly WhaleOfferFile[]; readonly changes: readonly string[]; readonly parts: readonly BeforeAfter[]; readonly at: number; /** You said Not Now: on its page only. */ readonly later?: true };
   /** They still go by the version they said yes to. */
   readonly theyWait?: true;
+}
+
+/** A file that comes with a friend's whale: its content is a click away (sentinel.shareFileText). */
+export interface WhaleOfferFile {
+  readonly name: string;
+  readonly size: number;
+  /** Not all of it is here yet. */
+  readonly coming?: true;
 }
 
 /** A friend wants to share a whale with you: yours once you accept. */
@@ -64,6 +72,8 @@ export interface WhaleOffer {
   readonly blanks?: readonly string[];
   /** Variables that come along when you accept, by name. */
   readonly gives?: readonly string[];
+  /** Files that come along. You can accept once all are here. */
+  readonly files?: readonly WhaleOfferFile[];
 }
 
 /** A variable a whale of yours uses, before you share it: by name. */
@@ -104,9 +114,14 @@ export const varAskWords = (a: Pick<WhaleVarAsk, 'name' | 'variable' | 'whale'>)
 export const varAskSees = (a: Pick<WhaleVarAsk, 'name' | 'whale'>): string => `${a.whale} needs it on ${a.name}’s computer when it steps in there. The value goes straight to that computer, for this whale only.`;
 export const waitsWords = (s: Pick<WhaleShare, 'name'>, whale: string): string => `${s.name} changed ${whale}`;
 
-export const canGiveWords = (s: Pick<WhaleShare, 'name'>, whale: string, names: readonly string[]): string => `${s.name} needs ${names.length === 1 ? names[0]! : `${names.length} variables`} to run ${whale}`;
-export const canGiveSees = (s: Pick<WhaleShare, 'name'>, names: readonly string[]): string => `${s.name}’s computer lacks ${list(names)}. You have ${names.length === 1 ? 'it' : 'them'}. ${names.length === 1 ? 'The value goes' : 'The values go'} straight to that computer, for this whale only, and a change of yours follows.`;
+/** A file among what a friend's computer lacks: a variable's name has no slash. */
+export const isFileName = (name: string): boolean => name.includes('/');
+export const canGiveWords = (s: Pick<WhaleShare, 'name'>, whale: string, names: readonly string[]): string => `${s.name} needs ${names.length === 1 ? names[0]! : `${names.length} ${names.every((n) => !isFileName(n)) ? 'variables' : names.every(isFileName) ? 'files' : 'things'}`} to run ${whale}`;
+export const canGiveSees = (s: Pick<WhaleShare, 'name'>, names: readonly string[]): string => `${s.name}’s computer lacks ${list(names)}. You have ${names.length === 1 ? 'it' : 'them'}. ${names.some(isFileName) ? (names.length === 1 ? 'It goes' : 'They go') : names.length === 1 ? 'The value goes' : 'The values go'} straight to that computer, for this whale only, and a change of yours follows.`;
 export const givesWords = (o: Pick<WhaleOffer, 'name' | 'gives'>): string | undefined => (o.gives?.length ? `${o.name} shares ${list(o.gives)} with it. ${o.gives.length === 1 ? 'It comes' : 'They come'} when you accept, for this whale only.` : undefined);
+
+export const filesComing = (files: readonly WhaleOfferFile[] | undefined): number => (files ?? []).filter((f) => f.coming).length;
+export const comingWords = (name: string, files: readonly WhaleOfferFile[]): string => { const n = filesComing(files); return `${n === 1 ? 'One file is' : `${n} files are`} still on the way from ${name}. It can go on once all are here.`; };
 
 /** What it may do on your computer, said before you accept. */
 export const ACCESS_THERE: Readonly<Record<Access, string>> = {

@@ -42,7 +42,8 @@ import { shareableBranch } from '../../workspaces/plastic-tasks.js';
  *   `whale_part`: a piece of a run that ended here (its report, outputs and numbers), `whale_got`: taken.
  *   `whale_mind`: what is on its mind. `whale_run`: they pressed Run (`whale_here` then says `going`, or `wont` with the reason). `whale_ask`: they lack a variable, by
  *   name; `whale_var`: its value, after a yes, over the live link only and never through the outbox or a
- *   mailbox. `whale_gives`: the variables the owner shares with it, the same way. `whale_stop`: one of the two ended it.
+ *   mailbox. `whale_gives`: the variables the owner shares with it, the same way. `whale_file`: a piece of a script or another file
+ *   that goes along with it. `whale_stop`: one of the two ended it.
  */
 
 const id = z.string().regex(/^[\w:.-]{1,80}$/);
@@ -131,6 +132,9 @@ const Def = WhaleDefSchema.refine((d) => JSON.stringify(d).length <= WHALE_DEF_M
 /** A piece of a run's package, and how many there may be. */
 export const WHALE_PIECE = 128 * 1024;
 export const WHALE_PIECES = 160;
+/** A piece of a file that goes along (its bytes, before base64), and how many of one file. */
+export const WHALE_FILE_PIECE = 96 * 1024;
+export const WHALE_FILE_PIECES = 32;
 /** What a trigger saw last, as JSON, at most. */
 export const WHALE_CURSOR_MAX = 64 * 1024;
 const Cursor = z.unknown().refine((c) => (JSON.stringify(c) ?? '').length <= WHALE_CURSOR_MAX, 'Too big');
@@ -162,6 +166,8 @@ export const WhaleMsg = z.discriminatedUnion('k', [
     stood: z.boolean().optional(),
     can: z.boolean().optional(),
     lacks: z.array(z.string().max(200)).max(20).optional(),
+    /** Files of the definition that aren't here, by their mark: they are to come again. */
+    awaits: z.array(z.string().regex(/^[\w-]{43}$/)).max(120).optional(),
     left: z.array(Left).max(5).optional(),
     took: z.array(z.string().max(80)).max(50).optional(),
     /** It didn't start the run they pressed for (`q` of their `whale_run`), and why. */
@@ -175,6 +181,8 @@ export const WhaleMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('whale_var'), id: whaleId, q: z.string().regex(/^[\w-]{8,40}$/), value: z.string().max(32_000).optional() }),
   /** The variables its owner shares with the whale, only over the live link. */
   z.object({ k: z.literal('whale_gives'), id: whaleId, vars: z.array(z.object({ name: VarName, value: z.string().max(32_000) })).max(60) }),
+  /** A piece of a file that goes along with an offered whale, or a changed one (`share.whale.files`): by the mark of its content, as `def.carries` has it. */
+  z.object({ k: z.literal('whale_file'), id: whaleId, sha: z.string().regex(/^[\w-]{43}$/), i: z.number().int().min(0).max(WHALE_FILE_PIECES - 1), of: z.number().int().min(1).max(WHALE_FILE_PIECES), data: z.string().max(WHALE_FILE_PIECE * 2) }),
   z.object({ k: z.literal('whale_stop'), id: whaleId, why: z.enum(['stopped', 'gone', 'declined']) }),
 ]);
 export type WhaleMsg = z.infer<typeof WhaleMsg>;

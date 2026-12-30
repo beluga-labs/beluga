@@ -77,6 +77,13 @@ export interface ShellResult {
   readonly ms: number;
 }
 
+/** A source that names the whale's own folder: $WHALE_FILES is no variable there, but where it is. */
+export function inOwnFolder(source: Source, folder: string | undefined): Source {
+  if (!folder) return source;
+  if ('path' in source) return { ...source, path: source.path.replace(/^\$\{?WHALE_FILES\}?(?=[\\/]|$)/, () => folder) };
+  return source.kind === 'command' ? { ...source, command: source.command.replace(/\$(?:WHALE_FILES\b|\{WHALE_FILES\})/g, () => folder) } : source;
+}
+
 export type SentinelShell = (command: string, cwd: string, timeoutMs: number, env: Record<string, string>, signal: AbortSignal, opts?: { /** Nothing of this computer's environment but the basics (PATH, HOME, language, temp): a friend's whale. */ readonly bare?: boolean }) => Promise<ShellResult>;
 
 /** A friend's whale's agent step here: worked on as that friend's request is, with their trust (core/gateway/serve.ts), never as you. */
@@ -961,7 +968,7 @@ export class SentinelRunner {
         if (!step.source) return { kind: 'failed', why: 'it has no source yet: pick one' };
         const fetch = this.deps.fetchSource;
         if (!fetch) return { kind: 'failed', why: 'sources need the Beluga app' };
-        const got = await race(fetch(step.source, this.cwdOf(active.sentinel, step), active.abort.signal, this.deps.ownVars?.(active.sentinel.id)).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), this.remaining(active), active.abort.signal);
+        const got = await race(fetch(inOwnFolder(step.source, this.deps.whaleFiles?.folder(active.sentinel.id)), this.cwdOf(active.sentinel, step), active.abort.signal, this.deps.ownVars?.(active.sentinel.id)).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), this.remaining(active), active.abort.signal);
         if (got.kind === 'timeout') return { kind: 'timeout' };
         if (got.kind === 'aborted') return { kind: 'stopped' };
         // As it was said (not firstLine: that takes Markdown marks out, and the variables' names keep theirs).

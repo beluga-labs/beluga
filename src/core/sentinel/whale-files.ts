@@ -1,4 +1,4 @@
-import { constants, cpSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, cpSync, existsSync, fchmodSync, lstatSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { safeName } from '../../net/mesh/files.js';
 import { isSecretPath } from '../shares.js';
@@ -108,7 +108,7 @@ export class WhaleFiles {
   }
 
   /** A file that came with it from another computer. Never through a link. → whether it was kept. */
-  write(id: string, name: string, bytes: Uint8Array): boolean {
+  write(id: string, name: string, bytes: Uint8Array, exec = false): boolean {
     const root = this.make(id);
     const parts = partsOf(name);
     if (!root || !parts) return false;
@@ -120,6 +120,7 @@ export class WhaleFiles {
       if (real !== home && !inside(home, real)) return false;
       const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0), 0o600);
       try {
+        if (exec) fchmodSync(fd, 0o700);
         writeFileSync(fd, bytes);
       } finally {
         closeSync(fd);

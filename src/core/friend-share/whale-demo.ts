@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Mesh } from '../../net/mesh/mesh.js';
 import { type WhaleDef, readDef, wireDef } from '../sentinel/whale-def.js';
 import { lackedAfter } from './whale-give.js';
@@ -24,16 +24,21 @@ const DEF: WhaleDef = readDef({
   paused: false,
 });
 
+/** A script that comes along with it. */
+const SORT = Buffer.from('import os, sys\n\nMOST = int(os.environ.get("MOST_MAILS", "20"))\nfor line in sorted(sys.stdin)[:MOST]:\n    print(line.strip())\n');
+const SORT_SHA = createHash('sha256').update(SORT).digest('base64url');
+
 /** One to be yours alone, with a place to fill in. */
 const CLONE: WhaleDef = readDef({
   name: 'Morning mail',
   icon: 'eye',
   look: { name: 'Mellow Fitz', species: 'narwhal', tint: 'lilac', manner: 'careful' },
   trigger: { kind: 'schedule', every: 'day', at: '08:00', missed: 'catch-up' },
-  steps: [{ kind: 'claude', id: 'st-read', name: 'Read the mail', prompt: 'Read the new mail of [your email address]. List only what I must act on, most urgent first.', where: 'mac' }],
+  steps: [{ kind: 'claude', id: 'st-read', name: 'Read the mail', prompt: 'Read the new mail of [your email address]. List only what I must act on, most urgent first.', where: 'mac' }, { kind: 'script', id: 'st-sort', name: 'Sort the list', command: 'python3 "$WHALE_FILES/work/mail/sort.py" < "$WHALE_PREVIOUS_FILE"', cwd: 'home', timeoutSec: 60 }],
   access: 'look',
   limits: { minutes: 30, pauseAfter: 3 },
   paused: true,
+  carries: { files: [{ name: 'work/mail/sort.py', size: SORT.length, sha: SORT_SHA }], without: [], variables: [], either: [], programs: [] },
 });
 
 const REPORT = `Two changes went live since yesterday, and one waits
@@ -100,6 +105,7 @@ export function demoWhaleFriend(mesh: Mesh, you: string, pace: number, offers: f
     const offer = (): void => {
       if (taken) return;
       mesh.sendShare(you, { f: offered, m: offers === 'clone' ? { k: 'whale_clone', id: mine, def: wireDef(CLONE), at: Date.now() } : { k: 'whale_offer', id: mine, def: wireDef(DEF), stamps: {}, at: Date.now() } });
+      if (offers === 'clone') send({ k: 'whale_file', id: mine, sha: SORT_SHA, i: 0, of: 1, data: SORT.toString('base64') });
       later(1_000, offer);
     };
     later(2_500, offer);

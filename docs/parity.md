@@ -962,6 +962,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.shareStepIn` | ✓ About › Where I live, of a friend's whale: Go on Here When Theirs Is Off, a switch |
 | `sentinel.shareAsk` | ✓ About › Where I live: Ask for It beside a variable it lacks here · the answers it gives you to tap in its chat |
 | `sentinel.shareVars` | ✓ Share with a Friend… › Mirror: the variables it uses, ticked, which go along when they accept, and the ones that aren't set here |
+| `sentinel.shareFiles` | ✓ Share with a Friend…: the scripts and other files that go along, ticked, and the ones that can't go, with why |
+| `sentinel.shareFileText` | ✓ the card of a whale a friend offers, or changed: a click on a file shows what is in it |
 | `sentinel.shareGive` | ✓ the card on a whale of yours that a friend's computer lacks variables for, with Share and Not Now, and About › Where I live · the phone's Needs You |
 | `sentinel.shareSend` | ✓ the card on a whale of yours: a friend asks for a variable by name, with Send It and Don’t Send · the phone's Needs You |
 | `sentinel.chatNew` | ✓ Sentinel › Chat › New Chat (the bar, and ⋯ › New Chat) |
