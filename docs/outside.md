@@ -27,6 +27,7 @@ The name comes first in the message: all of it, or one word of it ("pearl"). Wit
 - Only the app's own user id counts. A name, or what the text says, never does.
 - Bots, webhooks, and apps that act for a person are never answered.
 - On GitHub, someone who looks after a repository can edit your comment. Beluga asks GitHub who edited a comment last, and drops it when that is not its writer.
+- An agent that uses your `gh` sign-in or your Linear key writes as you. A `/whale` comment from it counts as yours. That is one more reason why words from outside have fewer rights than words in the chat.
 - On Telegram and Discord, a message passed on from somebody else is dropped.
 - Anyone can find a bot. So a stranger's direct message gets no answer, and neither does a group you never wrote in.
 - The code that links your account has ten characters. It works once, for ten minutes, and eight wrong tries end it.

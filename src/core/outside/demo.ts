@@ -14,8 +14,8 @@ export function seedDemoOutside(store: Store, session: object, service: OutsideS
     // After the whales' own seeding: it still looks back in time while it runs.
     timer = setTimeout(() => {
       service.seed({
-        github: { me: { id: '1', name: 'you' }, repos: [{ projectId: api.id, host: 'github.com', owner: 'acme', repo: 'bob-api' }] },
-        telegram: { token: 'pretend', bot: { id: '1', name: 'acme_pod_bot' }, me: { id: '1', name: 'You' }, places: [] },
+        github: { me: { id: '1', name: 'alex' }, repos: [{ projectId: api.id, host: 'github.com', owner: 'acme', repo: 'bob-api' }] },
+        telegram: { token: 'pretend', bot: { id: '1', name: 'acme_pod_bot' }, me: { id: '1', name: 'Alex' }, places: [] },
       });
       if (sentinelOf(session)?.get(whale.id)) sentinelOf(session)?.setOutside(whale.id, { apps: ['github', 'telegram'], others: !readsPrivate(whale) });
     }, 500);

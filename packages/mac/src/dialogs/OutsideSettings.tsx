@@ -35,7 +35,7 @@ export function OutsideSettings() {
   const [open, setOpen] = useState<ConnectedApp | undefined>(undefined);
   return (
     <>
-      <p className={k.lead}>Ask a whale something where the work is, and it answers there. Your words reach the whale as if you wrote in its chat. Other people get an answer only from what the whale found, and only when you let them.</p>
+      <p className={k.lead}>Ask a whale something where the work is, and it answers there. What you write goes into its chat, but it can’t wake a sleeping whale. Other people get an answer only from what the whale found, and only when you let them.</p>
       <Group title="Where whales answer">
         {CONNECTED_APPS.map((app) => (
           <AppRow key={app} app={app} view={view[app]} open={open === app} onOpen={() => setOpen(open === app ? undefined : app)} />

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
@@ -49,21 +49,17 @@ export type OutsideSaved = z.infer<typeof SavedSchema>;
 export const outsideFile = (home: string): string => path.join(home, 'outside.json');
 export const nothingSaved = (): OutsideSaved => SavedSchema.parse({});
 
-/** No file yet: nothing is connected. One that can't be read is an error to say, never to write over. */
+/** No file yet: nothing is connected. One that can't be read is put aside, never written over; its error could quote a token, so nothing says it. */
 export function loadOutside(file: string | null): OutsideSaved {
-  if (!file) return nothingSaved();
-  let text: string;
+  if (!file || !existsSync(file)) return nothingSaved();
   try {
-    text = readFileSync(file, 'utf8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return nothingSaved();
-    throw err;
-  }
-  try {
-    return SavedSchema.parse(JSON.parse(text));
+    return SavedSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
   } catch {
-    // Its words could quote a token: say nothing of them.
-    renameSync(file, `${file}.broken`);
+    try {
+      renameSync(file, `${file}.broken`);
+    } catch {
+      // It stays where it is: the next save replaces it.
+    }
     return nothingSaved();
   }
 }
