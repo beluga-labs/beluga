@@ -24,6 +24,7 @@ export function whaleFilesLines(folder: string, files: readonly WhaleFile[], fen
   const listed = [...files].sort((a, b) => Number(b.work ?? false) - Number(a.work ?? false)).slice(0, 40);
   return [
     `You have a folder of your own that stays from run to run: ${folder}`,
+    'Where your job says $WHALE_FILES, it means this folder.',
     `Look there first. Its ${WORK_DIR}/ is for you: scripts you use again, notes for your next run (${WORK_DIR}/notes.md: what you learned, where you left off), data to compare with, scratch. When a script there does the job, run it or mend it, don’t write it again.`,
     'Everything else in the folder is for the user: a report, a chart, a table, a page. They see those files on your page, and each one you make or change comes as a card with a preview right under your message. So save the file there under a clear name, overwrite the same name when it is the new version of the same thing, and say in a line what it is. Don’t paste its content or its path.',
     'You may write in this folder even when you may only look. Never put a key or a password there. In a project’s main folder commands only read: there you can keep notes and files, not scripts; a script step runs one from $WHALE_FILES.',

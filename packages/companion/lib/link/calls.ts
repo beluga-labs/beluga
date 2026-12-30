@@ -102,6 +102,10 @@ export const calls = {
   /** 1.74: Take Over › Continue Here With…: its conversation goes on there with what you pick. */
   takeOverFactory: (factory: string, ws: string, runsWith: FactoryRunsWithView['value'], label: string): Call => make('factory.takeOver', [factory, ws, runsWith as never], `Continue with ${label}`),
   /** 1.27: take a needs-you item off every list (here and the Mac's) without answering it. */
+  /** 1.90: the inbox: one read, unread or cleared; none: all of it (what only says something goes with it, as on the computer). */
+  noticeRead: (id?: number): Call => make('inbox.read', id === undefined ? [] : [{ id }], 'Mark read'),
+  noticeUnread: (id: number): Call => make('inbox.unread', [id], 'Mark unread'),
+  noticeClear: (id?: number): Call => make('inbox.clear', id === undefined ? [] : [{ id }], 'Clear'),
   dismissNeed: (id: string): Call => make('needs.dismiss', [id], 'Dismiss'),
   cancelTask: (id: string): Call => make('gateway.cancel', [id], 'Stop asking'),
   forgetTask: (id: string): Call => make('gateway.forget', [id], 'Remove'),
@@ -214,6 +218,10 @@ export const calls = {
   sentinelPause: (id: string, paused: boolean, name: string): Call => make('sentinel.pause', [id, paused], `${paused ? 'Pause' : 'Turn on'} ${short(name)}`),
   /** 1.84: undo what a whale changed about itself. */
   sentinelPutBack: (id: string): Call => make('sentinel.putBack', [id], 'Put it back'),
+  /** 1.89: a loose end: one of its options, what became of it, or later. */
+  endTap: (id: string, label: string): Call => make('sentinel.endTap', [id, label], short(label)),
+  endSettle: (id: string, how: 'done' | 'ignored' | 'open'): Call => make('sentinel.endSettle', [id, how], how === 'done' ? 'Done' : how === 'open' ? 'Open again' : 'Not important'),
+  endLater: (id: string, until: number): Call => make('sentinel.endLater', [id, until], 'Remind me'),
   sentinelRunGet: (runId: string): Call => make('sentinel.runGet', [runId], 'Read the report'),
   /** 1.22 (BLG-244): Refresh a dashboard (Run Now on each sentinel it draws from, one at a time) → { total }; a number over time. */
   dashboardRefresh: (id: string, name: string): Call => make('dashboard.refresh', [id], `Refresh ${short(name)}`),
@@ -235,7 +243,7 @@ export const calls = {
    * Your own answer (picked options, or words) through the item's `answer` template: the value goes
    * at `slot` inside a copy of `args` (several picks joined with `join`, or as a list with `list`).
    */
-  answer(item: NeedsYou, value: string | readonly string[]): Call | undefined {
+  answer(item: Pick<NeedsYou, 'answer'>, value: string | readonly string[]): Call | undefined {
     const t = item.answer;
     if (!t) return undefined;
     const filled = Array.isArray(value) ? (t.list ? [...value] : value.join(t.join ?? ', ')) : value;

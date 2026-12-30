@@ -50,6 +50,8 @@ export interface Strip {
 /** The runs a schedule still has before `until`, the next one first. A factory's clock isn't ours: only the one it said. */
 function upcoming(state: Pick<SentinelState, 'nextAt'>, s: SentinelState['items'][number], now: number, until: number): number[] {
   const first = state.nextAt[s.id];
+  // Its time went by without a look: nothing says when the next one is.
+  if (first !== undefined && now - first > 45 * 60_000) return [];
   if (s.paused || first === undefined || first > until) return [];
   if (s.from) return [first];
   const out = [first];

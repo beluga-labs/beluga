@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type WhaleShare, type WhaleVarAsk, canGiveSees, canGiveWords, varAskSees, varAskWords, waitsWords } from '@beluga/core/friend-share/whale-model.js';
+import { type WhaleShare, type WhaleVarAsk, canGiveSees, canGiveWords, varAskSees, comingWords, filesComing, varAskWords, waitsWords } from '@beluga/core/friend-share/whale-model.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { changeWords } from '@beluga/core/sentinel/mend.js';
 import type { Sentinel } from '@beluga/core/sentinel/model.js';
@@ -7,6 +7,7 @@ import { useApp } from '../../lib/beluga.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { Cta, Ctas } from '../bot/Ctas.js';
 import { useSentinelActions } from '../use-sentinel.js';
+import { Files } from './Offers.js';
 import s from './friend.module.css';
 
 /** What the friend waits for on this whale: a change of theirs to use, a variable to send. `inChat`: over its message box, also a change you put off. */
@@ -66,8 +67,10 @@ function Change({ item, share }: { item: Sentinel; share: WhaleShare }) {
           </div>
         </div>
       ))}
+      {waits.files?.length ? <Files key={waits.version} of={item.id} files={waits.files} label={waits.files.length === 1 ? 'The new file' : 'The new files'} /> : null}
+      {filesComing(waits.files) ? <p>{comingWords(share.name, waits.files!)}</p> : null}
       <Ctas>
-        <Cta main disabled={sent} onTap={tap(true)}>
+        <Cta main disabled={sent || filesComing(waits.files) > 0} onTap={tap(true)}>
           Use It
         </Cta>
         {waits.later ? null : (

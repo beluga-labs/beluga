@@ -32,7 +32,7 @@ const claudeJson = (env: NodeJS.ProcessEnv = process.env): string => (env.CLAUDE
  * worktree (and runs Claude in it already), so its terminal opens straight on the conversation
  * instead of asking first, where Return means "No, exit". Only this folder's flag is written, and
  * only when it isn't set; the file is replaced whole (a crash never leaves half of it). `fresh`: what a
- * Claude Code that never ran in a terminal (another subscription's) has to be told besides.
+ * Claude Code that never ran in a terminal (another subscription's, or dictation's first) has to be told besides.
  */
 export function trustFolder(dir: string, file = claudeJson(), fresh: Readonly<Record<string, unknown>> = {}): void {
   let raw: string;
@@ -51,8 +51,10 @@ export function trustFolder(dir: string, file = claudeJson(), fresh: Readonly<Re
   const projects = (config.projects ??= {});
   // On Windows Claude Code keys its projects with forward slashes (C:/Users/…): both spellings.
   const keys = [...new Set(pathVariants(dir).flatMap((k) => (process.platform === 'win32' ? [k, k.replaceAll('\\', '/')] : [k])))];
-  if (keys.some((k) => projects[k]?.hasTrustDialogAccepted === true)) return;
-  for (const k of keys) projects[k] = { ...projects[k], hasTrustDialogAccepted: true };
+  const told = Object.entries(fresh).every(([k, v]) => (config as Record<string, unknown>)[k] === v);
+  const trusted = keys.some((k) => projects[k]?.hasTrustDialogAccepted === true);
+  if (trusted && told) return;
+  if (!trusted) for (const k of keys) projects[k] = { ...projects[k], hasTrustDialogAccepted: true };
   Object.assign(config, fresh);
   const tmp = `${file}.beluga-${process.pid}.tmp`;
   try {

@@ -22,7 +22,7 @@ export interface RunThereHereDeps {
 }
 
 /** The project as the ask names it; a chat with no worktree has none. */
-export const projectSent = (check: Pick<WorktreeCheck, 'project' | 'chat'>): RunThereAsk['project'] => (check.chat ? { name: check.project.name, chat: true } : check.project);
+export const projectSent = (check: Pick<WorktreeCheck, 'project' | 'chat'>): RunThereAsk['project'] => (check.chat ? { name: check.project.name, chat: true } : { name: check.project.name, ...(check.project.origin ? { origin: check.project.origin } : {}) });
 
 /** Getting the project ready there (a first clone, its setup) comes before the command. */
 const READY_GRACE_MS = 20 * 60_000;

@@ -24,6 +24,8 @@ const THINK_MINUTES = 6;
 const AGAIN_MS = 2 * 3_600_000;
 /** Moments that come together start at most so many thoughts at once. */
 const AT_ONCE = 3;
+/** Loose ends one thought looks at again. */
+const ENDS_AT_ONCE = 4;
 const TALK_LINES = 12;
 const RUN_LINES = 8;
 
@@ -83,6 +85,8 @@ export interface ThinkerDeps {
   readonly told?: (s: Sentinel) => Sentinel | undefined;
   /** On a factory: what looks after its work there, and where the end of a failed run it looked into goes (its owner reads it on their own computer). */
   readonly care?: PlaceCare;
+  /** Its loose ends (pod.ts): those to look at again now, that it did, and what its agent is told of them. */
+  readonly ends?: { readonly due: (id: string) => ReadonlyArray<{ readonly id: string; readonly title: string }>; readonly looked: (ids: readonly string[]) => void; readonly brief: (s: Sentinel) => readonly string[] };
   readonly lookedInto?: (runId: string, say?: string) => void;
 }
 
@@ -96,6 +100,8 @@ interface About {
   readonly moments?: readonly string[];
   /** One of them came out of your chat with it. */
   readonly own?: boolean;
+  /** The loose ends it looks at again. */
+  readonly ends?: readonly string[];
 }
 
 export class Thinker {
@@ -135,6 +141,12 @@ export class Thinker {
       const mind = neverIdle(had, this.deps.newId('mo'), now, nextDayAt(now, 9, this.deps.tz?.(s.id)));
       if (mind !== had) this.deps.chats.setMind(s.id, mind);
       const due = this.holds(s, now) ? [] : dueMoments(mind, this.pace(s), now);
+      // Nothing it set itself: what it keeps open and hasn't looked at for a while. A question that waits doesn't hold that back.
+      const open = due.length || this.going.size >= AT_ONCE || freeAt(mind, this.pace(s), now) > now ? [] : (this.deps.ends?.due(s.id) ?? []).slice(0, ENDS_AT_ONCE);
+      if (open.length) {
+        void this.think(s, { line: `Look again: ${open.map((e) => e.title).join('; ')}`, brief: `It is time to look again at these loose ends of yours: ${open.map((e) => e.id).join(', ')}. Look whether each still holds. Settled: close it and say what you looked at. Changed: note what is new. The same as before: decide nothing, they know.`, ends: open.map((e) => e.id) });
+        continue;
+      }
       // After a night the whole pod has something to look at: a few at a time, the others on the next looks.
       if (!due.length || this.going.size >= AT_ONCE) continue;
       void this.think(s, { ...aboutMoments(due, now, this.deps.awakeSince(), this.deps.tz?.(s.id)), moments: due.map((m) => m.id), ...(due.some((m) => m.own) ? { own: true } : {}) });
@@ -256,6 +268,7 @@ export class Thinker {
     const now = deps.items().find((x) => x.id === s.id);
     if (!this.closed && now) {
       if (!g.abort.signal.aborted) {
+        if (about.ends?.length) deps.ends?.looked(about.ends);
         if (about.moments?.length) deps.chats.setMind(s.id, about.moments.reduce(withoutMoment, deps.chats.mindOf(s.id)));
         this.came(now, g, about.line, ended);
       }
@@ -329,6 +342,7 @@ export class Thinker {
       talk: told ? '' : deps.talk(botChannel(s.id), TALK_LINES),
       learned: s.learned ?? [],
       manner: mannerLines(botOf(s)),
+      ends: deps.ends?.brief(its) ?? [],
       ahead: mind.moments.filter((m) => !about.moments?.includes(m.id)).map((m) => momentLine(m, metrics, tz)),
       thoughts: mind.thoughts.slice(-6).map((t) => `${timeText(t.at, tz)} (${t.did}): ${t.words}`),
     });

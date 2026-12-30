@@ -56,6 +56,7 @@ import { SelectionBar } from './components/SelectionBar.js';
 import s from './layout/Shell.module.css';
 import { CallLayer } from './call/CallLayer.js';
 import { Visitor } from './sentinel/bot/Visitor.js';
+import { Invite } from './sentinel/bot/Invite.js';
 import { NearbyOffer } from './machines/NearbyOffer.js';
 
 /** What the core asks to open (from a /command, or the first invite) shows as this window's own dialog. */
@@ -266,6 +267,7 @@ export function App() {
       <CallLayer />
       {/* A sentinel comes by with something for you (docs/sentinel-bots.md). */}
       {welcome.open ? null : <Visitor />}
+      {welcome.open ? null : <Invite />}
       <TransferStack />
       <MessageBanner />
       {/* Undo for a few seconds after a settle, a Remind Me Later or an archive (⌘Z for the rest). */}

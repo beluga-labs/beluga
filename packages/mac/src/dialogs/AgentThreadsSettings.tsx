@@ -21,6 +21,17 @@ export function ChangeFilesRow() {
   );
 }
 
+/** Settings › Agent: the quiet look for whales to offer on the pod page (docs/privacy.md). */
+export function PodLooksRow() {
+  const api = useApi();
+  const on = useApp((st) => st.prefs.podLooks ?? true);
+  return (
+    <Row label="Look for whales that would help you" detail="Once a week at most, when your plan has room left near its reset, your agent reads what you asked lately and your projects’ script names, and leaves its ideas on the Pod page. It changes nothing.">
+      <Switch label="Look for whales that would help you" on={on} onChange={(v) => void api.session.setPrefs({ podLooks: v })} />
+    </Row>
+  );
+}
+
 /** Settings › Agent: whether your agents' runs get the thread tools. Off, the next run has none. */
 export function StartThreadsRow() {
   const api = useApi();

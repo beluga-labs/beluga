@@ -11,7 +11,7 @@ type Handler = (a: unknown, e: unknown) => Promise<{ content: Array<{ text: stri
 const call = (defs: ReturnType<typeof createSentinelToolDefs>, name: string, args: unknown) => (defs.find((d) => d.name === name)!.handler as Handler)(args, {});
 
 /** What only a run has, a thought (conclude), and one that thinks by itself (think_again). */
-const ONLY_IN_A_RUN = /sentinel_(stop|tell_user|ask_user)$/;
+const ONLY_IN_A_RUN = /sentinel_(stop|tell_user|ask_user|loose_end|loose_end_close)$/;
 /** About the factory it runs on: nowhere else (tests/factory-chrome.test.ts). */
 const ON_A_FACTORY = /sentinel_place_(?:check|fix)$/;
 const ANYWHERE = SENTINEL_TOOL_NAMES.filter((n) => !ON_A_FACTORY.test(n) && !ONLY_IN_A_RUN.test(n) && !/sentinel_(conclude|think_again)$/.test(n));
@@ -29,7 +29,7 @@ describe('beluga_sentinel', () => {
     const run = s.sentinels.start(s.sentinels.create(brief).id, 'you');
     await until(() => s.asked.length === 1);
     const inside = createSentinelToolDefs(s.sentinels.forRun(s.asked[0]!.channel, 'p-me')!.tools);
-    expect(inside.map((d) => `mcp__beluga_sentinel__${d.name}`)).toEqual([...SENTINEL_TOOL_NAMES.filter((n) => ONLY_IN_A_RUN.test(n)), 'mcp__beluga_sentinel__sentinel_think_again', ...ANYWHERE]);
+    expect(inside.map((d) => `mcp__beluga_sentinel__${d.name}`)).toEqual([...SENTINEL_TOOL_NAMES.filter((n) => /_(stop|tell_user|ask_user|think_again|loose_end|loose_end_close)$/.test(n)), ...ANYWHERE]);
     // A sentinel run never turns one on, nor runs a paused one: what it read could steer it.
     const other = s.sentinels.create({ ...brief, name: 'Other' });
     expect(await call(inside, 'sentinel_resume', { id: other.id })).toMatchObject({ isError: true });
@@ -44,6 +44,6 @@ describe('beluga_sentinel', () => {
 describe('the sentinel.* API', () => {
   it('the phone may run, pause, put a change back, read runs, list a chat’s schedules, decide, and answer a friend; the rest is the Mac’s', () => {
     const methods = Object.keys(API).filter((m) => m.startsWith('sentinel.'));
-    expect(methods.filter((m) => PHONE[m as keyof typeof PHONE] === 'phone').sort()).toEqual(['sentinel.answer', 'sentinel.dataList', 'sentinel.decide', 'sentinel.document', 'sentinel.documentOpen', 'sentinel.fileOpen', 'sentinel.forChat', 'sentinel.metricRead', 'sentinel.pause', 'sentinel.putBack', 'sentinel.run', 'sentinel.runFileOpen', 'sentinel.runGet', 'sentinel.runRow', 'sentinel.runs', 'sentinel.shareAnswer', 'sentinel.shareGive', 'sentinel.shareSend', 'sentinel.shareUse', 'sentinel.signStorage', 'sentinel.storageOpen']);
+    expect(methods.filter((m) => PHONE[m as keyof typeof PHONE] === 'phone').sort()).toEqual(['sentinel.answer', 'sentinel.dataList', 'sentinel.decide', 'sentinel.document', 'sentinel.documentOpen', 'sentinel.endLater', 'sentinel.endSettle', 'sentinel.endTap', 'sentinel.fileOpen', 'sentinel.forChat', 'sentinel.metricRead', 'sentinel.pause', 'sentinel.putBack', 'sentinel.run', 'sentinel.runFileOpen', 'sentinel.runGet', 'sentinel.runRow', 'sentinel.runs', 'sentinel.shareAnswer', 'sentinel.shareGive', 'sentinel.shareSend', 'sentinel.shareUse', 'sentinel.signStorage', 'sentinel.storageOpen']);
   });
 });

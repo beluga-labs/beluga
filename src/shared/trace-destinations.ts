@@ -141,11 +141,11 @@ export const TRACE_PROVIDERS: readonly TraceProvider[] = [
     id: 'ratel',
     name: 'Ratel Cloud',
     site: 'https://www.ratel.sh',
-    where: 'Your project’s Settings › API keys on cloud.ratel.sh',
+    where: 'Your project’s Settings › API keys on app.ratel.sh',
     docs: 'https://www.ratel.sh/docs/platform/send-data/opentelemetry',
     keywords: 'ratel cloud badger',
     fields: [secret('key', 'API key', 'rtl_…')],
-    target: (f) => (f.key ? { traces: 'https://cloud.ratel.sh/v1/traces', headers: { authorization: `Bearer ${f.key}` } } : { error: 'Paste your project’s API key' }),
+    target: (f) => (f.key ? { traces: 'https://api.ratel.sh/v1/traces', headers: { authorization: `Bearer ${f.key}` } } : { error: 'Paste your project’s API key' }),
   },
   {
     id: 'braintrust',

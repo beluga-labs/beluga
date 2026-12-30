@@ -551,6 +551,8 @@ export class AgentHost {
   private readonly testRuns = new Set<string>();
   /** A chat whose last run's time limit stopped background commands (B2-161): its agent hears so in its next turn. */
   private readonly shellsStoppedNote = new Map<string, string>();
+  /** The message that took that note last, by conversation: unread, the note waits again (see untell). */
+  private readonly toldWith = new Map<string, { readonly request: string; readonly said: string }>();
   /** Runs holding one of the slots for working at once (prefs.parallelRuns; see pump). */
   private running = 0;
   /** On a factory: its queue (factory/queue.ts). */
@@ -913,7 +915,7 @@ export class AgentHost {
     if (fresh) {
       // Named from the task (a small model's short name for it, else its own words).
       const words = await (this.deps.nameTask?.(task, undefined, undefined) ?? Promise.resolve(task)).catch(() => task);
-      const made = await ctl.newScratchProject(task, words || task);
+      const made = await ctl.newScratchProject(task, words || task, id);
       if (!made) return "Couldn't make the new project (Beluga showed the user why). Change nothing; tell the user briefly.";
       into = made.name;
       this.store.dispatch({ type: 'system', channel, text: `Made a new project ${made.name} for this.` });
@@ -1215,6 +1217,7 @@ export class AgentHost {
    * stopped so it starts at once, continuing the same conversation.
    */
   private jump(lane: Lane, item: Waiting, note: string | undefined, run: AbortController | undefined): void {
+    this.untell(item.body);
     const at = lane.waiting.findIndex((w) => !w.urgent);
     lane.waiting.splice(at === -1 ? lane.waiting.length : at, 0, { ...item, urgent: true });
     // Back in line: its card says so (it may have said started).
@@ -1698,7 +1701,7 @@ export class AgentHost {
       if (lane.turn) lane.turn.id = body.requestId;
       openTurns?.set(body.requestId, (reason) => emit('error', reason));
       emit('started');
-    }
+    } else this.untell(body);
     return sent;
   }
 
@@ -1767,7 +1770,10 @@ export class AgentHost {
   private steerIn(lane: Lane, item: Waiting, steer: Steer): boolean {
     if (this.othersTurn(lane, item.body.requestId)) return false;
     const followUp = this.followUp(lane, item);
-    if (!steer(followUp)) return false;
+    if (!steer(followUp)) {
+      this.untell(item.body);
+      return false;
+    }
     this.joinsRun(lane, item.body);
     this.raiseHop(lane, item.body);
     (lane.steered ??= new Map()).set(item.body.requestId, { followUp, item });
@@ -1848,8 +1854,37 @@ export class AgentHost {
     }
     lane.steered.delete(requestId);
     const { from, body } = entry.item;
+    this.untell(body);
     this.emitAgent(requestId, from, 'error', TAKEN_BACK, body.channel);
     return { cancelled: true, prompt: body.prompt };
+  }
+
+  /**
+   * Stop one background command of the run in `channel` (its row's id): the other commands, the
+   * sub-agents and the conversation go on, and the agent hears in its next turn that you stopped it.
+   * `stopped` false: there was nothing to stop any more (it ended, or a click before this one stops it).
+   */
+  async stopBackground(channel: string, id: string): Promise<{ stopped: boolean }> {
+    const stop = this.lanes.get(channel)?.steer?.stopBackground;
+    if (!stop) return { stopped: false };
+    const title = this.store.getState().log.flatMap((l) => (l.type === 'agent' && l.channel === channel ? l.subagents : [])).find((x) => x.id === id)?.title;
+    const stopped = await stop(id);
+    if (stopped) this.tellNext(channel, stoppedByHandText(title ?? 'a background command'));
+    return { stopped };
+  }
+
+  /** What stopped in `channel` without its agent: told to it once, with the next message there. */
+  private tellNext(channel: string, said: string): void {
+    const before = this.shellsStoppedNote.get(channel);
+    this.shellsStoppedNote.set(channel, before ? `${before} ${said}` : said);
+  }
+
+  /** The agent never read this message: what was told with it (see tellNext) goes with the next one. */
+  private untell({ channel, requestId }: BodyOf<'agent_request'>): void {
+    const told = this.toldWith.get(channel);
+    if (told?.request !== requestId) return;
+    this.toldWith.delete(channel);
+    this.tellNext(channel, told.said);
   }
 
   private async pump(lane: Lane): Promise<void> {
@@ -2614,7 +2649,7 @@ export class AgentHost {
         const said = stoppedShellsText(shellsStopped);
         // Not an info line: those stay on the Mac, and this one is news on the phone too.
         this.store.dispatch({ type: 'system', channel: body.channel, level: 'warn', text: said });
-        this.shellsStoppedNote.set(body.channel, said);
+        this.tellNext(body.channel, said);
       }
       if (!lane.current) this.wakeIdle(body.channel);
       void this.deps.refreshUsage();
@@ -3260,6 +3295,7 @@ export class AgentHost {
     const carried = isSentinelChat(body.channel) ? (this.deps.sentinelPicks?.withCarry(body.channel, prompt, body.requestId) ?? prompt) : (this.deps.workspaces?.withCarry?.(body.channel, prompt, body.requestId) ?? prompt);
     const stopped = this.shellsStoppedNote.get(body.channel);
     this.shellsStoppedNote.delete(body.channel);
+    if (stopped) this.toldWith.set(body.channel, { request: body.requestId, said: stopped });
     const whole = stopped ? `[Beluga: an automatic notice. ${stopped}]\n\n${carried}` : carried;
     const note = from === this.selfId ? [this.notes.get(body.requestId), this.runNote?.(body.channel), this.keysNote(body.channel)].filter(Boolean).join('\n\n') : undefined;
     return this.links.finished(body, note ? `${whole}\n\n${note}` : whole);
@@ -3296,7 +3332,12 @@ export class AgentHost {
 export function stoppedShellsText(jobs: readonly string[]): string {
   const what = jobs.map((j) => `"${j.replace(/\s+/g, ' ').slice(0, 80)}"`).join(', ');
   const one = jobs.length === 1;
-  return `Beluga stopped ${one ? 'a background command' : `${jobs.length} background commands`} still running ${SHELL_LIMIT_MS / 60_000} minutes after the agent's last turn: ${what}. ${one ? 'Its result' : 'Their results'} will not come. Ask the agent to run ${one ? 'it' : 'them'} again in the foreground.`;
+  return `Beluga stopped ${one ? 'a background command' : `${jobs.length} background commands`} still running ${SHELL_LIMIT_MS / 3_600_000} hours after the agent's last turn: ${what}. ${one ? 'Its result' : 'Their results'} will not come. Ask the agent to run ${one ? 'it' : 'them'} again in shorter parts.`;
+}
+
+/** What the agent hears once you stopped one of its background commands by hand (see AgentHost.stopBackground). */
+export function stoppedByHandText(job: string): string {
+  return `The user stopped the background command "${job.replace(/\s+/g, ' ').slice(0, 80)}" by hand. It did not finish, and its result will not come. This is about that one, not one you started since.`;
 }
 
 /** A run's 'usage' event → the tokens it spent (input and output; cache reads are not new work). */

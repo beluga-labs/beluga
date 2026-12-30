@@ -1,6 +1,7 @@
 import type { MoveCheck } from '../core/plans/move.js';
 import type { Plan } from '../core/plans/model.js';
 import { linkGone } from '../ipc/repeat-safe.js';
+import { cloneableOrigin } from '../shared/repo-key.js';
 
 /**
  * Move To (BLG-806): your app moves a plan from the computer it runs on to another one of yours
@@ -116,15 +117,30 @@ export async function sendOver(from: MoveCaller, to: MoveCaller, api: 'plans' | 
   }
 }
 
-/** A project with no git remote, sent whole from where work of it (`workspaceId`, there) comes from → its id where it goes. */
-export async function sendProject(from: MoveCaller, to: MoveCaller, workspaceId: string, name: string, say: (words: string) => void, toName: string, sleep?: (ms: number) => Promise<void>): Promise<string> {
-  say(`Sending ${name} to ${toName}: it has no git remote to get it from…`);
+/** Why a project that has a git address is sent all the same: the other computer couldn't clone it, and why. */
+export interface CloneRefused {
+  readonly origin: string;
+  readonly why: string;
+}
+
+/** A project at this address can be sent when it can't be cloned (a Plastic one can't: its server has it). */
+export const canBeSent = (origin: string): boolean => !origin.startsWith('plastic:');
+
+/** No other computer can clone this address (a folder of the computer it is on, say): there is no need to try. */
+export const onlyHere = (origin: string): boolean => canBeSent(origin) && !cloneableOrigin(origin);
+
+/** A project with no git remote, or that couldn't be cloned there (`refused`), sent whole from where work of it (`workspaceId`, there) comes from → its id where it goes. */
+export async function sendProject(from: MoveCaller, to: MoveCaller, workspaceId: string, name: string, say: (words: string) => void, toName: string, sleep?: (ms: number) => Promise<void>, refused?: CloneRefused): Promise<string> {
+  say(`Sending ${name} to ${toName}: ${refused ? 'it can’t be cloned there' : 'it has no git remote to get it from'}…`);
   try {
     const packed = (await from.call('workspaces.moveProject', workspaceId)) as { token: string; chunks: number };
     await sendOver(from, to, 'workspaces', packed, say, toName, sleep);
-    return (await untilAnswered(() => to.call('workspaces.moveProjectLand', packed.token, name), sleep)) as string;
+    return (await untilAnswered(() => to.call('workspaces.moveProjectLand', packed.token, name, ...(refused ? [refused.origin] : [])), sleep)) as string;
   } catch (err) {
-    if (/^Unknown method/.test(err instanceof Error ? err.message : String(err))) throw new Error(`${name} has no git remote, and sending it needs the newest Beluga on both computers: update them, then try again`);
+    const said = err instanceof Error ? err.message : String(err);
+    const old = /^(Unknown method|Bad arguments for workspaces\.moveProjectLand)/.test(said);
+    if (old && !refused) throw new Error(`${name} has no git remote, and sending it needs the newest Beluga on both computers: update them, then try again`);
+    if (refused) throw new Error(`${toName} couldn’t clone ${name}: ${refused.why.replace(/[.\s]+$/, '')}. ${old ? 'Sending it instead needs the newest Beluga on both computers: update them, then try again' : `Sending it instead didn’t work either: ${said}`}`);
     throw err;
   }
 }

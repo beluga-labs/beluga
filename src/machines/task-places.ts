@@ -27,7 +27,7 @@ export interface TaskPlacesDeps {
   readonly link: <T>(placeId: string, work: (remote: MoveCaller) => Promise<T>) => Promise<T>;
   /** This daemon, called as a screen would. */
   readonly local: MoveCaller;
-  /** A project here: its name and git origin; with no origin, the id it goes by and a workspace of it to send it by. */
+  /** A project here: its name and git origin; the id it goes by and a workspace of it to send it by, when it has no origin or can't be cloned there. */
   readonly project: (id: string) => Promise<{ readonly name: string; readonly origin?: string; readonly sent?: SentId; readonly workspaceId?: string } | undefined>;
   readonly hereName: () => string;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -98,9 +98,8 @@ export function taskPlaces(session: Session): TaskPlaces {
       const p = session.store.getState().projects.find((x) => x.id === id && x.root);
       if (!p?.root) return undefined;
       const origin = (await tryGit(p.root, ['remote', 'get-url', 'origin']))?.trim();
-      if (origin) return { name: p.name, origin };
       const sent = p.plastic?.native ? undefined : await sentIdHere(p.root);
-      return { name: p.name, ...(sent ? { sent } : {}), ...(p.workspaces[0] ? { workspaceId: p.workspaces[0].id } : {}) };
+      return { name: p.name, ...(origin ? { origin } : {}), ...(sent ? { sent } : {}), ...(p.workspaces[0] ? { workspaceId: p.workspaces[0].id } : {}) };
     },
     hereName: () => machinesOf(session)?.hereName?.() ?? 'this computer',
   });

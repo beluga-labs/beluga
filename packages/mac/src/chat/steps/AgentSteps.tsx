@@ -26,6 +26,7 @@ import { countRender } from '../../lib/render-count.js';
 import { keepSameById, sameDeep, sameItems } from '../../lib/stable.js';
 import { agentOfToolUse, allSubAgents } from '../../claude-code/subagents-model.js';
 import { openSubAgent } from '../../layout/SubAgents.js';
+import { useOwnerWhy } from '../../factory/item/use-factory-item.js';
 import { waitState, waitTone, waitedLabel, waitingFor } from './waiting.js';
 import { HeavyWait } from '../HeavyWait.js';
 import c from '../chat.module.css';
@@ -155,6 +156,11 @@ export const AgentSteps = memo(function AgentSteps({
     [api, item.channel, lastRun],
   );
 
+  // Who may stop this run may stop one of its background commands (on a factory, not on another member's chat).
+  const stopRule = useOwnerWhy('stop');
+  const mayStop = running && (mine || stopRule.onFactory);
+  const stopSub = useCallback((id: string) => api.host.stopBackground(item.channel, id), [api, item.channel]);
+
   // The step Claude is on: the last one, while it runs.
   const lastRow = rows.at(-1);
   const current = working && lastRow?.status === 'running' ? lastRow : undefined;
@@ -169,7 +175,9 @@ export const AgentSteps = memo(function AgentSteps({
   // A split turn's sub-agents and background work are its tail's (what's still going stays in sight at the bottom).
   // A taken-over turn's running work is drawn in its live part, at the very bottom (BLG-54); the rest stays where it started.
   const kept = useMemo(() => (which ? subagents.filter((x) => (x.status === 'running') === (which === 'running')) : subagents), [subagents, which]);
-  const placedSubs = detail === 'hidden' || part?.side === 'head' ? NO_SUBS : kept;
+  // Hidden too, a command the answered turn still waits for keeps its row: it can be stopped there.
+  const waitsFor = useMemo(() => (running && item.text ? kept.filter((x) => x.canStop && x.status === 'running') : NO_SUBS), [kept, running, item.text]);
+  const placedSubs = part?.side === 'head' ? NO_SUBS : detail === 'hidden' ? waitsFor : kept;
   // What it said on the way, among the steps it came between (a split turn's: the side it was said on).
   const remarks = useMemo(() => {
     const all = item.remarks ?? NO_REMARKS;
@@ -216,7 +224,7 @@ export const AgentSteps = memo(function AgentSteps({
     if (e.kind === 'step') return row(e.step, false);
     if (e.kind === 'remark') return <RemarkRow text={e.remark.text} mine={mine} now={running && e.id === latestSaid} />;
     const mineToo = (richOnes && own.get(e.sub.id)) || NO_STEPS;
-    return <SubAgentRow sub={e.sub} own={mineToo} detail={detail} toggle={toggle} load={load} live={running} {...subRowView(e.sub, mineToo, open.isOpen, running, now)} />;
+    return <SubAgentRow sub={e.sub} own={mineToo} detail={detail} toggle={toggle} load={load} live={running} onStop={mayStop && e.sub.canStop ? stopSub : undefined} stopWhy={stopRule.why} {...subRowView(e.sub, mineToo, open.isOpen, running, now)} />;
   };
   const latestSaid = remarks.length ? `remark:${remarks.at(-1)!.ts}` : undefined;
   const olderSteps = older.flatMap((e) => (e.kind === 'step' ? [e.step] : []));
@@ -451,6 +459,23 @@ function SideClock({ since }: { since: number }) {
   return <span className={c.time}>{formatDuration(Math.max(0, now - since))}</span>;
 }
 
+/** Stop on a running background command's row: only that one ends (nothing happens when it just did by itself). */
+function StopOne({ sub, onStop, why }: { sub: SubAgent; onStop: (id: string) => Promise<unknown>; why?: string | undefined }) {
+  const { client } = useBeluga();
+  const [stopping, setStopping] = useState(false);
+  const stop = (): void => {
+    setStopping(true);
+    onStop(sub.id)
+      .catch((err: unknown) => toast(client, `Couldn’t stop it: ${err instanceof Error ? err.message : String(err)}`, 'error'))
+      .finally(() => setStopping(false));
+  };
+  return (
+    <button type="button" className={cx(s.waitCancel, s.stopOne)} disabled={stopping || Boolean(why)} title={why ?? 'Stop only this command'} aria-label={`Stop ${sub.title}`} onClick={stop}>
+      {stopping ? 'Stopping…' : 'Stop'}
+    </button>
+  );
+}
+
 interface SubAgentRowProps {
   sub: SubAgent;
   own: readonly StepSummary[];
@@ -458,6 +483,10 @@ interface SubAgentRowProps {
   toggle: (id: string) => void;
   load: (id: string) => Promise<StepRecord | undefined>;
   live: boolean;
+  /** Stops this one alone while it runs. Not there: it can't be, or it isn't yours to stop. */
+  onStop?: ((id: string) => Promise<unknown>) | undefined;
+  /** Why you may not stop it (another member's chat on a factory). */
+  stopWhy?: string | undefined;
   /** Its row is open. */
   open: boolean;
   /** Which of its own steps are open (their ids, space-separated). */
@@ -470,7 +499,7 @@ interface SubAgentRowProps {
  * A sub-agent or background work, in the place it started: a live dot while it runs; your own
  * Claude's open to their steps. Drawn again only when what it shows changes, not every second (KLD-72).
  */
-const SubAgentRow = memo(function SubAgentRow({ sub, own, detail, toggle, load, live, open: isOpen, opened, now }: SubAgentRowProps) {
+const SubAgentRow = memo(function SubAgentRow({ sub, own, detail, toggle, load, live, onStop, stopWhy, open: isOpen, opened, now }: SubAgentRowProps) {
   countRender(`sub:${sub.id}`);
   const key = `sub:${sub.id}`;
   const running = sub.status === 'running';
@@ -484,8 +513,8 @@ const SubAgentRow = memo(function SubAgentRow({ sub, own, detail, toggle, load, 
         </span>
       ) : null}
       {/* Work on the side has its own quiet look: only the turn's now row wears Claude's live dot. */}
-      {running ? <Dot tone={background ? 'muted' : 'subagent'} live /> : <Icon name={sub.status === 'failed' ? 'x' : 'check'} size={11} className={sub.status === 'failed' ? c.subFailed : c.subDone} />}
-      <span className={c.subTitle}>{background && !running ? `Background · ${sub.title}` : sub.title}</span>
+      {running ? <Dot tone={background ? 'muted' : 'subagent'} live /> : <Icon name={sub.stopped ? 'stop' : sub.status === 'failed' ? 'x' : 'check'} size={11} className={sub.stopped ? c.time : sub.status === 'failed' ? c.subFailed : c.subDone} />}
+      <span className={c.subTitle}>{background && !running ? `Background${sub.stopped ? ' · Stopped' : ''} · ${sub.title}` : sub.title}</span>
       {sub.steps.length ? <span className={c.time}>{sub.steps.length} steps</span> : null}
       {background && running && sub.startedAt ? <SideClock since={sub.startedAt} /> : null}
       <WatchAgent id={sub.id} />
@@ -500,6 +529,7 @@ const SubAgentRow = memo(function SubAgentRow({ sub, own, detail, toggle, load, 
       ) : (
         <div className={c.subHead}>{head}</div>
       )}
+      {running && onStop ? <StopOne sub={sub} onStop={onStop} why={stopWhy} /> : null}
       {isOpen ? (
         <div className={s.subBody}>
           {own.map((step) => (

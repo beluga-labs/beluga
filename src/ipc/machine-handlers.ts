@@ -14,7 +14,7 @@ import { kindHere } from '../machines/kind.js';
 import { computerName } from '../core/computer-name.js';
 import { belugaHome } from '../core/home.js';
 import { projectSentAs } from '../core/sent-projects.js';
-import { bringReceiverOf, landHere } from './bring-first.js';
+import { bringReceiverOf, byAddress, landHere } from './bring-first.js';
 import { MINE, projectHereAs, senderOf } from '../machines/send-project.js';
 import { readyingOf } from '../machines/ready.js';
 import { currentAsker } from '../core/client-context.js';
@@ -187,7 +187,7 @@ export const MACHINE_HANDLERS = {
   // Whose it is comes from the link's certificate, as above.
   'machines.bring.next': (s, id) => bringReceiverOf(s).next(senderOf(), id),
   'machines.bring.put': (s, id, piece) => bringReceiverOf(s).put(senderOf(), id, piece),
-  'machines.bring.mine': async (s, sent, name) => (await projectHereAs(sent, name, landHere(s, senderOf() ?? MINE))) ?? null,
+  'machines.bring.mine': async (s, sent, name, origin) => (await projectHereAs(sent, name, landHere(s, senderOf() ?? MINE), byAddress(s, origin))) ?? null,
   'machines.setup.start': (s, id, what) => setupWatchOf(s).start(id, what),
   'machines.setup.status': (s, id) => setupWatchOf(s).status(id),
   'machines.setup.paste': (s, id, code) => setupWatchOf(s).paste(id, code),

@@ -26,12 +26,14 @@ export async function localBranches(root: string, branches: readonly string[]): 
 /**
  * Send them off: pushed to origin, or bundled. `cm`: a Plastic project's (no git), whose branches
  * are on its server already (each turn checks in there): the server is the origin. `noPush`: always
- * bundled, so nothing appears on origin that you didn't push.
+ * bundled, so nothing appears on origin that you didn't push. `whole`: with all of its history, for
+ * a copy there that has no origin to get the rest from.
  */
-export async function sendBranches(root: string, branches: readonly string[], cm?: CmRunner, opts: { readonly noPush?: boolean } = {}): Promise<PlanBranches | undefined> {
+export async function sendBranches(root: string, branches: readonly string[], cm?: CmRunner, opts: { readonly noPush?: boolean; readonly whole?: boolean } = {}): Promise<PlanBranches | undefined> {
   if (cm) return branches.length ? { branches: [...branches], via: 'origin' } : undefined;
   const here = await localBranches(root, branches);
   if (!here.length) return undefined;
+  if (opts.whole) return bundled(root, here, false, 'Its branch is too big to send over the link (more than 64 MB), and the project there has no git remote to get it from. Give that computer access to the git remote, then move it again');
   if (opts.noPush) return bundled(root, here, await hasRemote(root), 'What its branch adds is too big to send over the link. Beluga pushed nothing: push the branch to origin yourself, then run it again');
   if (await hasRemote(root)) {
     try {

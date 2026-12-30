@@ -31,6 +31,8 @@ export interface BotBriefInput {
   readonly variables?: readonly string[];
   /** The user did not ask for this turn: it only looks (`look`), or it goes on with work that was asked for or set going (`work`). */
   readonly nobodyAsked?: 'look' | 'work';
+  /** Its loose ends, and how it keeps them (ends.ts). */
+  readonly ends?: readonly string[];
   /** Its own folder, and what is in it. */
   readonly files?: { readonly folder: string; readonly list: readonly WhaleFile[] };
   /** The user shares it with a friend, whose computer runs it while this one is away. */
@@ -93,6 +95,7 @@ export function botChatBrief(input: BotBriefInput): string {
     ...phoneLines(input.phone),
     ...(input.nobodyAsked ? [] : [...REACH_LINES, ...CAN_LINES]),
     ...(input.ahead ? thinksLines(input.ahead) : []),
+    ...(isNewborn(s) ? [] : (input.ends ?? [])),
     `You remember your runs for: ${rememberWords(s.remember).toLowerCase()} (remember: days, 0 for everything). Pick what suits the job when you set yourself up: 7 for something that runs every few minutes, 30 for every hour, 90 for the rest, more only when they want the history.`,
     `<your_runs>\n${fence(input.runs).replace(/<\/?your_runs>/gi, '')}\n</your_runs>`,
     `<you_keep>\n${fence(input.metrics).replace(/<\/?you_keep>/gi, '')}\n</you_keep>`,

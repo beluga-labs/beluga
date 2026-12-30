@@ -17,7 +17,7 @@ vi.mock('../packages/mac/src/chat/RunsOn.js', () => ({ runsOnFor: () => undefine
 vi.mock('../packages/mac/src/chat/my-agent.js', () => ({ runtimeIn: () => 'claude' }));
 
 // Its React-side imports stay out of the core's typecheck (CSS modules): typed here by what's used.
-type StartThere = (d: { home: never; windowUi: never; go: (v: unknown) => void }, m: MachineView, p: undefined, what: { kind: 'worktree'; text: string; opts: object }, how: { runtime: string }) => Promise<boolean>;
+type StartThere = (d: { home: never; windowUi: never; go: (v: unknown) => void }, m: MachineView, p: { id: string; name: string } | undefined, what: { kind: 'worktree'; text: string; opts: object }, how: { runtime: string }) => Promise<boolean>;
 const { startThere } = (await import('../packages/mac/src/machines/start-there.js' as string)) as { startThere: StartThere };
 const { hideStart, queueOnStart, resetStarts, startsNow } = await import('../packages/mac/src/machines/starts.js');
 
@@ -69,5 +69,25 @@ describe('a start that fails while you are elsewhere', () => {
     await vi.waitFor(() => expect(startsNow().map((x) => x.error ?? x.phase)).toEqual([]));
     await vi.waitFor(() => expect(calls.filter(([m]) => m === 'session.submit').map(([, a]) => a[0])).toEqual(['and add a test']));
     expect(go).not.toHaveBeenCalled();
+  });
+});
+
+describe('new work in a project the other computer can’t clone', () => {
+  beforeEach(() => resetStarts());
+
+  it('has the project sent from here, and starts in it (BLG-1905)', async () => {
+    const origin = 'https://github.com/team/shop.git';
+    const there: Array<[string, unknown[]]> = [];
+    const answers: Record<string, unknown> = {
+      'machines.ready.start': { id: 'r1', computer: 'build-box', project: 'shop', origin, state: 'failed', steps: [{ id: 'clone', label: 'Cloning shop', state: 'failed', error: 'no sign-in for it' }] },
+      'workspaces.moveProjectLand': 'p-there',
+      'workspaces.startWorktree': 'ws-9',
+    };
+    client = { store: { getState: () => ({ projects: [], view: { kind: 'overview' } }) }, call: async (method, ...args) => (there.push([method, args]), answers[method] ?? null) };
+    const here: Record<string, unknown> = { 'projects.origin': origin, 'workspaces.moveProject': { token: 't1', chunks: 1 }, 'workspaces.moveChunk': 'data' };
+    const mac = { store: { getState: () => ({ view: { kind: 'overview' }, projects: [{ id: 'p1', name: 'shop', root: '/code/shop', workspaces: [{ id: 'main-1' }] }], prefs: {} }) }, call: async (method: string) => here[method] ?? null } as never;
+    expect(await startThere({ home: mac, windowUi: {} as never, go: () => undefined }, box, { id: 'p1', name: 'shop' }, { kind: 'worktree', text: 'fix the cart', opts: {} }, { runtime: 'claude' })).toBe(true);
+    expect(there.find(([m]) => m === 'workspaces.moveProjectLand')?.[1]).toEqual(['t1', 'shop', origin]);
+    expect(there.find(([m]) => m === 'workspaces.startWorktree')?.[1][0]).toBe('p-there');
   });
 });

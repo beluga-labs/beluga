@@ -66,6 +66,8 @@ export const PHONE: Record<Method, Side> = {
   'host.steerNow': 'phone',
   'host.cancelSteer': 'phone',
   'host.stopRun': 'phone',
+  // The phone shows no background commands (views.ts leaves them out), so it has no row for this.
+  'host.stopBackground': 'mac',
   // Stop one child thread: like Stop, phone-sized.
   'threads.stop': 'phone',
   'threads.turn': 'mac',
@@ -76,7 +78,7 @@ export const PHONE: Record<Method, Side> = {
   // ---- the inbox
   'inbox.read': 'phone',
   'inbox.unread': 'phone',
-  'inbox.clear': 'mac',
+  'inbox.clear': 'phone',
 
   // ---- Claude's questions
   'questions.answer': 'phone',
@@ -982,13 +984,13 @@ export const PHONE: Record<Method, Side> = {
   // The Mac app's own microphone; the phone has companion.transcribe.
   'voice.models': 'mac',
   'voice.prepare': 'mac',
-  'voice.getGpu': 'mac',
   'voice.transcribe': 'mac',
   'voice.load': 'mac',
   'voice.shapeWarm': 'mac',
   'voice.shape': 'mac',
   'voice.shapeCancel': 'mac',
   'voice.claude': 'mac',
+  'voice.languages': 'mac',
   'voice.claudeWarm': 'mac',
   'voice.claudeStart': 'mac',
   'voice.claudeWords': 'mac',
@@ -1033,6 +1035,12 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.think': 'mac',
   'sentinel.putBack': 'phone',
   'sentinel.momentDrop': 'mac',
+  'sentinel.endTap': 'phone',
+  'sentinel.endSettle': 'phone',
+  'sentinel.endLater': 'phone',
+  'sentinel.endAlone': 'mac',
+  'sentinel.offerAnswer': 'mac',
+  'sentinel.podInvited': 'mac',
   'sentinel.forChat': 'phone',
   'sentinel.runs': 'phone',
   'sentinel.runGet': 'phone',
@@ -1104,6 +1112,8 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.shareSend': 'phone',
   'sentinel.shareGive': 'phone',
   'sentinel.shareVars': 'mac',
+  'sentinel.shareFiles': 'mac',
+  'sentinel.shareFileText': 'mac',
   'sentinel.shareWith': 'mac',
   'sentinel.shareStop': 'mac',
   'sentinel.shareStepIn': 'mac',

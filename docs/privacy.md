@@ -94,3 +94,19 @@ If you think we handle your data wrongly, you can complain to the Italian data p
 ## Builds from source
 
 A build from source sends nothing. It never asks and never shows the setting. Neither does the demo. See [Who can send](telemetry.md#who-can-send).
+
+## Offers on the Pod page
+
+This is not part of usage statistics. None of it is sent to us.
+
+The Pod page can offer whales that fit what you do. Beluga counts for that on your computer: how often you asked your agents about the same kind of thing in the last two weeks, and which pull requests in your projects have been open for days.
+
+Once a week at most, when your plan has clear room left shortly before it resets, Beluga also asks **your own default agent, on your own sign-in**, one question about it. The agent gets:
+
+- the first 160 characters of what you wrote to your agents in the last two weeks, newest first, 120 of them at most;
+- the names of your projects, of the scripts in their `package.json`, and of their workflow files;
+- the titles of open pull requests, and what your whales do.
+
+Known secrets are masked first. It gets no source code, no `.env` file, no variable, and nothing you wrote to people. It has no tools, so it can't open or change anything. What it answers is kept on your computers only.
+
+The page says when this happened and how much was read. To turn it off: **Settings › Agent › Look for whales that would help you**. Counting on your computer goes on, and no agent is asked.

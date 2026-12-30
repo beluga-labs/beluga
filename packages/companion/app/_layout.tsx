@@ -1,6 +1,5 @@
 import { router, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import * as Notifications from 'expo-notifications';
 import * as NavigationBar from 'expo-navigation-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useRef } from 'react';
@@ -11,9 +10,13 @@ import { LucideProvider } from 'lucide-react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Toasts } from '../components/Screen';
+import { SpeechEngine } from '../components/SpeechEngine';
 import { useScheme } from '../lib/appearance';
 import { startSaved } from '../lib/saved';
+import { removeOldModels } from '../lib/tinyasr/files';
+import { watchNotices } from '../lib/notifications';
 import { store } from '../lib/store';
+import { topicHref } from '../lib/where';
 import { startUpdates } from '../lib/update';
 import { startWidgets } from '../lib/widgets';
 // Loaded at once: sends that waited while your Mac was away go when it answers, whatever is on screen.
@@ -38,25 +41,31 @@ export default function Root() {
   useEffect(() => {
     // The cache holds nothing a new launch uses; saved files are checked when the link opens.
     startSaved();
+    // What speaking used before TinyASR.
+    removeOldModels();
     // The Home-screen widgets (Android) get your boards' tiles once the store knows its Mac.
     void store.boot().then(startWidgets);
     // Upright everywhere; only data full screen turns (lib/fullscreen.ts).
     allowTurning(false);
     // The phone app keeps itself up to date (Android, lib/update.ts).
     startUpdates();
-    // A notification from Stay connected (lib/stay.ts) opens what it's about.
-    if (Platform.OS === 'web') return;
-    const open = (topic: unknown): void => {
-      if (typeof topic !== 'string') return;
-      if (topic.startsWith('conv:')) router.push(`/conv/${encodeURIComponent(topic.slice(5))}`);
-      else if (topic.startsWith('chat:')) router.push(`/chat/${encodeURIComponent(topic.slice(5))}`);
-      else if (topic === 'tasks') router.push('/tasks');
-      else if (topic.startsWith('task:')) router.push(`/task/${encodeURIComponent(topic.slice(5))}`);
-      else if (topic.startsWith('sentinel:')) router.push(`/sentinel/${encodeURIComponent(topic.slice(9))}`);
-      else if (topic.startsWith('dashboard:')) router.push(`/dashboard/${encodeURIComponent(topic.slice(10))}`);
+    // A notification opens what it's about (what needs you: its own sheet, to answer), or its button answers it.
+    let off = (): void => undefined;
+    let gone = false;
+    void store.boot().then(() => {
+      if (gone) return;
+      off = watchNotices({
+        open: ({ topic, need }) => {
+          const href = need ? `/need/${encodeURIComponent(need)}` : topicHref(topic);
+          if (href) setTimeout(() => router.push(href as never), 0);
+        },
+        answer: (need, call) => store.answerNotice(need, call),
+      });
+    });
+    return () => {
+      gone = true;
+      off();
     };
-    const sub = Notifications.addNotificationResponseReceivedListener((r) => open(r.notification.request.content.data?.topic));
-    return () => sub.remove();
   }, []);
   // A new theme remounts the screens (every color is read afresh); come back to where you were.
   const pathname = usePathname();
@@ -87,10 +96,10 @@ export default function Root() {
             <Stack.Screen name="index" options={{ animation: 'none', gestureEnabled: false }} />
             <Stack.Screen name="pair" options={{ animation: 'fade', gestureEnabled: false }} />
             <Stack.Screen name="(tabs)" options={{ animation: 'fade', gestureEnabled: false }} />
-            {/* Content that moves sideways (a terminal, code, the needs-you cards you swipe to answer): back is the edge swipe only, so a swipe moves the content. */}
+            {/* Content that moves sideways (a terminal, code, the inbox's rows you swipe): back is the edge swipe only, so a swipe moves the content. */}
             <Stack.Screen name="terminal" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="source" options={{ fullScreenGestureEnabled: false }} />
-            <Stack.Screen name="needs" options={{ fullScreenGestureEnabled: false }} />
+            <Stack.Screen name="inbox" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="sentinel/[id]" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="ask" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
             <Stack.Screen name="viewer" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
@@ -100,6 +109,7 @@ export default function Root() {
             <Stack.Screen name="data" options={{ animation: 'fade_from_bottom' }} />
           </Stack>
           <Toasts />
+          <SpeechEngine />
         </Animated.View>
         </KeyboardProvider>
         </LucideProvider>

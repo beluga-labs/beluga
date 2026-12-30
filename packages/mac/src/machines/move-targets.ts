@@ -49,7 +49,7 @@ type MovedProject = WorktreeCheck['project'];
 /** A project on This Mac: the one that was sent there, the one with the same origin, else the same name. */
 export async function projectHere(home: SocketClient, project: MovedProject, from?: ProjectFrom): Promise<string> {
   if (project.sent) {
-    const own = (await home.call('machines.bring.mine', project.sent, project.name).catch(() => null)) as string | null;
+    const own = (await home.call('machines.bring.mine', project.sent, project.name, ...(project.origin ? [project.origin] : [])).catch(() => null)) as string | null;
     if (own) return own;
   }
   const mine = home.store.getState().projects.filter((p) => p.root && !p.error);

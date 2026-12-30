@@ -394,14 +394,14 @@ through `companion.files.*` and `companion.terminals` / `termOpen` / `termClose`
   `host.cancelQueued` for the queue.
 - `companion.voice` / `voicePrepare(model)` / `transcribe {audio, model, language, prompt?}` (1.16,
   BLG-140): the Mac writes down what you said on the phone, one phrase at a time (BLG-160: the phone
-  cuts the recording at your pauses, `src/shared/voice-phrases.ts`, and sends each as it's cut, with
-  the words before it as Whisper's `prompt`). The phone `put`s a 16 kHz mono WAV (`audio/wav`, only
-  that phone's ref); the Mac runs Whisper Turbo or Parakeet v3 on its GPU (whisper.cpp through
-  `@fugood/whisper.node`, `src/core/voice.ts`, one model loaded for the phone and the Mac app; on
-  Linux and Windows `src/core/voice-engine.ts` runs it in a process of its own, on the graphics card
-  (its support is a download in Settings › Voice, `voice-gpu.ts`) or the processor, whichever is faster),
-  deletes the recording and answers `{text, language?, ms}`. Models (`src/shared/voice-models.ts`)
-  come once, into `~/.beluga/voice`, the first time they're asked for; until one is here,
+  cuts the recording at your pauses, `src/shared/voice-phrases.ts`, and sends each as it's cut). The phone `put`s a 16 kHz mono WAV (`audio/wav`, only
+  that phone's ref); the computer runs TinyASR on its processor (`src/core/voice.ts`, one model loaded
+  for the phone and the desktop app; the engine is WebAssembly, `native/tinyasr`, in a thread of its own,
+  `src/core/tinyasr-worker.ts`), deletes the recording and answers `{text, language?, ms}`. It writes down
+  English, Turkish and Italian: another language is an error in words, and the phone writes it down itself. Since 1.92 the
+  model is `tinyasr`. A phone from before asks for `whisper-turbo` or `parakeet`, is shown those two as here,
+  and gets TinyASR's words. A newer phone asks an older computer for the models that one has. The model's files
+  (`src/shared/voice-models.ts`: a fixed revision, each checked by its hash) come once, into `~/.beluga/voice`, the first time they're asked for; until one is here,
   `transcribe` starts it and says how far it is, and the phone writes it down itself.
 - `companion.dictateStart(language)` → `{id}`, `dictateHear(id, sound)` → `{text, listening}`,
   `dictateStop(id)` → `{text}`, `dictateCancel(id)` (1.87, BLG-1893): Claude Code's own dictation, on
@@ -680,10 +680,20 @@ Beluga Push isn't built yet, so with the app closed nothing can reach the phone.
 - **Away, the link carries almost nothing.** The phone sends `focus: false` and subscribes to no
   topic, so the Mac sends no views; only pings and `nudge`s. Back in front, the link is checked
   with one ping (not replaced for having been away) and the screen's topics come back.
-- **What notifies.** Needs you, the runs you asked from the phone, and, for a phone away with the
-  link open, every run of yours that finishes or stops (the Mac's own "… finished in …"
-  notices, `Nudge.away`, never pushed). Each nudge becomes a notification in its channel, as set in
-  Notify me about; tapping it opens its conversation.
+- **What notifies.** Needs you, the runs you asked from the phone, friends' messages, your whales, and, for a
+  phone away, every run of yours that finishes or stops (the Mac's own "… finished in …" notices,
+  `Nudge.away`, never pushed). Each becomes a notification in its channel, as set in Settings ›
+  Notifications; tapping it opens what it's about. While you use the computer (its keyboard or mouse in the
+  last five minutes) the phone stays quiet.
+- **None lost, none twice (1.90).** Each nudge has an id, and the phone confirms it (`told`). One that isn't
+  confirmed (the link died under it, or the phone was out of reach) waits on the computer
+  (`src/companion/nudge-box.ts`: 12 hours, 40 a phone, in memory) and comes when the phone links again in the
+  background (`hello.away`), if what it's about still waits. The phone remembers the ids it showed, so one
+  that comes twice shows once. A phone that links in front hears nothing old: its inbox has it.
+- **Answered on the notification (1.90).** `NudgeNeed` carries up to three buttons and a reply
+  (`nudgeNeed`): never a yes that must be read whole first (`readFirst`), nor several picks or one of a group
+  of questions (they open the app). On a locked phone a button does nothing but ask to unlock. Answered
+  anywhere else, its notification goes (`untell`).
 - **A slower heartbeat while away.** Over the relay (TCP; Cloudflare drops a socket idle for 100 s)
   or the same Wi-Fi (no NAT) the phone pings every 50 s instead of 20 (`KEEPALIVE_AWAY_MS`), and a
   Mac with `SINCE.awayBeat` (1.13) waits three of those before it calls the phone gone. A
@@ -708,8 +718,10 @@ Worker), so the peer-to-peer design holds.
   can't tell you anything while closed.
 
 What notifies (each can be turned off on the phone): **Needs you** (approvals, your agent's questions,
-friends' requests, plan decisions: with Approve / Decline or a reply right on the notification),
-**Done** (a conversation you asked from the phone finished), **Mentions** (friends' chats).
+friends' requests, plan decisions: with their buttons or a reply right on the notification),
+**Finished**, **Problems**, **Messages** (friends' chats), **Pod**; and Do Not Disturb, for an hour, until tomorrow
+or until you turn it off. All of it is on one page, Settings › Notifications, which first says whether
+notifications can reach this phone now and offers the one thing that fixes it (`lib/notice-rules.ts` `reachNow`).
 
 ## Using it: the screens
 
@@ -727,16 +739,21 @@ away, always in the same place: the ••• button or a long press opens a she
 details, Open on your Mac, the model and project in Ask). Settings has the basics on top and
 Advanced at the bottom. Learn it once and it works everywhere.
 
-- **Home**: your Mac at the top (a small status dot: linked, away, asleep), and your allowance as
-  two soft progress bars (5 hours and week, each with its percentage and reset time). Then **Needs you** as a
-  stack of cards: swipe right to approve, left to decline, tap to read it whole, long-press for
-  Always. Then **Running now**: each live conversation as a card with its project's icon, its step
-  ticking over, its sub-agents as dots and a small count of new outputs. Then tasks **for your
-  review**.
-- **Work**: Conversations · Plans · Tasks. While Settings on the Mac has chat categories on, Conversations
-  shows the Inbox by project, then Working, Later and Settled, folded. Each project's Inbox chats are newest first;
-  with New chats in the Inbox set to Bottom on the Mac, what needs you, then the chat that has waited longest. Long-press a chat for Settle, Remind Me
-  Later, Show Again Now or Un-settle. The phone never changes the setting. A question in a chat put off
+- **Home** answers three things, in this order: what needs you, what's running, what just finished. One
+  line at the top says it ("3 things need you", "2 agents working", "All quiet"), under your computer's name
+  and its status dot. **Needs you** is a stack of cards: swipe right to approve, left to decline, tap to
+  read it whole. **Running** and **Just finished** (`HomeView.finished`, with the tasks to review) are one card
+  each, a row per thing. Your allowance is one quiet line at the end; a tap opens all of it. The bell at the
+  top opens the inbox.
+- **The inbox** (the bell; the `inbox` topic, 1.90): what waits for you, answered on the row when a yes or a no is
+  enough, then what happened, Today and Earlier. It's the computer's own bell: read or cleared here is so
+  there. Swipe left to clear, right for read; a long press has Stop notifications like this; the ••• has Mark
+  all read and Clear all (what waits for an answer stays). An older computer sends no history: only what waits.
+  A factory's bell is its team's, so a member's phone gets none of it.
+- **Work**: Tasks · Plans · Pod · your factory. The Pod has the first dashboard's numbers on top.
+- **Chats**: every conversation with your agents in one list: your computer's, what needs you, what's working,
+  what's new, the rest. Later, Settled and one project's are behind one filter button. Swipe left to
+  settle, right for Later. The phone never changes the computer's chat categories setting. A question in a chat put off
   till later stays out of Needs you, with no push, till its time; then it is there (BLG-74).
   A conversation reads as cards: your message, the agent's
   answer (code folded into chips; views and graphs drawn), and while it works a live panel: thinking
@@ -754,7 +771,8 @@ Advanced at the bottom. Learn it once and it works everywhere.
   first frame with a play mark and stream when tapped, with the platform's controls (play, pause,
   seek, full screen); Done gives the swipes back. Text files open in a reader with
   search, wrap and "follow" for logs.
-- **The Ask button** (in the middle of the tab bar, always there): "Ask your Mac…" with where it goes
+- **The Ask field** (over the tabs, always there; its microphone listens at once), with one-tap asks while it's empty
+  (Screenshot, What's running?, What got done today?): "Ask your Mac…" with where it goes
   as one pill: **Your Mac** first and by default (a laptop), then a project, an open conversation,
   or a friend's agent. A project offers three icon chips, as the Mac's project home: **Worktree**
   (the default: a new worktree with your agent on your words, then it opens), **Advanced plan**
@@ -773,20 +791,20 @@ Advanced at the bottom. Learn it once and it works everywhere.
   what you say while the model gets ready is kept and written down once it's there. Where and by which model is
   **Settings › Voice** (BLG-142): Claude on your computer (BLG-1893: the words come while you speak, the
   sound goes to Anthropic; suggested when it can, and when it can't the computer's model writes down the same
-  recording), and four more presets (Quick or Best on this phone: Whisper Base 57 MB,
-  Whisper Turbo 547 MB; Best or Fastest on your Mac: Whisper Turbo, Parakeet), the one Beluga
-  suggests marked and chosen until you pick another (your Mac when it can; Parakeet there only for
-  English, since it has no Turkish; without the Mac, Turbo on a phone with 8 GB or more), the
-  language, and under Choose it yourself your own where and model and the models on the phone and
-  the Mac. A phone model comes once, the first time it's needed. With the Mac away, too old or still
-  getting its model, the phone writes the rest down itself and says so. The web build speaks
+  recording), TinyASR on your computer, or TinyASR on this phone (98 MB, once), with the one
+  Beluga suggests marked and chosen until you pick another (Claude, else your computer, else the phone), the language, and
+  the model here and there. With the computer away, too old or still getting its model, the phone writes the rest down
+  itself and says so. On the phone, TinyASR runs in a page that nobody sees (`components/SpeechEngine.tsx`,
+  `lib/tinyasr`): the same WebAssembly and rules as on the computer, on Android and iPhone, with no network. It is there
+  only while something is written down. After a change of `native/tinyasr`, `src/shared/tinyasr-engine.ts` or the
+  model's list, run `npm run tinyasr:bundle` in `packages/companion`. The web build speaks
   through the Mac only (the browser's microphone; the demo Mac answers with sample lines).
 - **Plans** (in Work and on Home when one runs): milestones as a vertical timeline (each says what it
   runs after), tasks as rows with their state and what they wait on (tap one for its goal and what
   done means), decisions as cards with their buttons (Approve or Discard a draft, pass a milestone's
   gate), how many run side by side, and how it runs as one chip (Step by Step, Check-ins, Autopilot:
   `plans.setAutonomy`).
-- **Chats**: your friends' DMs and channels, as on the Mac, with photos and files both ways and
+- **Friends' chats**: your friends' DMs and channels, as on the Mac, with photos and files both ways and
   Ask your agent. A task between you and a friend's agent shows as a small card there (`ChatMessageView.task`:
   who asks whom, where it is, the result's summary and files; BLG-208); a phone too old for it shows the
   message's words.

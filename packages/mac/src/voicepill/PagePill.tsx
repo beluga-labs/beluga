@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFollowedInPage } from '../lib/dictation-away.js';
-import { cancelDictation, copyKept } from '../lib/dictation.js';
+import { answerDictation } from '../lib/dictation.js';
 import { usePrefs } from '../lib/prefs.js';
 import { pillLift } from './pill-look.js';
 import { type Said, PillView } from './PillView.js';
@@ -43,7 +43,7 @@ export function PagePill() {
   if (!shown) return null;
   return createPortal(
     <div className={s.over} style={{ [look.side]: `${pillLift(look) * 100}%` }}>
-      <PillView state={state ?? OFF} levels={levels} there={there} said={said} boxed onCopy={copyKept} onDrop={cancelDictation} />
+      <PillView state={state ?? OFF} levels={levels} there={there} said={said} boxed onAnswer={answerDictation} />
     </div>,
     document.body,
   );

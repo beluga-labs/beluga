@@ -204,7 +204,8 @@
   grid-area: 1 / 1;
 }
 
-/* A model works on what you said: its line breathes. */
+/* A model works on what you said, or it's still being written down: its line breathes. */
+.busy,
 .shaping .after {
   animation: works 1.4s ease-in-out infinite;
 }
@@ -254,6 +255,7 @@
 }
 .answers {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
 }
@@ -292,21 +294,6 @@
 .answers .copy:hover {
   opacity: 0.9;
 }
-.runs {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 2px;
-  background: color-mix(in srgb, var(--pill-ink) 28%, transparent);
-  transform-origin: left;
-  animation: runs linear both;
-}
-@keyframes runs {
-  to {
-    transform: scaleX(0);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .shell,
   .stage[data-enter] .shell,
@@ -320,6 +307,7 @@
     transition: none !important;
   }
   .keep,
+  .busy,
   .shaping .after {
     animation: none;
   }

@@ -35,6 +35,8 @@ export const FEATURE_NAMES = {
   'share.whale': 'shared whales',
   /** Takes a whale given to be theirs alone (`whale_clone`). */
   'share.whale.clone': 'whales of their own',
+  /** Takes the files that go along with either (`whale_file`). */
+  'share.whale.files': 'whales that bring their files',
   /** Team boards (core/team): friends on the same GitHub repo find each other and keep one board. */
   'team.board': 'team boards',
   /** Plan drafts shared with teammates to review (core/team). */

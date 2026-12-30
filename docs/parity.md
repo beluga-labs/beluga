@@ -176,6 +176,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `host.steerNow` | ✓ Send now on a steered message the agent hasn't read yet · ⇧⌥↩ (stops its step, your message is next) |
 | `host.cancelSteer` | ✓ Cancel on a steered message the agent hasn't read yet (taken back, its words back in the box) |
 | `host.stopRun` | ■ Stop beside Queue/Steer · ⌘. · Conversation › Stop the Agent · Stop on a running answer |
+| `host.stopBackground` | ✓ Stop on the row of a background command that still runs, in the chat (only that command ends; the phone shows no background commands) |
 | `threads.stop` | Right panel › Threads › Stop on a running thread; on the phone, a chat's ••• › Threads › Stop |
 | `threads.stopAll` | Right panel › Threads › ••• › Stop All Running; on the phone, a chat's ••• › Threads › Stop all running |
 | `host.cancelQueued` | ✓ |
@@ -321,7 +322,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ready.say` | ✓ (no surface of its own) run_on_place: this computer tells the other whether its setup command is allowed here |
 | `machines.bring.next` | – asked of a factory by a member's computer: whether it needs the project their message tagged, when it can't clone it |
 | `machines.bring.put` | – sent to a factory by a member's computer: that project, a piece at a time; the size sent shows on the message's card |
-| `machines.bring.mine` | ✓ (no surface of its own) Continue On: finds a project with no git remote on the other side, by the id it goes by |
+| `machines.bring.mine` | ✓ (no surface of its own) Continue On: finds a project that was sent to the other side, by the id it goes by |
 | `machines.setup.start` | ✓ Settings › Devices › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |; a Linux computer's Desktop tab › Set Up Desktop (BLG-1534)
 | `machines.setup.status` | ✓ the same, each step under the computer's row as it goes (install, then each sign-in), with a sign-in's link and code |
 | `machines.setup.paste` | ✓ the same: Claude's sign-in › Paste the code › Send; the phone's Needs You › Send Code |
@@ -415,14 +416,14 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `external.stopAll` | Settings › Connections › External agents › Stop All, the phone's External agents, and `beluga mcp stop --all` |
 | `external.setPaused` | Settings › Connections › External agents › Pause All, and `beluga mcp pause` / `unpause` |
 | `external.activity` | Settings › Connections › External agents › Activity, the phone's External agents, and `beluga mcp activity` |
-| `voice.models` | Settings › Voice: the models on this Mac, here or coming |
-| `voice.prepare` | Settings › Voice › Get now |
-| `voice.getGpu` | Settings › Voice › Graphics card › Get Now (Linux and Windows, where the computer has one) |
+| `voice.models` | Settings › Voice: TinyASR on this computer, here or coming |
+| `voice.prepare` | Settings › Voice › TinyASR › Get Now |
 | `voice.load` | – asked by a call's window now and then: how busy this Mac is, to decide who writes down whose words (BLG-718) |
 | `voice.shapeWarm` | A talk shortcut of your own (Settings › Voice › Your own shortcuts): its model opens as you begin to speak |
 | `voice.shape` | The same, when you stop: what you said through its prompt, then pasted where you're typing |
 | `voice.shapeCancel` | esc in the voice pill, or nothing said |
 | `voice.claude` | Settings › Voice › Model: whether Claude Code can write down what you say here |
+| `voice.languages` | The first time you speak with Language on Any and Claude writing: the languages it asks about, in the message box or the pill |
 | `voice.claudeWarm` | One Claude kept open, not listening, while you use it to speak (and on pointing at the composer's microphone), so speaking starts at once |
 | `voice.claudeStart` | The composer's microphone and the talk shortcut, when Claude writes it down |
 | `voice.claudeWords` | The words so far, in the strip over the message box |
@@ -455,11 +456,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.continueInWorktree` | Work in a Project… › sheet: Task, Based on, Agent (BLG-506: one that can't resume the conversation starts fresh, handed it, and the sheet says so), Name: the chat gets a new worktree of that project and keeps its conversation. Mac: ⋯ › Work in a Project… › sheet: Project (the chat's own first), Task, Based on, Agent, Name (`project`) |
 | `workspaces.archive` | ✓ a worktree that did nothing (no commit or changeset of its own, nothing uncommitted or pending, no pull request or review) loses its branch too, in git and on the Plastic server; the archived row and its sheet say so, and that Restore makes it again (B2-58). The phone's Archive step and the MCP tool `archive_worktree` follow the same rule |
 | `workspaces.moveCheck` | ✓ a worktree's ⋯ › Continue On ▸ (a computer), and its Runs on chip with your next message, or a chat's place chip in its box: it waits for its agent's turn to end, and lists its threads, which go first |
-| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder, its agent's session, a chat's own files, its pictures and pastes, its steps) |
+| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link, as it always is for a project that was sent; changes not committed as a patch, its scratch folder, its agent's session, a chat's own files, its pictures and pastes, its steps) |
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
 | `workspaces.copyPack` | ✓ another member's chat or worktree on a factory: its ⋯ › Copy to This Mac (its conversation, branch, changes and files; the original stays as it is) |
-| `workspaces.moveProject` | ✓ a worktree's ⋯ › Continue On ▸, or Runs on for new work, when its project has no git remote and the other computer doesn't have it: it is sent from here |
+| `workspaces.moveProject` | ✓ a worktree's ⋯ › Continue On ▸, or Runs on for new work, when the other computer doesn't have its project and can't clone it (no git remote, or no access to it): it is sent from here |
 | `workspaces.moveProjectLand` | ✓ the same, on the computer or factory it goes to: it is added to the projects there |
 | `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one); its agent resumes its session, or gets the conversation replayed, and its threads are linked to it again. A Plastic task: its branch from the server; one with no branch (pending changes, Straight to P): its pending work from a shelve |
 | `workspaces.moveDone` | ✓ a worktree's ⋯ › Continue On ▸: the old one archived with its threads once the new one is there, and Kept when files of it could not go (Continued on … in its details) |
@@ -900,6 +901,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.answer` | ✓ a sentinel's chat: the answers under what it asked (a run's question, or Beluga's own offer to put its numbers on a dashboard); the phone's needs-you card and the same buttons in its chat (docs/sentinel-bots.md) |
 | `sentinel.putBack` | ✓ a sentinel's chat: Put It Back, under what it says it put right in itself after a failed run (while nothing else changed it since); the same in its chat on the phone |
 | `sentinel.think` | ✓ a sentinel's Details › About › On my mind › Think Now: it thinks in the background, and what comes of it is in its chat |
+| `sentinel.endTap` | ✓ a loose end's own buttons: on the Pod page, under the words about it in a whale's chat, in Details › Now and on a dashboard; on the phone in its page and its chat |
+| `sentinel.endSettle` | ✓ a loose end's •••: Done, Not Important; Open Again on a settled one; the same on the phone |
+| `sentinel.endLater` | ✓ a loose end's ••• › Remind Me; the same on the phone |
+| `sentinel.endAlone` | ✓ a whale's Details › What I may do: × on a sort of fix it does without asking |
+| `sentinel.offerAnswer` | ✓ Pod: Make This Whale or Not Now on an offer |
+| `sentinel.podInvited` | ✓ the one invitation in the window's corner, for somebody who never had a whale |
 | `sentinel.momentDrop` | ✓ a sentinel's Details › About › On my mind: × on a moment it set itself to think again |
 | `sentinel.forChat` | a chat's Info panel › Schedules (worktree, project and Your Mac chats): each sentinel whose chat step wakes it, with its status dot, when it runs, Run Now and an on/off switch; a click opens its page (BLG-399) · the sidebar's chat rows: a clock mark on a chat a sentinel wakes (dimmed when all its schedules are off) · phone: the conversation's ••• › Schedules (the conversation view's `schedules`, 1.57) with Run and Pause / Turn On only (BLG-401) |
 | `sentinel.runs` | ✓ a sentinel's Details › About (a bubble a day; a click on one opens its runs) and Under the Hood › Runs (the dot strip, then the runs as rows); what each found is in its chat; the phone's sentinel page draws the same runs from its `sentinel:<id>` topic |
@@ -955,6 +962,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.shareStepIn` | ✓ About › Where I live, of a friend's whale: Go on Here When Theirs Is Off, a switch |
 | `sentinel.shareAsk` | ✓ About › Where I live: Ask for It beside a variable it lacks here · the answers it gives you to tap in its chat |
 | `sentinel.shareVars` | ✓ Share with a Friend… › Mirror: the variables it uses, ticked, which go along when they accept, and the ones that aren't set here |
+| `sentinel.shareFiles` | ✓ Share with a Friend…: the scripts and other files that go along, ticked, and the ones that can't go, with why |
+| `sentinel.shareFileText` | ✓ the card of a whale a friend offers, or changed: a click on a file shows what is in it |
 | `sentinel.shareGive` | ✓ the card on a whale of yours that a friend's computer lacks variables for, with Share and Not Now, and About › Where I live · the phone's Needs You |
 | `sentinel.shareSend` | ✓ the card on a whale of yours: a friend asks for a variable by name, with Send It and Don’t Send · the phone's Needs You |
 | `sentinel.chatNew` | ✓ Sentinel › Chat › New Chat (the bar, and ⋯ › New Chat) |

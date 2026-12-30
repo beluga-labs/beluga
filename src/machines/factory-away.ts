@@ -58,7 +58,8 @@ function openTailscaleApp(): Promise<void> {
     return new Promise((resolve, reject) => execFile('open', ['-a', 'Tailscale'], (err) => (err ? reject(new Error(`Tailscale didn’t open. Open it yourself, or run ${TAILSCALE_UP} in a terminal.`)) : resolve())));
   }
   if (process.platform === 'win32' && existsSync(WINDOWS_APP)) {
-    spawn(WINDOWS_APP, [], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref();
+    // An app with a window of its own: shown.
+    spawn(WINDOWS_APP, [], { detached: true, stdio: 'ignore', windowsHide: false }).on('error', () => undefined).unref();
     return Promise.resolve();
   }
   return Promise.reject(new Error(`Run ${TAILSCALE_UP} in a terminal to connect Tailscale.`));

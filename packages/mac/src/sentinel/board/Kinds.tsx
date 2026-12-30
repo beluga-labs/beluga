@@ -1,3 +1,4 @@
+import { silentOf } from '@beluga/core/sentinel/last-heard.js';
 import { type ReactNode, useMemo } from 'react';
 import { type Tile, metricOf, tileDays, tileMetrics, tileParts } from '@beluga/core/sentinel/dashboard-model.js';
 import { formatMetric } from '@beluga/core/sentinel/metrics.js';
@@ -327,7 +328,7 @@ export function Next({ tile, state, titleInput }: KindProps & { titleInput?: Rea
   const a = useSentinelActions();
   const dark = useDark();
   const rows = state.items
-    .flatMap((x) => (state.nextAt[x.id] !== undefined && !x.paused ? [{ x, at: state.nextAt[x.id]! }] : []))
+    .flatMap((x) => (state.nextAt[x.id] !== undefined && !x.paused && !silentOf(state, x, Date.now()) ? [{ x, at: state.nextAt[x.id]! }] : []))
     .sort((p, q) => p.at - q.at)
     .slice(0, tile.height === 2 ? 5 : 1);
   const first = rows[0];

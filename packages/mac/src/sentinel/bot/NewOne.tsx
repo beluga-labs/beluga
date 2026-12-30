@@ -13,6 +13,7 @@ import { Creature, coatStyle, swatchOf } from './Creature.js';
 import { Arrival, Bowl, Sea } from './Fall.js';
 import { HowITalk } from './HowITalk.js';
 import { heard, namedProject } from './heard.js';
+import { PodOffers } from '../ends/Offers.js';
 import { IDEAS } from './ideas.js';
 import { roll, surprise } from './LookPicker.js';
 import { useMakeOne } from './make-one.js';
@@ -199,6 +200,7 @@ export function NewOne({ projectId, first, children }: { projectId?: string | un
             </button>
           </div>
         </div>
+        <PodOffers />
         <h2 className={s.ideasTitle}>Whales people have</h2>
         <div className={s.ideas} role="group" aria-label="Ideas" onMouseLeave={() => setShown(undefined)}>
           {IDEAS.map((x) => (

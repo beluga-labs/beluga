@@ -70,6 +70,8 @@ export const PhoneCalls = {
   'external.activity': entry('external.activity', z.array(z.object({ ts: z.number(), agent: z.string(), tool: z.string(), target: z.string(), decidedBy: z.string(), kind: z.enum(['allowed', 'asked', 'refused']) }).passthrough())),
   'inbox.read': entry('inbox.read', done),
   'inbox.unread': entry('inbox.unread', done),
+  // 1.90: the phone's inbox clears one, or all of them, as the bell does.
+  'inbox.clear': entry('inbox.clear', done),
   'questions.answer': entry('questions.answer', done),
   'questions.pick': entry('questions.pick', done),
   'invites.letIn': entry('invites.letIn', done),
@@ -246,6 +248,9 @@ export const PhoneCalls = {
   'sentinel.pause': entry('sentinel.pause', done),
   'sentinel.answer': entry('sentinel.answer', done),
   'sentinel.putBack': entry('sentinel.putBack', done),
+  'sentinel.endTap': entry('sentinel.endTap', done),
+  'sentinel.endSettle': entry('sentinel.endSettle', done),
+  'sentinel.endLater': entry('sentinel.endLater', done),
   // 1.84: a whale shared with a friend: their offer, their change that waits, a variable they ask for (by name).
   'sentinel.shareAnswer': entry('sentinel.shareAnswer', z.object({ sentinelId: z.string().optional() })),
   'sentinel.shareUse': entry('sentinel.shareUse', done),

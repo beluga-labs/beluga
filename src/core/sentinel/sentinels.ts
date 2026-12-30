@@ -1,6 +1,8 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { silentOf, silentWords } from './last-heard.js';
+import { Pod, type PodSources } from './pod.js';
 import os from 'node:os';
 import type { DashboardTools, SentinelTools, ToolTile } from '../../agent/types.js';
 import { type Row, type Source, SourceSchema } from '../../shared/view-spec.js';
@@ -104,7 +106,7 @@ import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { defaultAgentOf } from '../../protocol.js';
 import { dashboardAskBrief, describeSentinels, fence, sentinelAskBrief, sentinelChatBrief, sentinelMaterial, sentinelNote } from './prompt.js';
 import { RECIPES } from './recipes.js';
-import { type ActiveRun, NO_CHAT_WAKE, OUTPUT_KEPT, type RunnerDeps, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, type FriendsAgent, SentinelRunner, type YourAnswer, mergePinned, prName, runSentinelShell } from './runner.js';
+import { type ActiveRun, inOwnFolder, NO_CHAT_WAKE, OUTPUT_KEPT, type RunnerDeps, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, type FriendsAgent, SentinelRunner, type YourAnswer, mergePinned, prName, runSentinelShell } from './runner.js';
 import { MetricUnitSchema, StepInputSchema, pastOnce } from './schema.js';
 import { withThisChat } from './wake.js';
 import type { ToolDraft, ToolPatch, ToolStep } from './tool-draft.js';
@@ -229,6 +231,8 @@ export interface SentinelsDeps {
   readonly held?: (s: Sentinel) => boolean;
   /** On a factory: these are standby copies of its members' own sentinels, run while their computer is off (factory/cover-here.ts). */
   readonly covers?: CoverEngine;
+  /** What the pod asks your agent and counts by itself (pod.ts); none: it only keeps loose ends. */
+  readonly podSources?: PodSources;
   /** On a factory: looks after what its whales need there (place-care.ts). */
   readonly care?: PlaceCare;
   /**
@@ -419,6 +423,8 @@ export class Sentinels {
   readonly chats: SentinelChats;
   /** What a sentinel says in its own chat by itself (docs/sentinel-bots.md). */
   readonly voice: BotVoice;
+  /** Their loose ends, and what they do together. */
+  readonly pod: Pod;
   /** When old runs were looked over last (tick). */
   private prunedAt = 0;
   /** Sentinels whose sources are being tested now (one test at a time each). */
@@ -461,7 +467,30 @@ export class Sentinels {
     }, deps.saveDelayMs ?? 300);
     this.chats = new SentinelChats({ store: deps.store, dir: deps.covers ? null : deps.dir, selfId: deps.selfId, now: this.now, sentinelOf: (chat) => this.everyone().find((s) => botChatId(s.id) === chat)?.id });
     const claude = deps.claude;
+    this.pod = new Pod({
+      // A factory keeps none: a member's are on their own computers.
+      file: deps.dir && !deps.covers && !deps.scope ? path.join(deps.dir, 'sentinel-pod.json') : undefined,
+      now: this.now,
+      newId: short,
+      items: () => this.items,
+      chats: this.chats,
+      clean: (id, text) => this.clean(id, text),
+      planUsed: deps.planUsed ? () => (this.items[0] ? deps.planUsed!(this.items[0]) : undefined) : undefined,
+      shows: (pod) => {
+        if (!this.closed) deps.store.dispatch({ type: 'sentinel_pod', pod });
+      },
+      says: (s, end) => this.voice.reminds(s, end),
+      ask: claude ? (prompt, channel, shown) => claude.ask(prompt, channel, shown) : undefined,
+      wait: claude ? (request) => claude.wait(request) : undefined,
+      quietly: claude?.quietly ? (s, prompt) => claude.quietly!(prompt, botChannel(s.id), randomUUID(), s) !== undefined : undefined,
+      asksTrust: (s, sort, times) => this.voice.asksTrust(s, sort, times),
+      changed: (keys) => {
+        for (const w of this.podWatchers) w(keys);
+      },
+      sources: deps.covers || deps.scope ? undefined : deps.podSources,
+    });
     this.voice = new BotVoice({
+      trusts: (id, sort) => this.pod.setAlone(id, sort, true),
       store: deps.store,
       chats: this.chats,
       selfId: deps.selfId,
@@ -489,6 +518,7 @@ export class Sentinels {
     });
     this.syncOutputs(undefined, false);
     this.runner = new SentinelRunner({
+      ends: (s) => (this.keepsEnds(s) ? this.pod.brief(s) : []),
       now: this.now,
       ...(deps.claude ? { claude: deps.claude } : {}),
       ...(deps.places ? { places: deps.places } : {}),
@@ -539,6 +569,7 @@ export class Sentinels {
       },
     });
     this.thinker = new Thinker({
+      ends: { due: (id) => this.pod.due(id), looked: (ids) => this.pod.lookedAt(ids), brief: (s) => (this.keepsEnds(s) ? this.pod.brief(s) : []) },
       now: this.now,
       awakeSince: () => this.awakeSince ?? this.now(),
       items: () => this.items,
@@ -635,7 +666,7 @@ export class Sentinels {
       if (at !== undefined) nextAt[s.id] = at;
     }
     const far = this.guests?.state();
-    return { enabled: true, items: far ? [...this.items, ...far.items] : this.items, runs: far ? [...index, ...far.runs] : index, live: { ...live, ...far?.live }, runAtOnce: this.runAtOnce, nextAt: { ...nextAt, ...far?.nextAt }, asks: this.asks, troubles: { ...this.troubles, ...far?.troubles }, webhook: this.webhook, metrics: { ...this.metrics, ...far?.metrics }, dashboards: this.dashboards.list(), refreshing: this.refreshing, dashboardAsks: this.dashboardAsks, outputs: this.outputs, chats: this.chats.state(), ...(this.coverView ? { cover: this.coverView } : {}) };
+    return { enabled: true, items: far ? [...this.items, ...far.items] : this.items, runs: far ? [...index, ...far.runs] : index, live: { ...live, ...far?.live }, runAtOnce: this.runAtOnce, nextAt: { ...nextAt, ...far?.nextAt }, asks: this.asks, troubles: { ...this.troubles, ...far?.troubles }, webhook: this.webhook, metrics: { ...this.metrics, ...far?.metrics }, dashboards: this.dashboards.list(), refreshing: this.refreshing, dashboardAsks: this.dashboardAsks, outputs: this.outputs, chats: this.chats.state(), pod: this.pod.view(), ...(this.coverView ? { cover: this.coverView } : {}) };
   }
 
   list = (): readonly Sentinel[] => this.items;
@@ -644,6 +675,15 @@ export class Sentinels {
   guests: SentinelGuests | undefined;
 
   /** A sentinel here, or one copied from a factory. */
+  private readonly podWatchers = new Set<(keys: readonly string[]) => void>();
+  /** Something the pod keeps changed here: your other computers want it. → stop. */
+  onPod(fn: (keys: readonly string[]) => void): () => void {
+    this.podWatchers.add(fn);
+    return () => void this.podWatchers.delete(fn);
+  }
+  /** Whether a whale keeps loose ends here. */
+  private keepsEnds = (s: Sentinel): boolean => !this.deps.covers && !this.deps.scope && this.pod.keepsFor(s);
+
   private known = (ref: string): Sentinel | undefined => this.get(ref) ?? this.guests?.find(ref);
 
   /** Every sentinel you have: here, and on the factories you're in. */
@@ -1083,6 +1123,7 @@ export class Sentinels {
     this.save();
     // Its own chat goes with it (one that moved keeps talking to you from there).
     if (!opts.moved) {
+      this.pod.removed(s.id);
       this.deps.stopChat?.(botChannel(s.id));
       void this.chats.deleteChat(botChatId(s.id)).catch(() => undefined);
       this.changed({ ids: [s.id], removed: true });
@@ -1429,6 +1470,7 @@ export class Sentinels {
     if (now - this.prunedAt > PRUNE_EVERY_MS) this.prune();
     if (!settling) this.retryDue(now);
     if (!settling) this.thinker.tick();
+    if (!settling && !this.deps.covers && !this.deps.scope) this.pod.tick();
     for (const s of this.items) this.owes(s.id);
     for (const s of this.items) {
       if (s.away || s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s) || this.held(s)) continue;
@@ -1571,6 +1613,7 @@ export class Sentinels {
         ...(word && word.rights < RIGHTS.asked ? { nobodyAsked: word.rights === RIGHTS.looks || (word.rights === RIGHTS.unasked && own.access === 'look') ? 'look' as const : 'work' as const } : {}),
         ...(!own.from && !own.friend && word?.rights !== RIGHTS.looks ? this.filesTold(own.id) : {}),
         runs: this.runLines(own, 15, scope),
+        ...(this.keepsEnds(own) ? { ends: this.pod.brief(own) } : {}),
         ...(this.thinker.pace(own) === 'off' ? {} : { ahead: this.chats.mindOf(own.id).moments.map((m) => momentLine(m, this.metrics[own.id] ?? {}, this.tzOf(own.id))) }),
         metrics: this.metricList((s) => s.id === own.id) || 'Nothing yet.',
         dashboards: this.dashboards.list().map((d) => `${d.name} (id ${d.id})${dashboardSentinels(d).includes(own.id) ? ': shows some of yours' : ''}`).join('\n') || 'None yet.',
@@ -1704,8 +1747,17 @@ export class Sentinels {
     return isSentinelChat(channel) ? this.chats.place(channel, from) : undefined;
   }
 
+  /** It should have looked by now and didn't: when it was last heard, and why. */
+  private silent(s: Sentinel): string | undefined {
+    const now = this.now();
+    const x = silentOf(this.state(), s, now);
+    return x && silentWords(x, now);
+  }
+
   /** A sentinel's last run and next one, in a few words (sentinel_list, the chat's material). */
   private lastLine(s: Sentinel, scope?: Scope): string {
+    const silent = this.silent(s);
+    if (silent) return ` · not watching now: ${silent}`;
     const last = this.runsFor(s, scope)[0];
     const next = s.from ? this.guests?.state().nextAt[s.id] : this.nextAtOf(s);
     return `${last ? ` · last run ${last.state}${last.headline && !last.ranBy ? `: ${last.headline}` : ''}` : ' · never ran'}${next ? ` · next ${new Date(next).toLocaleString()}` : ''}`;
@@ -1950,7 +2002,7 @@ export class Sentinels {
       }, CHECK_MS);
       timer.unref?.();
     });
-    const got = await Promise.race([fetch(source, this.cwdOfProject(projectId), abort.signal, { byClaude, ...(of ? this.ownVars(of) : {}) }).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), timeout]).finally(() => clearTimeout(timer));
+    const got = await Promise.race([fetch(inOwnFolder(source, of ? this.whaleFiles.folder(of) : undefined), this.cwdOfProject(projectId), abort.signal, { byClaude, ...(of ? this.ownVars(of) : {}) }).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), timeout]).finally(() => clearTimeout(timer));
     if (typeof got === 'string') return { stepId, preview: previewFailed(stepId, stepName, 'failed', this.clean(of, got)), found: [] };
     if ('needsYes' in got) return { stepId, preview: previewFailed(stepId, stepName, 'not-checked', `it runs ${firstLine(got.needsYes, 200)}, which waits for the user’s yes: it runs on their Run Now`), found: [] };
     const rows = cellRows(got.rows as Record<string, unknown>[]);
@@ -2039,6 +2091,7 @@ export class Sentinels {
     this.file.flush();
     this.dashboards.flush();
     this.chats.stop();
+    this.pod.stop();
     for (const waiters of this.endWaiters.values()) for (const w of waiters) w();
     this.endWaiters.clear();
   }
@@ -2613,6 +2666,7 @@ export class Sentinels {
     this.save();
     if (isEventTrigger(s.trigger) || this.triggers?.watching().includes(s.id)) this.watch();
     this.changed({ ids: [s.id] });
+    this.pod.sawItems();
   }
 
   private changed(c: SentinelChange): void {
@@ -3793,6 +3847,8 @@ export class Sentinels {
     /** The sentinel this conversation is of: its own variables count in a source it tries. */
     const itself = active?.sentinel.id ?? asking ?? sentinelOfBotChannel(this.items, here)?.id;
     const line = (s: Sentinel): string => {
+      const silent = this.silent(s);
+      if (silent) return ` · not watching now: ${silent}`;
       const last = this.runsFor(s, scope)[0];
       const next = s.from ? this.guests?.state().nextAt[s.id] : this.nextAtOf(s);
       return `${last ? ` · last run ${last.state}${last.headline && !last.ranBy ? `: ${last.headline}` : ''}` : ''}${next ? ` · next ${timeText(next, this.tzOf(s.id))}` : ''}`;
@@ -3825,6 +3881,7 @@ export class Sentinels {
             }
           : {}),
       // It sets itself a moment to think again: from a run of its own, or in its chat.
+      ...(me && !external && this.keepsEnds(me) ? { looseEnd: (n) => this.pod.note(this.need(me.id), n, active && !isThought(active) ? active.run.id : undefined), closeEnd: (r, proof) => this.pod.close(this.need(me.id), r, proof) } : {}),
       ...(thinks ? { later: (m) => this.thinker.later(this.need(thinks.id), m, !active) } : {}),
       list: () => describeSentinels([...this.items.filter((s) => visible(s) && this.within(s, scope)).map(this.byItsName), ...(external ? [] : (this.guests?.state().items ?? []))], line),
       create: (given: ToolDraft) => {

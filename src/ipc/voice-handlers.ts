@@ -6,6 +6,7 @@ import type { Session } from '../core/session.js';
 import { claudeVoice } from '../agent/claude-voice.js';
 import { voiceShaper } from '../agent/voice-shape.js';
 import { sharedVoice } from '../core/voice.js';
+import { spokenLanguages } from '../core/spoken-languages.js';
 import { ON_MAINS, readPowerSource } from '../core/power-source.js';
 import type { Args, Method } from './api.js';
 
@@ -21,12 +22,11 @@ export const VOICE_HANDLERS = {
     const cores = Math.max(1, os.cpus().length);
     return { cpu: Math.round((os.loadavg()[0]! / cores) * 100) / 100, cores, battery: power.battery || power.lowPower };
   },
-  'voice.prepare': (_s, model) => sharedVoice().prepare(model),
-  'voice.getGpu': () => sharedVoice().getGpu(),
+  'voice.prepare': () => sharedVoice().prepare(),
   'voice.transcribe': async (_s, wav, a) => {
     const bytes = Buffer.from(wav, 'base64');
     if (bytes.subarray(0, 4).toString('latin1') !== 'RIFF' || bytes.subarray(8, 12).toString('latin1') !== 'WAVE') throw new Error('That isn’t a recording');
-    // Only this user can read it, and it goes as soon as it's written down (MacVoice deletes it).
+    // Only this user can read it, and it goes as soon as it's written down (LocalVoice deletes it).
     const dir = path.join(os.tmpdir(), 'beluga-voice');
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const file = path.join(dir, `${randomBytes(9).toString('base64url')}.wav`);
@@ -41,6 +41,7 @@ export const VOICE_HANDLERS = {
   'voice.shape': (_s, id, words) => voiceShaper().shape(id, words),
   'voice.shapeCancel': (_s, id) => voiceShaper().cancel(id),
   'voice.claude': () => claudeVoice().status(),
+  'voice.languages': () => spokenLanguages(),
   'voice.claudeWarm': (_s, language) => claudeVoice().warm(language),
   'voice.claudeStart': (_s, language) => claudeVoice().start(language),
   'voice.claudeWords': (_s, id) => claudeVoice().words(id),

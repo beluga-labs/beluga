@@ -1,4 +1,4 @@
-import { execFile } from '../core/proc.js';
+import { endTreeOf, execFile } from '../core/proc.js';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,6 @@ import { childEnv } from '../terminal/pty.js';
 import { claudeCodeCommand, newerVersion } from './claude-code.js';
 import { canFeedSound, FedSound } from './fed-sound.js';
 import { trustFolder } from './runtime/claude/terminal.js';
-import { shellQuote } from './terminal-hook.js';
 
 /**
  * Claude Code writes down what you say: Beluga runs the real `claude` in a hidden terminal, in an
@@ -30,25 +29,35 @@ import { shellQuote } from './terminal-hook.js';
  * microphone (fed-sound.ts), by a ClaudeVoice of its own: neither ends the other's.
  */
 
-/** Tap mode came with this version. */
-const SINCE_VERSION = '2.1.116';
+/** Tap mode came with 2.1.116, a hook that runs without a shell (`args`) with this one. */
+const SINCE_VERSION = '2.1.139';
 const COLS = 400;
 /** Room for hours of words: its box grows with them, and once its first line has scrolled away it can't be read. */
 const ROWS = 500;
 /** It stops by itself after a minute without words and after ten minutes: this long to say so, before it's taken for gone. */
 const SAYS_WHY_MS = 2_500;
+/** One that opens has this long: the first on a slow computer goes on opening behind the dictation that gave up on it. */
+const OPENS_MS = 30_000;
+/** A question stays on its screen: one that shows for less is still being drawn. */
+const ASKS_MS = 1_500;
 /** The box takes keys within this long, and shows it's recording within this long, or it isn't going to. */
 const READY_MS = 8_000;
 const RECORDING_MS = 4_000;
-/** Submitted by itself (three words or more) within this long after Space. */
-const SUBMITS_MS = 1_500;
+/** Its words show within this long after Space, and it submits them by itself (three or more). */
+const SUBMITS_MS = 3_000;
 /** Fewer words wait in the box for Return: pressed once they've stayed the same this long. */
 const SETTLED_MS = 350;
-const WORDS_MS = 4_000;
+/**
+ * Submitted, the words come back through the hook, a program that takes seconds to start on a slow
+ * computer. Less than the hook's own 10 s: past those, Claude Code would send the words to a model.
+ */
+const WORDS_MS = 9_000;
 /** The window asks for the words a few times a second: this long without, and it's gone. */
 const WINDOW_GONE_MS = 8_000;
 /** After it couldn't start, the computer's own model is used at once for this long. */
 const REST_MS = 10 * 60_000;
+/** The same after something you can put right at once (a question answered, a microphone allowed). */
+const SHORT_REST_MS = 60_000;
 const STATUS_MS = 60_000;
 /** The one ready goes this long after a window last asked for it (they ask every 4 minutes while you use it). */
 const WAITS_MS = 10 * 60_000;
@@ -56,12 +65,31 @@ const WAITS_MS = 10 * 60_000;
 const OLD_MS = 60 * 60_000;
 /** Told to end, Claude Code takes a while: ended for it after this long, so it can't keep the microphone. */
 const ENDS_MS = 300;
+/** Windows knows the terminal's process within this. */
+const PID_MS = 5_000;
 /** The phone's last sound reaches Claude Code within this, before Space ends it. */
 const LAST_SOUND_MS = 150;
 /** It says it records before it's connected: sound that came at once with the stop is lost before this long. */
 const CONNECTED_MS = 2_000;
 
-export type ClaudeVoiceStatus = { readonly available: boolean; readonly why?: 'signed_out' | 'not_subscription' | 'old' | 'missing' | 'failed' | 'computer' };
+/**
+ * Why a dictation gave no words. It never opened: `question` (it asks something first: its first run, the
+ * folder), `not_ready` (still opening), `failed` (it ended). It opened but didn't listen, or listened and
+ * returned nothing: `microphone` (not allowed), `no_sound`, `connection`, or `failed`.
+ */
+export type ClaudeVoiceTrouble = 'question' | 'not_ready' | 'microphone' | 'no_sound' | 'connection' | 'failed';
+
+export type ClaudeVoiceStatus = { readonly available: boolean; readonly why?: 'signed_out' | 'not_subscription' | 'old' | 'missing' | 'computer' | ClaudeVoiceTrouble };
+
+/** A dictation that couldn't: `why` is for the app, the message for the log. */
+export class ClaudeVoiceError extends Error {
+  constructor(
+    readonly why: ClaudeVoiceTrouble,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 /** What `claude auth status --json` and `claude --version` say about dictation: it needs a claude.ai sign-in. */
 export function readVoiceStatus(auth: string, version: string): ClaudeVoiceStatus {
@@ -85,16 +113,29 @@ export interface VoiceScreen {
   readonly paused: boolean;
   /** What's in the message box, its lines joined. */
   readonly words: string;
+  /** No message box, but a menu that waits for an answer: its first run, the folder's trust. */
+  readonly asks?: true;
+  /** What it says went wrong with the microphone or the connection. */
+  readonly trouble?: ClaudeVoiceTrouble;
 }
+
+/** What Claude Code says when dictation can't go on. */
+const TROUBLES: ReadonlyArray<readonly [RegExp, ClaudeVoiceTrouble]> = [
+  [/microphone access is denied|requires microphone access/i, 'microphone'],
+  [/no audio detected from|voice mode requires a microphone|voice input is failing repeatedly/i, 'no_sound'],
+  [/voice connection failed/i, 'connection'],
+];
+
+const NOT_READY: VoiceScreen = { ready: false, recording: false, paused: false, words: '' };
 
 /** Claude Code's screen, its lines from the top → what dictation needs from it. The box is the last ❯ line, down to the rule under it. */
 export function readVoiceScreen(lines: readonly string[]): VoiceScreen {
   const at = lines.reduce((last, l, i) => (/^\s*❯/.test(l) ? i : last), -1);
-  if (at < 0) return { ready: false, recording: false, paused: false, words: '' };
+  if (at < 0) return NOT_READY;
   const under = lines.findIndex((l, i) => i > at && /^\s*─{10,}/.test(l));
   // A menu (the trust question, a notice) has a ❯ too, but no box's rule right above it.
   const boxed = under > at && /^\s*─{10,}/.test(lines[at - 1] ?? '');
-  if (!boxed) return { ready: false, recording: false, paused: false, words: '' };
+  if (!boxed) return /^\s*❯\s*\S/.test(lines[at]!) ? { ...NOT_READY, asks: true } : NOT_READY;
   const words = [lines[at]!.replace(/^\s*❯/, ''), ...lines.slice(at + 1, under)].map((l) => l.trim()).filter(Boolean).join(' ').replace(/\s*[▁-█]\s*$/, '');
   // What Claude Code says is around the box, above or below it by version and room: never the box's own words.
   const around = lines.filter((_, i) => i < at || i > under);
@@ -103,7 +144,9 @@ export function readVoiceScreen(lines: readonly string[]): VoiceScreen {
   // While it records, its cursor is a bar as high as your voice (▁ to █): not a word.
   // An empty box shows an example, grey: Try "fix lint errors".
   const paused = !recording && around.some((l) => /\bdictation stopped\b/i.test(l));
-  return { ready: true, recording, paused, words: /^Try "/.test(words) ? '' : words };
+  const said = around.join(' ');
+  const trouble = TROUBLES.find(([says]) => says.test(said))?.[1];
+  return { ready: true, recording, paused, words: /^Try "/.test(words) ? '' : words, ...(trouble ? { trouble } : {}) };
 }
 
 /** The hook: keeps the prompt and blocks it. Plain Node. Whatever goes wrong, it blocks (exit 2): nothing is ever asked of a model. */
@@ -124,11 +167,20 @@ proc.stdin.on('end', () => {
 });
 `;
 
-/** The terminal's Claude Code: only what this needs (your own settings file isn't read or changed). */
-export function voiceArgs(language: string, hook: string): string[] {
-  const settings = { voice: { enabled: true, mode: 'tap', autoSubmit: false }, voiceEnabled: true, language, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: hook, timeout: 10 }] }] } };
+/**
+ * The terminal's Claude Code: only what this needs (your own settings file isn't read or changed). The
+ * hook runs without a shell: on Windows that is Git Bash or, without Git, PowerShell, and no one line
+ * is right in both. A hook that can't run keeps no words, and lets the prompt go to a model.
+ */
+export function voiceArgs(language: string, hook: { readonly command: string; readonly args: readonly string[] }): string[] {
+  const settings = { voice: { enabled: true, mode: 'tap', autoSubmit: false }, voiceEnabled: true, language, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', ...hook, timeout: 10 }] }] } };
   return ['--setting-sources', '', '--strict-mcp-config', '--tools', '', '--settings', JSON.stringify(settings)];
 }
+
+/** The daemon's log: how far a dictation came and why it stopped, never a word that was said. */
+const log = (line: string): void => console.warn(`[dictation] ${line}`);
+
+const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -148,13 +200,19 @@ class Dictation {
   /** When it last began to record. */
   private recordingAt = 0;
   closed = false;
+  /** The last words in its box: they're heard, also once the box is empty again. */
+  private shown = '';
+  /** The hook never brought them: `shown` stands in. */
+  private hookLost = false;
   /** Going on after it stopped by itself. */
   private going: Promise<boolean> | undefined;
   /** It couldn't go on. */
   private over = false;
 
-  /** The box is there, or it never will be (false). */
-  readonly opened: Promise<boolean>;
+  private readonly unfollow: () => void;
+
+  /** The box is there, or why it isn't. */
+  readonly opened: Promise<'ready' | ClaudeVoiceTrouble>;
 
   constructor(
     dir: string,
@@ -163,12 +221,13 @@ class Dictation {
   ) {
     const cwd = path.join(dir, 'empty');
     mkdirSync(cwd, { recursive: true, mode: 0o700 });
-    trustFolder(cwd);
+    // Signed in without ever running in a terminal, it would ask for its colours first.
+    trustFolder(cwd, undefined, { hasCompletedOnboarding: true });
     const script = path.join(dir, 'hook.mjs');
     writeFileSync(script, HOOK_SCRIPT, { mode: 0o600 });
     this.out = path.join(dir, `${this.id}.json`);
     this.fed = feed ? new FedSound(path.join(dir, `sound-${this.id}`)) : undefined;
-    const args = voiceArgs(language, [process.execPath, script, this.out].map(shellQuote).join(' '));
+    const args = voiceArgs(language, { command: process.execPath, args: [script, this.out] });
     const env = childEnv();
     this.pty = new PtyProcess({
       id: `voice-${this.id}`,
@@ -179,13 +238,13 @@ class Dictation {
       cols: COLS,
       rows: ROWS,
     });
-    this.pty.onData((d) => this.term.write(d));
+    this.unfollow = this.pty.onData((d) => this.term.write(d));
     this.term.onData((d) => this.pty.write(d));
     this.watch = setInterval(() => {
       if (this.listening && Date.now() - this.asked > WINDOW_GONE_MS) this.close();
     }, 1_000);
     this.watch.unref?.();
-    this.opened = this.until(() => this.screen().ready, READY_MS);
+    this.opened = this.open();
   }
 
   get alive(): boolean {
@@ -194,7 +253,9 @@ class Dictation {
 
   private screen(): VoiceScreen {
     const b = this.term.buffer.active;
-    return readVoiceScreen(Array.from({ length: ROWS }, (_, i) => b.getLine(b.viewportY + i)?.translateToString(true) ?? '').filter((l) => l.trim()));
+    const s = readVoiceScreen(Array.from({ length: ROWS }, (_, i) => b.getLine(b.viewportY + i)?.translateToString(true) ?? '').filter((l) => l.trim()));
+    if (s.words) this.shown = s.words;
+    return s;
   }
 
   private async until(done: () => boolean, ms: number): Promise<boolean> {
@@ -205,10 +266,39 @@ class Dictation {
     return done();
   }
 
+  private async open(): Promise<'ready' | ClaudeVoiceTrouble> {
+    let asksSince = 0;
+    let asks = false;
+    await this.until(() => {
+      const s = this.screen();
+      asksSince = s.asks ? asksSince || Date.now() : 0;
+      asks = asksSince > 0 && Date.now() - asksSince >= ASKS_MS;
+      return s.ready || asks;
+    }, OPENS_MS);
+    if (this.alive && this.screen().ready) return 'ready';
+    if (asks) return 'question';
+    return this.alive ? 'not_ready' : 'failed';
+  }
+
+  /** How it ended, when it ended by itself: for the log. */
+  private get ending(): string {
+    const exit = this.pty.exited;
+    return exit ? `, it ended with ${exit.code ?? `signal ${exit.signal ?? 'unknown'}`}` : '';
+  }
+
   async start(): Promise<void> {
-    if (!(await this.opened) || this.closed || !this.pty.running) throw new Error('Claude Code didn’t open');
+    const asked = Date.now();
+    const opened = await Promise.race([this.opened, wait(READY_MS).then(() => 'not_ready' as const)]);
+    const now = opened === 'ready' && !this.alive ? 'failed' : opened;
+    if (now !== 'ready') throw new ClaudeVoiceError(now, `Claude Code never opened: ${now} after ${seconds(Date.now() - asked)}${this.ending}`);
     this.pty.write(' ');
-    if (!(await this.until(() => this.screen().recording, RECORDING_MS))) throw new Error('Claude Code didn’t start listening');
+    let trouble: ClaudeVoiceTrouble | undefined;
+    const listens = await this.until(() => {
+      const s = this.screen();
+      if (!s.recording) trouble = s.trouble;
+      return s.recording || Boolean(trouble);
+    }, RECORDING_MS);
+    if (!listens || !this.screen().recording) throw new ClaudeVoiceError(trouble ?? 'failed', `Claude Code opened but did not listen: ${trouble ?? 'it did not say why'}${this.ending}`);
     this.asked = this.recordingAt = Date.now();
     this.listening = true;
   }
@@ -251,12 +341,13 @@ class Dictation {
     try {
       return (JSON.parse(readFileSync(this.out, 'utf8')) as { prompt: string }).prompt.trim();
     } catch {
-      return undefined;
+      return this.hookLost ? this.shown : undefined;
     }
   }
 
-  async stop(): Promise<string> {
+  async stop(): Promise<{ text: string; why?: ClaudeVoiceTrouble }> {
     this.listening = false;
+    const listened = Date.now() - this.recordingAt;
     await this.going;
     if (this.fed) await wait(Math.max(LAST_SOUND_MS, this.recordingAt + CONNECTED_MS - Date.now()));
     try {
@@ -272,15 +363,22 @@ class Dictation {
             last = s.words;
             since = Date.now();
           }
+          // Submitted: its box is empty again, and the hook has the words.
+          if (this.shown && !s.recording && !s.words) return true;
           return Boolean(last) && last.split(' ').length < 3 && Date.now() - since >= SETTLED_MS;
         }, SUBMITS_MS);
       }
       // One or two words, or it had stopped by itself: they wait in the box for Return.
-      if (!has() && this.screen().words) {
-        this.pty.write('\r');
-        await this.until(has, WORDS_MS);
+      if (!has() && (this.screen().words || this.shown)) {
+        if (this.screen().words) this.pty.write('\r');
+        this.hookLost = !(await this.until(has, WORDS_MS));
       }
-      return this.kept() ?? '';
+      const text = this.kept() ?? '';
+      if (text) return { text };
+      const s = this.screen();
+      const why = s.trouble ?? (s.words || !this.alive ? 'failed' : 'no_sound');
+      log(`Claude Code listened for ${seconds(listened)} and returned nothing: ${s.trouble ?? (s.words ? 'its words did not come back from the hook' : this.alive ? 'it heard no words' : 'it was gone')}${this.ending}`);
+      return { text, why };
     } finally {
       this.close();
     }
@@ -291,20 +389,37 @@ class Dictation {
     this.closed = true;
     this.listening = false;
     clearInterval(this.watch);
-    const pid = this.pty.pid;
-    this.pty.dispose();
-    if (pid && process.platform !== 'win32') {
-      setTimeout(() => {
-        try {
-          process.kill(pid, 'SIGKILL');
-        } catch {
-          // It has gone by itself.
-        }
-      }, ENDS_MS);
-    }
+    this.unfollow();
+    if (process.platform === 'win32') void this.endOnWindows();
+    else this.end();
     this.term.dispose();
     this.fed?.close();
     for (const f of [this.out, `${this.out}.part`]) rmSync(f, { force: true });
+  }
+
+  private end(): void {
+    const pid = this.pty.pid;
+    this.pty.dispose();
+    if (!pid) return;
+    setTimeout(() => {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // It has gone by itself.
+      }
+    }, ENDS_MS);
+  }
+
+  /**
+   * Closing the terminal there only asks its programs to end, and by the time Beluga looks for the ones that
+   * stayed, their console is gone. So they are ended first, and all they started. One just opened has no
+   * number yet.
+   */
+  private async endOnWindows(): Promise<void> {
+    for (const end = Date.now() + PID_MS; this.pty.running && !this.pty.pid && Date.now() < end; ) await wait(50);
+    const pid = this.pty.running ? this.pty.pid : undefined;
+    if (pid) await endTreeOf(pid);
+    this.pty.dispose();
   }
 }
 
@@ -317,7 +432,8 @@ export class ClaudeVoice {
   private now: Dictation | undefined;
   private next: { readonly d: Dictation; readonly timer: ReturnType<typeof setTimeout> } | undefined;
   private known: { readonly at: number; readonly status: ClaudeVoiceStatus } | undefined;
-  private failedAt = 0;
+  /** Why the last one couldn't, and until when none is tried. */
+  private failed: { readonly why: ClaudeVoiceTrouble; readonly until: number } | undefined;
   /** Counts starts and cancels: one cancelled before its terminal opened never opens it. */
   private turn = 0;
 
@@ -329,7 +445,7 @@ export class ClaudeVoice {
 
   async status(): Promise<ClaudeVoiceStatus> {
     if (this.fed && !canFeedSound()) return { available: false, why: 'computer' };
-    if (Date.now() - this.failedAt < REST_MS) return { available: false, why: 'failed' };
+    if (this.failed && Date.now() < this.failed.until) return { available: false, why: this.failed.why };
     if (this.known && Date.now() - this.known.at < STATUS_MS) return this.known.status;
     // The phone has none waiting open: looking again (a second) goes on behind its words.
     const last = this.known?.status;
@@ -356,13 +472,51 @@ export class ClaudeVoice {
     const d = (this.now = this.takeNext(language) ?? new Dictation(this.dirOf(), language, this.fed));
     try {
       await d.start();
+      this.failed = undefined;
       return { id: d.id };
     } catch (e) {
       // Cancelled while it opened isn't a failure.
-      if (!d.closed) this.failedAt = Date.now();
-      d.close();
+      if (d.closed) throw e;
+      const why = e instanceof ClaudeVoiceError ? e.why : 'failed';
+      this.rest(why);
+      log(e instanceof Error ? e.message : String(e));
+      // Still opening (the first one on a slow computer): it goes on, for the next time you speak.
+      if (why === 'not_ready' && !this.fed && this.now === d) {
+        this.now = undefined;
+        this.keep(d);
+      } else d.close();
       throw e;
     }
+  }
+
+  private rest(why: ClaudeVoiceTrouble): void {
+    this.failed = { why, until: Date.now() + (why === 'failed' ? REST_MS : SHORT_REST_MS) };
+  }
+
+  /** Ready for the next time, until nobody has asked for it for a while. One that can't open goes at once. */
+  private keep(d: Dictation): void {
+    if (this.next && this.next.d !== d) this.letGo(this.next.d);
+    const timer = setTimeout(() => this.letGo(d), WAITS_MS);
+    timer.unref?.();
+    this.next = { d, timer };
+    void d.opened.then((how) => {
+      if (this.next?.d !== d || d.closed) return;
+      if (how === 'ready') {
+        if (this.failed?.why === 'not_ready') this.failed = undefined;
+        return;
+      }
+      this.rest(how);
+      log(`Claude Code never opened: ${how} after ${seconds(Date.now() - d.since)}`);
+      this.letGo(d);
+    });
+  }
+
+  private letGo(d: Dictation): void {
+    if (this.next?.d === d) {
+      clearTimeout(this.next.timer);
+      this.next = undefined;
+    }
+    d.close();
   }
 
   /** The one waiting, when it's for this language and still there. */
@@ -381,13 +535,7 @@ export class ClaudeVoice {
     // The phone keeps what you say while one opens: none waits for it.
     if (this.fed) return;
     if (!(await this.status()).available) return;
-    const d = this.takeNext(language) ?? new Dictation(this.dirOf(), language);
-    const timer = setTimeout(() => {
-      if (this.next?.d === d) this.next = undefined;
-      d.close();
-    }, WAITS_MS);
-    timer.unref?.();
-    this.next = { d, timer };
+    this.keep(this.takeNext(language) ?? new Dictation(this.dirOf(), language));
   }
 
   words(id: string): { text: string; listening: boolean } {
@@ -399,12 +547,13 @@ export class ClaudeVoice {
     return this.now?.id === id ? this.now.hear(pcm) : { text: '', listening: false };
   }
 
-  async stop(id: string): Promise<{ text: string }> {
+  /** All its words; none: why. */
+  async stop(id: string): Promise<{ text: string; why?: ClaudeVoiceTrouble }> {
     const d = this.now?.id === id ? this.now : undefined;
     if (!d) return { text: '' };
-    const text = await d.stop();
+    const said = await d.stop();
     void this.warm(d.language).catch(() => undefined);
-    return { text };
+    return said;
   }
 
   /** Throw it away, also one still opening. With an id: only that one. */

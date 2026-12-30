@@ -10,6 +10,7 @@ interface Native {
   stop(): void;
   unrestricted(): boolean;
   askUnrestricted(): void;
+  locked(): boolean;
 }
 
 const native = requireOptionalNativeModule<Native>('StayConnected');
@@ -20,4 +21,6 @@ export const stayConnected = {
   stop: (): void => native?.stop(),
   unrestricted: (): boolean => native?.unrestricted() ?? true,
   askUnrestricted: (): void => native?.askUnrestricted(),
+  /** The screen is locked with a PIN, pattern or fingerprint: a notification's button must not answer. */
+  locked: (): boolean => native?.locked() ?? false,
 };

@@ -159,6 +159,44 @@ describe('pairing a phone and its link', () => {
     // Back in front (BLG-105): the open link is checked with one ping, and the Mac answers it.
     expect(await client.probe(3_000)).toBe(true);
 
+    // Out of reach while something comes to need you (1.90): told when it links again in the background,
+    // and again with the same id until it confirms; then never, and taken down once it's answered.
+    type Nudge = { id?: string; need?: { id: string } };
+    const away = async (): Promise<{ link: CompanionClient; nudges: Nudge[]; gone: string[] }> => {
+      const link = new CompanionClient({ node: p.node, address: result.address, link: p.keys.link, app: '1.0.0', platform: 'android', away: true });
+      const nudges: Nudge[] = [];
+      const gone: string[] = [];
+      link.on('nudge', (n) => nudges.push(n));
+      link.on('untell', (f) => gone.push(...f.needs));
+      cleanup.push(() => link.close());
+      await link.connect();
+      return { link, nudges, gone };
+    };
+    const unlinked = () => waitFor(() => store.getState().companion.devices[0]?.linked === false, 5_000);
+    client.close();
+    await unlinked();
+    store.dispatch({ type: 'approval_add', approval: { id: 'a2', kind: 'tool', title: 'Deploy?', detail: 'deploy', askedAt: 6 } });
+    const about = (l: { nudges: Nudge[] }, need: string) => waitFor(() => l.nudges.find((n) => n.need?.id === need), 5_000);
+    const one = await away();
+    const told = await about(one, 'approval:a2');
+    one.link.close();
+    await unlinked();
+    const two = await away();
+    expect((await about(two, 'approval:a2')).id).toBe(told.id);
+    two.link.told([told.id!]);
+    store.dispatch({ type: 'approval_remove', id: 'a2' });
+    await waitFor(() => two.gone.includes('approval:a2'), 5_000);
+    two.link.close();
+    await unlinked();
+    store.dispatch({ type: 'approval_add', approval: { id: 'a3', kind: 'tool', title: 'Publish?', detail: 'publish', askedAt: 7 } });
+    const three = await away();
+    await about(three, 'approval:a3');
+    expect(three.nudges.some((n) => n.id === told.id)).toBe(false);
+    three.link.close();
+    await unlinked();
+    closes.length = 0;
+    await client.connect();
+
     // Removing the phone drops its link at once, and its key is refused from then on.
     expect(host.removeDevice(id)).toBe(true);
     await waitFor(() => closes.length > 0, 5_000);

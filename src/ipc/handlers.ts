@@ -44,7 +44,7 @@ import { SLACK_HANDLERS } from './slack-handlers.js';
 import { FACTORY_HANDLERS } from './factory-handlers.js';
 import { keepRunsWith, keptOwnPick, memberPolicyOf } from '../factory/host.js';
 import { noteTurnBy } from '../factory/turns.js';
-import { bringFirst, landHere } from './bring-first.js';
+import { bringFirst, byAddress, landHere } from './bring-first.js';
 import { MINE, landProject, packProject, senderOf } from '../machines/send-project.js';
 import { readyingOf } from '../machines/ready.js';
 import { currentAsker } from '../core/client-context.js';
@@ -212,6 +212,7 @@ export const HANDLERS = {
   'host.steerNow': (s, requestId) => s.host.steerNow(requestId),
   'host.cancelSteer': (s, requestId) => s.host.cancelSteer(requestId),
   'host.stopRun': (s, channel) => stopChat(s, channel),
+  'host.stopBackground': (s, channel, row) => s.host.stopBackground(channel, row),
   'threads.stop': (s, id): ReturnType<Session['host']['stopRun']> => {
     // A thread on another place (BLG-1683): a person's Stop goes there.
     const away = threadsOf(s)?.away.find(id);
@@ -364,11 +365,11 @@ export const HANDLERS = {
     if (!p || p.plastic?.native) throw new Error(p ? `${p.name} is a Plastic project: it can’t be sent. Get it ready there first` : 'Its project isn’t here');
     return moverIn(s).sendPackage(await packProject(p.root, p.name, currentAsker()?.kind === 'member'), 'This project');
   },
-  'workspaces.moveProjectLand': (s, token, name) => projectLandings(token, async () => {
+  'workspaces.moveProjectLand': (s, token, name, origin) => projectLandings(token, async () => {
     const by = senderOf() ?? MINE;
     const land = landHere(s, by);
     const had = new Set(land.projects().map((p) => p.id));
-    const id = await landProject(moverIn(s).takePackage(token), name, land);
+    const id = await landProject(moverIn(s).takePackage(token), name, land, byAddress(s, origin));
     const made = had.has(id) ? undefined : s.store.getState().projects.find((p) => p.id === id);
     // Its tools and setup are seen to beside the work, as for one a message brings.
     if (made) readyingOf(s).startHere(made, by === MINE ? undefined : by);

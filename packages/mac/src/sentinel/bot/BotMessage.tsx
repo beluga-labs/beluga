@@ -14,6 +14,8 @@ import { CreatureFace, coatStyle } from './Creature.js';
 import { Cta, Ctas } from './Ctas.js';
 import { Found } from './Found.js';
 import { MadeFiles } from '../files/FileCard.js';
+import { type LooseEnd, piecesOf, withoutMarks } from '@beluga/core/sentinel/ends.js';
+import { End } from '../ends/End.js';
 import { splitSaid } from './glance.js';
 import { HowIDidIt, HowIThought } from './How.js';
 import c from '../../chat/chat.module.css';
@@ -56,18 +58,31 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
   const past = useApp((st) => ((report || item.bot?.kind === 'hello') && item.channel !== undefined ? newestReport(st.log, item.channel) : undefined));
   const older = past !== undefined && past !== item.id;
   const [opened, setOpened] = useState(false);
+  const kept = useApp((st) => st.sentinel.pod?.ends);
   if (!sentinel) return null;
   const me = botOf(sentinel);
+  // Each thing it found has its buttons under the words about it; one its report forgot to place comes last.
+  const mine = kept?.filter((e) => e.sentinelId === sentinel.id) ?? [];
+  const placed = new Set<string>();
+  const endAt = (ref: string) => mine.find((e) => (e.key === ref || e.id === ref) && !placed.has(e.id));
+  const pieces = item.text.includes('finding:') ? piecesOf(item.text).flatMap((p): Array<{ readonly words: string } | { readonly e: LooseEnd }> => {
+    if ('words' in p) return [p];
+    const e = endAt(p.end);
+    if (e) placed.add(e.id);
+    return e ? [{ e }] : [];
+  }) : undefined;
+  const forgot = item.bot?.kind === 'run' && item.bot.runId ? mine.filter((e) => e.runId === item.bot!.runId && e.state !== 'closed' && !placed.has(e.id)) : [];
+  const reminds = item.bot?.endId ? mine.find((e) => e.id === item.bot!.endId) : undefined;
   const asks = item.bot?.kind === 'ask' ? splitSaid(item.text) : undefined;
   const mended = item.bot?.mended !== undefined;
-  const said = asks ? { head: asks.main, rest: '' } : mended ? ((w) => ({ head: w.main, rest: w.rest ?? '' }))(splitSaid(item.text)) : report || item.bot?.thoughtId ? headed(item.text) : { rest: item.text };
+  const said = asks ? { head: asks.main, rest: '' } : mended ? ((w) => ({ head: w.main, rest: w.rest ?? '' }))(splitSaid(item.text)) : report || item.bot?.thoughtId ? headed(pieces ? '' : item.text) : { rest: pieces ? '' : item.text };
   if (older && !opened && run?.state !== 'needs-you') {
     return (
       <div className={`${c.message} ${s.past}`} data-bot-message="run" data-older="">
         <div className={c.gutter} />
         <button type="button" className={s.older} aria-expanded={false} onClick={() => setOpened(true)}>
           <i data-tone={run?.state === 'failed' ? 'error' : undefined} style={coatStyle(me.tint, false)} aria-hidden="true" />
-          <span>{plainLine(said.head ?? splitSaid(item.text).first ?? item.text)}</span>
+          <span>{plainLine(headed(withoutMarks(item.text)).head ?? splitSaid(withoutMarks(item.text)).first ?? item.text)}</span>
           <time title={day(item.ts)}>{date(item.ts)}</time>
           <Icon name="chevronRight" size={10} />
         </button>
@@ -103,6 +118,15 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
             <Markdown text={said.rest} tasks />
           </Folded>
         ) : null}
+        {pieces?.map((p, i) => ('e' in p ? <End key={p.e.id} e={p.e} item={sentinel} bare /> : <Piece key={i} text={p.words} first={i === 0} />))}
+        {forgot.length ? (
+          <ul className={s.forgot}>
+            {forgot.map((e) => (
+              <End key={e.id} e={e} item={sentinel} />
+            ))}
+          </ul>
+        ) : null}
+        {reminds ? <End e={reminds} item={sentinel} bare /> : null}
         {report || item.bot?.metric ? <Found item={sentinel} {...(item.bot?.runId ? { runId: item.bot.runId } : {})} {...(item.bot?.metric ? { metric: item.bot.metric } : {})} /> : null}
         <MadeFiles item={sentinel} made={item.bot?.made ?? (report ? run?.made : undefined)} stamp={item.ts} />
         {item.bot?.kind === 'ask' ? (
@@ -116,6 +140,21 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
     </div>
   );
 });
+
+/** A part of a report between two findings; its first line is its point, as in any report. */
+function Piece({ text, first }: { text: string; first: boolean }) {
+  const said = first ? headed(text) : { rest: text };
+  return (
+    <>
+      {said.head ? (
+        <div className={s.point}>
+          <Markdown text={said.head} tasks />
+        </div>
+      ) : null}
+      {said.rest ? <Markdown text={said.rest} tasks /> : null}
+    </>
+  );
+}
 
 const plainLine = (text: string): string => firstLine(text, 200).replace(/[*_`]+/g, '');
 

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { StepRecord } from '../../../shared/steps.js';
-import type { AgentRunInput } from '../../types.js';
+import type { AgentRunInput, SubAgentEvent } from '../../types.js';
+import { INTERRUPT_TIMEOUT_MS } from '../types.js';
 
 /** Task types that are Claude working (not a background shell or a watcher). */
 const AGENT_TASKS = new Set(['local_agent', 'local_workflow', 'remote_agent']);
@@ -119,6 +120,45 @@ export class BackgroundAgents {
   /** What the main conversation's shells still running are for (B2-161: said when the run ends without them). */
   get shells(): string[] {
     return [...this.shellIds.values()];
+  }
+}
+
+/**
+ * Stops one background command by hand (Steer.stopBackground), with Claude Code's own stop for one
+ * task. Claude Code answers the same for a task that just ended, so how the task's row ends says
+ * whether this stopped it.
+ */
+export class BackgroundStops {
+  /** Rows being stopped → how each one ended. */
+  private readonly stopping = new Map<string, (stopped: boolean) => void>();
+
+  constructor(
+    private readonly stopTask: (taskId: string) => Promise<void>,
+    private readonly taskOf: (row: string) => string | undefined,
+  ) {}
+
+  async stop(row: string): Promise<boolean> {
+    const task = this.taskOf(row);
+    if (task === undefined || this.stopping.has(row)) return false;
+    let timer: NodeJS.Timeout | undefined;
+    const end = new Promise<boolean>((resolve) => this.stopping.set(row, resolve));
+    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('the agent didn’t answer')), INTERRUPT_TIMEOUT_MS)));
+    try {
+      return await Promise.race([end, late, this.stopTask(task).then(() => end)]);
+    } finally {
+      clearTimeout(timer);
+      this.stopping.delete(row);
+    }
+  }
+
+  /** The run is over: nothing says any more how one ends, so none is waited for. */
+  close(): void {
+    for (const end of this.stopping.values()) end(false);
+  }
+
+  /** The rows' news, as they come from the run. */
+  observe(events: readonly SubAgentEvent[]): void {
+    for (const e of events) if (e.phase === 'done') this.stopping.get(e.id)?.(Boolean(e.stopped));
   }
 }
 

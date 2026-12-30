@@ -4,10 +4,12 @@
 interface Ended {
   readonly kind: string;
   readonly error?: string | undefined;
+  /** Claude didn't write it down: why, and who did. */
+  readonly note?: string | undefined;
   readonly ended?: 'box' | 'sent' | 'field' | 'copied' | undefined;
 }
 export interface EndedSaid {
-  readonly kind: 'pasted' | 'copied' | 'waits' | 'error';
+  readonly kind: 'pasted' | 'copied' | 'waits' | 'instead' | 'error';
   readonly text: string;
 }
 
@@ -17,8 +19,11 @@ export const isAway = (kind: string, homeShown: boolean, focused: boolean, boxle
 
 /** What the pill says when it ended while you were away (nothing: you see it in the chat, or it was thrown away). */
 export function endedWords(d: Ended): EndedSaid | undefined {
+  // The recording is kept, and its box asks about it.
+  if (d.kind === 'failed') return { kind: 'error', text: 'Not written down. It’s kept in Beluga' };
   if (d.kind !== 'off') return undefined;
   if (d.error) return { kind: 'error', text: d.error };
+  if (d.note && d.ended && d.ended !== 'copied') return { kind: 'instead', text: d.note };
   if (d.ended === 'sent') return { kind: 'pasted', text: 'Sent' };
   if (d.ended === 'field') return { kind: 'pasted', text: 'Written in' };
   if (d.ended === 'copied') return { kind: 'copied', text: 'It’s on the clipboard' };

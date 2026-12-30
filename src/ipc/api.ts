@@ -164,6 +164,7 @@ export const PrefsPatch = z
     heavyWork: HeavyWork,
     chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX),
     agentThreads: bool,
+    podLooks: bool,
     moveToWorktree: z.enum(['auto', 'ask']),
     whenDone: z.enum(WHEN_DONE_PICKS),
     threadLimits: ThreadLimitsSchema,
@@ -292,6 +293,8 @@ export const API = {
   'host.cancelSteer': args(id),
   // Stop your Claude in one conversation: → { stopped, returned: your queued prompts, in order }.
   'host.stopRun': args(channel),
+  // Stop one background command the agent left running in a conversation (its row's id): the rest goes on → { stopped }.
+  'host.stopBackground': args(channel, id),
   // A person's Stop on one child thread, from the parent's panel.
   'threads.stop': args(id),
   // A person's Stop All Running on a chat's threads: its own turn goes on → { stopped: how many }.
@@ -425,14 +428,15 @@ export const API = {
   // changes not committed (asked about), whether its agent is at work, its project → WorktreeCheck.
   'workspaces.moveCheck': args(id),
   // Packed to go: its branch pushed (or bundled), its conversation; changes not committed only with commit → { token, chunks }.
+  // whole: with all of its history over the link, never to origin: the project there has no git remote (BLG-1905).
   // snapshot (BLG-1538, run_there): a copy to run a command on, while its agent works on; nothing here is archived. noPush: its branch goes over the link, never to origin.
-  'workspaces.movePack': args(id, z.object({ commit: opt(bool), to: z.string().min(1).max(80), snapshot: opt(bool), noPush: opt(bool) }).strict()),
+  'workspaces.movePack': args(id, z.object({ commit: opt(bool), to: z.string().min(1).max(80), snapshot: opt(bool), noPush: opt(bool), whole: opt(bool) }).strict()),
   // A copy of someone else's chat or worktree on a factory you may see (BLG-1768): nothing there changes → { token, chunks, project, chat? }.
   'workspaces.copyPack': args(id),
-  // The project of a chat or worktree here, whole (its branches with their history), for a computer that can't clone it: it has no git remote → { token, chunks }.
+  // The project of a chat or worktree here, whole (its branches with their history), for a computer that can't clone it: it has no git remote, or that computer has no access to it → { token, chunks }.
   'workspaces.moveProject': args(id),
-  // There: it landed in the projects folder, or was there already (token, its name) → its project id.
-  'workspaces.moveProjectLand': args(z.string().uuid(), z.string().trim().min(1).max(200)),
+  // There: it landed in the projects folder, or was there already (token, its name, its git address if it has one) → its project id.
+  'workspaces.moveProjectLand': args(z.string().uuid(), z.string().trim().min(1).max(200), opt(z.string().min(1).max(500))),
   'workspaces.moveChunk': args(z.string().uuid(), z.number().int().min(0).max(200)),
   // There: one piece coming in, then landed as a worktree on its branch in that project → its id (the .env ask follows).
   'workspaces.moveReceive': args(z.string().uuid(), z.number().int().min(0).max(200), z.number().int().min(1).max(201), z.string().max(2 * 1024 * 1024)),

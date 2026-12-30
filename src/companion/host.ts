@@ -1,6 +1,6 @@
 import { chatTitleFrom } from '../shared/attachment-links.js';
 /// <reference path="../net/mesh/modules.d.ts" />
-import { createHash, hkdfSync } from 'node:crypto';
+import { createHash, hkdfSync, randomUUID } from 'node:crypto';
 import { agentName } from '../shared/agent-label.js';
 import type { AgentRef } from '../protocol.js';
 import type DHT from 'hyperdht';
@@ -20,9 +20,8 @@ import { ProjectIcons, type SmallIcon } from './icons.js';
 import type { MergeBook } from './merge.js';
 import { DevicePairing, type PairingInfo } from './pair.js';
 import { Uploads } from './uploads.js';
-import { type MacVoice, sharedVoice } from '../core/voice.js';
+import { type LocalVoice, sharedVoice, type Transcript } from '../core/voice.js';
 import { type ClaudeVoice, phoneClaudeVoice } from '../agent/claude-voice.js';
-import type { VoiceModelId } from '../shared/voice-models.js';
 import type { TerminalManager } from '../terminal/pty-host.js';
 import { TermRelay, isWorkspaceTerminal, keysOf, nextShellKey, terminalView, workspaceOf } from './terminals.js';
 import { findByName, listFolder, readPage } from './worktree-files.js';
@@ -66,6 +65,7 @@ import { type MirrorStatus, PhoneControl, type PhoneLinkHandle, type PhoneTouch,
 import { type Macro, PhoneMacros } from './phone-macros.js';
 import { type SystemPort, realSystem } from '../core/gateway/device.js';
 import { chatTopic, freshNeeds, pushNeeds } from './needs-you.js';
+import { NudgeBox, nudgeNeed } from './nudge-box.js';
 import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
@@ -98,6 +98,13 @@ export const COMPANION_MIN = { major: COMPANION_PROTO.major, minor: 0 } as const
 const MAX_IN_BYTES = 8 * 1024 * 1024;
 const HELLO_TIMEOUT_MS = 10_000;
 const MAX_TOPICS = 16;
+/** The computer's voice models a phone knew before 1.92. */
+const OLDER_MODELS = ['whisper-turbo', 'parakeet'] as const;
+const beforeTinyAsr = (phone: { readonly major: number; readonly minor: number } | undefined): boolean => phone !== undefined && phone.major === COMPANION_PROTO.major && phone.minor < SINCE.tinyasr;
+/** The models as this phone knows them. One from before TinyASR can't show it: it sees the two it asks for, which TinyASR stands in for. */
+export function voiceModelsFor(models: VoiceMacView['models'], phone: { readonly major: number; readonly minor: number } | undefined): VoiceMacView['models'] {
+  return beforeTinyAsr(phone) ? OLDER_MODELS.flatMap((model) => models.map((m) => ({ ...m, model }))) : models;
+}
 /** While something that needs you is held (you were at the Mac), how often to look whether you stepped away. */
 const HELD_CHECK_MS = 30_000;
 
@@ -119,7 +126,7 @@ export interface CompanionHostOptions {
   /** Where photos and files from the phone land (~/.beluga/attachments/phone). */
   readonly uploadsDir?: string;
   /** Where the models that write down the phone's speech go (~/.beluga/voice), or the voice itself (tests). */
-  readonly voice?: MacVoice;
+  readonly voice?: LocalVoice;
   readonly thumbnail?: Thumbnailer;
   /** A kept table's documents, streamed by ref (Sentinel's documentBytes, BLG-386). */
   readonly documents?: DocumentBytes;
@@ -333,6 +340,12 @@ class PhoneLink implements PhoneLinkHandle {
     this.host.unlinked(this);
   }
 
+  /** Does this phone confirm what it was told (1.90+)? */
+  get confirms(): boolean {
+    const v = this.hello?.v;
+    return Boolean(v && (v.major > COMPANION_PROTO.major || (v.major === COMPANION_PROTO.major && v.minor >= SINCE.told)));
+  }
+
   /** Does this phone speak the control protocol (1.16+)? Older apps never get a `req` or `tun_open`. */
   get supportsControl(): boolean {
     const v = this.hello?.v;
@@ -404,12 +417,14 @@ class PhoneLink implements PhoneLinkHandle {
       if (frame.v.major > COMPANION_PROTO.major) return this.close(COMPANION_CLOSE.version, `Update Beluga on ${YOUR_COMPUTER}`);
       if (frame.v.major < COMPANION_MIN.major) return this.close(COMPANION_CLOSE.version, 'Update the Beluga app');
       this.hello = frame;
+      if (frame.away) this.inFront = false;
       const state = this.host.state();
       const relay = this.host.relayUrl();
       this.send({ t: 'welcome', v: { ...COMPANION_PROTO }, min: { ...COMPANION_MIN }, mac: this.host.macInfo(), me: { name: (state.self?.name ?? state.network.self?.name ?? 'me').slice(0, 64), peerId: state.selfId || 'me' }, ...(relay ? { relay } : {}) });
       this.host.helloed(this, frame.app, frame.via);
       this.subscribe(frame.topics);
       this.host.tellComputers(this);
+      this.host.catchUp(this);
       return;
     }
     switch (frame.t) {
@@ -435,7 +450,10 @@ class PhoneLink implements PhoneLinkHandle {
         this.inFront = frame.on;
         // Nothing streams to a phone in the background: its terminal screen attaches again when it's back.
         if (!frame.on) this.terms.closeAll();
+        else this.host.seenOnPhone(this);
         return;
+      case 'told':
+        return this.host.told(this, frame.ids);
       case 'term_attach':
         return this.terms.attach(frame.term);
       case 'term_detach':
@@ -534,7 +552,7 @@ class PhoneLink implements PhoneLinkHandle {
 export class CompanionHost {
   readonly files: FileServer;
   readonly uploads: Uploads;
-  readonly voice: MacVoice;
+  readonly voice: LocalVoice;
   readonly coalesceMs: number;
   readonly icons: ProjectIcons;
   private readonly refs: RefTable;
@@ -721,6 +739,7 @@ export class CompanionHost {
     const gone = this.opts.devices.remove(id);
     for (const link of [...this.links]) if (link.deviceId === id) link.close(COMPANION_CLOSE.removed, reason);
     this.control.forget(id);
+    this.box.forget(id);
     return Boolean(gone);
   }
 
@@ -841,18 +860,23 @@ export class CompanionHost {
   }
 
   /** What you said on the phone, written down here (BLG-140): only the phone that sent the audio, which then goes. */
-  async transcribe(caller: string, a: { audio: string; model: VoiceModelId; language: string; prompt?: string | undefined }): Promise<{ text: string; language?: string; ms: number }> {
+  async transcribe(caller: string, a: { audio: string; language: string }): Promise<Transcript> {
     const device = this.deviceOf(caller);
     if (!device) throw new Error('Only the phone that sent the recording can have it written down');
     const [up] = await this.uploads.resolve(device, [a.audio]);
     if (!up || !/^audio\/(wav|x-wav|wave)$/.test(up.mime)) throw new Error('That isn’t a recording');
-    return this.voice.transcribe(up.path, { model: a.model, language: a.language, prompt: a.prompt });
+    // Whichever model it asked for: an older phone knows only the ones before TinyASR.
+    const said = await this.voice.transcribe(up.path, { language: a.language });
+    // It would show nothing: with an error, it writes it down itself.
+    if (said.missed && beforeTinyAsr(this.linkFor(device)?.hello?.v)) throw new Error(said.missed.why);
+    return said;
   }
 
-  /** What can write down the phone's words here: the models (one asked for starts coming), and Claude. */
-  async voiceView(get?: VoiceModelId): Promise<VoiceMacView> {
-    const [view, claude] = await Promise.all([get ? this.voice.prepare(get) : this.voice.status(), phoneClaudeVoice().status()]);
-    return { ...view, claude };
+  /** What can write down the phone's words here: the computer's model (`get`: it starts coming), and Claude. */
+  async voiceView(caller: string, get = false): Promise<VoiceMacView> {
+    const [view, claude] = await Promise.all([get ? this.voice.prepare() : this.voice.status(), phoneClaudeVoice().status()]);
+    const device = this.deviceOf(caller);
+    return { models: voiceModelsFor(view.models, device ? this.linkFor(device)?.hello?.v : undefined), claude };
   }
 
   /** Claude Code's dictation of what a phone of yours hears (BLG-1893). */
@@ -1166,8 +1190,7 @@ export class CompanionHost {
     const { fresh, seen } = freshNeeds(state, this.seenNeeds);
     this.seenNeeds = seen;
     const nudges: Nudge[] = fresh.map((n: NeedsYou) => {
-      const nudge: Nudge = { kind: 'needsYou', title: n.title.slice(0, 200), body: (n.detail ?? n.from ?? '').slice(0, 1000), ...(n.topic ? { topic: n.topic } : {}), priority: 'high', ...(n.id.startsWith('join:') ? { friends: true } : {}) };
-      this.needOf.set(nudge, n.id);
+      const nudge: Nudge = { kind: 'needsYou', title: n.title.slice(0, 200), body: (n.detail ?? n.from ?? '').slice(0, 1000), ...(n.topic ? { topic: n.topic } : {}), priority: 'high', need: nudgeNeed(n), ...(n.id.startsWith('join:') ? { friends: true } : {}) };
       return nudge;
     });
     // What you asked from a phone is told there when it ends, in a muted chat or one in Later too.
@@ -1188,40 +1211,88 @@ export class CompanionHost {
       // A sentinel's run that ended, where it notifies the phone (docs/sentinel.md §4): one nudge per
       // sentinel (collapsed), and its Claude step's chat isn't told again as a run that finished.
       for (const d of sentinelDone(prev, state)) {
-        nudges.push({ kind: 'done', title: d.title, body: d.body, ...(d.topic ? { topic: d.topic } : {}), priority: 'normal', collapse: d.topic ?? `sentinel:${d.run}` });
+        nudges.push({ kind: 'done', title: d.title, body: d.body, ...(d.topic ? { topic: d.topic } : {}), priority: 'normal', collapse: d.topic ?? `sentinel:${d.run}`, sort: 'pod' });
         if (d.channel) told.add(`done:${d.channel}`);
       }
       for (const e of detectNotices(prev, state)) {
         if ((e.kind !== 'done' && e.kind !== 'problems') || e.tag === 'test' || !e.channel || told.has(`done:${e.channel}`) || remindLaterNotice(state, e) || mutedNotice(state, e)) continue;
         const topic = convTopic(e.channel);
-        nudges.push({ kind: 'done', title: e.title.slice(0, 200), body: e.body.replace(/```[\s\S]*?(```|$)/g, '(code)').slice(0, 300), ...(topic ? { topic } : {}), priority: 'normal', collapse: `done:${e.channel}`, away: true });
+        nudges.push({ kind: 'done', title: e.title.slice(0, 200), body: e.body.replace(/```[\s\S]*?(```|$)/g, '(code)').slice(0, 300), ...(topic ? { topic } : {}), priority: 'normal', collapse: `done:${e.channel}`, away: true, ...(e.kind === 'problems' ? { sort: 'problem' as const } : {}) });
       }
     }
     // A friend's new message (BLG-850), on its chat.
     if (prev && prev.network !== state.network) nudges.push(...newMessages(prev.network, state.network, this.noticeSince, chatTopic));
+    this.untell(state);
     if (!nudges.length) return;
     // Asked once: are you at the Mac (used it in the last five minutes)?
     const idle = await this.opts.idleMs?.().catch(() => undefined);
-    await this.tell(nudges, state, idle);
+    const at = Date.now();
+    await this.tell(nudges.map((n) => ({ ...n, id: randomUUID(), at })), state, idle);
+  }
+
+  /** Nudges each phone hasn't confirmed yet (1.90): told again when it's back. */
+  private readonly box = new NudgeBox();
+
+  /** The phone has these nudges. */
+  told(link: PhoneLink, ids: readonly string[]): void {
+    this.box.told(link.deviceId, ids);
+  }
+
+  /** The app came to the front: its inbox shows what it missed. */
+  seenOnPhone(link: PhoneLink): void {
+    this.box.clear(link.deviceId);
+  }
+
+  /** A phone linked: kept in the background, it hears what it missed; in front, its inbox shows it. */
+  catchUp(link: PhoneLink): void {
+    if (link.inFront || !link.confirms) return this.seenOnPhone(link);
+    const state = this.state();
+    this.untell(state);
+    const missed = this.box.take(link.deviceId, new Set(pushNeeds(state).map((n) => n.id)));
+    if (!missed.length) return;
+    void (this.opts.idleMs?.() ?? Promise.resolve(undefined)).catch(() => undefined).then((idle) => (this.stopped ? undefined : this.tell(missed, state, idle, link.deviceId)));
+  }
+
+  /** Take down the notifications of what waits no more, on the phones linked now (the others hear when they link). */
+  private untell(state: DomainState): void {
+    const links = [...this.links].filter((l) => l.isOpen && l.confirms);
+    if (!links.length) return;
+    const live = new Set(pushNeeds(state).map((n) => n.id));
+    for (const id of new Set(links.map((l) => l.deviceId))) {
+      const gone = this.box.settled(id, live).slice(0, 100);
+      if (gone.length) for (const l of links) if (l.deviceId === id) l.send({ t: 'untell', needs: gone });
+    }
   }
 
   /**
    * Tell each phone: in the app if it's open, else (only once you've been away from the Mac five
    * minutes) a nudge to a linked phone or a push to one that isn't. What needs you while you're at
-   * the Mac is held, and told once you step away if it's still waiting (BLG-360).
+   * the Mac is held, and told once you step away if it's still waiting (BLG-360). A phone out of reach
+   * is told when it links again (`catchUp`). `only`: one phone.
    */
-  private async tell(nudges: readonly Nudge[], state: DomainState, idle: number | undefined): Promise<void> {
+  private async tell(nudges: readonly Nudge[], state: DomainState, idle: number | undefined, only?: string): Promise<void> {
+    const here = atMac({ macFront: state.attention.front, ...(idle !== undefined ? { macIdleMs: idle } : {}) });
     for (const record of this.phonesToTell()) {
       const id = deviceId(record.cert);
+      if (only !== undefined && id !== only) continue;
       const linked = [...this.links].filter((l) => l.deviceId === id && l.hello);
       const onScreen = new Set<string>(linked.flatMap((l) => [...l.topics.keys()]));
       const inFront = linked.some((l) => l.inFront);
       const leaves = this.leavesFriends(linked);
       for (const nudge of nudges) {
-        if (nudge.away && (!linked.length || inFront)) continue;
+        if (nudge.away && inFront) continue;
         if (nudge.friends && leaves) continue;
+        // Out of reach, and nothing to push with: kept for when it's back (at the computer you see it there).
+        if (!linked.length && (nudge.away || !record.push)) {
+          if (here) this.hold(nudge);
+          else this.box.add(id, nudge);
+          continue;
+        }
         const how: Delivery = deliver(nudge, { linked: linked.length > 0, onScreen, inFront, macFront: state.attention.front, canPush: Boolean(record.push), ...(idle !== undefined ? { macIdleMs: idle } : {}) });
-        if (how === 'nudge') for (const l of linked) l.send({ t: 'nudge', kind: nudge.kind, title: nudge.title, body: nudge.body, ...(nudge.topic ? { topic: nudge.topic } : {}) });
+        if (how === 'nudge') {
+          if (linked.some((l) => l.confirms)) this.box.add(id, nudge);
+          for (const l of linked) l.send({ t: 'nudge', kind: nudge.kind, title: nudge.title, body: nudge.body, ...(nudge.topic ? { topic: nudge.topic } : {}), ...(l.confirms ? { ...(nudge.id ? { id: nudge.id } : {}), ...(nudge.at ? { at: nudge.at } : {}), ...(nudge.sort ? { sort: nudge.sort } : {}), ...(nudge.need ? { need: nudge.need } : {}) } : {}) });
+        }
         else if (how === 'push' && record.push) await (this.opts.pusher ?? NO_PUSH).push({ deviceId: id, ...record.push, box: record.cert.box }, nudge).catch((err: unknown) => this.logLine(`push failed: ${String(err)}`));
         else if (how === 'held') this.hold(nudge);
       }
@@ -1254,11 +1325,9 @@ export class CompanionHost {
   /** Needs-you nudges held while you're at the Mac, by the item they're about. */
   private held = new Map<string, Nudge>();
   private heldTimer?: NodeJS.Timeout;
-  /** Which item a needs-you nudge is about (held ones are told only if it's still waiting). */
-  private needOf = new WeakMap<Nudge, string>();
 
   private hold(nudge: Nudge): void {
-    const need = this.needOf.get(nudge);
+    const need = nudge.need?.id;
     if (nudge.kind !== 'needsYou' || !need) return;
     this.held.set(need, nudge);
     if (this.heldTimer) return;

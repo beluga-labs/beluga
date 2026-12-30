@@ -24,8 +24,7 @@ export function Days({ item }: { item: Sentinel }) {
   const day = days.find((d) => d.at === picked && d.runs.length) ?? last;
   const most = Math.max(1, ...days.map((d) => d.runs.length));
   return (
-    <section className={s.block} aria-label="How it’s been">
-      <h3 className={s.title}>How it’s been</h3>
+    <div role="group" aria-label="How it’s been">
       <p className={s.sum}>{howItWent(runs)}</p>
       {last ? (
         <>
@@ -55,7 +54,7 @@ export function Days({ item }: { item: Sentinel }) {
           ) : null}
         </>
       ) : null}
-    </section>
+    </div>
   );
 }
 

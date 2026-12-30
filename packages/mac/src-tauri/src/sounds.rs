@@ -127,7 +127,7 @@ pub fn sound_play_system(name: String) -> Result<(), String> {
     if !SYSTEM_SOUNDS.contains(&name.as_str()) {
         return Err(format!("Not a Mac sound: {name}"));
     }
-    let mut child = std::process::Command::new("/usr/bin/afplay")
+    let mut child = crate::quiet::command("/usr/bin/afplay")
         .arg(format!("/System/Library/Sounds/{name}.aiff"))
         .spawn()
         .map_err(|e| format!("Couldn't play {name}: {e}"))?;
@@ -201,7 +201,7 @@ fn settings_url(pane: &str, id: &str) -> Result<String, String> {
 
 #[cfg(target_os = "macos")]
 fn open_settings(pane: &str, id: &str) -> Result<(), String> {
-    std::process::Command::new("/usr/bin/open")
+    crate::quiet::command("/usr/bin/open")
         .arg(settings_url(pane, id)?)
         .spawn()
         .map(|_| ())
@@ -212,7 +212,7 @@ fn open_settings(pane: &str, id: &str) -> Result<(), String> {
 #[cfg(windows)]
 fn open_settings(pane: &str, id: &str) -> Result<(), String> {
     settings_url(pane, id)?;
-    std::process::Command::new("explorer")
+    crate::quiet::command("explorer")
         .arg("ms-settings:notifications")
         .spawn()
         .map(|_| ())

@@ -6,7 +6,7 @@ import type { MachineView } from '@beluga/machines/machines.js';
 import type { PlasticReady, ReadyRun } from '@beluga/machines/ready-model.js';
 import { readyLine } from '@beluga/machines/ready-model.js';
 import type { SentId } from '@beluga/shared/bring.js';
-import { sendProject } from '@beluga/machines/move-plan.js';
+import { canBeSent, onlyHere, sendProject } from '@beluga/machines/move-plan.js';
 import { matchProject } from '@beluga/machines/project-match.js';
 import { type Route, projectThere, routeWork } from '@beluga/machines/route.js';
 import { toast, type UiStore, useBeluga } from '../lib/beluga.js';
@@ -141,7 +141,7 @@ async function projectOn(id: string, client: SocketClient, machine: MachineView,
   const origin = ((await d.home.call('projects.origin', project.id).catch(() => null)) as string | null) ?? undefined;
   const plastic = origin?.startsWith('plastic:') ? await plasticReady(d.home, project.id) : undefined;
   const one = d.home.store.getState().projects.find((p) => p.id === project.id)?.workspaces[0];
-  return projectReadyOn(client, machine, { name: project.name, ...(origin ? { origin } : {}), ...(plastic ? { plastic } : {}) }, (run) => patchStart(id, { phase: 'ready', run, client }), one ? { client: d.home, workspaceId: one.id, say: () => undefined } : undefined);
+  return projectReadyOn(client, machine, { name: project.name, ...(origin ? { origin } : {}), ...(plastic ? { plastic } : {}) }, (run) => patchStart(id, { phase: 'ready', run, client }), one ? { client: d.home, workspaceId: one.id, say: () => patchStart(id, { phase: 'starting' }) } : undefined);
 }
 
 /** A Plastic project's branch here, and whether its tasks leave the art out: the other computer's workspace is made the same. */
@@ -156,7 +156,7 @@ export async function plasticReady(home: SocketClient, projectId: string): Promi
   return { branch: branches?.base || p.base, ...(choice?.use === 'lean' ? { codeOnly: true } : {}) };
 }
 
-/** Where a project with no git remote is sent from: a chat or worktree of it there. */
+/** Where a project with no git remote, or that can't be cloned there, is sent from: a chat or worktree of it there. */
 export interface ProjectFrom {
   readonly client: Pick<SocketClient, 'call'>;
   readonly workspaceId: string;
@@ -165,29 +165,35 @@ export interface ProjectFrom {
 
 /**
  * A project (by its git origin, else its name) on a computer: there already, sent there from `from`
- * (it has no origin), or got ready there from its origin, each step of that run told to `onRun` → its id there. Move To uses it too (BLG-806).
+ * (it has no origin, or can't be cloned there), or got ready there from its origin, each step of that run told to `onRun` → its id there. Move To uses it too (BLG-806).
  */
 export async function projectReadyOn(client: SocketClient, machine: MachineView, project: { readonly name: string; readonly origin?: string; readonly sent?: SentId; readonly plastic?: PlasticReady }, onRun?: (run: ReadyRun) => void, from?: ProjectFrom): Promise<string> {
   const { origin, sent } = project;
   const there = client.store.getState().projects.filter((p) => p.root);
-  // One with no address: by the id it goes by, never by its name alone.
-  if (!origin && sent) {
-    const own = (await client.call('machines.bring.mine', sent, project.name).catch(() => null)) as string | null;
+  // By the id it goes by, when it was sent there before: never by its name alone.
+  if (sent) {
+    const own = (await client.call('machines.bring.mine', sent, project.name, ...(origin ? [origin] : [])).catch(() => null)) as string | null;
     if (own) return own;
   }
   // There already: the project with the same origin (as the computer reports its projects), else the same name.
   // A Plastic project is never taken by its name alone: Get Ready there finds it by its repository, or makes it.
   const named = projectThere(machine, project);
-  const known = (origin && named ? there.find((p) => p.name === named) : undefined) ?? (origin?.startsWith('plastic:') || (!origin && sent) ? undefined : await matchProject(there, project, async (id) => (await client.call('projects.origin', id)) as string | null));
+  const known = (origin && named ? there.find((p) => p.name === named) : undefined) ?? (origin?.startsWith('plastic:') || sent ? undefined : await matchProject(there, project, async (id) => (await client.call('projects.origin', id)) as string | null));
   if (known) return known.id;
   if (!origin && from) return sendProject(from.client, client, from.workspaceId, project.name, from.say, machine.name);
   // Not there: the computer gets it ready from its origin.
   if (!origin) throw new Error(`${project.name} has no git origin here to get it from, so ${machine.name} can’t get it`);
+  const send = (why: string): Promise<string> => sendProject(from!.client, client, from!.workspaceId, project.name, from!.say, machine.name, sleep, { origin, why });
+  if (from && onlyHere(origin)) return send('its git remote is a folder on one computer');
   let run = (await client.call('machines.ready.start', origin, project.name, ...(project.plastic ? [project.plastic] : []))) as ReadyRun;
   onRun?.(run);
   let heard = Date.now();
   while (run.state !== 'done') {
-    if (run.state === 'failed') throw new Error(readyLine(run));
+    if (run.state === 'failed') {
+      const failed = run.steps.find((s) => s.state === 'failed');
+      if (from && failed?.id === 'clone' && canBeSent(origin)) return send(failed.error ?? 'the clone failed');
+      throw new Error(readyLine(run));
+    }
     await sleep(POLL_MS);
     // A link that drops a moment (undefined) is asked again; a run the computer doesn't know any more (null) is over.
     const next = (await client.call('machines.ready.status', run.id).catch(() => undefined)) as ReadyRun | null | undefined;

@@ -1,3 +1,4 @@
+import { OpenEnds } from '../ends/OpenEnds.js';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { type Dashboard, type Tile, CHART_TILE_KINDS, GRID_COLUMNS, OUTPUT_SHOWS, type OutputShow, TILE_WIDTHS, type TileHeight, type TileWidth, WIDTH_WORDS, metricOf, outputLook, outputRows, snapWidth, tileCompare, tileMetrics, tileOutput, tileStateIn } from '@beluga/core/sentinel/dashboard-model.js';
 import { COMPARE, COMPARE_LABEL, COMPARE_WORDS, type Compare } from '@beluga/core/sentinel/metrics.js';
@@ -319,6 +320,7 @@ function TileBody({ d, tile, state, compare, note, titleInput }: { d: Dashboard;
   if (tile.kind === 'share') return <Share tile={tile} state={state} tint={d.tint} item={item} titleInput={titleInput} />;
   if (tile.kind === 'rank') return <Rank tile={tile} state={state} item={item} titleInput={titleInput} />;
   if (tile.kind === 'days') return <Days tile={tile} state={state} item={item ?? state.items.find((x) => x.id === tile.sentinelId)} titleInput={titleInput} />;
+  if (tile.kind === 'open') return <OpenEnds tile={tile} titleInput={titleInput} />;
   if (tile.kind === 'status') return <Status tile={tile} state={state} titleInput={titleInput} />;
   if (tile.kind === 'next') return <Next tile={tile} state={state} titleInput={titleInput} />;
   if (tile.kind === 'says') {

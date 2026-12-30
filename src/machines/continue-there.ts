@@ -1,7 +1,7 @@
 import type { SentId } from '../shared/bring.js';
 import type { RunsWith } from '../shared/factory.js';
 import { continueOn } from './move.js';
-import { type MoveCaller, sendProject } from './move-plan.js';
+import { type MoveCaller, canBeSent, onlyHere, sendProject } from './move-plan.js';
 
 /**
  * Continue On from the daemon itself (BLG-1536): the chat's agent asked to move its worktree to
@@ -31,7 +31,7 @@ interface ReadyLike {
   readonly id: string;
   readonly state: string;
   readonly projectId?: string;
-  readonly steps?: ReadonlyArray<{ readonly label?: string; readonly detail?: string; readonly state?: string }>;
+  readonly steps?: ReadonlyArray<{ readonly id?: string; readonly label?: string; readonly detail?: string; readonly error?: string; readonly state?: string }>;
 }
 
 const READY_POLL_MS = 1_000;
@@ -89,17 +89,25 @@ export function continueHere(input: ContinueHereInput): Promise<string> {
   });
 }
 
-/** Its project's id there: there already (by its origin), or got ready there now. `from`: where it is now, which sends one that has no origin. */
+/** Its project's id there: there already (by its origin), or got ready there now. `from`: where it is now, which sends one that has no origin, or that can't be cloned there. */
 export async function readyThere(remote: MoveCaller, name: string, project: { readonly name: string; readonly origin?: string; readonly sent?: SentId }, sleep: (ms: number) => Promise<void>, pollMs = READY_POLL_MS, from?: { readonly caller: MoveCaller; readonly workspaceId: string }): Promise<string> {
-  // One with no address is known by the id it goes by, never by its name.
-  const own = project.sent && ((await remote.call('machines.bring.mine', project.sent, project.name).catch(() => null)) as string | null);
+  // Known by the id it goes by when it was sent there before, never by its name.
+  const own = project.sent && ((await remote.call('machines.bring.mine', project.sent, project.name, ...(project.origin ? [project.origin] : [])).catch(() => null)) as string | null);
   if (own) return own;
   if (!project.origin && from) return sendProject(from.caller, remote, from.workspaceId, project.name, () => undefined, name, sleep);
   if (!project.origin) throw new Error(`${project.name} has no git origin here, so ${name} can’t get it`);
+  const { origin } = project;
+  const send = (why: string): Promise<string> => sendProject(from!.caller, remote, from!.workspaceId, project.name, () => undefined, name, sleep, { origin, why });
+  if (from && onlyHere(origin)) return send('its git remote is a folder on one computer');
   let run = (await remote.call('machines.ready.start', project.origin, project.name)) as ReadyLike;
   const until = Date.now() + READY_MS;
   while (run.state !== 'done') {
-    if (run.state === 'failed') throw new Error(`${name} couldn’t get ${project.name} ready${run.steps?.find((s) => s.state === 'failed')?.detail ? `: ${run.steps.find((s) => s.state === 'failed')!.detail}` : ''}`);
+    if (run.state === 'failed') {
+      const failed = run.steps?.find((s) => s.state === 'failed');
+      const why = failed?.error ?? failed?.detail;
+      if (from && failed?.id === 'clone' && canBeSent(origin)) return send(why ?? 'the clone failed');
+      throw new Error(`${name} couldn’t get ${project.name} ready${why ? `: ${why}` : ''}`);
+    }
     if (run.state === 'asking') throw new Error(`${name} needs an answer to get ${project.name} ready: open it in Beluga, then ask again`);
     if (Date.now() > until) throw new Error(`${name} took too long to get ${project.name} ready`);
     await sleep(pollMs);

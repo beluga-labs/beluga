@@ -48,7 +48,8 @@ interface TaskMessage {
 }
 
 /** How a task ends. */
-const ENDED: readonly string[] = ['completed', 'failed', 'killed', 'stopped'];
+const STOPPED: readonly string[] = ['killed', 'stopped'];
+const ENDED: readonly string[] = ['completed', 'failed', ...STOPPED];
 
 const endStatus = (msg: TaskMessage): string | undefined => (msg.subtype === 'task_updated' ? msg.patch?.status : msg.subtype === 'task_notification' ? msg.status : undefined);
 
@@ -73,6 +74,11 @@ export class SubAgentTracker {
   /** Returns true if the tool_use is a sub-agent launch (so callers can skip it as a normal step). */
   isLaunch(block: Block): boolean {
     return block.type === 'tool_use' && SUBAGENT_TOOLS.has(block.name ?? '');
+  }
+
+  /** The task behind a background work's row, while it runs. */
+  taskOf(row: string): string | undefined {
+    return [...this.tasks].find(([, r]) => r === row)?.[0];
   }
 
   assistant(parentToolUseId: string | null, blocks: readonly Block[]): SubAgentEvent[] {
@@ -121,14 +127,14 @@ export class SubAgentTracker {
         return [];
       }
       this.tasks.set(id, row);
-      return [{ id: row, phase: 'start', title, kind: 'background' }];
+      return [{ id: row, phase: 'start', title, kind: 'background', canStop: true }];
     }
     const waited = this.foreground.get(id);
     if (waited !== undefined) {
       if (msg.subtype === 'task_updated' && msg.patch?.is_backgrounded === true) {
         this.foreground.delete(id);
         this.tasks.set(id, waited.row);
-        return [{ id: waited.row, phase: 'start', title: msg.patch.description || waited.title, kind: 'background' }];
+        return [{ id: waited.row, phase: 'start', title: msg.patch.description || waited.title, kind: 'background', canStop: true }];
       }
       if (ENDED.includes(endStatus(msg) ?? '')) this.foreground.delete(id);
       return [];
@@ -139,7 +145,7 @@ export class SubAgentTracker {
     const status = endStatus(msg);
     if (status && ENDED.includes(status)) {
       this.tasks.delete(id);
-      return [{ id: row, phase: 'done', failed: status !== 'completed', ...(msg.summary ? { step: msg.summary } : {}) }];
+      return [{ id: row, phase: 'done', failed: status !== 'completed', ...(STOPPED.includes(status) ? { stopped: true } : {}), ...(msg.summary ? { step: msg.summary } : {}) }];
     }
     return [];
   }
