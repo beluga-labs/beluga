@@ -243,7 +243,7 @@ describe('beside usage statistics', () => {
     service.traces!.save({ id: 'ratel', fields: { key: 'rtl_mine_1234567890' } });
     await run(service.observeDeps(), { place });
     await service.stop();
-    expect(to('cloud.ratel.sh')).toHaveLength(1);
+    expect(to('api.ratel.sh')).toHaveLength(1);
     expect(to('ratel.example').map((s) => String(s.body)).join('')).not.toContain('invoke_agent');
   });
 });

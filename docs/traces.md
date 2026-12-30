@@ -8,7 +8,7 @@ It's set up in **Settings › Connections › Traces**, and it's off until you c
 
 | Tool | What you paste in | Where it goes |
 | --- | --- | --- |
-| **Ratel Cloud** | API key | `cloud.ratel.sh/v1/traces` |
+| **Ratel Cloud** | API key | `api.ratel.sh/v1/traces` |
 | **Braintrust** | API key, project name, region | `api.braintrust.dev/otel` (EU: `api-eu`) |
 | **PostHog** | Project API key (`phc_…`), region | LLM analytics' OpenTelemetry endpoint |
 | **LangSmith** (LangChain) | API key, project (optional), region | `api.smith.langchain.com/otel` (EU, APAC) |
