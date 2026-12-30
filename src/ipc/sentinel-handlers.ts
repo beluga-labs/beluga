@@ -78,6 +78,9 @@ const HERE = {
   'sentinel.rotateSecret': (s, id) => needSentinel(s).rotateSecret(id),
   // Its address with the secret ({ url }), or why there's none now ({ why }): never in the state.
   'sentinel.webhookUrl': (s, id) => needSentinel(s).webhookUrl(id),
+  'sentinel.webhookCopied': (s, id) => needSentinel(s).webhookCopied(id),
+  'sentinel.webhookAddress': (s) => needSentinel(s).webhookAddress(),
+  'sentinel.webhookAddressSet': (s, _id, choice) => needSentinel(s).setWebhookAddress(choice),
   // Names only; a value goes in and never comes back out. Its own are this computer's, for one on a factory too.
   'sentinel.envGet': (s, id) => needSentinel(s).envNames(id),
   'sentinel.envSet': (s, id, key, value) => needSentinel(s).envSet(id, key, value ?? null),

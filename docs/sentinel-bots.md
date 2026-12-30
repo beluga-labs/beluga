@@ -336,6 +336,8 @@ A new trigger kind, `computer` (`triggers/computer.ts`):
 
 A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts: GitHub, Stripe, or anything else. Then it gives the two or three steps in order, each with what to open or copy, and it says when the first post came. While nothing has come yet, those steps are open, and a new one's plan has **Connect It**.
 
+Under the steps, one line says which address this computer uses and whether it stays the same. **Change Address…** offers the others: a Cloudflare quick tunnel (nothing to set up, a new address after each restart), Tailscale, your ngrok domain, or a tunnel or proxy of your own. It is one choice for all webhook whales on that computer. When the address changes after you copied it, the whale tells you once in its chat.
+
 ## 6. Memory
 
 **About › What I remember** shows what it keeps with where each number stands, and how long it keeps its runs. **Under the Hood › Memory** shows what a sentinel takes on disk by kind: reports and outputs, documents, numbers, and its chat.

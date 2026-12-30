@@ -498,7 +498,7 @@ const mayEdit = (e: Pick<SyncEntryOf, 'mine' | 'access' | 'edit'>): boolean => e
 
 /** Calls that open a file in an app or a folder: that computer's, not this one's. */
 const OPENS_THERE: ReadonlySet<string> = new Set(['sentinel.documentOpen', 'sentinel.storageOpen', 'sentinel.runFileOpen', 'sentinel.dataExport', 'sentinel.dataReveal', 'sentinel.filesReveal']);
-const READS: ReadonlySet<string> = new Set(['sentinel.document', 'sentinel.storageDocument', 'sentinel.signStorage', 'sentinel.dataList', 'sentinel.file', 'sentinel.runFile', 'sentinel.webhookUrl', 'sentinel.moveCheck', 'sentinel.movePack']);
+const READS: ReadonlySet<string> = new Set(['sentinel.document', 'sentinel.storageDocument', 'sentinel.signStorage', 'sentinel.dataList', 'sentinel.file', 'sentinel.runFile', 'sentinel.webhookUrl', 'sentinel.webhookCopied', 'sentinel.webhookAddress', 'sentinel.webhookAddressSet', 'sentinel.moveCheck', 'sentinel.movePack']);
 /** Calls that answer the sentinel itself: answered as this computer shows it. */
 const RETURNS_IT: ReadonlySet<string> = new Set(['sentinel.update', 'sentinel.pause', 'sentinel.duplicate']);
 

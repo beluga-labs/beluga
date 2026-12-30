@@ -1,3 +1,4 @@
+import type { AddressKind } from './webhook-ways.js';
 import type { PodView } from './pod-sense.js';
 import type { RunMade } from './whale-file-model.js';
 import type { Manner } from './personality.js';
@@ -757,6 +758,8 @@ export interface RunTrigger {
   readonly thought?: string;
   /** The failed run it tries again, once: a retry isn't tried again itself. */
   readonly retryOf?: string;
+  /** The webhook post it is for (webhook-inbox.ts): a post starts one run, also over a restart. */
+  readonly post?: string;
   /** The schedule's slot it ran for: a slot runs once, on whichever computer (cover.ts). */
   readonly slot?: number;
   /** It should have run earlier. */
@@ -1067,6 +1070,12 @@ export interface WebhookAddress {
   readonly why?: string;
   /** GitHub's signature: the secret its webhook form asks for (Copy Secret), not the URL's. Never in the state. */
   readonly signingSecret?: string;
+  /** The kind of address this computer uses. */
+  readonly way?: AddressKind;
+  /** It isn't the address you copied last (or a post last came to): what you connected needs this one. */
+  readonly changed?: true;
+  /** GitHub gives back what it couldn't deliver while this computer was off. */
+  readonly refetches?: true;
 }
 
 /** Your Claude asked to change a sentinel (the page's box, Describe it): where, and how it's going. */
