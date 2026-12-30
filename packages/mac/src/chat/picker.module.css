@@ -510,6 +510,13 @@
   color: var(--text-2);
   font-size: 0.86rem;
 }
+/* Its name: a long email gives way. */
+.sub > [translate] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .sub:hover {
   background: var(--bg-hover);
 }

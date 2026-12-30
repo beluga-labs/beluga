@@ -35,7 +35,7 @@ function detailOf(sub: SubscriptionView, detail: string): ReactNode {
   if (!email || !sub.given || sub.given.toLowerCase() === email.toLowerCase()) return detail || undefined;
   return (
     <>
-      <span translate="no">{email}</span>
+      Account: <span translate="no">{email}</span>
       {detail ? ` · ${detail}` : null}
     </>
   );
