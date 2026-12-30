@@ -193,13 +193,13 @@ export function buildScratchAppend(dir: string): string {
  */
 export function buildKeepAppend(agent: AgentRef = CLAUDE_AGENT): string {
   const other = agent.runtime === 'codex' || agent.runtime === 'opencode' || agent.runtime === 'copilot' || agent.runtime === 'antigravity';
-  const minutes = SHELL_LIMIT_MS / 60_000;
+  const hours = SHELL_LIMIT_MS / 3_600_000;
   // B2-161: what happens to a command left running when the turn ends, so the agent never promises a result that won't come.
   const waiting = agent.runtime === 'opencode'
-    ? `Work your tools start in the background (a background script, a sub-agent) goes on after your turn and its result wakes you in this chat, for up to ${minutes} minutes after your last turn. A command you detach yourself is stopped when your turn ends and its result never reaches you: never end your turn to wait for one.`
+    ? `Work your tools start in the background (a background script, a sub-agent) goes on after your turn and its result wakes you in this chat, for up to ${hours} hours after your last turn. A command you detach yourself is stopped when your turn ends and its result never reaches you: never end your turn to wait for one.`
     : other
     ? 'A command you leave running in the background is stopped when your turn ends and its result never reaches you: never end your turn to wait for one; run long checks in the foreground with a long enough timeout.'
-    : `A command you run with run_in_background (or one moved to the background when it times out) goes on after your turn and its result wakes you in this chat, for up to ${minutes} minutes after your last turn. After that Beluga stops it and says so in the chat: run anything longer in the foreground.`;
+    : `A command you run with run_in_background (or one moved to the background when it times out) goes on after your turn and its result wakes you in this chat, for up to ${hours} hours after your last turn. After that Beluga stops it and says so in the chat: split anything longer into parts. Claude Code itself stops it after 30 minutes: for longer, use run_in_background with a timeout (in ms, up to 7200000).`;
   const how = other
       ? [
           'BELUGA_KEEP=1 in front, detached with its output in a file, e.g.',
