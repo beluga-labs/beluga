@@ -76,6 +76,8 @@ export type NativeSheet =
   | { readonly kind: 'sentinel_data'; readonly sentinelId: string; readonly metric: string }
   /** The variables every whale gets (docs/sentinel-bots.md). */
   | { readonly kind: 'pod_env' }
+  /** Add Whales to Slack…: which ones get a Slack user of their own. */
+  | { readonly kind: 'whales_to_slack' }
   /** Your planning style (how you like plans cut). */
   | { readonly kind: 'plan_style' }
   /** Not yet: what a milestone still needs, for the plan's head Claude. */

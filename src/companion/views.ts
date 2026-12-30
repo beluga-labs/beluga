@@ -14,6 +14,7 @@ import { phoneModels } from '../shared/model-search.js';
 import { takenNames } from '../core/taken-names.js';
 import { placeTags } from '../shared/place-mentions.js';
 import { type Place, elsewhere } from '../shared/places.js';
+import { whalesIn } from '../core/slack/model.js';
 import { OUTSIDE_NAMES } from '../shared/outside.js';
 import { roomAgentTags } from '../shared/agent-tags.js';
 import { type Approval, type DomainState, type LogItem, type SubAgent, isRunning } from '../core/store.js';
@@ -1494,6 +1495,15 @@ function friendOf(state: DomainState, sn: Sentinel): Pick<SentinelSummary, 'frie
   return share ? { friend: { name: clip(share.name, 100), home: share.home, where: clip(livesWords(share), 400) } } : {};
 }
 
+/** Where a whale can be talked to outside Beluga, in words: a line for each app. */
+function elsewhereOf(state: DomainState, sn: Sentinel): Pick<SentinelSummary, 'elsewhere'> {
+  const inSlack = whalesIn(state.slack).each[sn.id];
+  const lines = (sn.outside?.apps ?? []).filter((app) => app !== 'slack' || !inSlack).map((app) => (app === 'slack' ? 'In Slack, under its reports' : `On ${OUTSIDE_NAMES[app]}`));
+  const slack = !inSlack || inSlack.state === 'leaving' ? [] : [inSlack.state === 'on' ? `In Slack as @${inSlack.name}` : inSlack.state === 'approval' ? 'Slack: waits for your Slack admin' : inSlack.state === 'adding' ? 'Joining Slack' : 'Slack: needs a look on your computer'];
+  const all = [...slack, ...lines];
+  return all.length ? { elsewhere: all.map((l) => clip(l, 200)) } : {};
+}
+
 function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): SentinelSummary | undefined {
   const topic = sentinelTopic(sn.id);
   if (!topic) return undefined;
@@ -1522,6 +1532,7 @@ function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): Se
     bot: botView(state, sn),
     ...numberOf(s, sn),
     ...friendOf(state, sn),
+    ...elsewhereOf(state, sn),
     // A teammate's you only follow has no conversation of yours.
     ...(sn.from?.edit === false ? {} : lastSaid(state, sn)),
   };

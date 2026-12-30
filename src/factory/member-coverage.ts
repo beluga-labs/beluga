@@ -408,6 +408,12 @@ export const MEMBER: Record<Method, MemberSide> = {
   'slack.setReplies': 'admin',
   'slack.endSummary': 'admin',
   'slack.setRunMentionsOn': 'refuse',
+  'slack.setupWhales': 'refuse',
+  'slack.forgetWhalesKey': 'refuse',
+  'slack.addWhale': 'refuse',
+  'slack.removeWhale': 'refuse',
+  'slack.whaleChannels': 'refuse',
+  'slack.setWhaleReports': 'refuse',
   // ---- factory
   'factory.list': 'all',
   'factory.join': 'all',

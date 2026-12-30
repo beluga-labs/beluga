@@ -23,7 +23,7 @@ import type { ModelChoice } from './model.js';
 import type { AgentPlace } from '../../agent/types.js';
 import { SentinelChats } from './chat.js';
 import { runBehind, saidByYou, saidOutside, startOfTurn, wokenBy } from './run-behind.js';
-import { Outside, type OutsideAsk, type OutsideDeps } from './outside.js';
+import { Outside, type OutsideAsk, type OutsideDeps, mayLeave } from './outside.js';
 import { OUTSIDE_APPS, type OutsideReach } from '../../shared/outside.js';
 import type { SentinelMark } from '../../shared/sentinel-mark.js';
 import { callsIt } from './bot-names.js';
@@ -1722,6 +1722,12 @@ export class Sentinels {
   /** Someone wrote to one outside Beluga → what to post there (none: nothing). The connector checked who wrote it. */
   heardOutside = (ask: OutsideAsk): Promise<string | undefined> => this.outside.ask(ask);
   tookOutside = (ask: Pick<OutsideAsk, 'app' | 'key'>): boolean => this.outside.has(ask.app, ask.key);
+
+  /** A run as it may be posted outside Beluga: its headline and report, masked. None: nothing to say, or it still looks like it holds a key. */
+  tellable(run: Pick<Run, 'id' | 'sentinelId' | 'headline'>): string | undefined {
+    const report = (this.folders.read(run.id, 'report.md') ?? '').trim();
+    return mayLeave(report && !report.startsWith(run.headline) ? `**${run.headline}**\n\n${report}` : report || run.headline, this.heldBy(run.sentinelId));
+  }
 
   /** What one found in its last runs, for someone who isn't its owner. */
   private foundBy(s: Sentinel): string {

@@ -1,4 +1,5 @@
 import { ShareWhaleSheet } from './ShareWhaleSheet.js';
+import { WhalesToSlackSheet } from './WhalesToSlackSheet.js';
 import { shortBranch } from '@beluga/shared/branch-label.js';
 import { NewLabelSheet } from '../../tasks/NewLabelSheet.js';
 import { ProjectContextSheet } from '../../tasks/ProjectContextSheet.js';
@@ -241,6 +242,8 @@ export function NativeSheets() {
       return <NewDashboardSheet close={close} />;
     case 'schedule':
       return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} {...(sheet.moment ? { moment: sheet.moment } : {})} {...(sheet.onMade ? { onMade: sheet.onMade } : {})} close={close} />;
+    case 'whales_to_slack':
+      return <WhalesToSlackSheet close={close} />;
     case 'pod_env':
       return <PodVariablesSheet close={close} />;
     case 'sentinel_data':

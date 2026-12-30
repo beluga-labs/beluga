@@ -709,6 +709,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
 | `slack.endSummary` | Mac only: the switch **Send a summary to #channel** in every Merge, Archive and Delete dialog of a chat started from Slack. Ordered from a chat, the same question is a card there (and on the phone) |
 | `slack.setRunMentionsOn` | Where a Slack mention of you runs: your computers, a factory, or ask each time. Not built yet (BLG-1521) |
+| `slack.setupWhales` | Mac only: Settings › Connections › Slack › Whales in Slack › Set Up (the team app's User OAuth Token, checked with Slack; it stays in ~/.beluga/slack-whales.json) |
+| `slack.forgetWhalesKey` | Mac only: Settings › Connections › Slack › Whales in Slack › The key › Forget |
+| `slack.addWhale` | Mac only: the Slack switch in a whale's About › You and Me › Where else I am, and Add Whales to Slack… in the Pod page's ••• (several at once). The phone reads where a whale is |
+| `slack.removeWhale` | Mac only: the same switch, off |
+| `slack.whaleChannels` | Mac only: About › Where else I am › Slack › Send my reports to: the channels in the list |
+| `slack.setWhaleReports` | Mac only: the same list: the channel a whale's reports go to |
 | `factory.list` | The factories you are in (none: the app shows nothing new). Live: your Beluga keeps one link per factory and the factory pushes each change on it (BLG-1640), so the Mac (sidebar, Factories, People) and the phone (Work › the factory) show it at once with no ask and no poll; the phone's own factory actions show at once and go back when refused (BLG-1678). The demo answers after `factory.join` with its code (BLG-1521) |
 | `factory.join` | Join a factory with its link (`beluga://factory#…` or `beluga-pre://factory#…`) or 12-character code. The demo joins build-box. Mac: Join a Factory (packages/mac/src/factory/join/JoinFactory.tsx), waiting for an admin by itself. Phone: Join a Factory (packages/companion/app/join.tsx), through its Mac (BLG-1665, BLG-1682) |
 | `factory.leave` | Leave a factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
@@ -940,7 +946,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.syncRuns` | the same: those runs, by id, with their reports |
 | `sentinel.syncMetric` | the same: a number's values since a time |
 | `sentinel.syncNow` | New Sentinel with Runs on a factory: its copy is taken at once, and its page opens |
-| `sentinel.outside` | ✓ About › How I reach you, on a whale: where it can be talked to outside Beluga, and whether others there may ask what it found |
+| `sentinel.outside` | ✓ About › You and Me › Where else I am, on a whale: where it can be talked to outside Beluga (a row per app), and whether others there may ask what it found. The phone reads it on the whale's page |
 | `sentinel.setCover` | ✓ the question on top of the pod that asks once whether a factory you share may run your whales while your computers are off. The end of the Pod page sets it with the list (sentinel.setPlaces) |
 | `sentinel.places` | ✓ the end of the Pod page: Where my whales run, the list of places with how many whales can run at each, and Fix…: what the others lack, grouped by what fixes it. A whale’s own page shows its part under Where I live, and Move To says it before the move |
 | `sentinel.setPlaces` | ✓ the same list: drag a row, or its ••• › Move Up and Move Down (Alt and the arrow keys on a row), Add a Place, Remove |

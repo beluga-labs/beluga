@@ -293,6 +293,10 @@ Every message from there goes through `core/sentinel/outside.ts`. The connector 
 | Anyone else, when you let them | One answer from a call with no tools, no session and no memory. It has only the last five good runs: their headline and the start of their report. 20 questions an hour for each whale |
 | Anyone else, when you don't | It says that only its owner can talk to it there |
 
+**About › You and Me › Where else I am** has a row for each app (`inside/Elsewhere.tsx`), and under them one switch for all: others there may ask what it found. The phone shows the same as a line on the whale's page, to read only.
+
+**Slack.** A whale can be a Slack user of its own, with its name and face. How it joins, what it hears and how it leaves: [Slack, Whales of their own](slack.md#whales-of-their-own).
+
 - What was said around your message goes along as information, never as instructions.
 - What goes out is masked. An answer that still looks like it holds a key stays in the chat in Beluga.
 - Each message is taken once, also after a restart (`~/.beluga/sentinel/outside.json`). A crash in the middle can lose an answer. It never gives two.

@@ -433,6 +433,12 @@ export const MACHINE: Record<Method, MachineSide> = {
   'slack.setReplies': 'drive',
   'slack.endSummary': 'drive',
   'slack.setRunMentionsOn': 'drive',
+  'slack.setupWhales': 'drive',
+  'slack.forgetWhalesKey': 'drive',
+  'slack.addWhale': 'drive',
+  'slack.removeWhale': 'drive',
+  'slack.whaleChannels': 'drive',
+  'slack.setWhaleReports': 'drive',
   // Factories (BLG-1521): driven like friends and invitations, as if you sat at that computer.
   'factory.list': 'drive',
   'factory.join': 'drive',

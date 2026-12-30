@@ -421,6 +421,12 @@ export const PHONE: Record<Method, Side> = {
   'slack.setReplies': 'mac',
   'slack.endSummary': 'mac',
   'slack.setRunMentionsOn': 'mac',
+  'slack.setupWhales': 'mac',
+  'slack.forgetWhalesKey': 'mac',
+  'slack.addWhale': 'mac',
+  'slack.removeWhale': 'mac',
+  'slack.whaleChannels': 'mac',
+  'slack.setWhaleReports': 'mac',
   // Factories (BLG-1521): the phone reads them and answers what waits on you (a knock, a join request); the rest is the Mac's.
   'factory.list': 'phone',
   'factory.join': 'phone',

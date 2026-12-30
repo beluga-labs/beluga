@@ -93,6 +93,7 @@ const KNOWN = {
   models: true,
   my_shares: true,
   slack: true,
+  slack_whales: true,
   slack_mention: true,
   sync_events: true,
   sync_links: true,
