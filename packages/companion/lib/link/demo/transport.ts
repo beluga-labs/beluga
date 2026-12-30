@@ -8,6 +8,7 @@ import {
   type ConvSummary,
   type ConvView,
   type HomeView,
+  type InboxView,
   type MacFrame,
   type NeedsYou,
   type OutputView,
@@ -233,6 +234,7 @@ export class DemoTransport implements Transport {
       return { projects: w.projects.map((p) => ({ id: p.id, name: p.name, conversations: [...p.convs.map(row), ...worktrees(p.id)], ...(w.icons[p.id] ? { icon: w.icons[p.id]!.sum } : {}) })), categories: true, factories: [demoPhoneFactory(Date.now())] };
     }
     if (topic === 'tasks') return this.tasks();
+    if (topic === 'inbox') return { notices: w.notices } satisfies InboxView;
     if (topic.startsWith('task:')) return w.tasks.find((t) => t.topic === topic);
     if (topic === 'sentinels') return sentinelsView(this.sentinels);
     if (topic.startsWith('sentinel:')) return sentinelPage(this.sentinels, topic, w.needs);
@@ -278,7 +280,8 @@ export class DemoTransport implements Transport {
       running: [...w.convs.values()].filter((c) => !c.threadFamily?.parent).filter((c) => c.working || w.needs.some((n) => n.topic === c.topic)).map((c) => this.summary(c)),
       // Outputs live with their conversation (1.3); Home hints at new ones per worktree.
       outputs: [],
-      unread: { work: 1, chats: [...w.chats.values()].reduce((n, c) => n + c.unread, 0) },
+      unread: { work: 1, chats: [...w.chats.values()].reduce((n, c) => n + c.unread, 0), notices: w.notices.filter((n) => !n.read).length },
+      finished: [...w.convs.values()].filter((c) => w.finished.includes(c.topic) && !c.working && !w.needs.some((n) => n.topic === c.topic)).map((c) => this.summary(c)),
       ...(review.length ? { review: { count: review.length, first: { topic: review[0]!.topic, key: review[0]!.key, title: review[0]!.title } } } : {}),
     };
   }
@@ -463,6 +466,16 @@ export class DemoTransport implements Transport {
       case 'factory.startChat':
         return ok({ topic: `ws:${DEMO_FACTORY_CHAT}` });
       // ---- what needs you (the calls views.ts puts on the buttons)
+      case 'inbox.read':
+      case 'inbox.unread':
+      case 'inbox.clear': {
+        const which = method === 'inbox.unread' ? (args[0] as number) : (args[0] as { id?: number } | undefined)?.id;
+        const hit = (n: { readonly id: number }): boolean => which === undefined || n.id === which;
+        w.notices = method === 'inbox.clear' ? w.notices.filter((n) => !hit(n)) : w.notices.map((n) => (hit(n) ? { ...n, read: method === 'inbox.read' } : n));
+        this.touch('home');
+        this.touch('inbox');
+        return ok();
+      }
       case 'needs.dismiss':
         this.resolve(this.world.needs.find((n) => n.id === str(0)));
         return ok();

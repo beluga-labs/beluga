@@ -78,7 +78,7 @@ export const PHONE: Record<Method, Side> = {
   // ---- the inbox
   'inbox.read': 'phone',
   'inbox.unread': 'phone',
-  'inbox.clear': 'mac',
+  'inbox.clear': 'phone',
 
   // ---- Claude's questions
   'questions.answer': 'phone',

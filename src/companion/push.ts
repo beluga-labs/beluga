@@ -1,5 +1,5 @@
 import { execFile } from '../core/proc.js';
-import type { Topic } from './protocol.js';
+import type { NudgeNeed, Topic } from './protocol.js';
 
 /**
  * Telling your phone something (docs/companion.md, "Battery" and "Notifications"). While it's
@@ -11,6 +11,14 @@ import type { Topic } from './protocol.js';
 export type NudgeKind = 'needsYou' | 'done' | 'mentions';
 
 export interface Nudge {
+  /** 1.90: its own id, the same each time it's told, so the phone shows it once and says it has it. */
+  readonly id?: string;
+  /** When it happened. */
+  readonly at?: number;
+  /** 1.90: a `done` that is a problem, or a whale's (the phone has a switch for each). */
+  readonly sort?: 'problem' | 'pod';
+  /** What it's about that waits for you, and how to answer it on the notification. */
+  readonly need?: NudgeNeed;
   readonly kind: NudgeKind;
   readonly title: string;
   readonly body: string;

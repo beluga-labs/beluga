@@ -1,11 +1,13 @@
 import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
-import { ArrowDownToLine, AtSign, Factory, Bell, Cable, RefreshCw, Search, TriangleAlert, ChevronDown, ChevronUp, CircleCheck, Download, Hand, HardDrive, Info, LogOut, Mic, Monitor, MonitorSmartphone, Moon, MoonStar, Network, ShieldCheck, SlidersHorizontal, Smartphone, Sun } from 'lucide-react-native';
+import { ArrowDownToLine, Factory, Bell, Cable, RefreshCw, Search, ChevronDown, ChevronUp, Download, HardDrive, Info, LogOut, Mic, Monitor, MonitorSmartphone, Moon, MoonStar, Network, ShieldCheck, SlidersHorizontal, Smartphone, Sun } from 'lucide-react-native';
 import { Segments } from '../components/Segments';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, Platform, ScrollView, Switch, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { turnStayOn } from '../components/HomeRows';
+import { REACH, useReach } from '../components/Reach';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { Card, haptic, Pill, Row, T } from '../components/ui';
 import { appearance, type Choice } from '../lib/appearance';
@@ -13,13 +15,12 @@ import { useLink, useSupports, useView, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { HomeView } from '../lib/link/protocol';
 import { COMPANION_PROTO } from '../lib/link/protocol';
-import { type NotifyPrefs, permission, prefs, setPrefs } from '../lib/notifications';
 import { pathLabel } from '../lib/link/diagnose';
 import { sizeOf } from '../components/Outputs';
 import { useSaved } from '../lib/saved';
 import { totalBytes } from '../lib/saved-list';
 import { store } from '../lib/store';
-import { askBatteryUnrestricted, batteryUnrestricted, setStay, stayAvailable, stayOn } from '../lib/stay';
+import { stayOn } from '../lib/stay';
 import { accessibilityOn, addonInstalled, onAccessibilityChange, openAccessibilitySettings, phoneAllowed, phoneControlAvailable, setPhoneAllowed } from '../lib/phone';
 import { color, ink } from '../lib/theme';
 import { voiceAvailable, voiceChoice, voiceSetting } from '../lib/voice';
@@ -30,8 +31,8 @@ import { VOICE_MODELS } from '../../../src/shared/voice-models';
 import { PRIVACY_NOTICE_URL } from '../../../src/shared/privacy';
 
 /**
- * The phone's own settings. On top: your Mac, notifications on or off, Storage, sign out. Everything else
- * (each kind of notification, the demo's switches, versions). Appearance sits with the basics under Advanced.
+ * The phone's own settings. On top: your computer, Notifications (a page of its own, app/notifications.tsx),
+ * Voice, sign out, and how it looks. What you touch once (Storage, a factory's invite, updates, versions) is under Advanced.
  * Voice (BLG-142) opens its own page: where the microphone's words are written down, and by which model.
  */
 type KeepAwake = NonNullable<HomeView['mac']['keepAwake']>;
@@ -42,17 +43,13 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const link = useLink();
   const supportsAgents = useSupports('externalAgents');
-  const [p, setP] = useState<NotifyPrefs>(prefs());
-  const [perm, setPerm] = useState<string>('');
+  const { reach } = useReach();
   const [asleep, setAsleep] = useState(store.demo?.sleeping ?? false);
   const [confirm, setConfirm] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [look, setLook] = useState<Choice>(appearance.get());
   const saved = useSaved();
   const home = useView<HomeView>('home');
-  const [stay, setStayOn] = useState(stayOn());
-  const [unrestricted, setUnrestricted] = useState(true);
-  useEffect(() => setUnrestricted(batteryUnrestricted()), [stay]);
   // Let your Mac use this phone (BLG-150): the phone's own switch, and whether Accessibility is on.
   const canControl = link.mode === 'bare' && phoneControlAvailable();
   const [control, setControl] = useState(phoneAllowed());
@@ -66,8 +63,6 @@ export default function Settings() {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active') return;
-      void permission(false).then(setPerm);
-      setUnrestricted(batteryUnrestricted());
       setAcc(accessibilityOn());
       setAddon(addonInstalled());
       setCanInstall(appUpdate.canInstall());
@@ -89,30 +84,13 @@ export default function Settings() {
     setPhoneAllowed(next);
     setControl(next);
     // Control needs the link up in the background, so turn Stay connected on with it.
-    if (next && !stay) {
-      setStay(true);
-      setStayOn(true);
-      if (perm !== 'granted') void permission(true).then(setPerm);
-      if (!batteryUnrestricted()) askBatteryUnrestricted();
-    }
-    store.staySet();
+    if (next && !stayOn()) turnStayOn();
     store.controlSet(next);
     // Without Beluga Link there's nothing to turn on yet: the guide says how to get it (BLG-390).
     if (next && !accessibilityOn()) {
       if (addonInstalled()) openAccessibilitySettings();
       else router.push('/link');
     }
-  };
-  const toggleStay = () => {
-    haptic.tap();
-    const next = !stay;
-    setStay(next);
-    setStayOn(next);
-    store.staySet();
-    if (!next) return;
-    if (perm !== 'granted') void permission(true).then(setPerm);
-    // Without it, Android's battery saver may still cut the link off after a while.
-    if (!batteryUnrestricted()) askBatteryUnrestricted();
   };
   const canKeepAwake = useSupports('keepAwake');
   const [awake, setAwake] = useState<KeepAwake | undefined>(undefined);
@@ -138,17 +116,7 @@ export default function Settings() {
       store.toast({ text: `${w.Your} is away: change this when it’s linked.`, tone: 'warn' });
     });
   };
-  useEffect(() => {
-    void permission(false).then(setPerm);
-  }, []);
 
-  const save = (next: NotifyPrefs) => {
-    haptic.tap();
-    setP(next);
-    setPrefs(next);
-    if ((next.needsYou || next.done || next.mentions) && perm !== 'granted') void permission(true).then(setPerm);
-  };
-  const all = p.needsYou || p.done || p.mentions;
   const toggle = (on: boolean, onChange: () => void) => (
     <View pointerEvents="none">
       <Switch value={on} onValueChange={onChange} trackColor={{ true: ink.mint, false: color.hairlineStrong }} thumbColor={color.white} {...(Platform.OS === 'web' ? ({ activeThumbColor: color.white } as object) : {})} />
@@ -162,36 +130,7 @@ export default function Settings() {
         <Animated.View entering={FadeIn.duration(300)}>
           <Card>
             <Row first Icon={Monitor} tone="mint" label={link.mac?.name ?? link.pairing?.macName ?? w.Your} sub={link.mode === 'demo' ? `Demo ${w.Title}` : `Beluga ${link.mac?.version ?? ''}`} right={<Pill label={link.phase === 'open' ? 'Linked' : link.phase === 'asleep' ? 'Asleep' : 'Away'} tone={link.phase === 'open' ? 'mint' : 'sky'} />} />
-            <Row
-              Icon={Bell}
-              tone="butter"
-              label="Notifications"
-              sub={perm === 'denied' ? `Off in ${Platform.OS === 'ios' ? 'iPhone' : 'Android'} settings: tap to turn them on` : undefined}
-              right={toggle(all && perm !== 'denied', () => {})}
-              // Off in Android: the switch takes you there (lib/notifications.ts), whatever the app's own choice.
-              onPress={() => (perm === 'denied' ? void permission(true).then(setPerm) : save({ needsYou: !all, done: !all, mentions: !all }))}
-              chevron={false}
-            />
-            {link.mode === 'bare' && stayAvailable() ? (
-              <Row
-                Icon={Cable}
-                tone="lavender"
-                label="Stay connected"
-                sub={stay ? 'Tells you when your agent finishes or needs you, screen off too' : 'Notifications with the app closed. Uses a little battery'}
-                right={toggle(stay, () => {})}
-                onPress={toggleStay}
-                chevron={false}
-              />
-            ) : null}
-            {stay && !unrestricted ? (
-              <Row
-                Icon={TriangleAlert}
-                tone="butter"
-                label="Let it run in the background"
-                sub="Android’s battery saver may cut the link off. Allow Beluga to fix it."
-                onPress={askBatteryUnrestricted}
-              />
-            ) : null}
+            <Row Icon={Bell} label="Notifications" {...(reach ? { sub: REACH[reach].title } : {})} onPress={() => router.push('/notifications')} />
             {Platform.OS !== 'web' && voiceAvailable() ? <VoiceRow /> : null}
             {canControl ? (
               <Row
@@ -204,7 +143,6 @@ export default function Settings() {
                 chevron={false}
               />
             ) : null}
-            <Row Icon={Factory} tone="lavender" label="Join a Factory" sub="A computer your team works on together: paste or type the invite a teammate sent" onPress={() => router.push('/join')} />
             {canControl && control && !acc && !addon ? (
               <Row
                 Icon={Download}
@@ -226,8 +164,6 @@ export default function Settings() {
             {update.release && update.phase !== 'current' ? (
               <Row Icon={ArrowDownToLine} tone="mint" label={`Update to Beluga ${update.release.version}`} sub={update.phase === 'downloading' ? `Downloading ${Math.round((update.progress ?? 0) * 100)}%` : update.phase === 'ready' ? 'Ready to install' : 'See what’s new'} onPress={() => setUpdateOpen(true)} />
             ) : null}
-            {supportsAgents ? <Row Icon={Cable} tone="lavender" label="External agents" sub="What they did, and stopping them" onPress={() => router.push('/agents')} /> : null}
-            <Row Icon={HardDrive} tone="sky" label="Storage" sub={saved.length ? `${saved.length} saved · ${sizeOf(totalBytes(saved))}` : 'What Beluga keeps on this phone'} onPress={() => router.push('/storage')} />
             <Row
               Icon={LogOut}
               tone="rose"
@@ -271,6 +207,11 @@ export default function Settings() {
 
         {advanced ? (
           <Animated.View entering={FadeIn.duration(250)} style={{ gap: 20 }}>
+            <Card>
+            <Row first Icon={HardDrive} tone="sky" label="Storage" sub={saved.length ? `${saved.length} saved · ${sizeOf(totalBytes(saved))}` : 'What Beluga keeps on this phone'} onPress={() => router.push('/storage')} />
+            <Row Icon={Factory} tone="lavender" label="Join a Factory" sub="A computer your team works on together: paste or type the invite a teammate sent" onPress={() => router.push('/join')} />
+            {supportsAgents ? <Row Icon={Cable} tone="lavender" label="External agents" sub="What they did, and stopping them" onPress={() => router.push('/agents')} /> : null}
+            </Card>
             {link.mode === 'bare' ? (
               <View style={{ gap: 8 }}>
                 <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
@@ -329,17 +270,6 @@ export default function Settings() {
                 </T>
               </View>
             ) : null}
-            <View style={{ gap: 8 }}>
-              <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
-                Notify me about
-              </T>
-              <Card>
-                <Row first Icon={Hand} tone="peach" label="Needs you" right={toggle(p.needsYou, () => {})} onPress={() => save({ ...p, needsYou: !p.needsYou })} chevron={false} />
-                <Row Icon={CircleCheck} tone="mint" label="Done" sub={stay ? 'When your agent finishes' : 'Things you asked from the phone'} right={toggle(p.done, () => {})} onPress={() => save({ ...p, done: !p.done })} chevron={false} />
-                <Row Icon={AtSign} tone="sky" label="Mentions" right={toggle(p.mentions, () => {})} onPress={() => save({ ...p, mentions: !p.mentions })} chevron={false} />
-              </Card>
-            </View>
-
             {link.mode === 'demo' ? (
               <View style={{ gap: 8 }}>
                 <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
