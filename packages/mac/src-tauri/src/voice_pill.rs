@@ -352,10 +352,18 @@ pub async fn voice_pill_follow(app: AppHandle, on: bool, shortcut: Option<String
     }
 }
 
-/// Beluga's window asks what to do with your words and the pill shows it: your answer there.
+/// Beluga's window asks something and the pill shows it: your answer there, for that window
+/// (src/lib/dictation-question.ts has them all).
 #[tauri::command]
-pub fn voice_pill_answer(app: AppHandle, copy: bool) {
-    let _ = app.emit_to("main", KEY, if copy { "copy" } else { "drop" });
+pub fn voice_pill_answer(app: AppHandle, answer: String) {
+    if is_answer(&answer) {
+        let _ = app.emit_to("main", KEY, answer);
+    }
+}
+
+/// Only answers pass, never one of the shortcut's own keys.
+fn is_answer(answer: &str) -> bool {
+    matches!(answer, "copy" | "drop" | "retry") || answer.starts_with("language:")
 }
 
 /// You stopped speaking: the words go where you're typing now, if you're still there when they come.

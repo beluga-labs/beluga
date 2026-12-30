@@ -465,5 +465,11 @@ export function endTree(child: Pick<ChildProcess, 'pid' | 'kill'>): void {
   else child.kill('SIGKILL');
 }
 
+/** Windows: the same for a program started elsewhere (a terminal's), by its number. Resolves once they have ended, or can't be. */
+export const endTreeOf = (pid: number): Promise<void> =>
+  new Promise((done) => {
+    execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 10_000 }, () => done());
+  });
+
 /** Tests: stop the threads that start programs, as a crash would. */
 export const crashProcThreads = async (): Promise<void> => void (await Promise.all([commands, ...streams].map((l) => l?.crash())));

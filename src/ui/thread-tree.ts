@@ -1,6 +1,6 @@
 import type { AppState } from '../core/store.js';
 import { defaultAgentOf } from '../protocol.js';
-import { familyIds, handmadeIn, projectFamily } from '../core/threads/family.js';
+import { familyIds, handmadeIn, projectFamily, scratchGoing } from '../core/threads/family.js';
 import { parentIdOf } from '../core/threads/holder.js';
 import { type RequestEnd, type ThreadLive, type ThreadNode, deriveThreadState, requestEnd, settleStale, subtree } from '../core/threads/model.js';
 import { type FamilyTally, type ThreadState, isThreadWorking } from '../shared/threads.js';
@@ -96,6 +96,8 @@ export interface ThreadFamily {
   readonly worktrees?: number;
   /** The worktrees made by hand in the chats' own folders. */
   readonly handmade: readonly string[];
+  /** The names of the scratch projects that go to the Trash with them (a delete only). */
+  readonly scratch?: readonly string[];
 }
 
 export function threadFamily(st: Pick<AppState, 'projects' | 'log' | 'selfId'>, picked: string | readonly string[], action: 'archive' | 'delete'): ThreadFamily {
@@ -103,7 +105,8 @@ export function threadFamily(st: Pick<AppState, 'projects' | 'log' | 'selfId'>, 
   const all = st.projects.flatMap((p) => p.workspaces);
   const byId = new Map(all.map((w) => [w.id, w]));
   const ids = [...new Set(chats.flatMap((id) => familyIds(all, id)))].filter((id) => !chats.includes(id) && (action === 'delete' || !byId.get(id)?.archived));
-  return { ids, ...tally(st, ids), handmade: [...new Set([...chats, ...ids].flatMap((id) => handmadeIn(all, id)))].filter((w) => !chats.includes(w.id)).map((w) => w.id) };
+  const scratch = action === 'delete' ? scratchGoing(st.projects, chats).map((p) => p.name) : [];
+  return { ids, ...tally(st, ids), ...(scratch.length ? { scratch } : {}), handmade: [...new Set([...chats, ...ids].flatMap((id) => handmadeIn(all, id)))].filter((w) => !chats.includes(w.id)).map((w) => w.id) };
 }
 
 /** What deleting a project takes besides its own work, for its dialog: threads of its chats in other projects, and threads here of chats elsewhere. */

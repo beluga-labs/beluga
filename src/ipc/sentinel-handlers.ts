@@ -127,13 +127,15 @@ const HERE = {
   'sentinel.coverChunk': (s, token, n) => needCoverHere(s).chunk(token, n),
   'sentinel.shareWith': (s, id, peer, own) => {
     const { id: sid } = needSentinel(s).need(id);
-    return own && 'clone' in own ? needWhales(s).giveOne(sid, peer, own.keep) : needWhales(s).share(sid, peer, own?.vars);
+    return own && 'clone' in own ? needWhales(s).giveOne(sid, peer, own.keep, own.files) : needWhales(s).share(sid, peer, own?.vars, own?.files);
   },
   'sentinel.shareAnswer': (s, offer, yes, version) => needWhales(s).answer(offer, yes, version),
   'sentinel.shareStop': (s, id) => needWhales(s).end(id),
   'sentinel.shareUse': (s, id, yes, version) => needWhales(s).use(id, yes, version),
   'sentinel.shareStepIn': (s, id, yes) => needWhales(s).stepIn(id, yes),
   'sentinel.shareAsk': (s, id, name) => needWhales(s).ask(id, name),
+  'sentinel.shareFiles': (s, id) => needWhales(s).shareFiles(needSentinel(s).need(id).id),
+  'sentinel.shareFileText': (s, id, name) => needWhales(s).fileText(id, name),
   'sentinel.shareVars': (s, id, peer) => needWhales(s).shareVars(needSentinel(s).need(id).id, peer),
   'sentinel.shareGive': (s, id, names, yes) => needWhales(s).giveNames(id, names, yes),
   'sentinel.shareSend': (s, ask, yes) => needWhales(s).give(ask, yes),
@@ -155,7 +157,7 @@ const HERE = {
 } satisfies SentinelHandlers;
 
 /** Those whose first argument isn't a sentinel or a run, the variables, and opening a file of its own (which brings it here): never sent to a factory. */
-const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.endTap', 'sentinel.endSettle', 'sentinel.endLater', 'sentinel.endAlone', 'sentinel.offerAnswer', 'sentinel.podInvited', 'sentinel.fileOpen', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.podEnvGet', 'sentinel.podEnvSet', 'sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.places', 'sentinel.setPlaces', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.endTap', 'sentinel.endSettle', 'sentinel.endLater', 'sentinel.endAlone', 'sentinel.offerAnswer', 'sentinel.podInvited', 'sentinel.fileOpen', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.shareFileText', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.podEnvGet', 'sentinel.podEnvSet', 'sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.places', 'sentinel.setPlaces', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 
 /** A call about a sentinel that lives on a factory you're in goes there (core/sentinel/guests.ts); the rest is done here. */
 const orThere = <M extends SentinelMethod>(method: M, here: (s: Session, ...args: Args<M>) => unknown) =>

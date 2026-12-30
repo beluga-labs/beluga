@@ -175,6 +175,8 @@ export interface UiPrefs {
   readonly voicePicked: boolean;
   /** You were told once that Claude writes it down, so what you say goes to Anthropic. */
   readonly voiceClaudeTold: boolean;
+  /** Why Claude can't write it down here, as last said (with Suggested it's said once, until Claude can again). */
+  readonly voiceClaudeCant: string;
   /** The language you speak ('auto': the model tells). */
   readonly voiceLanguage: string;
   /** The talk shortcut, as an accelerator ('Alt+Space'; '' : none). */
@@ -301,6 +303,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   voiceModel: 'suggested',
   voicePicked: false,
   voiceClaudeTold: false,
+  voiceClaudeCant: '',
   voiceLanguage: 'auto',
   voiceShortcut: 'Alt+Space',
   voiceSend: false,
@@ -392,6 +395,20 @@ export function followPrefs(): void {
     apply(shown);
     for (const l of [...listeners]) l();
   });
+}
+
+/** What the voice pill's window keeps from your answers there (the main window would write over it with its own). */
+export function followVoiceAnswers(): () => void {
+  const heard = (e: StorageEvent): void => {
+    if (e.key !== KEY) return;
+    const { voiceLanguage, voiceClaudeCant } = load();
+    if (voiceLanguage === current.voiceLanguage && voiceClaudeCant === current.voiceClaudeCant) return;
+    current = { ...current, voiceLanguage, voiceClaudeCant };
+    shown = inEffect(current);
+    for (const l of [...listeners]) l();
+  };
+  window.addEventListener('storage', heard);
+  return () => window.removeEventListener('storage', heard);
 }
 
 /** Hear about every change to the preferences (returns the way to stop). */

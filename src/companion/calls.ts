@@ -70,6 +70,8 @@ export const PhoneCalls = {
   'external.activity': entry('external.activity', z.array(z.object({ ts: z.number(), agent: z.string(), tool: z.string(), target: z.string(), decidedBy: z.string(), kind: z.enum(['allowed', 'asked', 'refused']) }).passthrough())),
   'inbox.read': entry('inbox.read', done),
   'inbox.unread': entry('inbox.unread', done),
+  // 1.90: the phone's inbox clears one, or all of them, as the bell does.
+  'inbox.clear': entry('inbox.clear', done),
   'questions.answer': entry('questions.answer', done),
   'questions.pick': entry('questions.pick', done),
   'invites.letIn': entry('invites.letIn', done),

@@ -13,7 +13,9 @@ import { controlNote, controlState, mirrorAck, onAccessibilityChange, onControlS
 import { type Diagnosis, type PairRefusal, diagnose } from './link/diagnose';
 import { checkOnline } from './link/online';
 import { graceExpired, onResume, PROBE_TIMEOUT_MS, RETRY_LIMIT, retryDelay } from './link/resume';
-import { notifyNudge, stayOn, stayService } from './stay';
+import { clearTray, notifyNudge, takeDown } from './notifications';
+import { markSeen, type NudgeFrame } from './notice-rules';
+import { stayOn, stayService } from './stay';
 import type { Attempt, DeviceSecret, LinkHints, LinkPathName, LinkPhase, Pairing } from './link/rpc';
 import type { PairInput, PairStep, PathInfo, PhaseInfo, Transport } from './link/transport';
 import { secure } from './secure';
@@ -278,12 +280,35 @@ class Store {
   private onComputerFrame(id: string, f: MacFrame): void {
     if (f.t === 'nudge') {
       const name = this.computerLinks?.get(id)?.computer.name;
-      const titled = name ? { ...f, title: `${f.title} · ${name}`.slice(0, 200) } : f;
-      if (!this.active) void notifyNudge(titled);
-      else this.toast({ text: `${titled.title} · ${f.body}`, tone: f.kind === 'needsYou' ? 'warn' : 'info' });
-      return;
+      return this.onNudge(name ? { ...f, title: `${f.title} · ${name}`.slice(0, 200) } : f, id);
     }
+    if (f.t === 'untell') return takeDown(f.needs.map((n) => `${id}|${n}`));
     for (const fn of [...this.computerFrames]) fn(id, f);
+  }
+
+  /**
+   * Something to tell you, from your computer (or one of yours, `on`): a notification while the app is
+   * away, a toast while you look. Confirmed, so it isn't told again; one that comes again anyway
+   * (the link died before the confirmation) shows once.
+   */
+  private onNudge(f: NudgeFrame, on?: string): void {
+    const { fresh, seen } = markSeen(kv.get<string[]>('told') ?? [], f.id);
+    if (f.id) {
+      if (fresh) kv.set('told', seen);
+      const told = { t: 'told' as const, ids: [f.id] };
+      if (on) this.computerLinks?.send(on, told);
+      else this.transport?.send(told);
+    }
+    if (!fresh) return;
+    if (!this.active) return void notifyNudge(f, f.need ? (on ? `${on}|${f.need.id}` : f.need.id) : undefined);
+    this.toast({ text: `${f.title} · ${f.body}`, tone: f.kind === 'needsYou' ? 'warn' : 'info', ...(f.topic && !on ? { topic: f.topic } : {}) });
+  }
+
+  /** An answer given on a notification: made on the need's own computer, or waiting in the outbox for yours. */
+  async answerNotice(need: string, c: Call): Promise<void> {
+    const on = needRoute(need)?.on;
+    await this.call(c, on ? { on } : {});
+    this.emit('hidden');
   }
 
   /** Your computers and how each link is (stable until one changes). */
@@ -489,6 +514,7 @@ class Store {
     this.grace = undefined;
     const stayed = this.stayingAway;
     this.stayingAway = false;
+    clearTray();
     // In front is the only time Android lets the service start.
     this.stayNote(true);
     // Kept open on purpose while away: it isn't stale for having been away, only checked.
@@ -520,7 +546,7 @@ class Store {
     this.clearRetry();
     if (replace && (this.state.phase === 'open' || this.state.phase === 'dialing')) t.close('stale');
     this.dialingSince = Date.now();
-    t.open({ t: 'hello', v: { ...COMPANION_PROTO }, app: APP, platform: PLATFORM, topics: this.topics() }, this.hints());
+    t.open({ t: 'hello', v: { ...COMPANION_PROTO }, app: APP, platform: PLATFORM, topics: this.topics(), ...(this.stayingAway ? { away: true } : {}) }, this.hints());
   }
 
   /** Ping the open link; if it doesn't answer in time it's half-open: dial a new one. */
@@ -655,6 +681,8 @@ class Store {
       this.retryAttempt = 0;
       this.clearRetry();
       this.setState({ phase, detail: undefined, diagnosis: undefined });
+      // Kept linked while away, and the link came back: it's still in the background (a computer before 1.90 doesn't read the hello's `away`).
+      if (this.stayingAway) this.transport?.send({ t: 'focus', on: false });
       // Screens may have changed while dialing: say what's on screen now.
       this.transport?.send({ t: 'sub', topics: this.topics() });
       this.reattachTerms();
@@ -778,12 +806,9 @@ class Store {
         // The adb tunnel lives in the worklet (it has bare-tcp); nothing for the screens to do.
         return;
       case 'nudge':
-        if (!this.active) {
-          void notifyNudge(f);
-          return;
-        }
-        this.toast({ text: `${f.title} · ${f.body}`, tone: f.kind === 'needsYou' ? 'warn' : 'info', topic: f.topic });
-        return;
+        return this.onNudge(f);
+      case 'untell':
+        return takeDown(f.needs);
       case 'bye':
         this.setState({ phase: 'closed', detail: f.reason });
         return;
@@ -872,6 +897,7 @@ class Store {
     if (topic === 'sentinels' || topic.startsWith('sentinel:')) return this.supports('sentinel');
     if (topic.startsWith('dashboard:')) return this.supports('dashboard');
     if (topic === 'widgets') return this.supports('widgets');
+    if (topic === 'inbox') return this.supports('inbox');
     return topic === 'tasks' || topic.startsWith('task:') ? this.supports('tasks') : true;
   }
 

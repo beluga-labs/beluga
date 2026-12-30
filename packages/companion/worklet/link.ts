@@ -137,13 +137,14 @@ function open(msg: Extract<UiToWorklet, { op: 'open' }>): void {
   const { net, hints: plain } = dialHints(n, msg.hints, msg.pairing.relay);
   // A factory locked to its company's Tailscale (BLG-1586): only its tailnet door, over Bare's TCP.
   const hints = msg.pairing.tailnet ? { ...plain, tailnet: { address: msg.pairing.tailnet, name: msg.pairing.macName } } : plain;
-  const c = new CompanionClient({ node: n, address: msg.pairing.address, link: keys.link, app: APP, platform: hello.platform, topics: hello.topics, keepAliveMs: KEEPALIVE_MS, hints, ...(msg.computer ? { computer: msg.computer } : {}) });
+  const c = new CompanionClient({ node: n, address: msg.pairing.address, link: keys.link, app: APP, platform: hello.platform, topics: hello.topics, ...(hello.away ? { away: true } : {}), keepAliveMs: KEEPALIVE_MS, hints, ...(msg.computer ? { computer: msg.computer } : {}) });
   client = c;
   // The screens' number for this open (rpc.ts `gen`), echoed in its phases.
   const gen = msg.gen;
   const tag = gen !== undefined ? { gen } : {};
   c.on('view', (topic, data, rev) => frame({ t: 'view', topic, rev, data }));
   c.on('nudge', (f) => frame(f));
+  c.on('untell', (f) => frame(f));
   c.on('term', (f) => frame(f));
   // 1.16 (BLG-150): the Mac wants the phone to act — hand it to the screens (the native side is there).
   c.on('req', (f) => frame(f));
@@ -230,6 +231,8 @@ function onFrame(json: string): void {
       adbPort = f.state.adb.port;
       adbPairPort = f.state.adb.pairing;
       return c.sendControl(f.state);
+    case 'told':
+      return c.told(f.ids);
     case 'adb_code':
       return c.sendAdbCode(f.code);
     case 'reply':

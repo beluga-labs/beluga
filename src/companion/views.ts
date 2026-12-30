@@ -15,6 +15,7 @@ import { takenNames } from '../core/taken-names.js';
 import { placeTags } from '../shared/place-mentions.js';
 import { type Place, elsewhere } from '../shared/places.js';
 import { roomAgentTags } from '../shared/agent-tags.js';
+import type { Notice } from '../core/work-store.js';
 import { type Approval, type DomainState, type LogItem, type SubAgent, isRunning } from '../core/store.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { waitingNote } from '../core/friend-share-people.js';
@@ -72,6 +73,7 @@ import {
   type AgentPickerView,
   type ConvView,
   type HomeView,
+  type InboxView,
   type LiveView,
   type MergeView,
   type NeedsYou,
@@ -106,7 +108,7 @@ import { HIDDEN_STEP, humanizeDoing, humanizeStep, plainLine, stepWords, stripCo
 import { withMath } from './math-svg.js';
 import { askedByOfChannel } from '../machines/attention.js';
 import { copyWords } from '../machines/copy-words.js';
-import { agentRefView, chatTopic, clip, convTopic, dashboardTopic, myId, nameOf, needsYou, planTopic, progressOf, sentinelTopic, taskTopic } from './needs-you.js';
+import { agentRefView, chatTopic, clip, convTopic, dashboardTopic, myId, nameOf, needMatches, needsYou, noticeNeed, planTopic, progressOf, sentinelTopic, taskTopic } from './needs-you.js';
 import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 
 export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTopic } from './needs-you.js';
@@ -784,6 +786,50 @@ const waitingTopics = (items: readonly NeedsYou[]): Set<string> => new Set(items
 
 // ---- the views
 
+/** An agent that finished this long ago is still news on Home. */
+const FINISHED_MS = 12 * 3_600_000;
+const FINISHED_MAX = 6;
+
+/** 1.90: conversations whose agent finished in the last hours, newest first; not ones you settled or put off till later. */
+function justFinished(state: DomainState, convs: readonly Conversation[], summaries: readonly ConvSummary[], now: number): ConvSummary[] {
+  const ended = new Map<string, number>();
+  for (const c of convs) {
+    const topic = convTopic(c.channel);
+    const last = itemsOf(state, c.channel).filter((l): l is AgentItem => l.type === 'agent').at(-1);
+    const at = last && !isRunning(last.status) ? last.endTs : undefined;
+    const category = topic ? triageFields(state, c.channel, { topic, title: c.title, status: 'idle' }).category : undefined;
+    if (topic && at && at > now - FINISHED_MS && category !== 'settled' && category !== 'snoozed') ended.set(topic, at);
+  }
+  return summaries
+    .filter((s) => (s.status === 'idle' || s.status === 'failed') && ended.has(s.topic))
+    .sort((a, b) => ended.get(b.topic)! - ended.get(a.topic)!)
+    .slice(0, FINISHED_MAX);
+}
+
+/** The bell's notices, less those about something that still waits for you (they're listed as that). */
+function pastNotices(state: DomainState): readonly Notice[] {
+  const live = needsYou(state).map((n) => n.id);
+  return state.inbox.filter((n) => {
+    const need = noticeNeed(n);
+    return need === undefined || !live.some((id) => needMatches(id, need));
+  });
+}
+const unreadNotices = (state: DomainState): number => pastNotices(state).filter((n) => !n.read).length;
+
+/** 1.90: the phone's inbox: what the bell lists, in words (never code), newest first. */
+export function inboxView(state: DomainState, ctx: Pick<ViewContext, 'member'>): InboxView {
+  // A factory's bell is its whole team's: a member's phone neither reads nor clears it.
+  if (ctx.member) return { notices: [] };
+  const notices = [...pastNotices(state)].sort((a, b) => b.ts - a.ts).slice(0, 100);
+  return {
+    notices: notices.map((n) => {
+      const topic = n.tag === 'sentinel' || !n.plan ? (n.channel ? (/^(dm|group):/.test(n.channel) ? chatTopic(n.channel) : convTopic(n.channel)) : undefined) : planTopic(n.plan);
+      const body = plainLine(n.body.replace(/```[\s\S]*?(```|$)/g, '(code)'), 300);
+      return { id: n.id, kind: n.kind, ...(n.tag ? { tag: n.tag } : {}), title: clip(plainLine(n.title, 200) || 'Beluga', 200), ...(body ? { body: clip(body, 300) } : {}), at: n.ts, read: n.read, ...(topic ? { topic } : {}) };
+    }),
+  };
+}
+
 export function homeView(state: DomainState, ctx: ViewContext): HomeView {
   const here = ctx.oneYou?.();
   const items = [...copyNeed(here?.copy), ...setupNeeds(here?.setups), ...needsYou(state)].slice(0, 50);
@@ -810,7 +856,8 @@ export function homeView(state: DomainState, ctx: ViewContext): HomeView {
     running: running.slice(0, 20),
     // Outputs live with their conversation now (ConvView `outputs`); Home only hints (`fresh`).
     outputs: [],
-    unread: { work, chats },
+    unread: { work, chats, notices: ctx.member ? 0 : unreadNotices(state) },
+    finished: justFinished(state, convs, summaries, Date.now()),
     ...(review.length ? { review: { count: review.length, ...(first ? { first: { topic: first, key: clip(review[0]!.key, 40), title: clip(plainLine(review[0]!.title, 300), 300) } } : {}) } } : {}),
     ...oneYouOf(here),
   };
@@ -2130,5 +2177,6 @@ export function viewOf(state: DomainState, ctx: ViewContext, topic: Topic): unkn
   if (topic.startsWith('sentinel:')) return sentinelPageView(state, topic.slice('sentinel:'.length), ctx);
   if (topic.startsWith('dashboard:')) return dashboardView(state, topic.slice('dashboard:'.length), ctx);
   if (topic === 'widgets') return widgetsView(state, ctx);
+  if (topic === 'inbox') return inboxView(state, ctx);
   return undefined;
 }

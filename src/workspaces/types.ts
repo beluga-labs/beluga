@@ -451,6 +451,8 @@ export interface ProjectGroup {
 /** A scratch project (workspaces/scratch-projects.ts): what it's for, when it was made, when it was archived (unused). */
 export interface ScratchInfo {
   readonly purpose?: string;
+  /** The chat it was made for: it goes with that chat (threads/family.ts scratchGoing). Unset: made before Beluga noted it. */
+  readonly chat?: string;
   readonly at: number;
   readonly archivedAt?: number;
   /** When Beluga last said it has work that isn't elsewhere, and what that work was then (scratchSweep says it again only when it changed). */

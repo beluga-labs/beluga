@@ -6,6 +6,7 @@ import type { Session } from '../core/session.js';
 import { claudeVoice } from '../agent/claude-voice.js';
 import { voiceShaper } from '../agent/voice-shape.js';
 import { sharedVoice } from '../core/voice.js';
+import { spokenLanguages } from '../core/spoken-languages.js';
 import { ON_MAINS, readPowerSource } from '../core/power-source.js';
 import type { Args, Method } from './api.js';
 
@@ -40,6 +41,7 @@ export const VOICE_HANDLERS = {
   'voice.shape': (_s, id, words) => voiceShaper().shape(id, words),
   'voice.shapeCancel': (_s, id) => voiceShaper().cancel(id),
   'voice.claude': () => claudeVoice().status(),
+  'voice.languages': () => spokenLanguages(),
   'voice.claudeWarm': (_s, language) => claudeVoice().warm(language),
   'voice.claudeStart': (_s, language) => claudeVoice().start(language),
   'voice.claudeWords': (_s, id) => claudeVoice().words(id),

@@ -1,6 +1,7 @@
 package sh.ratel.beluga.stay
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -42,6 +43,11 @@ class StayConnectedModule : Module() {
     Function("unrestricted") {
       val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
       pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    /** Locked with a PIN, pattern or fingerprint (a notification's buttons can be pressed over the lock screen). */
+    Function("locked") {
+      (context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
     }
 
     /** Android's own "Let Beluga run in the background?" prompt. */

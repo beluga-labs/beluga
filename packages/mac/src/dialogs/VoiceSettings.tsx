@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { VoiceMacView } from '@beluga/companion/protocol.js';
-import { claudeVoiceLanguage, triesClaude } from '@beluga/shared/claude-voice.js';
+import { claudeVoiceLanguage, languageName, likelyLanguages, triesClaude } from '@beluga/shared/claude-voice.js';
 import { TINYASR_KNOWS, VOICE_LANGUAGES, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
 import { ShortcutField } from '../components/ShortcutField.js';
 import { Button, Kbd } from '../components/ui.js';
@@ -33,7 +33,11 @@ export function VoiceSettings() {
   const claude = useClaudeVoice();
   const its = { model: prefs.voiceModel, mic: prefs.voiceMic, language: prefs.voiceLanguage, locale: navigator.language };
   const claudeWrites = claude?.available === true && triesClaude(its);
-  const spoken = VOICE_LANGUAGES.find((l) => l.code === claudeVoiceLanguage(prefs.voiceLanguage, navigator.language))?.label ?? 'your language';
+  const told = claudeVoiceLanguage(prefs.voiceLanguage, navigator.language);
+  const spoken = told ? languageName(told) : 'your language';
+  const asks = useSeveralLanguages() && prefs.voiceLanguage === 'auto';
+  // One you answered when dictation asked may not be in the list.
+  const languages = VOICE_LANGUAGES.some((l) => l.code === prefs.voiceLanguage) ? VOICE_LANGUAGES : [...VOICE_LANGUAGES, { code: prefs.voiceLanguage, label: languageName(prefs.voiceLanguage) }];
 
   // The models here, and how far one coming is (every 1.5 s while one comes).
   const coming = models?.models.some((m) => m.progress !== undefined) ?? false;
@@ -85,8 +89,8 @@ export function VoiceSettings() {
             ]}
           />
         </Row>
-        <Row label="Language" detail={claudeWrites ? `Claude writes down one language at a time: ${spoken} now.` : !localKnows ? `Pick Any or one of ${local}’s languages, or have Claude write it down.` : prefs.voiceLanguage === 'auto' ? `${local} hears which of its languages you speak.` : 'Only this one: a little more exact.'}>
-          <Select label="Language" value={prefs.voiceLanguage} onChange={(v) => setPrefs({ voiceLanguage: v })} options={VOICE_LANGUAGES.map((l) => ({ value: l.code, label: l.label }))} />
+        <Row label="Language" detail={claudeWrites ? (asks ? 'Claude writes down one language at a time: it asks which you speak when you start.' : `Claude writes down one language at a time: ${spoken} now.`) : !localKnows ? `Pick Any or one of ${local}’s languages, or have Claude write it down.` : prefs.voiceLanguage === 'auto' ? `${local} hears which of its languages you speak.` : 'Only this one: a little more exact.'}>
+          <Select label="Language" value={prefs.voiceLanguage} onChange={(v) => setPrefs({ voiceLanguage: v })} options={languages.map((l) => ({ value: l.code, label: l.label }))} />
         </Row>
         {(models?.models ?? []).map((m) => (
           <Row
@@ -169,6 +173,21 @@ function useClaudeVoice(): ClaudeVoiceStatus | undefined {
     };
   }, []);
   return status;
+}
+
+/** This computer is set up for more than one language: with Any, dictation asks which you speak. */
+function useSeveralLanguages(): boolean {
+  const api = useApi();
+  const [several, setSeveral] = useState(false);
+  useEffect(() => {
+    if (!inApp()) return;
+    let alive = true;
+    void (api.voice.languages() as Promise<string[]>).then((its) => alive && setSeveral(likelyLanguages([navigator.language, ...navigator.languages, ...its]).length > 1), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return several;
 }
 
 /** macOS lets an app paste into others only with Accessibility: asked for here, when the pill is on. */

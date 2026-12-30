@@ -706,6 +706,7 @@
   color: var(--text-2);
   font-size: 0.78em;
   line-height: 1.5;
-  vertical-align: 1px;
+  /* Not a baseline offset: overflow hidden puts an inline-block's baseline at its bottom edge, which lifts it. */
+  vertical-align: middle;
   white-space: nowrap;
 }

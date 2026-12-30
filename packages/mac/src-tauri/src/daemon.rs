@@ -219,7 +219,7 @@ fn parent_of(_pid: u32) -> Option<u32> {
 
 #[cfg(unix)]
 fn parent_of(pid: u32) -> Option<u32> {
-    let out = Command::new("/bin/ps")
+    let out = crate::quiet::command("/bin/ps")
         .args(["-o", "ppid=", "-p", &pid.to_string()])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -344,7 +344,7 @@ fn shell_path() -> Option<String> {
     };
     let shell = std::env::var("SHELL").unwrap_or_else(|_| fallback.into());
     let script = format!("printf '{PATH_MARK}%s{PATH_MARK}' \"$PATH\"");
-    let mut child = Command::new(shell)
+    let mut child = crate::quiet::command(shell)
         .args(["-ilc", &script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -447,7 +447,7 @@ fn log_tail(from: u64) -> String {
 /// when a launcher like `npx` sits in between).
 fn base_command(app: &AppHandle) -> Result<(Command, bool), String> {
     if let Some((node, script)) = bundled(app) {
-        let mut c = Command::new(node);
+        let mut c = crate::quiet::command(node);
         c.arg(script);
         return Ok((c, true));
     }
@@ -458,7 +458,7 @@ fn base_command(app: &AppHandle) -> Result<(Command, bool), String> {
 #[cfg(debug_assertions)]
 fn dev_command() -> Result<Command, String> {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let mut c = Command::new(if cfg!(windows) { "npx.cmd" } else { "npx" });
+    let mut c = crate::quiet::command(if cfg!(windows) { "npx.cmd" } else { "npx" });
     c.current_dir(&repo).args(["tsx", "src/cli.ts"]);
     c.env("BELUGA_ALLOW_ORIGINS", "http://localhost:1420");
     Ok(c)
@@ -503,12 +503,6 @@ async fn start(app: &AppHandle, args: &[String]) -> Result<Endpoint, String> {
         cmd.env("BELUGA_STOP_ON_INPUT_END", "1");
     } else {
         cmd.stdin(Stdio::null());
-    }
-    // No console window for it on Windows.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
     }
     let log = log_file();
     let log_from = log
@@ -594,14 +588,12 @@ async fn terminate_child(mut child: Child) -> bool {
 fn force(child: &mut Child) -> bool {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
         let root = std::env::var_os("SYSTEMROOT").unwrap_or_else(|| "C:\\Windows".into());
-        let _ = Command::new(PathBuf::from(root).join("System32").join("taskkill.exe"))
+        let _ = crate::quiet::command(PathBuf::from(root).join("System32").join("taskkill.exe"))
             .args(tree_kill_args(child.id()))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .creation_flags(0x0800_0000)
             .status();
     }
     child.kill().is_ok() && child.wait().is_ok()

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
-import { Folder, Inbox, Laptop, Plus, Search, SquarePen, X } from 'lucide-react-native';
+import { AlarmClock, Check, CheckCheck, Folder, Inbox, Laptop, ListFilter, Plus, Search, SquarePen, X } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AgentMarkIcon, agentMark } from '../../components/AgentMark';
@@ -11,9 +11,9 @@ import { MacChatsSheet, newMacChat } from '../../components/MacChats';
 import { Options } from '../../components/Options';
 import { ProjectMark } from '../../components/ProjectMark';
 import { Header, Screen, useScrolled } from '../../components/Screen';
-import { Segments } from '../../components/Segments';
+import { Sheet } from '../../components/Sheet';
 import { RemindSheet, SwipeRow, TRIAGE_LOOK, triage, useMoves, useSwiped } from '../../components/Triage';
-import { Card, FoldHead, Hairline, IconBadge, Press, T, haptic } from '../../components/ui';
+import { Card, FoldHead, Hairline, IconBadge, Press, T } from '../../components/ui';
 import { ago, useComputerWords, useFolded, useSupports, useView } from '../../lib/hooks';
 import type { ConvSummary, HomeView, WorkView } from '../../lib/link/protocol';
 import { nestRows } from '../../lib/thread-rows';
@@ -28,8 +28,8 @@ const MAC_ROWS = 3;
 
 /**
  * Chats: every conversation with your agents, sorted the way you work through them (BLG-1446).
- * Inbox · Working · Later · Settled on top, as the Mac sorts them; the Inbox split into what needs
- * you, what's new and the rest, your Mac's chats first. Swipe a chat left to settle it, right for
+ * One list: your computer's chats, what needs you, what's working, what's new and the rest. Later, Settled
+ * and one project's are behind the one filter button. Swipe a chat left to settle it, right for
  * Later (each with Undo); a long-press offers the same. A search looks through all of them. An older
  * Mac without categories: by project, as before.
  */
@@ -41,6 +41,7 @@ export default function Chats() {
   const [sheet, setSheet] = useState<ConvSummary | undefined>();
   const [snoozing, setSnoozing] = useState<ConvSummary | undefined>();
   const [macOpen, setMacOpen] = useState(false);
+  const [filtering, setFiltering] = useState(false);
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<CategoryKey>('active');
   const [project, setProject] = useState<string | undefined>();
@@ -66,7 +67,7 @@ export default function Chats() {
     return (
       <View key={c.worktreeOf ? `${c.topic}/${c.title}` : c.topic}>
         {i ? <Hairline style={{ marginLeft: 58 + depth * CHILD_INDENT }} /> : null}
-        <SwipeRow left={swipe.left} right={swipe.right} onLeft={() => swipe.left && act(c, swipe.left)} onRight={() => swipe.right && act(c, swipe.right)}>
+        <SwipeRow left={swipe.left && TRIAGE_LOOK[swipe.left]} right={swipe.right && TRIAGE_LOOK[swipe.right]} onLeft={() => swipe.left && act(c, swipe.left)} onRight={() => swipe.right && act(c, swipe.right)}>
           <View style={{ paddingLeft: depth * CHILD_INDENT, backgroundColor: elevation.card.surface }}>
             <ChatRow c={c} showProject={opts.project ?? false} mac={opts.mac ?? false} onLongPress={opts.mac ? (many ? () => setMacOpen(true) : undefined) : sorted && triageOptions(c).length ? () => setSheet(c) : undefined} />
           </View>
@@ -78,6 +79,8 @@ export default function Chats() {
   const list = (chats: readonly ConvSummary[], opts: { project?: boolean } = {}) => (
     <Card style={{ marginHorizontal: 16, overflow: 'hidden' }}>{nestRows(chats).map(({ conv, depth }, i) => row(conv, i, depth, opts))}</Card>
   );
+  const filterWords = [tab === 'active' ? undefined : CATEGORY_TABS.find((t) => t.key === tab)?.label, projects.find((p) => p.id === project)?.name].filter(Boolean).join(' · ');
+  const filtered = sorted && Boolean(filterWords);
   const section = (title: string, chats: readonly ConvSummary[], opts: { project?: boolean; tone?: string } = {}) =>
     chats.length ? (
       <View key={title} style={{ gap: 8 }}>
@@ -90,8 +93,10 @@ export default function Chats() {
 
   // The Inbox: your Mac, then what needs you, what's new, and the rest; a calm line when it's empty.
   const inbox = () => {
-    const s = inboxSections(of('active'));
-    const empty = !s.needs.length && !s.fresh.length && !s.rest.length;
+    // One at work that asks you something is with what needs you.
+    const s = inboxSections([...of('active'), ...of('working').filter((c) => c.needsYou)]);
+    const atWork = of('working').filter((c) => !c.needsYou);
+    const empty = !s.needs.length && !s.fresh.length && !s.rest.length && !counts.working;
     const startable = projects.filter((p) => !special(p) && !p.conversations.length && (!project || p.id === project));
     return (
       <>
@@ -111,9 +116,10 @@ export default function Chats() {
           </View>
         ) : null}
         {section('Needs you', s.needs, { project: !project, tone: color.warn })}
+        {section('Working', atWork.sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0)), { project: !project })}
         {section('New', s.fresh, { project: !project })}
-        {section(s.needs.length || s.fresh.length ? 'Earlier' : 'Chats', s.rest, { project: !project })}
-        {empty ? <Calm title="Inbox zero" text={counts.working ? `Nothing waits on you. ${counts.working} working on their own.` : 'Nothing waits on you.'} /> : null}
+        {section(s.needs.length || s.fresh.length || atWork.length ? 'Earlier' : 'Chats', s.rest, { project: !project })}
+        {empty ? <Calm title="Inbox zero" text="Nothing waits on you." /> : null}
         {startable.length ? (
           <View style={{ gap: 8 }}>
             <T v="eyebrow" style={{ paddingHorizontal: 20 }}>
@@ -152,28 +158,33 @@ export default function Chats() {
         title="Chats"
         at={work?.at}
         right={
-          many ? (
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+          {sorted ? (
+            <Press onPress={() => setFiltering(true)} accessibilityLabel="Filter chats" hitSlop={6} style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: filtered ? color.primary : color.sunken }}>
+              <ListFilter color={filtered ? color.onPrimary : color.text2} size={18} />
+            </Press>
+          ) : null}
+          {many ? (
             <Press onPress={() => newMacChat()} accessibilityLabel={`New chat on ${w.your}`} hitSlop={8} style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: color.sunken }}>
               <SquarePen color={color.text2} size={18} />
             </Press>
-          ) : undefined
+          ) : null}
+          </View>
         }
       />
-      <ScrollView onScroll={onScroll} scrollEventThrottle={32} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" stickyHeaderIndices={sorted ? [1] : undefined} contentContainerStyle={{ paddingTop: 4, paddingBottom: TAB_BAR_H + insets.bottom + 40 }} showsVerticalScrollIndicator={false}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={32} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: 4, paddingBottom: TAB_BAR_H + insets.bottom + 40 }} showsVerticalScrollIndicator={false}>
         <SearchField value={query} onChange={setQuery} />
-        {/* Inbox · Working · Later · Settled, held under the header while the list scrolls. */}
-        {sorted ? (
-          <View style={{ backgroundColor: color.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, opacity: q ? 0.4 : 1 }} pointerEvents={q ? 'none' : 'auto'}>
-            {/* The gap is on a view of its own: a sticky header's style moves to a wrapper around it, so a gap there spaces nothing. */}
-            <View style={{ gap: 10 }}>
-              <Segments value={tab} onChange={(k) => (haptic.tap(), setTab(k))} options={CATEGORY_TABS.map((t) => ({ key: t.key, label: t.label, badge: counts[t.key] }))} />
-              <ProjectChips projects={projects} value={project} onChange={setProject} />
-            </View>
+        {filtered ? (
+          <View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingTop: 10 }}>
+            <Press onPress={() => (setTab('active'), setProject(undefined))} accessibilityLabel={`Showing ${filterWords}. Show all`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 32, paddingLeft: 12, paddingRight: 9, borderRadius: 16, backgroundColor: color.primary }}>
+              <T v="caption" c={color.onPrimary} numberOfLines={1} style={{ fontWeight: '600', fontSize: 13 }}>
+                {filterWords}
+              </T>
+              <X color={color.onPrimary} size={14} strokeWidth={2.2} />
+            </Press>
           </View>
-        ) : (
-          <View />
-        )}
-        <Animated.View key={found ? 'search' : sorted ? tab : 'projects'} entering={FadeIn.duration(160)} style={{ gap: 18, marginTop: 8 }}>
+        ) : null}
+        <Animated.View key={found ? 'search' : sorted ? tab : 'projects'} entering={FadeIn.duration(160)} style={{ gap: 18, marginTop: 14 }}>
           {found ? (
             found.length ? (
               list(found, { project: true })
@@ -191,7 +202,7 @@ export default function Chats() {
               <>
                 {list(of(tab), { project: !project })}
                 <T v="caption" style={{ textAlign: 'center', paddingHorizontal: 32 }}>
-                  {tab === 'working' ? 'Swipe right for Later.' : tab === 'snoozed' ? 'Swipe left to show one now.' : 'Swipe left to put one back in your inbox.'}
+                  {tab === 'snoozed' ? 'Swipe left to show one now.' : 'Swipe left to put one back in your inbox.'}
                 </T>
               </>
             ) : (
@@ -213,6 +224,7 @@ export default function Chats() {
         </Animated.View>
       </ScrollView>
       <Options window visible={Boolean(sheet)} onClose={() => setSheet(undefined)} {...(sheet ? { title: sheet.title } : {})} options={sheet ? triageOptions({ category: movedCategory(sheet, moves) }).map((o) => ({ ...TRIAGE_LOOK[o], label: o === 'snooze' ? 'Remind Me Later' : TRIAGE_LOOK[o].label, onPress: () => act(sheet, o) })) : []} />
+      <ChatFilter visible={filtering} onClose={() => setFiltering(false)} tab={tab} counts={counts} onTab={setTab} projects={projects.filter((p) => !special(p))} project={project} onProject={setProject} />
       <RemindSheet chat={snoozing} onClose={() => setSnoozing(undefined)} />
       <MacChatsSheet window visible={macOpen} onClose={() => setMacOpen(false)} />
     </Screen>
@@ -237,36 +249,43 @@ function Calm({ title, text }: { readonly title: string; readonly text: string }
   );
 }
 
-/** One project at a time, or all of them: a tap picks one, a second tap goes back to all. */
-function ProjectChips({ projects, value, onChange }: { readonly projects: readonly Project[]; readonly value: string | undefined; readonly onChange: (id: string | undefined) => void }) {
-  const real = projects.filter((p) => !special(p));
-  if (real.length < 2) return null;
-  const chip = (id: string | undefined, label: string, lead?: React.ReactNode) => {
-    const on = value === id;
-    return (
-      <Press
-        key={id ?? 'all'}
-        onPress={() => (haptic.tap(), onChange(on ? undefined : id))}
-        haptics={false}
-        accessibilityRole="button"
-        accessibilityState={{ selected: on }}
-        accessibilityLabel={label}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 11, borderRadius: 15, backgroundColor: on ? color.primary : color.card, borderWidth: on ? 0 : StyleSheet.hairlineWidth * 2, borderColor: color.hairline }}
-      >
-        {lead}
-        <T v="caption" c={on ? color.onPrimary : color.text} style={{ fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
-          {label}
-        </T>
-      </Press>
-    );
-  };
+/** What the list shows: all of it, what's put off or settled, or one project's. Off by default; the button fills while one is on. */
+function ChatFilter({ visible, onClose, tab, counts, onTab, projects, project, onProject }: { readonly visible: boolean; readonly onClose: () => void; readonly tab: CategoryKey; readonly counts: Readonly<Record<CategoryKey, number>>; readonly onTab: (t: CategoryKey) => void; readonly projects: readonly Project[]; readonly project: string | undefined; readonly onProject: (id: string | undefined) => void }) {
+  const row = (key: string, label: string, on: boolean, onPress: () => void, lead?: React.ReactNode, count?: number) => (
+    <Press key={key} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46, paddingHorizontal: 10 }}>
+      {lead}
+      <T v="body" numberOfLines={1} style={{ flex: 1, fontWeight: on ? '600' : '400' }}>
+        {label}
+      </T>
+      {count ? <T v="caption">{count}</T> : null}
+      <View style={{ width: 20 }}>{on ? <Check color={color.text} size={18} strokeWidth={2.2} /> : null}</View>
+    </Press>
+  );
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, marginHorizontal: -16 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
-      {chip(undefined, 'All projects')}
-      {real.map((p) => chip(p.id, p.name, <ProjectMark name={p.name} icon={p.icon} size={16} />))}
-    </ScrollView>
+    <Sheet window visible={visible} onDismiss={onClose}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8 }}>
+        <T v="eyebrow" style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
+          Show
+        </T>
+        {FILTERS.map((f) => row(f.key, f.label, tab === f.key, () => (onTab(f.key), onClose()), <f.Icon color={color.text2} size={19} />, f.key === 'active' ? undefined : counts[f.key]))}
+        {projects.length > 1 ? (
+          <>
+            <T v="eyebrow" style={{ paddingHorizontal: 10, paddingTop: 16, paddingBottom: 4 }}>
+              Project
+            </T>
+            {row('all', 'All projects', !project, () => (onProject(undefined), onClose()), <Folder color={color.text2} size={19} />)}
+            {projects.map((p) => row(p.id, p.name, project === p.id, () => (onProject(p.id), onClose()), <ProjectMark name={p.name} icon={p.icon} size={20} />))}
+          </>
+        ) : null}
+      </ScrollView>
+    </Sheet>
   );
 }
+const FILTERS = [
+  { key: 'active', label: 'Inbox', Icon: Inbox },
+  { key: 'snoozed', label: 'Later', Icon: AlarmClock },
+  { key: 'settled', label: 'Settled', Icon: CheckCheck },
+] as const;
 
 /** A search over titles, projects and last lines. */
 function SearchField({ value, onChange }: { readonly value: string; readonly onChange: (v: string) => void }) {

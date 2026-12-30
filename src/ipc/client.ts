@@ -97,7 +97,7 @@ export type Call = <M extends Method>(method: M, ...args: Args<M>) => Promise<Re
  * outputs a page reads again every few seconds: each says so where the file would show, or keeps what it had.
  * What a page reads by itself, over and over, while you look at a chat: a toast each time would never end.
  */
-const QUIET_METHODS: ReadonlySet<Method> = new Set<Method>(['files.version', 'files.localImage', 'files.readImageFile', 'files.readRange', 'files.listLocal', 'assistant.scratch', 'sharing.scratch', 'claudeCode.outputs', 'claudeCode.output', 'claudeCode.taskOutput', 'machines.download.preview', 'projects.plasticBranches', 'projects.moveToDevDrive', 'agent.steps', 'workspaces.scratch', 'workbench.setupLog', 'workbench.prConversation', 'workbench.excerpt', 'preview.open', 'voice.claudeWarm', 'voice.claudeStart', 'voice.claudeWords', 'voice.claudeStop', 'voice.claudeCancel', 'voice.shapeWarm', 'voice.shape', 'voice.shapeCancel']);
+const QUIET_METHODS: ReadonlySet<Method> = new Set<Method>(['files.version', 'files.localImage', 'files.readImageFile', 'files.readRange', 'files.listLocal', 'assistant.scratch', 'sharing.scratch', 'claudeCode.outputs', 'claudeCode.output', 'claudeCode.taskOutput', 'machines.download.preview', 'projects.plasticBranches', 'projects.moveToDevDrive', 'agent.steps', 'workspaces.scratch', 'workbench.setupLog', 'workbench.prConversation', 'workbench.excerpt', 'preview.open', 'voice.languages', 'voice.claudeWarm', 'voice.claudeStart', 'voice.claudeWords', 'voice.claudeStop', 'voice.claudeCancel', 'voice.shapeWarm', 'voice.shape', 'voice.shapeCancel']);
 
 /** Whether a failed call should say so in a toast (the screen shows the rest itself). */
 export const toastsFailure = (method: Method): boolean => !QUIET_METHODS.has(method);

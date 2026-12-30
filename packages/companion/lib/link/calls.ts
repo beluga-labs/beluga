@@ -102,6 +102,10 @@ export const calls = {
   /** 1.74: Take Over › Continue Here With…: its conversation goes on there with what you pick. */
   takeOverFactory: (factory: string, ws: string, runsWith: FactoryRunsWithView['value'], label: string): Call => make('factory.takeOver', [factory, ws, runsWith as never], `Continue with ${label}`),
   /** 1.27: take a needs-you item off every list (here and the Mac's) without answering it. */
+  /** 1.90: the inbox: one read, unread or cleared; none: all of it (what only says something goes with it, as on the computer). */
+  noticeRead: (id?: number): Call => make('inbox.read', id === undefined ? [] : [{ id }], 'Mark read'),
+  noticeUnread: (id: number): Call => make('inbox.unread', [id], 'Mark unread'),
+  noticeClear: (id?: number): Call => make('inbox.clear', id === undefined ? [] : [{ id }], 'Clear'),
   dismissNeed: (id: string): Call => make('needs.dismiss', [id], 'Dismiss'),
   cancelTask: (id: string): Call => make('gateway.cancel', [id], 'Stop asking'),
   forgetTask: (id: string): Call => make('gateway.forget', [id], 'Remove'),
@@ -239,7 +243,7 @@ export const calls = {
    * Your own answer (picked options, or words) through the item's `answer` template: the value goes
    * at `slot` inside a copy of `args` (several picks joined with `join`, or as a list with `list`).
    */
-  answer(item: NeedsYou, value: string | readonly string[]): Call | undefined {
+  answer(item: Pick<NeedsYou, 'answer'>, value: string | readonly string[]): Call | undefined {
     const t = item.answer;
     if (!t) return undefined;
     const filled = Array.isArray(value) ? (t.list ? [...value] : value.join(t.join ?? ', ')) : value;

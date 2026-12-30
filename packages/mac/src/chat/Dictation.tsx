@@ -4,7 +4,8 @@ import { Icon } from '../components/Icon.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { thisComputer } from '../lib/os-words.js';
 import { accelLabel } from '../lib/dictation-model.js';
-import { aroundWords, askingIn, cancelDictation, clearDictationError, copyKept, dictatingInto, dictationRun, dictationWave, type DictationState, doneLanding, errorIn, finishDictation, gettingLine, holdsItsWords, keptIn, type Landed, landedIn, pickWriter, stopDictation, toggleDictation, useDictation, LOCAL_MODEL, warmDictation, writerName } from '../lib/dictation.js';
+import { answerDictation, aroundWords, askingIn, asksIn, clearDictationError, dictatingInto, dictationRun, dictationWave, type DictationState, doneLanding, errorIn, finishDictation, gettingLine, holdsItsWords, type Landed, landedIn, pickWriter, stopDictation, toggleDictation, useDictation, LOCAL_MODEL, warmDictation, writerName } from '../lib/dictation.js';
+import { type Question, questionOf } from '../lib/dictation-question.js';
 import { TINYASR_KNOWS } from '@beluga/shared/voice-models.js';
 import { joinPhrases } from '@beluga/shared/voice-phrases.js';
 import { usePrefs } from '../lib/prefs.js';
@@ -83,20 +84,19 @@ function AskWriter() {
   );
 }
 
-/** Esc stopped it: copy what you said, or let it go. */
-function Kept({ words }: { readonly words: string }) {
+/** What it asks (lib/dictation-question.ts, as the pill does): what became of what you said, or the language you speak. */
+function Asks({ question }: { readonly question: Question }) {
   return (
-    <div className={cx(s.error, s.ask)} role="group" aria-label="Keep what you said?">
-      <Icon name="mic" size={12} />
+    <div className={cx(s.error, s.ask)} role="group" aria-label={question.title} data-voice-keep="">
+      {question.busy ? <span className={s.dots} aria-hidden="true"><i /><i /><i /></span> : <Icon name="mic" size={12} />}
       <span className={cx(s.askText, s.keptText)}>
-        <b>Keep what you said?</b> {words}
+        <b>{question.title}</b> {question.text}
       </span>
-      <Button variant="quiet" onClick={cancelDictation}>
-        Discard <kbd className={s.key}>esc</kbd>
-      </Button>
-      <Button onClick={copyKept}>
-        Copy <kbd className={s.key}>↩</kbd>
-      </Button>
+      {question.choices.map((c) => (
+        <Button key={c.answer} {...(c.answer === 'drop' ? { variant: 'quiet' as const } : {})} onClick={() => answerDictation(c.answer)}>
+          {c.label} {c.keys ? <kbd className={s.key}>{c.keys}</kbd> : null}
+        </Button>
+      ))}
     </div>
   );
 }
@@ -186,7 +186,7 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
   const landed = landedIn(box.current);
   const error = errorIn(box.current);
   const asking = askingIn(box.current);
-  const kept = keptIn(box.current);
+  const question = asksIn(box.current) ? questionOf(d) : undefined;
   // The strings swing while it listens, and close into the outline as soon as you're done.
   const hears = on && d.kind !== 'writing';
   const [closing, setClosing] = useState(false);
@@ -206,8 +206,8 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
           </div>
         ) : asking ? (
           <AskWriter />
-        ) : kept ? (
-          <Kept words={kept} />
+        ) : question ? (
+          <Asks question={question} />
         ) : null}
       </Unfold>
       {(hears || closing) && around ? <HarpEdge box={around} levels={dictationWave} listening={hears} onClosed={closed} /> : null}
@@ -391,7 +391,7 @@ function Spoken({ state: d, landed, input, around }: { readonly state: Dictation
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const hint = deaf ? 'No sound from the microphone. Is it on?' : d.kind === 'getting' ? gettingLine(d) : d.kind === 'writing' ? 'Writing it down…' : 'Listening…';
+  const hint = deaf ? 'No sound from the microphone. Is it on?' : d.kind === 'getting' ? gettingLine(d) : d.kind === 'writing' ? (d.getting ? gettingLine(d.getting) : 'Writing it down…') : 'Listening…';
   return (
     <div ref={view} className={cx(s.spoken, landed && s.landed)} role="status">
       <div className={s.words}>

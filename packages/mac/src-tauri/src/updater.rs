@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
@@ -617,7 +617,7 @@ pub(crate) fn windows_processes() -> Option<Vec<update_rules::WinProc>> {
 #[cfg(unix)]
 async fn terminal_programs(daemon_pid: u32) -> Option<usize> {
     let out = tauri::async_runtime::spawn_blocking(|| {
-        Command::new("/bin/ps")
+        crate::quiet::command("/bin/ps")
             .args(["-A", "-o", "pid=,ppid=,pgid=,tpgid="])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -802,7 +802,7 @@ fn relaunch(app: &AppHandle, background: bool) {
     const WAIT_THEN_OPEN: &str = "pid=$1; shift; i=0; \
         while kill -0 \"$pid\" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; \
         exec /usr/bin/open \"$@\"";
-    let mut cmd = Command::new("/bin/sh");
+    let mut cmd = crate::quiet::command("/bin/sh");
     cmd.arg("-c")
         .arg(WAIT_THEN_OPEN)
         .arg("beluga-relaunch")
