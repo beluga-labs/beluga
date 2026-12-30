@@ -1,5 +1,6 @@
 import { connect as netConnect } from 'node:net';
 import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
+import { whalesInSlack } from '../core/slack/whales/registry.js';
 import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { BringCourier } from '../machines/bring-courier.js';
@@ -29,6 +30,7 @@ import { installedVersion } from '../core/version.js';
 import { dispatchCall } from '../daemon/dispatch.js';
 import type { Identity } from '../net/crypto.js';
 import { scratchListing } from '../workspaces/scratch-listing.js';
+import { tempOutputs } from '../core/claude-code/temp-outputs.js';
 import { isSentPath } from '../shared/scratch-dir.js';
 import { assistantOf } from '../core/assistant/registry.js';
 import { ASSISTANT_CHANNEL, isAssistant, THIS_COMPUTER } from '../shared/assistant.js';
@@ -176,7 +178,10 @@ class OutputCache {
         // What you sent Claude (sent/) is yours, not one of its outputs.
         const scratch = (await scratchListing(ws.path).catch(() => [])).filter((f) => !isSentPath(f.path)).map((f) => ({ path: path.join(ws.path, f.path), size: f.size, ts: f.mtime, cwd: ws.path }));
         const agents = this.agentOutputs(wsId, ws.path);
-        const all = [...agents, ...scratch].sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).slice(0, 100);
+        // What its agent saved in the temp folder, as the Scratch tab shows it (a sub-agent's is in `agents` already).
+        const named = new Set(agents.map((a) => a.path.replace(/^\/private(?=\/)/, '')));
+        const temp = (await tempOutputs(ws.path, ws.sessionId)).filter((f) => !named.has(f.path.replace(/^\/private(?=\/)/, ''))).map((f) => ({ path: f.path, size: f.size, ts: f.mtime, cwd: ws.path }));
+        const all = [...agents, ...scratch, ...temp].sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).slice(0, 100);
         const before = this.cache.get(channel);
         if (JSON.stringify(before) !== JSON.stringify(all)) moved = true;
         this.cache.set(channel, all);
@@ -233,7 +238,7 @@ export function dhtFromEnv(env: NodeJS.ProcessEnv = process.env): { dht?: { boot
 }
 
 /** The sentinels one of your computers runs for all: a schedule, or an event from outside (a Beluga event is each computer's own; a webhook's address is one computer's). */
-const ONE_RUNNER: ReadonlySet<string> = new Set(['schedule', 'once', 'github', 'stripe', 'uptime', 'sentry', 'plastic']);
+const ONE_RUNNER: ReadonlySet<string> = new Set(['schedule', 'once', 'github', 'stripe', 'uptime', 'sentry', 'plastic', 'linear', 'mail', 'calendar']);
 
 /** How often this computer says again what it has, to your other computers (only when it changed). */
 const OWN_SAY_MS = 15_000;
@@ -259,6 +264,7 @@ function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): 
       linked: mesh.summary().friends.map((f) => f.peerId).filter((id) => mesh.isLinked(id)),
       ...(used !== undefined ? { used } : {}),
       shows: true,
+      talks: whalesInSlack(session)?.talkIds() ?? [],
       // The factory that covers for your computers hears from this one when it is on.
       ...(['ready', 'covering'].includes(store.getState().sentinel.cover?.state ?? '') ? { covers: true } : {}),
       ...(placesOf(session) ? { blocks: placesOf(session)!.blocksHere() } : {}),

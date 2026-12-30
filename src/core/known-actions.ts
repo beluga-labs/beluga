@@ -8,6 +8,7 @@ import type { Action } from './store.js';
 const KNOWN = {
   access: true,
   agent_event: true,
+  agent_mutes: true,
   agent_origins: true,
   agent_term: true,
   approval_add: true,
@@ -92,7 +93,9 @@ const KNOWN = {
   member_set: true,
   models: true,
   my_shares: true,
+  outside: true,
   slack: true,
+  slack_whales: true,
   slack_mention: true,
   sync_events: true,
   sync_links: true,

@@ -197,7 +197,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sharing.unshareFriend` | ✓ Share with… › No access · a team project's conversation ••• › Stop Sharing (or untick a teammate under Share with Team ▸) |
 | `sharing.leaveProject` | ✓ a shared project's ••• › Leave Project |
 | `sharing.copyProject` | ✓ a shared project's ••• › Copy to This Mac Again (it copies by itself when shared whole). A Plastic project: a Plastic workspace from its server, on its owner's branch (code only when theirs is) — see [plastic.md](plastic.md#sharing) |
-| `sharing.scratch` | ✓ a friend's worktree's Scratch tab |
+| `sharing.scratch` | ✓ a friend's worktree's Scratch tab (its own folders only: never what their agent left in the temp folder) |
 | `sharing.earlier` | ✓ scrolling back in a friend's worktree |
 | `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac. A Plastic task: a task of yours on a new branch at their task's newest changeset |
 | `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset (found by its GUID), with what isn't checked in yet applied from a shelve |
@@ -231,7 +231,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `files.readImageFile` | ✓ images in the Markdown reader (`![](diagram.png)` next to the file); PDFs drawn page by page in Files, Changes and the reader; videos (MP4, M4V, MOV, WebM, up to 64 MB) played inline in the reader with play, pause and seek |
 | `files.version` | ✓ (no surface of its own) a picture in a chat answer or the Markdown reader is read again when its file was rewritten since it was kept, so a screenshot re-taken to the same name shows the new one |
 | `files.localImage` | ✓ (no surface of its own) a picture a chat answer names by its path on this Mac is read in one trip, and not read again while it has not changed |
-| `workspaces.scratch` | ✓ the panel's Scratch tab: the workspace's `.beluga/scratch/` and `.context/` folders, newest first, live, with how many files there are and how much they hold; the preview shows the newest until you pick one, and a file scrolled to its end (or Follow the End) follows what's written to it; drawn in outline (moving while the agent works) until something lands; the sort menu puts what can be looked at first (pictures, videos, PDFs, web pages; BLG-111), web pages are drawn in a sandboxed frame (no scripts), and full size ← → steps through the viewable files in that order, stopping at the ends; the images and files you sent the agent are copied into `.beluga/scratch/sent/` as it gets the message, and listed apart under From Your Agent · Sent by You (BLG-771; never on the new-file dot or the phone's outputs; an archive throws them away, deleting a chat its own `sent/<chat>/`) |
+| `workspaces.scratch` | ✓ the panel's Scratch tab: the workspace's `.beluga/scratch/` and `.context/` folders, newest first, live, with how many files there are and how much they hold; what its Claude saved in the system's temp folder instead is listed with them, marked tmp, read where it is (`temp`: the files its own tool calls name, and new pictures beside those; [temp-outputs.ts](../src/core/claude-code/temp-outputs.ts)); the preview shows the newest until you pick one, and a file scrolled to its end (or Follow the End) follows what's written to it; drawn in outline (moving while the agent works) until something lands; the sort menu puts what can be looked at first (pictures, videos, PDFs, web pages; BLG-111), web pages are drawn in a sandboxed frame (no scripts), and full size ← → steps through the viewable files in that order, stopping at the ends; the images and files you sent the agent are copied into `.beluga/scratch/sent/` as it gets the message, and listed apart under From Your Agent · Sent by You (BLG-771; never on the new-file dot or the phone's outputs; an archive throws them away, deleting a chat its own `sent/<chat>/`) |
 | `files.read` | ✓ a changed file as itself in Changes (Markdown formatted), without moving the Files tab's open file |
 | `files.readRange` | ✓ (no surface of its own) a file read in pieces: a changed file's first screen, the rest of a big file as you scroll the reader, and the file under the pointer read ahead (on a computer, answered from this Mac's cache) |
 | `files.searchContent` | ✓ the Files tab's search box on Contents: lines by file (ripgrep, else Node), Match Case / Whole Word / Regular Expression; a line opens the file there |
@@ -412,6 +412,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `external.agents` | Settings › Connections › External agents: the list, and `beluga mcp agents` |
 | `external.revoke` | Settings › Connections › External agents › Revoke, and `beluga mcp revoke` |
 | `external.resume` | Settings › Connections › External agents › Resume, and `beluga mcp resume` |
+| `external.setMuted` | The driven-by strip › Mute Notifications (15 minutes to 7 days, or Custom…) and Unmute Notifications |
 | `external.stopAgent` | The driven-by strip, Settings › Connections › External agents › Stop, the phone's External agents, and `beluga mcp stop <id>` |
 | `external.stopAll` | Settings › Connections › External agents › Stop All, the phone's External agents, and `beluga mcp stop --all` |
 | `external.setPaused` | Settings › Connections › External agents › Pause All, and `beluga mcp pause` / `unpause` |
@@ -698,6 +699,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `stripe.connect` | ✓ Connect Earnings… (a project's right-click and ⋯ menus, the Overview's hint and Earnings card), then Connect Stripe in the sheet: it checks the key with Stripe and shows the account |
 | `stripe.disconnect` | ✓ the Earnings sheet › Stripe › Disconnect |
 | `stripe.refresh` | ✓ Refresh in the sheet and the Overview's Earnings card (the daemon also looks for new payments every 10 minutes by itself) |
+| `outside.connect` | Mac only: Settings › Connections › Whales › an app's Set Up › Connect (GitHub through gh, Linear with a key or the tasks board's, Discord and Telegram with a bot's token) |
+| `outside.disconnect` | Mac only: Settings › Connections › Whales › an app's Details › Disconnect |
+| `outside.repos` | Mac only: Settings › Connections › Whales › GitHub › Repositories to listen in |
+| `outside.setRepo` | Mac only: the switch of each repository there; a public one asks once first |
+| `outside.ownerCode` | Mac only: Settings › Connections › Whales › Discord or Telegram › Link your account |
 | `slack.manifest` | Mac only (nothing on the phone): Settings › Connections › Slack › Create the Slack App (opens Slack's new-app page with Beluga's manifest filled in) and Copy Manifest |
 | `slack.setup` | Mac only: Settings › Connections › Slack › the two token fields › Connect (it checks both tokens with Slack; they stay in ~/.beluga/slack.json) |
 | `slack.connectLink` | Mac only: a `beluga://slack/connect` link from the bot in Slack opens Settings › Slack, which then asks you to confirm; or paste one there |
@@ -709,6 +715,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
 | `slack.endSummary` | Mac only: the switch **Send a summary to #channel** in every Merge, Archive and Delete dialog of a chat started from Slack. Ordered from a chat, the same question is a card there (and on the phone) |
 | `slack.setRunMentionsOn` | Where a Slack mention of you runs: your computers, a factory, or ask each time. Not built yet (BLG-1521) |
+| `slack.setupWhales` | Mac only: Settings › Connections › Slack › Whales in Slack › Set Up (the team app's User OAuth Token, checked with Slack; it stays in ~/.beluga/slack-whales.json) |
+| `slack.forgetWhalesKey` | Mac only: Settings › Connections › Slack › Whales in Slack › The key › Forget |
+| `slack.addWhale` | Mac only: the Slack switch in a whale's About › You and Me › Where else I am, and Add Whales to Slack… in the Pod page's ••• (several at once). The phone reads where a whale is |
+| `slack.removeWhale` | Mac only: the same switch, off |
+| `slack.whaleChannels` | Mac only: About › Where else I am › Slack › Send my reports to: the channels in the list |
+| `slack.setWhaleReports` | Mac only: the same list: the channel a whale's reports go to |
 | `factory.list` | The factories you are in (none: the app shows nothing new). Live: your Beluga keeps one link per factory and the factory pushes each change on it (BLG-1640), so the Mac (sidebar, Factories, People) and the phone (Work › the factory) show it at once with no ask and no poll; the phone's own factory actions show at once and go back when refused (BLG-1678). The demo answers after `factory.join` with its code (BLG-1521) |
 | `factory.join` | Join a factory with its link (`beluga://factory#…` or `beluga-pre://factory#…`) or 12-character code. The demo joins build-box. Mac: Join a Factory (packages/mac/src/factory/join/JoinFactory.tsx), waiting for an admin by itself. Phone: Join a Factory (packages/companion/app/join.tsx), through its Mac (BLG-1665, BLG-1682) |
 | `factory.leave` | Leave a factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
@@ -835,7 +847,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `assistant.sources` | ✓ an Ask chat's **Sources** tab in the right panel (the chats its answer used, cited first, each with **Open**); not on the phone |
 | `assistant.openChat` | ✓ clicking one of the tabs of the chats Your Mac still has (Ask chats, a whale run's), or a notification from one; kept across restarts |
 | `assistant.deleteChat` | ✓ a tab's × › Delete Chat (asks first; its run stops, its messages, folder and agent transcript go for good, no archive); on the phone, long-press in Your Mac's chats list or ••• › Delete this chat. A chat that moved into Chats is deleted there, never through this |
-| `assistant.scratch` | ✓ the panel's Scratch tab beside Your Mac's chat (BLG-704): its `work/.beluga/scratch/`, which all its chats share, newest first and live, with how much it holds in total; what nobody touched for 30 days goes to the Trash on its own (a minute after Beluga starts, then daily) |
+| `assistant.scratch` | ✓ the panel's Scratch tab beside Your Mac's chat (BLG-704): its `work/.beluga/scratch/`, which all its chats share, newest first and live, with how much it holds in total, and what the chat's Claude saved in the temp folder, marked tmp (never tidied); what nobody touched for 30 days goes to the Trash on its own (a minute after Beluga starts, then daily) |
 | `gateway.list` | ✓ the shared state's `gateway` (task cards in conversations, Requests) |
 | `gateway.confirm` | ✓ the “Ask bob's agent?” card in a conversation: Ask / Always / Not now |
 | `gateway.cancel` | ✓ Cancel on a task card and in Requests (sent), Stop in Requests (received) |
@@ -876,13 +888,14 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `board.createLabel` | ✓ a task's Labels menu › New Label… (a name, an icon, a color) |
 | `board.removeLabel` | ✓ the New Label sheet: a project label's remove button (under Labels of this project) |
 | `board.setContext` | ✓ Tasks › ⋯ › About This Project… (what the agent reads when it writes a task here; shared with teammates) |
-| `board.setPipeline` | ✓ Tasks › ⋯ › Pipeline… (add, rename, reorder and remove a board's stages; not on a board synced with Linear or Jira) |
+| `board.setPipeline` | ✓ Tasks › ⋯ › Pipeline… (add, rename, reorder and remove a board's stages; not on a board synced with a tracker) |
 | `board.setFinish` | ✓ Tasks › ⋯ › Pipeline… › Finished tasks (Plastic projects only: Merge into the task's branch, or Request a Plastic review) |
-| `board.syncTeams` | ✓ Tasks › ⋯ › Sync with Linear or Jira… (the sheet checks a Linear key, or Jira's site, email and token, and lists its teams or projects) |
-| `board.syncConnect` | ✓ the Sync with Linear or Jira sheet › Connect (a team or project, Autosync, Also Send Open Tasks) |
+| `board.syncTeams` | ✓ Tasks › ⋯ › Sync with a Tracker… (the sheet checks a Linear key, Jira's site, email and token, or YouTrack's address and token, and lists its teams or projects) |
+| `board.syncConnect` | ✓ the Sync with a Tracker sheet › Connect (a team or project, Autosync, Also Send Open Tasks) |
 | `board.syncDisconnect` | ✓ the sync sheet › Disconnect… |
-| `board.syncNow` | ✓ Tasks › ⋯ › Sync Now, and the sync sheet’s Sync Now (the Linear or Jira pill in the Tasks bar opens the sheet) |
+| `board.syncNow` | ✓ Tasks › ⋯ › Sync Now, and the sync sheet’s Sync Now (the tracker's pill in the Tasks bar opens the sheet) |
 | `board.syncAuto` | ✓ the sync sheet › Autosync |
+| `board.syncPeople` | ✓ the sync sheet › Invite People…, and a synced project's ••• › Invite from Linear, Jira or YouTrack… (who is on the tracker's team or project; Copy Invite makes a friend link for one person) |
 | `sentinel.create` | ✓ New Whale (⌘N on Pod, ⌘K › New Whale…, the sidebar's +): the New Whale card in the pod: a page where it greets you, and what you say makes it, in a chat of its own where it builds itself; it starts asleep · the agent's `sentinel_create` in any of your chats, a sentinel's own among them |
 | `sentinel.update` | ✓ a sentinel's name and what it does (over its chat), its character (a click on it: its name, the animal, its colour, what it wears, its personality, Another Name, Surprise Me; the New Whale page has the same picker), and its Details, where changes save at once: About (a step’s words and prompt, how often it thinks by itself, what it does when something comes up, its model, when it checks with you, how it reaches you: the corner, a notification, your phone, its voice; what it knows about you, how long it remembers its runs), and Under the Hood (its Pipeline: what starts it, then its steps, one added at the end or between two; each step's project, its model and fallbacks with every kind's fields; on a project kept on Plastic, Add a Step greys Open a pull request and Merge if acceptable: Needs a project on GitHub — an Ask Your Agent step's Agent pop-up picks the agent and model, BLG-497 —, Properties, whose Agent sets every agent step's; unticking the merge step's Ask Me Before Merging asks first) · the agent's `sentinel_update` (a change to what it can do pauses it) |
 | `sentinel.remove` | ✓ a sentinel's ⋯ and right-click › Delete… (confirms) · the agent's `sentinel_remove` (always asks your approval, even when your agent never asks otherwise: the card in the conversation and the phone's needs-you) |
@@ -912,11 +925,17 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.runs` | ✓ a sentinel's Details › About (a bubble a day; a click on one opens its runs) and Under the Hood › Runs (the dot strip, then the runs as rows); what each found is in its chat; the phone's sentinel page draws the same runs from its `sentinel:<id>` topic |
 | `sentinel.runGet` | ✓ a run's page (Every Detail, under How I Did It in its chat): the steps' outputs (Show output) and the report; What Happened in its chat, for the end of what a failed step printed; the phone opens a run's report |
 | `sentinel.ask` | not in the window anymore: you write in the sentinel's own chat, and its agent changes it (BLG-1790) · older phones and apps |
+| `sentinel.bringPlaces` | ✓ New Whale › Bring one from another app…: the folders found at their usual places. Not the phone's |
+| `sentinel.bringLook` | ✓ the same sheet, once a folder is picked: which bots are in it, what comes along, and what doesn't and why. Not the phone's |
+| `sentinel.bringMake` | ✓ the same sheet › Bring It Over: the ticked ones, each time it runs as a whale, asleep and with Look access. Not the phone's |
 | `sentinel.recipes` | ✓ behind the ready dashboards (New Dashboard…), and what the agent starts from; no list of its own |
 | `sentinel.decide` | ✓ Merge and Not Now on a run waiting for you (a run's page), and the phone's needs-you card |
 | `sentinel.setRunAtOnce` | ✓ the Sentinel list's ⋯ › Run at Once ▸ (1 to 6 at once) |
 | `sentinel.rotateSecret` | a webhook sentinel's Details › Steps › what starts it › Rotate Secret… (asks first; the old URL stops at once) |
 | `sentinel.webhookUrl` | a webhook sentinel's Details › Steps › what starts it: the steps to connect it (GitHub, Stripe or anything), its URL with Copy (or why there's none now), and when the last post came; a new one's plan › Connect It |
+| `sentinel.webhookCopied` | the same steps › Copy beside its URL: from then on it says when that address changes |
+| `sentinel.webhookAddress` | the same steps › the line under them (the way in use) and Change Address… (the other ways, as steps) |
+| `sentinel.webhookAddressSet` | the same steps › Change Address… › Use This Address (on a factory: its admins) |
 | `sentinel.envGet` | ✓ a sentinel's Details › About › What I can use: the names it holds itself, which projects' it may use (＋ A Project's, × takes one off), and how many it has from them and from you; never a value. Not the phone's |
 | `sentinel.envSet` | ✓ a sentinel's Details › About › What I can use: Add a Variable, and Remove on a row's hover. The value stays on this computer, with your other variables; one on a factory uses the variables there |
 | `sentinel.podEnvGet` | ✓ the Pod page's ⋯ › Variables… (and The Pod’s chip in a whale's About › What I can use): the names of the variables every whale gets; never a value. Not the phone's |
@@ -940,10 +959,13 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.syncRuns` | the same: those runs, by id, with their reports |
 | `sentinel.syncMetric` | the same: a number's values since a time |
 | `sentinel.syncNow` | New Sentinel with Runs on a factory: its copy is taken at once, and its page opens |
+| `sentinel.outside` | ✓ About › You and Me › Where else I am, on a whale: where it can be talked to outside Beluga (a row per app), and whether others there may ask what it found. The phone reads it on the whale's page |
 | `sentinel.setCover` | ✓ the question on top of the pod that asks once whether a factory you share may run your whales while your computers are off. The end of the Pod page sets it with the list (sentinel.setPlaces) |
-| `sentinel.places` | ✓ the end of the Pod page: Where my whales run, the list of places with how many whales can run at each, and Fix…: what the others lack, grouped by what fixes it. A whale’s own page shows its part under Where I live, and Move To says it before the move |
+| `sentinel.places` | ✓ the end of the Pod page: Where my whales run, a sentence that says where they run now and what takes over, a line for each place, and “5 can’t run here”: what those lack, grouped by what fixes it. A whale’s own page shows its part under Where I live, and Move To says it before the move |
 | `sentinel.setPlaces` | ✓ the same list: drag a row, or its ••• › Move Up and Move Down (Alt and the arrow keys on a row), Add a Place, Remove |
 | `sentinel.coverSay` | between a computer and the factory that covers for it (no control): it is here, or goes, with its sentinels' standby copies; what they did meanwhile comes back (docs/factory.md, While your computer is off) |
+| `sentinel.coverTalk` | the same: once you turned it on, the connections the factory posts and answers with while your computers are off, how far each was read, and what was said there (docs/factory.md, They answer from there too) |
+| `sentinel.setCoverTalk` | ✓ the switch **Answer when my computers are off**: under the factory in Where my whales run, at the end of the Pod page, and in a whale's About › Where else I am. A person's click only. The phone reads it on the whale's page |
 | `sentinel.coverTake` | the same: those runs, with their reports, outputs and numbers |
 | `sentinel.coverChunk` | the same: one piece of them |
 | `dashboard.create` | ✓ Pod › Dashboards: + in the sidebar, ⋯ › New Dashboard… and the empty page's: a sheet with ready ones (Money, My Site, Audience, Code, Today), each drawn small, or an empty one (the first is made for you when the first number arrives) · the agent's `dashboard_create` |
