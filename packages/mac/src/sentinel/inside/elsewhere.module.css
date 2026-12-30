@@ -137,6 +137,11 @@
   font-size: 12.5px;
   color: var(--text-2);
 }
+/* In no app yet: the words, then all of them under it. */
+.more[data-none] > span {
+  flex-basis: 100%;
+  margin-bottom: 4px;
+}
 .app + .more {
   padding: 12px 0 8px;
   border-top: 0.5px solid var(--hairline);

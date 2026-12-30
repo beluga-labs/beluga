@@ -41,7 +41,7 @@ export function Elsewhere({ item }: { readonly item: Sentinel }) {
         {slack ? <InSlack item={item} /> : null}
         {there.map((app) => <OtherApp key={app} item={item} app={app} view={view[app]} />)}
         {!slack || not.length ? (
-          <div className={s.more}>
+          <div className={s.more} data-none={none || undefined}>
             <span>{none ? 'Only here so far. I can also be on' : 'I can also be on'}</span>
             {slack ? null : (
               <Pill onClick={() => openSettings(ui, 'slack')}>
