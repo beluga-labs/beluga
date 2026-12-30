@@ -19,6 +19,12 @@ const DEFAULTS: NotifyPrefs = { needsYou: true, done: true, mentions: true };
 export const prefs = (): NotifyPrefs => ({ ...DEFAULTS, ...(kv.get<Partial<NotifyPrefs>>('notify') ?? {}) });
 export const setPrefs = (p: NotifyPrefs): void => kv.set('notify', p);
 
+/**
+ * Can anything notify you here? Not on an iPhone yet: iOS stops the app moments after you leave it,
+ * so only a push could, and Beluga Push isn't built. With the app open, nudges show in it.
+ */
+export const notificationsAvailable = (): boolean => Platform.OS !== 'ios';
+
 export async function permission(ask: boolean): Promise<'granted' | 'denied' | 'unsupported'> {
   if (Platform.OS === 'web') return 'unsupported';
   try {

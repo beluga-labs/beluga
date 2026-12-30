@@ -1,4 +1,5 @@
 import LiveAudioStream from '@fugood/react-native-audio-pcm-stream';
+import { Camera } from 'expo-camera';
 import * as Device from 'expo-device';
 import { Directory, File, Paths } from 'expo-file-system';
 import { PermissionsAndroid, Platform } from 'react-native';
@@ -140,7 +141,8 @@ export async function onMac(model: VoiceModelId, pcm: Uint8Array, language: stri
 }
 
 async function micAllowed(): Promise<boolean> {
-  // iOS asks by itself when the recording starts (NSMicrophoneUsageDescription).
+  // Asked before the recording starts: the recorder says nothing when iOS refuses, it only hears silence.
+  if (Platform.OS === 'ios') return (await Camera.requestMicrophonePermissionsAsync()).granted;
   if (Platform.OS !== 'android') return true;
   const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, { title: 'Speak to Beluga', message: `Beluga writes down what you say, on this phone or on ${store.words().your}, as you chose in Settings › Voice.`, buttonPositive: 'Allow' });
   return r === PermissionsAndroid.RESULTS.GRANTED;
