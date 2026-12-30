@@ -1,5 +1,6 @@
 import { connect as netConnect } from 'node:net';
 import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
+import { whalesInSlack } from '../core/slack/whales/registry.js';
 import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { BringCourier } from '../machines/bring-courier.js';
@@ -259,6 +260,7 @@ function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): 
       linked: mesh.summary().friends.map((f) => f.peerId).filter((id) => mesh.isLinked(id)),
       ...(used !== undefined ? { used } : {}),
       shows: true,
+      talks: whalesInSlack(session)?.talkIds() ?? [],
       // The factory that covers for your computers hears from this one when it is on.
       ...(['ready', 'covering'].includes(store.getState().sentinel.cover?.state ?? '') ? { covers: true } : {}),
       ...(placesOf(session) ? { blocks: placesOf(session)!.blocksHere() } : {}),

@@ -1766,6 +1766,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'fx_rates':
       return { ...state, ...reduceEarnings(state, action) };
     case 'slack':
+    case 'slack_whales':
     case 'slack_mention':
       return { ...state, ...reduceSlack(state, action) };
     case 'revenuecat':
