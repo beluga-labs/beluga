@@ -1440,6 +1440,12 @@ function withoutBack(state: DomainState, opened: readonly string[]): DomainState
   return { ...state.triage, ...Object.fromEntries(back.map(([key, { backAt: _gone, ...record }]) => [key, record])) };
 }
 
+/** The merge conflicts still to solve: a worktree whose work is in its base now has none, also when its agent (or you) merged it with git, outside Beluga. */
+function openConflicts(conflicts: DomainState['conflicts'], projects: readonly Project[]): DomainState['conflicts'] {
+  const solved = new Set(projects.flatMap((p) => p.workspaces).filter((w) => conflicts[w.id] && w.status?.landed).map((w) => w.id));
+  return solved.size ? Object.fromEntries(Object.entries(conflicts).filter(([id]) => !solved.has(id))) : conflicts;
+}
+
 /** The reducer itself: pure for stamped actions (no clock, no counters). */
 export function reduceDomain<S extends DomainState>(state: S, action: Action): S;
 export function reduceDomain(state: DomainState, action: Action): DomainState {
@@ -1505,7 +1511,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, conflicts: action.files.length ? { ...rest, [action.id]: action.files } : rest };
     }
     case 'projects':
-      return { ...state, projects: action.projects, projectGroups: action.groups ?? state.projectGroups, projectOrder: action.order ?? state.projectOrder, hiddenProjects: action.hidden ?? state.hiddenProjects };
+      return { ...state, projects: action.projects, conflicts: openConflicts(state.conflicts, action.projects), projectGroups: action.groups ?? state.projectGroups, projectOrder: action.order ?? state.projectOrder, hiddenProjects: action.hidden ?? state.hiddenProjects };
     case 'projects_loaded':
       return state.projectsLoaded ? state : { ...state, projectsLoaded: true };
     case 'attention':
