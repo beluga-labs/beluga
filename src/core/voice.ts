@@ -5,8 +5,8 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { VoiceMacView } from '../companion/protocol.js';
-import { languageName } from '../shared/language-name.js';
-import { type TinyAsrPin, TINYASR_FILES, TINYASR_KNOWS, TINYASR_LANGUAGES, VOICE_MODELS, voiceKnows } from '../shared/voice-models.js';
+import { unknownLanguage, whyMissed } from '../shared/voice-missed.js';
+import { type TinyAsrPin, TINYASR_BYTES, TINYASR_FILES, TINYASR_FOLDER, TINYASR_LANGUAGES, VOICE_MODELS, voiceKnows } from '../shared/voice-models.js';
 import { belugaHome } from './home.js';
 import { DamagedModel, TinyAsr, type TinyAsrFiles } from './tinyasr.js';
 import { removeVoiceLeftovers, voiceLeftovers } from './voice-leftovers.js';
@@ -21,7 +21,7 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
  */
 
 const MODEL = VOICE_MODELS.tinyasr;
-const BYTES = MODEL.files.mac!.bytes;
+const BYTES = TINYASR_BYTES;
 /** The model stays loaded this long after it last wrote something down. */
 const IDLE_MS = 3 * 60_000;
 
@@ -54,7 +54,7 @@ export class LocalVoice {
   }
 
   private folder(): string {
-    return path.join(this.dirOf(), MODEL.files.mac!.name);
+    return path.join(this.dirOf(), TINYASR_FOLDER);
   }
 
   private files(): TinyAsrFiles {
@@ -147,7 +147,7 @@ export class LocalVoice {
    */
   async transcribe(audio: string, a: { readonly language: string; readonly hint?: string | undefined }): Promise<Transcript> {
     try {
-      if (!voiceKnows(MODEL.id, a.language)) return { text: '', ms: 0, missed: { why: `${MODEL.label} writes down ${TINYASR_KNOWS}, not ${languageName(a.language)}`, language: a.language } };
+      if (!voiceKnows(MODEL.id, a.language)) return { text: '', ms: 0, missed: { why: unknownLanguage(a.language), language: a.language } };
       await this.mustBeHere();
       const run = this.queue.then(async () => {
         const t = Date.now();
@@ -160,8 +160,8 @@ export class LocalVoice {
       });
       this.queue = run.catch(() => {});
       const { said, ms } = await run;
-      if (said.missed === 'language') return { text: '', ms, missed: { why: `That sounds like ${languageName(said.language!)}, and ${MODEL.label} writes down ${TINYASR_KNOWS}`, language: said.language! } };
-      if (said.missed) return { text: '', ms, missed: { why: `${MODEL.label} heard you, but couldn’t make out the words` } };
+      if (said.missed === 'language') return { text: '', ms, missed: { why: whyMissed(said), language: said.language! } };
+      if (said.missed) return { text: '', ms, missed: { why: whyMissed(said) } };
       return { text: said.text, ...(said.language ? { language: said.language } : {}), ms };
     } catch (e) {
       await this.mend(e);

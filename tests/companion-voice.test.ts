@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { voiceModelsFor } from '../src/companion/host.js';
 import type { TinyAsrSaid } from '../src/core/tinyasr.js';
 import { LocalVoice } from '../src/core/voice.js';
-import { coerceVoice, resolveVoice, type TinyAsrPin, VOICE_MODELS } from '../src/shared/voice-models.js';
+import { coerceVoice, resolveVoice, TINYASR_FOLDER, type TinyAsrPin } from '../src/shared/voice-models.js';
 
 /** The computer writes down what was said: the model's files, what it can't write down, and what came before TinyASR. */
 
@@ -31,7 +31,7 @@ function computer(o: { said?: TinyAsrSaid; sends?: (what: string) => string } = 
     },
     pins,
   );
-  const files = (): string[] => readdirSync(path.join(dir, VOICE_MODELS.tinyasr.files.mac!.name)).sort();
+  const files = (): string[] => readdirSync(path.join(dir, TINYASR_FOLDER)).sort();
   const recording = (): string => {
     const f = path.join(dir, 'recording.wav');
     writeFileSync(f, 'RIFF');
@@ -85,7 +85,7 @@ describe('the computer writes it down', () => {
     const online = computer();
     fill(online.dir);
     await online.voice.moveOver();
-    expect(readdirSync(online.dir).sort()).toEqual(['claude', 'mine.bin', VOICE_MODELS.tinyasr.files.mac!.name]);
+    expect(readdirSync(online.dir).sort()).toEqual(['claude', 'mine.bin', TINYASR_FOLDER]);
   });
 });
 
@@ -96,12 +96,10 @@ describe('a phone from before TinyASR', () => {
     expect(voiceModelsFor(models, { major: 1, minor: 92 })).toEqual(models);
   });
 
-  it('what ran on the computer is TinyASR there, and a language it doesn’t know stays on the phone', () => {
-    const now = { macVoice: true, phoneGB: 12 };
-    for (const saved of [{ preset: 'mac-fast', language: 'en' }, { preset: 'custom', where: 'mac', model: 'parakeet', language: 'en' }, { preset: 'mac', language: 'tr' }]) {
-      expect(resolveVoice(coerceVoice(saved), now)).toMatchObject({ where: 'mac', model: 'tinyasr', language: saved.language });
-    }
-    expect(resolveVoice(coerceVoice({ preset: 'mac', language: 'de' }), now)).toMatchObject({ where: 'phone', model: 'whisper-turbo' });
-    expect(resolveVoice(coerceVoice({ preset: 'custom', where: 'phone', model: 'parakeet', language: 'en' }), now)).toMatchObject({ where: 'phone', model: 'parakeet' });
+  it('its saved voice setting stays where it was, on the phone or the computer, with TinyASR', () => {
+    const now = { macVoice: true };
+    const where = (saved: object) => resolveVoice(coerceVoice(saved), now);
+    for (const saved of [{ preset: 'mac-fast' }, { preset: 'custom', where: 'mac', model: 'parakeet' }, { preset: 'mac' }]) expect(where({ ...saved, language: 'en' })).toEqual({ where: 'mac', model: 'tinyasr', language: 'en' });
+    for (const saved of [{ preset: 'quick' }, { preset: 'best-phone' }, { preset: 'custom', where: 'phone', model: 'whisper-base' }]) expect(where({ ...saved, language: 'tr' })).toEqual({ where: 'phone', model: 'tinyasr', language: 'tr' });
   });
 });

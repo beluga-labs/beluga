@@ -1,4 +1,4 @@
-import { coerceVoice, computerModel, type VoiceChoice, type VoiceModelId, type VoiceSetting } from '../../../src/shared/voice-models';
+import { coerceVoice, computerModel, type VoiceChoice, type VoiceSetting } from '../../../src/shared/voice-models';
 import { Resampler } from '../../../src/shared/voice-phrases';
 import { toB64 } from './b64';
 import { wavOf } from './dictate';
@@ -21,14 +21,10 @@ export const voiceSetting = (): VoiceSetting => coerceVoice(kv.get('voice'));
 export const setVoiceSetting = (v: VoiceSetting): void => kv.set('voice', v);
 export const phoneLocale = (): string => navigator.language;
 export const macWhisper = (): boolean => store.supports('voice') && !store.supports('tinyasr');
-export const phoneGB = (): number | undefined => undefined;
 /** Always the computer here, and its model. */
 export const voiceChoice = (set: VoiceSetting = voiceSetting()): VoiceChoice => {
   return { where: 'mac', model: 'tinyasr', language: set.language || 'auto' };
 };
-export const phoneModelReady = (_id: VoiceModelId): boolean => false;
-export const getPhoneModel = (_id: VoiceModelId, _onProgress: (p: number) => void): Promise<void> => Promise.reject(new Error('Not on the web'));
-export const removePhoneModel = async (_id: VoiceModelId): Promise<void> => {};
 
 function browserMic(): AudioSource {
   let stream: MediaStream | undefined;

@@ -1,9 +1,10 @@
 import type { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import type { TinyAsrAnswer, TinyAsrAsk, TinyAsrSaid, TinyAsrWorkerData } from './tinyasr-worker.js';
+import type { TinyAsrSaid } from '../shared/tinyasr-engine.js';
+import type { TinyAsrAnswer, TinyAsrAsk, TinyAsrWorkerData } from './tinyasr-worker.js';
 import { startWorkerFile } from './worker-file.js';
 
-export type { TinyAsrSaid } from './tinyasr-worker.js';
+export type { TinyAsrSaid } from '../shared/tinyasr-engine.js';
 export type TinyAsrFiles = Omit<TinyAsrWorkerData, 'engine'>;
 
 /** The recognizer itself: beside dist/ in a built Beluga, as in the source. */

@@ -8,6 +8,9 @@ on:
     paths:
       - native/tinyasr/**
       - src/core/tinyasr*
+      - src/shared/tinyasr-engine.ts
+      - packages/companion/lib/tinyasr/**
+      - packages/companion/scripts/bundle-tinyasr.mjs
       - src/core/voice.ts
       - src/core/worker-file.ts
       - src/shared/voice-models.ts
@@ -53,3 +56,5 @@ jobs:
         with:
           node-version: 24
       - run: node native/tinyasr/build.mjs --check
+      - run: npm ci --ignore-scripts
+      - run: node packages/companion/scripts/bundle-tinyasr.mjs --check

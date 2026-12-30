@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { TranscriptView, VoiceMacView } from '@beluga/companion/protocol.js';
 import { claudeVoiceLanguage, likelyLanguages, triesClaude } from '@beluga/shared/claude-voice.js';
-import { TINYASR_KNOWS, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
+import { TINYASR_BYTES, TINYASR_KNOWS, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { claudeCant, type ClaudeVoiceStatus } from './claude-voice-words.js';
 import { copyText } from './copy.js';
@@ -969,7 +969,7 @@ export const clearDictationError = (): void => {
 
 /** The bar's words for the model coming. */
 export const gettingLine = (s: Coming): string =>
-  s.progress > 0 ? `Getting ${VOICE_MODELS[s.model].label} on ${thisComputer()} · ${Math.round(s.progress * 100)}% of ${voiceSize(VOICE_MODELS[s.model].files.mac?.bytes ?? 0)}, once` : 'Getting ready…';
+  s.progress > 0 ? `Getting ${VOICE_MODELS[s.model].label} on ${thisComputer()} · ${Math.round(s.progress * 100)}% of ${voiceSize(TINYASR_BYTES)}, once` : 'Getting ready…';
 
 /* ---------- The shortcut ---------- */
 

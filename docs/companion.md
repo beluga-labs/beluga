@@ -791,13 +791,13 @@ Advanced at the bottom. Learn it once and it works everywhere.
   what you say while the model gets ready is kept and written down once it's there. Where and by which model is
   **Settings › Voice** (BLG-142): Claude on your computer (BLG-1893: the words come while you speak, the
   sound goes to Anthropic; suggested when it can, and when it can't the computer's model writes down the same
-  recording), and three more presets (Quick or Best on this phone: Whisper Base 57 MB,
-  Whisper Turbo 547 MB; TinyASR on your computer, in English, Turkish and Italian), the one Beluga
-  suggests marked and chosen until you pick another (your computer when it can and you speak one of
-  those; else the phone: Turbo with 8 GB or more), the
-  language, and under Choose it yourself your own where and model and the models on the phone and
-  the Mac. A phone model comes once, the first time it's needed. With the Mac away, too old or still
-  getting its model, the phone writes the rest down itself and says so. The web build speaks
+  recording), TinyASR on your computer, or TinyASR on this phone (98 MB, once), with the one
+  Beluga suggests marked and chosen until you pick another (Claude, else your computer, else the phone), the language, and
+  the model here and there. With the computer away, too old or still getting its model, the phone writes the rest down
+  itself and says so. On the phone, TinyASR runs in a page that nobody sees (`components/SpeechEngine.tsx`,
+  `lib/tinyasr`): the same WebAssembly and rules as on the computer, on Android and iPhone, with no network. It is there
+  only while something is written down. After a change of `native/tinyasr`, `src/shared/tinyasr-engine.ts` or the
+  model's list, run `npm run tinyasr:bundle` in `packages/companion`. The web build speaks
   through the Mac only (the browser's microphone; the demo Mac answers with sample lines).
 - **Plans** (in Work and on Home when one runs): milestones as a vertical timeline (each says what it
   runs after), tasks as rows with their state and what they wait on (tap one for its goal and what

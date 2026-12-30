@@ -1,10 +1,13 @@
 # TinyASR in Beluga
 
-What writes down speech on the computer when Claude can't, or shouldn't: [TinyASR](https://github.com/dkaraush/tinyasr),
+What writes down speech on the computer and on the phone when Claude can't, or shouldn't: [TinyASR](https://github.com/dkaraush/tinyasr),
 in English, Turkish and Italian. The two `.wasm` files are built from its source by `build.mjs` (the commit is pinned there) and
 kept in git, so nobody needs Rust to build Beluga. macOS and Linux build the same bytes, and CI checks that.
 
-- `src/core/tinyasr-worker.ts` runs it, on a thread of its own. `src/core/voice.ts` gets the models and deletes recordings.
+- `src/shared/tinyasr-engine.ts` has the rules: which language it is, the second try, what it couldn't write down.
+- `src/core/tinyasr-worker.ts` runs it on the computer, on a thread of its own. `src/core/voice.ts` gets the models and deletes recordings.
+- The phone app runs the same files in a page that nobody sees (`packages/companion/lib/tinyasr`). After a change here or of the
+  rules, run `npm run tinyasr:bundle` there: CI checks it.
 - The models' revision, sizes and hashes are in `src/shared/voice-models.ts` (`TINYASR_FILES`).
 - `node scripts/check-voice.mjs` writes down the recordings in `check/`, with the real models. CI runs it with the
   app's own bundle on macOS, Windows and Linux.
