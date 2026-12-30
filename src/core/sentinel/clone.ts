@@ -27,7 +27,7 @@ export interface Clone {
   readonly without: readonly string[];
 }
 
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 /** A person's home folder, written out. */
 const HOME = /(?:\/Users\/|\/home\/|[A-Za-z]:\\+Users\\+)[^\s/\\"'`]+/g;
 /** A file, a customer, an account: a number this long names one thing of one person. */
@@ -56,6 +56,17 @@ function personalIn(texts: readonly string[], names: readonly string[]): Persona
     ...each(NUMBER).map((text) => ({ kind: 'number' as const, text, becomes: '[your number]' })),
   ];
 }
+
+/**
+ * The same in a file that goes along (carry.ts). It must still run: a name is only one between other words,
+ * never part of a word of the code, and a number only one that stands in quotes.
+ */
+export function personalInFile(text: string, names: readonly string[]): Personal[] {
+  const quoted = new Set([...text.matchAll(/(["'`])(\d{9,40})\1/g)].map((m) => m[2]!));
+  return personalIn([text], names).filter((p) => (p.kind === 'name' ? inFile(p).test(text) : p.kind !== 'number' || quoted.has(p.text)));
+}
+const inFile = (p: Personal): RegExp => (p.kind === 'name' ? new RegExp(`(?<![\\p{L}\\d_./@$-])${escaped(p.text)}(?![\\p{L}\\d_/@(=-]|\\.\\w)`, 'giu') : p.kind === 'number' ? new RegExp(`(?<=(["'\`]))${escaped(p.text)}(?=\\1)`, 'g') : new RegExp(escaped(p.text), 'g'));
+export const cleanFile = (text: string, out: readonly Personal[]): string => out.reduce((t, p) => t.replace(inFile(p), () => p.becomes), text);
 
 const swapped = (value: unknown, out: readonly Personal[]): unknown => {
   if (typeof value === 'string') {

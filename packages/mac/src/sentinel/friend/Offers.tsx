@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ACCESS_THERE, type WhaleOffer, cloneWords, givesWords, lacksAny, lacksWords, offerWords } from '@beluga/core/friend-share/whale-model.js';
+import { ACCESS_THERE, type WhaleOffer, type WhaleOfferFile, cloneWords, comingWords, filesComing, givesWords, lacksAny, lacksWords, offerWords } from '@beluga/core/friend-share/whale-model.js';
 import { STEP_INFO, scheduleSentence } from '@beluga/core/sentinel/model.js';
 import { limitsWords, stepText, whaleNeeds } from '@beluga/core/sentinel/whale-def.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Creature, coatStyle } from '../bot/Creature.js';
+import { formatBytes } from '@beluga/shared/format.js';
 import { Cta, Ctas } from '../bot/Ctas.js';
 import { Arrival, Sea } from '../bot/Fall.js';
 import { Water } from '../bot/Water.js';
@@ -59,6 +60,7 @@ function Offer({ offer, onAnswer }: { offer: WhaleOffer; onAnswer: (yes: boolean
   const dark = useDark();
   const [sent, setSent] = useState(false);
   const { def } = offer;
+  const coming = filesComing(offer.files);
   const works = offer.only && !offer.clone ? [] : whaleNeeds(def).projects.map((p) => (p.origin ? `${p.name} (${p.origin})` : p.name));
   const tap = (yes: boolean) => () => {
     setSent(true);
@@ -94,10 +96,12 @@ function Offer({ offer, onAnswer }: { offer: WhaleOffer; onAnswer: (yes: boolean
             <StepLine key={st.id} name={st.name} kind={STEP_INFO[st.kind].label} text={stepText(st)} />
           ))}
         </ol>
+        {offer.files?.length ? <Files of={offer.id} files={offer.files} label={offer.files.length === 1 ? 'The file it brings' : `The ${offer.files.length} files it brings`} /> : null}
+        {coming ? <Fact icon="clock" text={comingWords(offer.name, offer.files!)} /> : null}
       </div>
       <div className={s.answers}>
         <Ctas label={offerWords(offer)}>
-          <Cta main disabled={sent} onTap={tap(true)}>
+          <Cta main disabled={sent || coming > 0} onTap={tap(true)}>
             Accept
           </Cta>
           <Cta disabled={sent} onTap={tap(false)}>
@@ -115,6 +119,40 @@ const Fact = ({ icon, text }: { icon: IconName; text: string }) => (
     <span>{text}</span>
   </p>
 );
+
+/** The scripts and other files a whale brings: what is in each a click away, as with its steps. */
+export function Files({ of, files, label }: { of: string; files: readonly WhaleOfferFile[]; label: string }) {
+  return (
+    <>
+      <span className={s.filesHead}>{label}</span>
+      <ul className={s.steps} aria-label={label} data-whale-files={of}>
+        {files.map((x) => (
+          <FileLine key={x.name} of={of} file={x} />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function FileLine({ of, file }: { of: string; file: WhaleOfferFile }) {
+  const a = useSentinelActions();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string>();
+  const look = (): void => {
+    setOpen(!open);
+    if (!open && text === undefined) void a.act(() => a.api.shareFileText(of, file.name)).then((got) => (got ? setText(got.text ?? 'This file isn’t text, so it can’t be shown here.') : setOpen(false)));
+  };
+  return (
+    <li>
+      <button type="button" className={s.step} aria-expanded={open} disabled={file.coming} onClick={look}>
+        <span>{file.name.replace(/^work\//, '')}</span>
+        <span className={s.kind}>{file.coming ? 'On its way' : formatBytes(Math.max(1024, file.size))}</span>
+        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={10} />
+      </button>
+      {open ? <pre className={s.code}>{text ?? 'Opening…'}</pre> : null}
+    </li>
+  );
+}
 
 /** One step: what it is, and all of what it would run a click away. */
 export function StepLine({ name, kind, text }: { name: string; kind: string; text: string }) {

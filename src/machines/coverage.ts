@@ -691,6 +691,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'sentinel.shareSend': 'drive',
   'sentinel.shareGive': 'drive',
   'sentinel.shareVars': 'drive',
+  'sentinel.shareFiles': 'drive',
+  'sentinel.shareFileText': 'drive',
   'sentinel.chatNew': 'drive',
   'sentinel.chatOpen': 'drive',
   'sentinel.chatClear': 'drive',

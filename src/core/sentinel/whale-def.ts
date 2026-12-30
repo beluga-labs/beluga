@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { lookOf } from '../../shared/creature.js';
 import { BOT_NAME_MAX, botOf } from './bot.js';
+import { type Carries, CarriesSchema } from './carry-model.js';
 import { BELUGA_OWN, HOME_PATH, LOCAL_FILE, LOCAL_HOST } from './cover.js';
 import { mendOf } from './mend.js';
 import { ACCESS, ACCESS_INFO, type MeasureStep, STEP_INFO, type Sentinel, type Step, type Trigger, scheduleMinutes, scheduleSentence } from './model.js';
 import { MANNERS } from './personality.js';
 import { LimitsSchema, StepInputSchema, TriggerSchema } from './schema.js';
+import { baseName } from './whale-file-model.js';
 
 /**
  * A whale shared with a friend (docs/sentinel-bots.md, Shared with a friend): the part of it that is
@@ -16,7 +18,7 @@ import { LimitsSchema, StepInputSchema, TriggerSchema } from './schema.js';
 /** A shared whale's definition, as JSON, at most. */
 export const WHALE_DEF_MAX = 400_000;
 
-export const WHALE_FIELDS = ['name', 'icon', 'look', 'trigger', 'steps', 'access', 'limits', 'paused', 'project'] as const;
+export const WHALE_FIELDS = ['name', 'icon', 'look', 'trigger', 'steps', 'access', 'limits', 'paused', 'project', 'carries'] as const;
 export type WhaleField = (typeof WHALE_FIELDS)[number];
 
 const ProjectSchema = z.object({ name: z.string().min(1).max(200), origin: z.string().max(500).optional() });
@@ -38,11 +40,14 @@ export const WhaleDefSchema = z.object({
   limits: LimitsSchema,
   paused: z.boolean(),
   project: ProjectSchema.optional(),
+  /** The files that go along with it. A Beluga from before them leaves this out. */
+  carries: CarriesSchema.optional(),
 });
 
 export interface WhaleDef extends Pick<Sentinel, 'name' | 'icon' | 'trigger' | 'steps' | 'access' | 'limits' | 'paused'> {
   readonly look: Pick<ReturnType<typeof botOf>, 'name' | 'species' | 'tint' | 'wears' | 'manner'>;
   readonly project?: { readonly name: string; readonly origin?: string };
+  readonly carries?: Carries;
 }
 
 /** When a field was changed, by whom, and the change it was made on top of. */
@@ -81,9 +86,9 @@ export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === J
 export const differs = (a: WhaleDef, b: WhaleDef): WhaleField[] => WHALE_FIELDS.filter((f) => !same(a[f], b[f]));
 
 const withField = (d: WhaleDef, from: WhaleDef, f: WhaleField): WhaleDef => {
-  if (f !== 'project') return { ...d, [f]: from[f] };
-  const { project: _p, ...rest } = d;
-  return from.project ? { ...rest, project: from.project } : rest;
+  if (f !== 'project' && f !== 'carries') return { ...d, [f]: from[f] };
+  const { [f]: _f, ...rest } = d;
+  return (from[f] ? { ...rest, [f]: from[f] } : rest) as WhaleDef;
 };
 export const withFields = (d: WhaleDef, from: WhaleDef, fields: readonly WhaleField[]): WhaleDef => readDef(fields.reduce((x, f) => withField(x, from, f), d));
 
@@ -213,9 +218,16 @@ export function changesIn(was: WhaleDef, next: WhaleDef): string[] {
     ...(!same(was.trigger, next.trigger) ? [`when I run (${lower(scheduleSentence(next.trigger))} instead of ${lower(scheduleSentence(was.trigger))})`] : []),
     ...(was.paused !== next.paused ? [next.paused ? 'that I am awake (I sleep now)' : 'that I sleep (I am awake now)'] : []),
     ...(was.access !== next.access ? [`my access (${ACCESS_INFO[next.access].label} instead of ${ACCESS_INFO[was.access].label})`] : []),
+    ...(!same(was.carries, next.carries) ? [filesWords(was, next)] : []),
     ...(!same(was.project, next.project) ? [`the project I work in (${next.project?.name ?? 'none'})`] : []),
   ];
   return said.length || same(was, next) ? said : ['how I work'];
+}
+/** The files that are new or have other content. */
+export const newFiles = (was: WhaleDef, next: WhaleDef): Carries['files'] => (next.carries?.files ?? []).filter((f) => !was.carries?.files.some((x) => x.name === f.name && x.sha === f.sha));
+function filesWords(was: WhaleDef, next: WhaleDef): string {
+  const names = newFiles(was, next).map((f) => baseName(f.name));
+  return names.length ? `${names.length === 1 ? 'a file' : `${names.length} files`} I use (${names.slice(0, 4).join(', ')}${names.length > 4 ? '…' : ''})` : 'the files I use';
 }
 const lower = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
 
@@ -241,6 +253,10 @@ export function beforeAfter(was: WhaleDef, next: WhaleDef): BeforeAfter[] {
     ...(same(was.project, next.project) ? [] : [{ what: 'Project', was: was.project?.name ?? 'None', now: next.project?.name ?? 'None' }]),
     ...steps,
     ...order,
+    ...[...new Set([...(was.carries?.files ?? []), ...(next.carries?.files ?? [])].map((f) => f.name))].flatMap((name): BeforeAfter[] => {
+      const [a, b] = [was, next].map((d) => d.carries?.files.find((f) => f.name === name));
+      return a?.sha === b?.sha ? [] : [{ what: name, ...(a ? { was: `${a.size} bytes` } : {}), ...(b ? { now: a ? `Other content, ${b.size} bytes` : `New, ${b.size} bytes` } : {}) }];
+    }),
   ];
 }
 
@@ -313,7 +329,7 @@ export interface WhaleNeeds {
 const PROGRAMS = ['gh', 'git', 'node', 'npm', 'npx', 'python3', 'ruby', 'perl', 'jq', 'curl', 'docker', 'psql', 'sqlite3', 'ffmpeg', 'bun', 'deno', 'go', 'cargo'] as const;
 const INTERPRETER: Readonly<Record<string, string>> = { python: 'python3', node: 'node', ruby: 'ruby', perl: 'perl', zsh: 'zsh', bash: 'bash' };
 /** What Beluga itself gives a step. */
-const GIVEN = /^(?:SENTINEL_|WHALE_(?:RUN_DIR|TRIGGER|PREVIOUS|PREVIOUS_FILE)$)/;
+const GIVEN = /^(?:SENTINEL_|WHALE_(?:RUN_DIR|TRIGGER|PREVIOUS|PREVIOUS_FILE|FILES)$)/;
 const IN_CODE = /process\.env\.([A-Z][A-Z0-9_]{2,})|process\.env\[['"]([A-Z][A-Z0-9_]{2,})['"]\]|os\.environ(?:\.get\(|\[)\s*['"]([A-Z][A-Z0-9_]{2,})['"]|os\.getenv\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]|ENV\[['"]([A-Z][A-Z0-9_]{2,})['"]\]/g;
 
 const ENV_REF = String.raw`process\.env\.[A-Z][A-Z0-9_]{2,}`;
@@ -342,6 +358,28 @@ function runsIn(st: Step): string {
   return st.kind === 'measure' && st.source ? Object.values(st.source).map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join('\n') : '';
 }
 
+const eitherIn = (text: string): string[][] => [...text.matchAll(EITHER)].map((m) => [...m[0].matchAll(IN_CODE)].map((x) => x[1]!));
+/** A program another language starts: the first word of a list, or of a call. */
+const STARTED = new RegExp(`[(\\[]\\s*["'\`](${PROGRAMS.join('|')})(?=["'\` ])`, 'g');
+
+/** What the scripts that go along need, by name: variables they read, programs they start. */
+export function codeNeeds(files: ReadonlyArray<{ readonly name: string; readonly text: string }>): Pick<Carries, 'variables' | 'either' | 'programs'> {
+  const all = files.map((f) => {
+    const shell = /\.(?:sh|bash|zsh)$/i.test(f.name) || /^#!.*sh\b/.test(f.text);
+    const code = f.text.replace(COMMENTS, '');
+    const sets = new Set([...code.matchAll(SETS)].map((m) => m.slice(1).find(Boolean)!));
+    const read = [...code.matchAll(IN_CODE)].map((m) => m.slice(1).find(Boolean)!);
+    const named = shell ? [...code.matchAll(NAMED)].map((m) => m[1]!).filter((n) => !sets.has(n)) : [];
+    const started = shell ? PROGRAMS.filter((p) => callsIt(p).test(code)) : [...code.matchAll(STARTED)].map((m) => m[1]!);
+    return { variables: [...read, ...named], either: eitherIn(code), programs: started };
+  });
+  return {
+    variables: [...new Set(all.flatMap((x) => x.variables))].filter((n) => !GIVEN.test(n) && !ALWAYS.has(n)).sort().slice(0, VARIABLES_MOST),
+    either: all.flatMap((x) => x.either).map((g) => g.slice(0, 10)).slice(0, 30),
+    programs: [...new Set(all.flatMap((x) => x.programs))].sort(),
+  };
+}
+
 /** What it needs at a place, by name only. */
 export function whaleNeeds(d: WhaleDef): WhaleNeeds {
   const scripts = d.steps.flatMap((st) => (st.kind === 'script' ? [`${st.command}\n${st.code ?? ''}`] : st.kind === 'measure' && st.source?.kind === 'command' ? [st.source.command] : []));
@@ -350,14 +388,14 @@ export function whaleNeeds(d: WhaleDef): WhaleNeeds {
   const named = d.steps.flatMap((st) => [...runsIn(st).matchAll(NAMED)].map((m) => m[1]!));
   const inCode = [...text.matchAll(IN_CODE)].map((m) => m.slice(1).find(Boolean)!);
   const envs = d.steps.flatMap((st) => { const env = st.kind === 'measure' ? (st.source as { readonly env?: unknown } | undefined)?.env : undefined; return typeof env === 'string' && /^[A-Z][A-Z0-9_]*$/.test(env) ? [env] : []; });
-  const variables = [...new Set([...named, ...inCode, ...envs, ...(d.trigger.kind === 'sentry' ? ['SENTRY_TOKEN'] : [])])].filter((n) => !GIVEN.test(n) && !ALWAYS.has(n) && !sets.has(n)).sort().slice(0, VARIABLES_MOST);
-  const either = [...text.matchAll(EITHER)].map((m) => [...m[0].matchAll(IN_CODE)].map((x) => x[1]!));
+  const variables = [...new Set([...named, ...inCode, ...envs, ...(d.carries?.variables ?? []), ...(d.trigger.kind === 'sentry' ? ['SENTRY_TOKEN'] : [])])].filter((n) => !GIVEN.test(n) && !ALWAYS.has(n) && !sets.has(n)).sort().slice(0, VARIABLES_MOST);
+  const either = [...eitherIn(text), ...(d.carries?.either ?? [])];
   const code = text.replace(COMMENTS, '');
   const calls = PROGRAMS.filter((p) => callsIt(p).test(code));
   const sources = d.steps.flatMap((st) => (st.kind === 'measure' && st.source?.kind === 'postgres' ? ['psql'] : []));
   const languages = d.steps.flatMap((st) => (st.kind === 'script' && st.code?.trim() && st.language && INTERPRETER[st.language] ? [INTERPRETER[st.language]!] : []));
-  const github = d.trigger.kind === 'github' || d.steps.some((st) => st.kind === 'pr' || st.kind === 'merge') || calls.includes('gh');
+  const github = d.trigger.kind === 'github' || d.steps.some((st) => st.kind === 'pr' || st.kind === 'merge') || calls.includes('gh') || Boolean(d.carries?.programs.includes('gh'));
   const projects = [...(d.project ? [d.project] : []), ...d.steps.flatMap((st) => (st.in ? [st.in] : []))];
   const database = d.steps.some((st) => st.kind === 'measure' && st.source?.kind === 'postgres' && !st.source.env && !st.source.url);
-  return { variables, either, database, programs: [...new Set([...calls, ...languages, ...sources, ...(github ? ['gh'] : [])])], github, projects: projects.filter((p, i) => projects.findIndex((x) => x.name === p.name) === i) };
+  return { variables, either, database, programs: [...new Set([...calls, ...languages, ...(d.carries?.programs ?? []), ...sources, ...(github ? ['gh'] : [])])], github, projects: projects.filter((p, i) => projects.findIndex((x) => x.name === p.name) === i) };
 }
