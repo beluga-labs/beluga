@@ -947,8 +947,9 @@ change it at the same time: the second one is told, and nothing is lost without 
 - **A chat it made keeps to it.** Whoever writes there, the agent reaches this whale only: not the
   writer's other whales, and nobody's computer.
 - **Locked again,** members still follow it, without its insides. A run that waited its turn doesn't
-  start, and a webhook gets a new address. It stays on the factory's accounts, and on the factory,
-  until you have looked over its steps and click **Use My Accounts**.
+  start, and a webhook gets a new address (the factory's own way, which an admin chooses under
+  **Change Address…**; see [webhooks](sentinel.md#triggers-trigger-kind)). It stays on the factory's
+  accounts, and on the factory, until you have looked over its steps and click **Use My Accounts**.
 - **What it spends** on the factory's key counts to your daily limit.
 
 **When you were away.** Your computer keeps a copy of each: its runs, reports and numbers. When it is

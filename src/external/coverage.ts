@@ -633,6 +633,10 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.setRunAtOnce': 'gated',
   'sentinel.rotateSecret': { refused: SECRET_VALUES },
   'sentinel.webhookUrl': { refused: SECRET_VALUES },
+  'sentinel.webhookCopied': { refused: CONNECTIONS },
+  'sentinel.webhookAddress': { refused: CONNECTIONS },
+  // It opens a way in from the internet, as a public route does.
+  'sentinel.webhookAddressSet': { refused: CONNECTIONS },
   'sentinel.envGet': 'gated',
   'sentinel.envSet': { refused: SECRET_VALUES },
   // Its names are in what sentinel_env_get says of any whale.

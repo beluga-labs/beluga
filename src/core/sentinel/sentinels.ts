@@ -114,6 +114,8 @@ import { type MendPatch, changeWords, mendOf } from './mend.js';
 import { Triggers, isEventTrigger } from './triggers/index.js';
 import type { TriggerDeps, TriggerEvent } from './triggers/types.js';
 import { newSecret } from './triggers/webhook.js';
+import { type KeptPost, PostInbox } from './triggers/webhook-inbox.js';
+import { type AddressChoice, type AddressWays, staysTheSame } from './webhook-ways.js';
 import { SentinelMover, type SentinelMovePort } from './move-work.js';
 import { THE_COMPUTER, THIS_COMPUTER } from '../../shared/assistant.js';
 import { subscribedModels } from '../../shared/subscriptions.js';
@@ -348,6 +350,12 @@ interface TurnWord {
   readonly by?: string;
 }
 
+/** A run that never started: its post still waits for one. */
+function withoutPost(r: RunSummary): RunSummary {
+  const { post: _post, ...trigger } = r.trigger;
+  return { ...r, trigger };
+}
+
 export class Sentinels {
   private items: Sentinel[] = [];
   /** The index, oldest first. */
@@ -407,6 +415,10 @@ export class Sentinels {
   private troubles: Record<string, string> = {};
   private webhook: WebhookState = { ready: false };
   private readonly triggers: Triggers | undefined;
+  /** Webhook posts that were accepted and have no run yet: on the disk, so a restart starts them. */
+  private readonly inbox: PostInbox;
+  /** Those of them that a queued run is for, by sentinel: kept until that run starts (or never will). */
+  private readonly queuedPosts = new Map<string, { readonly runId: string; readonly posts: readonly string[] }>();
   /** The numbers' files (~/.beluga/sentinel/metrics), and each metric as the state shows it. */
   private readonly metricFiles: MetricFiles;
   private metrics: Record<string, Record<string, MetricSeries>> = {};
@@ -444,12 +456,15 @@ export class Sentinels {
     this.cursors = { ...data.cursors };
     this.secrets = { ...data.secrets };
     this.signingSecrets = { ...data.signingSecrets };
+    this.inbox = new PostInbox(deps.covers ? null : deps.dir, this.now);
+    // Closed between a run's start and the end of its post: the post has had its run.
+    this.inbox.done(data.runs.flatMap((r) => (r.trigger.post && r.state !== 'queued' ? [r.trigger.post] : [])));
     const at = this.now();
     // One from before they had characters gets its own now, kept from here on.
     this.items = withBots(data.items).map((s) => (!s.paused && s.trigger.kind === 'schedule' && s.lastScheduledAt === undefined ? { ...s, lastScheduledAt: at } : s));
     // Runs that were going (or waiting their turn) when Beluga closed or crashed ended there; one
     // that waits for you (a merge) still does.
-    this.runs = data.runs.map((r) => (r.state === 'running' || r.state === 'queued' ? { ...r, state: 'failed', why: 'Beluga closed while it ran', headline: 'Beluga closed while it ran', endedAt: r.endedAt ?? at, steps: r.steps.map((s) => (s.state === 'running' || s.state === 'waiting' ? { ...s, state: 'skipped' as const } : s)) } : r));
+    this.runs = data.runs.map((r) => (r.state === 'running' || r.state === 'queued' ? { ...(r.state === 'queued' ? withoutPost(r) : r), state: 'failed', why: 'Beluga closed while it ran', headline: 'Beluga closed while it ran', endedAt: r.endedAt ?? at, steps: r.steps.map((s) => (s.state === 'running' || s.state === 'waiting' ? { ...s, state: 'skipped' as const } : s)) } : r));
     // A load that lost something (the file set aside, sentinels or runs that didn't read) sweeps
     // nothing: those runs' folders are kept for when the file is mended.
     if (!data.lossy) this.sweepFolders();
@@ -617,11 +632,14 @@ export class Sentinels {
             this.cursors = { ...this.cursors, [id]: c };
             this.save();
           },
-          fire: (id, e) => this.fireEvent(id, e),
+          fire: (id, e) => void this.fireEvent(id, e),
+          accept: (id, e, live) => this.acceptPost(id, e, live),
           trouble: (id, words) => this.setTrouble(id, words),
           webhookState: (w) => {
             this.webhook = w;
-            if (!this.closed) deps.store.dispatch({ type: 'sentinel_webhook', webhook: w });
+            if (this.closed) return;
+            deps.store.dispatch({ type: 'sentinel_webhook', webhook: w });
+            if (w.ready) this.sayMoved();
           },
           hook: (id) => {
             const s = this.items.find((i) => i.id === id);
@@ -1107,6 +1125,9 @@ export class Sentinels {
     const { [s.id]: _trouble, ...troubles } = this.troubles;
     this.troubles = troubles;
     this.forgetCursor(s.id);
+    this.inbox.forget(s.id);
+    this.queuedPosts.delete(s.id);
+    this.deps.triggers?.address?.forget(s.id);
     // Its numbers go with it; its tiles stay and say "gone" until you remove them.
     const { [s.id]: _metrics, ...metrics } = this.metrics;
     this.metrics = metrics;
@@ -1185,12 +1206,18 @@ export class Sentinels {
     if (!this.triggers) return { why: 'Webhooks need the Beluga desktop app' };
     const secret = this.ensureSecret(s);
     const signing = this.signingSecrets[s.id];
-    const signingSecret = signing ? { signingSecret: signing } : {};
+    const address = this.deps.triggers?.address;
     const base = this.triggers.webhooks.base();
+    const about = {
+      ...(signing ? { signingSecret: signing } : {}),
+      ...(address ? { way: address.choice().kind } : {}),
+      ...(base && address?.moved(s.id, base) ? { changed: true as const } : {}),
+      ...(this.triggers.refetches(s.id) ? { refetches: true as const } : {}),
+    };
     const url = base ? `${base}/hook/${s.id}/${secret}` : undefined;
-    if (s.paused) return { ...(url ? { url } : {}), why: 'It’s paused: posts to its URL are refused until you turn it on', ...signingSecret };
-    if (!url) return { why: this.webhook.why ?? 'The tunnel is opening: its URL is here in a moment', ...signingSecret };
-    return { url, ...signingSecret };
+    if (s.paused) return { ...(url ? { url } : {}), why: 'It’s paused: posts to its URL are refused until you turn it on', ...about };
+    if (!url) return { why: this.webhook.why ?? 'The tunnel is opening: its URL is here in a moment', ...about };
+    return { url, ...about };
   }
 
   /** New secrets for a webhook sentinel (the URL's and GitHub's signing one): the old URL stops working at once. → its new address. */
@@ -1207,28 +1234,112 @@ export class Sentinels {
     this.save();
   }
 
+  /** You copied its URL: this is the address it is connected at. */
+  webhookCopied(ref: string): void {
+    const s = this.need(ref);
+    const base = this.triggers?.webhooks.base();
+    if (s.trigger.kind === 'webhook' && base) this.deps.triggers?.address?.connected(s.id, base);
+  }
+
+  /** The ways to an address for webhooks here, and the one in use. */
+  webhookAddress(): Promise<AddressWays> {
+    return this.addresses().ways();
+  }
+
+  /** Another way: this computer's webhook whales all move to it. */
+  setWebhookAddress(choice: AddressChoice): Promise<AddressWays> {
+    const address = this.addresses();
+    address.set(choice);
+    this.triggers?.webhooks.reopen();
+    return address.ways();
+  }
+
+  private addresses(): NonNullable<TriggerDeps['address']> {
+    const address = this.deps.triggers?.address;
+    if (!address) throw new Error('Webhooks need the Beluga desktop app');
+    return address;
+  }
+
+  /** The address is another one than what posts to a whale was given: it says so, once. */
+  private sayMoved(): void {
+    const address = this.deps.triggers?.address;
+    const base = this.triggers?.webhooks.base();
+    if (!address || !base) return;
+    for (const s of this.items) {
+      if (s.paused || s.trigger.kind !== 'webhook' || address.moved(s.id, base) !== 'new') continue;
+      address.told(s.id);
+      const stays = staysTheSame(address.choice().kind);
+      this.voice.says(s, `My address changed, so what you connected to me can’t reach me. Copy the new one in Details › Steps, and paste it where the old one is.${stays ? '' : ' You can also choose an address there that stays the same.'}`, { kind: 'note' });
+    }
+  }
+
+  /** A post came for a webhook whale: kept first, then its run starts. → whether it was kept. */
+  private acceptPost(id: string, e: TriggerEvent, live: boolean): boolean {
+    if (this.closed) return false;
+    let post: KeptPost;
+    try {
+      post = this.inbox.keep(id, e);
+    } catch (err) {
+      console.warn(`sentinel: a webhook post wasn’t kept: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+    // Only a post that came here shows that its sender has this address.
+    const base = live ? this.triggers?.webhooks.base() : undefined;
+    if (base) this.deps.triggers?.address?.connected(id, base);
+    this.startPost(post);
+    return true;
+  }
+
+  /** The run a kept post is for. Not now (another computer has it for a moment): the next tick asks again. */
+  private startPost(post: KeptPost): void {
+    const s = this.items.find((i) => i.id === post.sentinelId);
+    if (s && !s.paused && s.trigger.kind === 'webhook' && (s.away || this.chatsOff(s) || this.held(s))) return;
+    const run = s?.trigger.kind === 'webhook' ? this.fireEvent(s.id, post.event, post.id) : undefined;
+    if (run?.state !== 'queued') return this.hadRun([post.id]);
+    const was = this.queuedPosts.get(run.sentinelId);
+    this.queuedPosts.set(run.sentinelId, { runId: run.id, posts: [...(was?.runId === run.id ? was.posts : []), post.id] });
+  }
+
+  /** The run is on the disk before its post goes: closed in between, the post is known to have had it. */
+  private hadRun(posts: readonly string[]): void {
+    this.file.flush();
+    this.inbox.done(posts);
+  }
+
+  /** Posts whose queued run started, or was dropped, are over; the others that wait start now. */
+  private startPosts(): void {
+    for (const [id, q] of this.queuedPosts) {
+      if (this.queued.get(id)?.id === q.runId) continue;
+      this.queuedPosts.delete(id);
+      this.hadRun(q.posts);
+    }
+    const waiting = new Set([...this.queuedPosts.values()].flatMap((q) => q.posts));
+    for (const post of this.inbox.all()) if (!waiting.has(post.id)) this.startPost(post);
+  }
+
   /** Something an event trigger saw: a run, unless it's paused, or a run of its own (or of a sentinel that led to it) made it. */
-  private fireEvent(id: string, e: TriggerEvent): void {
+  private fireEvent(id: string, e: TriggerEvent, post?: string): RunSummary | undefined {
     const s = this.items.find((i) => i.id === id);
-    if (!s || s.paused || s.away || this.closed || this.chatsOff(s) || this.held(s)) return;
+    if (!s || s.paused || s.away || this.closed || this.chatsOff(s) || this.held(s)) return undefined;
     // Kept on another computer of yours too, and that one watches for it: its event runs there (a Beluga event is this computer's own).
-    if (s.trigger.kind !== 'beluga' && this.deps.scheduledHere && !this.deps.scheduledHere(s.id)) return;
+    if (s.trigger.kind !== 'beluga' && this.deps.scheduledHere && !this.deps.scheduledHere(s.id)) return undefined;
     // On a factory: another member's private work is no event of theirs.
-    if (e.place && actorOf(s) && this.deps.maySee?.(actorOf(s), e.place) === false) return;
+    if (e.place && actorOf(s) && this.deps.maySee?.(actorOf(s), e.place) === false) return undefined;
     let chain: string[] | undefined;
     if (e.from) {
       // The run that made it keeps its chain after it ended (a merge, a task done later).
       const runId = e.from.runId;
       const made = [...this.active.values()].find((a) => a.run.id === runId)?.run ?? this.runs.find((r) => r.id === runId) ?? [...this.queued.values()].find((q) => q.id === runId);
       chain = [...(made?.chain ?? []), e.from.sentinelId];
-      if (chain.includes(s.id) || chain.length >= MAX_CHAIN) return;
+      if (chain.includes(s.id) || chain.length >= MAX_CHAIN) return undefined;
     }
     // The payload is kept, and handed on, at most 64 KB.
     const payload = capPayload(e.payload);
     try {
-      this.start(s.id, 'event', { kind: s.trigger.kind, summary: e.summary, ...(payload !== undefined ? { payload } : {}) }, chain);
+      return this.start(s.id, 'event', { kind: s.trigger.kind, summary: e.summary, ...(payload !== undefined ? { payload } : {}), ...(post ? { post } : {}) }, chain);
     } catch {
       // Deleted or paused meanwhile.
+      return undefined;
     }
   }
 
@@ -1468,6 +1579,7 @@ export class Sentinels {
     // What another computer had may be this one's again (or the other way round).
     if (this.deps.held) this.watch();
     if (now - this.prunedAt > PRUNE_EVERY_MS) this.prune();
+    this.startPosts();
     if (!settling) this.retryDue(now);
     if (!settling) this.thinker.tick();
     if (!settling && !this.deps.covers && !this.deps.scope) this.pod.tick();
@@ -2084,7 +2196,7 @@ export class Sentinels {
     }
     for (const q of this.queued.values()) {
       const { payload: _p, ...run } = q;
-      this.recordSummary({ ...run, state: 'stopped', headline: 'Beluga closed before it started', endedAt: this.now(), steps: unfinished(run.steps) });
+      this.recordSummary({ ...withoutPost(run), state: 'stopped', headline: 'Beluga closed before it started', endedAt: this.now(), steps: unfinished(run.steps) });
     }
     this.active.clear();
     this.queued.clear();
@@ -2111,7 +2223,8 @@ export class Sentinels {
     const n = (was?.n ?? 0) + 1;
     const headline = `Skipped: ${n} more ${n === 1 ? 'event' : 'events'} while it ran`;
     const prev = was && this.runs.find((r) => r.id === was.runId);
-    const { payload: _p, ...summary } = trigger;
+    // Its post waits with the queued run, not with this note.
+    const { payload: _p, post: _post, ...summary } = trigger;
     if (prev) this.recordSummary({ ...prev, trigger: summary, headline, endedAt: this.now() });
     else {
       const note = this.note(s, 'event', summary, 'it was running, and another run waited already', headline);
@@ -2272,6 +2385,7 @@ export class Sentinels {
       } else if (fresh.paused && q.by !== 'you' && q.by !== 'phone') this.recordSummary({ ...q, state: 'skipped', why: 'paused', headline: 'Skipped: it was paused', endedAt: this.now() });
       else this.launch(fresh, { ...q, trigger: { ...q.trigger, ...(payload !== undefined ? { payload } : {}) }, state: 'running', startedAt: this.now(), headline: '', steps: fresh.steps.map((st) => ({ id: st.id, state: 'waiting' })) });
     }
+    if (this.queuedPosts.has(sid)) this.startPosts();
   }
 
   /** Failed runs on a factory that their whale looks into now, as they ended. */

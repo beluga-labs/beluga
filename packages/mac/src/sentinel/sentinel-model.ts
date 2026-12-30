@@ -1,3 +1,4 @@
+import type { AddressKind } from '@beluga/core/sentinel/webhook-ways.js';
 import { silentOf } from '@beluga/core/sentinel/last-heard.js';
 import { NEEDS_GITHUB } from '@beluga/shared/copy-choice.js';
 import {
@@ -589,7 +590,13 @@ export function looksLikeUrl(v: string): boolean {
 }
 
 /** The address the tunnel changes: quick tunnels get a new name when Beluga restarts. */
-export const WEBHOOK_MOVES = 'The address changes when Beluga restarts (Cloudflare quick tunnels get a new name): Copy it again then.';
+/** Each way to an address for webhooks: what it is called, and what is true of it. */
+export const ADDRESS_WAYS: Readonly<Record<AddressKind, { readonly label: string; readonly line: string }>> = {
+  quick: { label: 'Quick Tunnel', line: 'A Cloudflare quick tunnel: nothing to set up. Its address changes each time Beluga restarts' },
+  tailscale: { label: 'Tailscale', line: 'Tailscale Funnel: the address stays the same' },
+  ngrok: { label: 'ngrok', line: 'Your ngrok domain: the address stays the same' },
+  own: { label: 'My Own', line: 'Your own tunnel or proxy: the address stays the same' },
+};
 
 export const AFTER_ON: ReadonlyArray<{ readonly value: AfterTrigger['on']; readonly label: string; readonly description: string }> = [
   { value: 'failure', label: 'When it fails', description: 'A fixer for what the other one found broken' },

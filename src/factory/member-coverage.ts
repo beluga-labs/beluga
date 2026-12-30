@@ -649,6 +649,9 @@ export const MEMBER: Record<Method, MemberSide> = {
   'sentinel.setRunAtOnce': 'owner',
   'sentinel.rotateSecret': 'owner',
   'sentinel.webhookUrl': 'owner',
+  'sentinel.webhookCopied': 'owner',
+  'sentinel.webhookAddress': 'owner',
+  'sentinel.webhookAddressSet': 'owner',
   'sentinel.envGet': 'admin',
   'sentinel.envSet': 'admin',
   // The pod's are for every whale on a computer, whoever owns it: no member of a factory sets them.

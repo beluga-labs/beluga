@@ -917,6 +917,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.setRunAtOnce` | ✓ the Sentinel list's ⋯ › Run at Once ▸ (1 to 6 at once) |
 | `sentinel.rotateSecret` | a webhook sentinel's Details › Steps › what starts it › Rotate Secret… (asks first; the old URL stops at once) |
 | `sentinel.webhookUrl` | a webhook sentinel's Details › Steps › what starts it: the steps to connect it (GitHub, Stripe or anything), its URL with Copy (or why there's none now), and when the last post came; a new one's plan › Connect It |
+| `sentinel.webhookCopied` | the same steps › Copy beside its URL: from then on it says when that address changes |
+| `sentinel.webhookAddress` | the same steps › the line under them (the way in use) and Change Address… (the other ways, as steps) |
+| `sentinel.webhookAddressSet` | the same steps › Change Address… › Use This Address (on a factory: its admins) |
 | `sentinel.envGet` | ✓ a sentinel's Details › About › What I can use: the names it holds itself, which projects' it may use (＋ A Project's, × takes one off), and how many it has from them and from you; never a value. Not the phone's |
 | `sentinel.envSet` | ✓ a sentinel's Details › About › What I can use: Add a Variable, and Remove on a row's hover. The value stays on this computer, with your other variables; one on a factory uses the variables there |
 | `sentinel.podEnvGet` | ✓ the Pod page's ⋯ › Variables… (and The Pod’s chip in a whale's About › What I can use): the names of the variables every whale gets; never a value. Not the phone's |

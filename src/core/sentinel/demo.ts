@@ -4,7 +4,8 @@ import type { MetricColumn } from './columns.js';
 import { type Mind, FIRST_SENTINEL_CHAT, type StepRun, presetFields, sentinelChatChannel } from './model.js';
 import type { SentinelGitHub } from './runner.js';
 import type { Sentinels } from './sentinels.js';
-import type { FetchLike, TriggerDeps } from './triggers/types.js';
+import type { FetchLike, TriggerDeps, WebhookAddresses } from './triggers/types.js';
+import { type AddressChoice, QUICK } from './webhook-ways.js';
 import { COMPUTER_WORD } from '../../shared/assistant.js';
 
 /**
@@ -56,8 +57,32 @@ export function demoTriggers(store: Store): Omit<TriggerDeps, 'store' | 'selfId'
     fetch,
     stripeKey: () => 'sk_test_demo',
     env: () => ({ SENTRY_TOKEN: 'demo' }),
-    tunnel: async () => ({ url: 'https://quiet-harbor-demo.trycloudflare.com', close: () => undefined }),
+    address: demoAddresses(),
     warmupMs: 5_000,
+  };
+}
+
+/** The demo's address for webhooks: each way answers at once, and nothing is opened. */
+function demoAddresses(): WebhookAddresses {
+  const name = 'demo-computer.tail1234.ts.net';
+  const known = new Map<string, { readonly base: string; readonly told: boolean }>();
+  let choice: AddressChoice = QUICK;
+  return {
+    choice: () => choice,
+    set: (next) => void (choice = next),
+    ways: async () => ({ choice, tailscale: { name } }),
+    open: async () => ({ url: choice.kind === 'quick' ? 'https://quiet-harbor-demo.trycloudflare.com' : choice.kind === 'tailscale' ? `https://${name}` : choice.url, close: () => undefined }),
+    rest: () => undefined,
+    connected: (id, base) => void known.set(id, { base, told: false }),
+    moved: (id, base) => {
+      const was = known.get(id);
+      return !was || was.base === base ? undefined : was.told ? 'told' : 'new';
+    },
+    told: (id) => {
+      const was = known.get(id);
+      if (was) known.set(id, { ...was, told: true });
+    },
+    forget: (id) => void known.delete(id),
   };
 }
 

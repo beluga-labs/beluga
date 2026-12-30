@@ -4,6 +4,7 @@ import { SentinelDraftSchema, SentinelPatchSchema } from '../core/sentinel/schem
 import { MAX_ENV_VALUE } from '../shared/env-vars.js';
 import { FactoryId, RunsWith } from '../shared/factory.js';
 import { PLACES_MAX, PlaceId } from '../shared/whale-places.js';
+import { AddressChoiceSchema } from '../core/sentinel/webhook-ways.js';
 import { SYNC_RUNS_MAX } from '../core/sentinel/sync-model.js';
 import { COVER_RUNS_MAX, CoverSay } from '../core/sentinel/cover-model.js';
 
@@ -83,6 +84,12 @@ export const SENTINEL_API = {
   // A webhook sentinel's secret, new (the old URL stops at once); its URL with the secret, or why there's none now → { url?, why? }.
   'sentinel.rotateSecret': { args: z.tuple([id]) },
   'sentinel.webhookUrl': { args: z.tuple([id]) },
+  // You copied that URL: when the address changes after this, the whale says so once.
+  'sentinel.webhookCopied': { args: z.tuple([id]) },
+  // The address webhooks have on the computer this whale is on: the way in use, and whether Tailscale could be one → AddressWays. Never a secret.
+  'sentinel.webhookAddress': { args: z.tuple([id]) },
+  // Use another way there, for every webhook whale on that computer → AddressWays. Picking Tailscale runs `tailscale funnel`.
+  'sentinel.webhookAddressSet': { args: z.tuple([id, AddressChoiceSchema]) },
   // The variables a sentinel can use (docs/sentinel-bots.md): its own, its project's and yours, by name only → SentinelEnvNames. Never a value.
   'sentinel.envGet': { args: z.tuple([id]) },
   // Set one of its own variables, or (null) take it off → its names. The value stays on this computer, with your other variables.
