@@ -22,14 +22,13 @@ export function CoverTalk({ className, its }: { readonly className: string; /** 
     setMine(v);
     void a.act(() => a.api.setCoverTalk(v)).finally(() => setMine(undefined));
   };
-  const label = `Answer and post from ${cover.factory} while my computers are off`;
+  const label = its ? 'Answer when your computers are off' : 'Answer when my computers are off';
   return (
     <label className={className} data-cover-talk={on ? 'on' : 'off'}>
       <span>
         {label}
         <small>
-          {its ? 'For all your whales. ' : ''}
-          {says(cover.factory, talk, on)}
+          {says(cover.factory, talk, on, its === true)}
         </small>
       </span>
       <Switch on={on} onChange={set} label={label} />
@@ -39,11 +38,13 @@ export function CoverTalk({ className, its }: { readonly className: string; /** 
 
 const list = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? 'your apps') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`);
 
-function says(factory: string, talk: TalkView, on: boolean): string {
+function says(factory: string, talk: TalkView, on: boolean, its: boolean): string {
   if (on && talk.why) return `${talk.why}.`;
   if (!on && talk.ending) return `${factory} hasn’t said yet that the keys are gone from there. It does when it is on.`;
+  const names = (apps: TalkView['apps']): string => list(apps.map((x) => OUTSIDE_NAMES[x]));
+  const does = `${its ? 'All your whales' : 'They'} then reply in ${names(talk.apps)} from ${factory}.`;
   // For GitHub nothing is given: it answers with your own sign-in there.
-  const given = talk.apps.filter((x) => x !== 'github').map((x) => OUTSIDE_NAMES[x]);
-  const keys = given.length ? `The keys for ${list(given)} are ${on ? '' : 'then '}kept there, and its admins could read them.` : `It uses your own GitHub sign-in on ${factory}, which its admins could read.`;
-  return on && talk.github ? `${given.length ? `${keys} ` : ''}GitHub waits for your computer: sign in to it on ${factory} yourself, and it answers there too.` : keys;
+  const given = talk.apps.filter((x) => x !== 'github');
+  const keys = given.length ? `It keeps your ${names(given)} ${given.length === 1 ? 'key' : 'keys'} for that, and its admins could read ${given.length === 1 ? 'it' : 'them'}.` : 'It uses your own GitHub sign-in there, and its admins could read it.';
+  return on && talk.github ? `${does} GitHub waits until you sign in to it there yourself.${given.length ? ` ${keys}` : ''}` : `${does} ${keys}`;
 }

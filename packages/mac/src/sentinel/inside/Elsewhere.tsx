@@ -62,10 +62,10 @@ export function Elsewhere({ item }: { readonly item: Sentinel }) {
       {outside ? (
         <label className={s.sub}>
           <span>
-            Others there may ask what I found
-            <small>{outside.others ? 'They hear only what my last reports say, and can start nothing.' : readsPrivate(item) ? 'Off, because I read private things. I answer only you.' : 'I answer only you.'}</small>
+            Let other people ask me
+            <small>{outside.others ? 'They only hear what is in my last reports.' : readsPrivate(item) ? 'Off, because I read private things. I answer only you.' : 'I answer only you.'}</small>
           </span>
-          <Switch on={outside.others} onChange={(others) => void a.act(() => a.api.outside(item.id, { apps: [...outside.apps], others }))} label="Others there may ask what I found" />
+          <Switch on={outside.others} onChange={(others) => void a.act(() => a.api.outside(item.id, { apps: [...outside.apps], others }))} label="Let other people ask me" />
         </label>
       ) : null}
       {outside?.apps.length ? <CoverTalk className={s.sub!} its /> : null}
@@ -108,11 +108,11 @@ function InSlack({ item }: { readonly item: Sentinel }) {
       <AppRow
         mark={mark}
         name="Slack"
-        says={whales.by ? `${whales.by} has the key that gives whales a name there. My reports can go there as @Beluga.` : 'My reports can go there as @Beluga, or I get a name and face of my own.'}
+        says={whales.by ? `I can post my reports there. ${whales.by} can let whales join with their own name.` : 'I can post my reports there, or join with my own name.'}
         under={
           <div className={s.ways}>
             {reports}
-            {whales.by ? null : <Pill onClick={() => openSettings(ui, 'slack')}>Give Me a Name There</Pill>}
+            {whales.by ? null : <Pill onClick={() => openSettings(ui, 'slack')}>Join With My Own Name</Pill>}
           </div>
         }
       />

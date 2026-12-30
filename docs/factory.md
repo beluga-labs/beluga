@@ -1029,7 +1029,7 @@ is. Runs per day count on both together. One that thinks by itself does so there
 and not when your own five-hour window there is nearly used up or can't be read. A run's files come
 along whole; a document too big to bring stays behind, and the run says so.
 
-**Some wait for your computer.** Click **Fix…** beside the factory to see them, each with why:
+**Some wait for your computer.** Click **… can’t run here** beside the factory to see them, each with why:
 
 - one that listens to your computer, that a webhook starts, or that watches what happens in Beluga;
 - one that writes in your chats or to people, or works with your tasks;
@@ -1071,7 +1071,7 @@ can't do this: an admin updates Beluga on it first.
 #### They answer from there too
 
 Your whales can post their reports and answer on Slack, GitHub, Linear, Discord and Telegram while your
-computers are off (BLG-1939). Turn on **Answer and post from (the factory) while my computers are off**.
+computers are off (BLG-1939). Turn on **Answer when my computers are off**.
 It is under the factory in **Where my whales run**, and on a whale's page under **Where else I am**. It is
 one switch for all your whales, and it is off at first. Only you turn it on, on a screen of your computer.
 No agent, run, phone or outside tool can.
