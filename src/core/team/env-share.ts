@@ -1,12 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { MAX_TEAM_ENV_BYTES, MAX_TEAM_ENV_FILES, MAX_TEAM_ENV_KEYS, TEAM_ENV_KEPT, type TeamEnvAsk, type TeamEnvChoice, type TeamEnvKeyRef, type TeamEnvKeyStatus, type TeamEnvOffer, type TeamEnvSharedKey, type TeamEnvVersion, type TeamEnvWant, UNSHARED, keyList, missingFrom, newerVersion, pickWants, teamEnvDetail, teamEnvWords, teamOfferWords, teamKeyOk, teamShareDetail, teamShareWords, teamValueOk, wantedKeys, wantsLeft, wantsPrint } from '../../shared/team-env.js';
+import { z } from 'zod';
 import { trustOf } from '../trust.js';
+import { canon } from './crdt.js';
 import type { TeamState } from './model.js';
-import type { TeamMsg } from './protocol.js';
+import { EnvStateFiles, type TeamMsg } from './protocol.js';
 import type { TeamBoards, TeamLink, TeamPart, TeamRoute } from './service.js';
 import { readTeamEnv, teamPathOk, writeTeamKeys } from './env-files.js';
 import { type Book, type BookEntry, type PeerFiles, bookKey, highest, linkHash, localHash, mineOf, teamStatus, wireFiles } from './env-book.js';
-import { type EnvKept, MAX_PASSED, type ShareRec, loadKept, saveKept } from './env-store.js';
+import { type EnvKept, MAX_PASSED, type ShareRec, loadKept, moveLink, saveKept } from './env-store.js';
 
 /**
  * A teamed project's env between teammates (BLG-1071).
@@ -26,6 +28,10 @@ import { type EnvKept, MAX_PASSED, type ShareRec, loadKept, saveKept } from './e
  * a Mac that was off hears it when it's back: Use Them (or at once, from someone they trust fully,
  * unless it would replace a change made there), or Not Now. The value comes from whichever
  * teammate has that version and is online.
+ *
+ * On all your computers (BLG-1910): a teammate's word on what they have reaches one computer of yours,
+ * and the `team-env` store brings it to the others (names, versions and fingerprints; never a value), so
+ * each shows how its own .env stands. An offer to ask, or a share to use, is said once, where it came.
  *
  * Never a loop, never older over newer: a value is only ever taken when it's newer than yours, or
  * you chose it (Use Theirs); a share older than what you have is dropped; nothing shares by itself.
@@ -70,6 +76,9 @@ interface Asked {
 
 type EnvFiles = Map<string, Map<string, string>>;
 const RETELL_MS = 5 * 60_000;
+export const ENV_STORE = 'team-env';
+/** What a teammate said they have, between your own computers: `l` the team-up, `link` the id its fingerprints are for. */
+const SeenItem = z.object({ l: z.string().min(1).max(60), link: z.string().min(1).max(60), at: z.number().int().min(0), files: EnvStateFiles });
 const newId = (): string => `te_${randomBytes(9).toString('base64url')}`;
 const OFFER_NEED = 'team-env-offer:';
 
@@ -98,6 +107,7 @@ export class TeamEnv implements TeamPart {
   private readonly queue = new Map<string, Promise<void>>();
   private kept: EnvKept;
   private timer: NodeJS.Timeout | undefined;
+  private off: (() => void) | undefined;
 
   constructor(
     private readonly team: TeamBoards,
@@ -106,10 +116,45 @@ export class TeamEnv implements TeamPart {
     this.kept = loadKept(deps.dir);
     this.timer = setInterval(() => this.retell(), deps.retellMs ?? RETELL_MS);
     this.timer.unref?.();
+    this.off = team.deps.mesh.account?.add({ name: ENV_STORE, versions: () => new Map(this.seenItems().map((i) => [i.l, `${i.at}.${createHash('sha256').update(canon(i)).digest('base64url').slice(0, 16)}`])), items: (keys) => this.seenItems().filter((i) => keys.includes(i.l)), take: (items) => this.takeSeen(items) });
   }
 
   stop(): void {
     clearInterval(this.timer);
+    this.off?.();
+  }
+
+  // ------------------------------------------------------------------ your other computers
+
+  /** What teammates said, by team-up (its own id: every computer of yours names it the same). */
+  private seenItems(): Array<z.input<typeof SeenItem>> {
+    return Object.entries(this.kept.seen).flatMap(([id, s]) => {
+      const link = this.team.account.byId(id);
+      return link ? [{ l: link.id, link: s.link ?? id, at: s.at, files: s.files.map((f) => ({ path: f.path, keys: [...f.keys] })) }] : [];
+    });
+  }
+
+  private takeSeen(raw: readonly unknown[]): void {
+    const taken: string[] = [];
+    const had = new Map(this.seenItems().map((i) => [i.l, i]));
+    for (const one of raw) {
+      const parsed = SeenItem.safeParse(one);
+      const link = parsed.success ? this.team.account.byId(parsed.data.l) : undefined;
+      if (!parsed.success || !link || !this.team.account.idsOf(link.id).includes(parsed.data.link)) continue;
+      const i = parsed.data;
+      const mine = had.get(link.id);
+      if (mine && (mine.at > i.at || (mine.at === i.at && canon(mine) >= canon(i)))) continue;
+      const id = this.team.account.knownIds(link.id)[0]!;
+      this.kept = { ...this.kept, seen: { ...this.kept.seen, [id]: { files: i.files, at: i.at, ...(i.link !== id ? { link: i.link } : {}) } } };
+      taken.push(link.id);
+    }
+    if (!taken.length) return;
+    this.save();
+    this.team.deps.mesh.account?.changed(ENV_STORE, taken);
+    for (const id of taken) {
+      const here = this.team.linkById(id);
+      if (here) void this.refresh(here.projectId).catch(fail(this.deps.log));
+    }
   }
 
   // ------------------------------------------------------------------ this Mac's env
@@ -148,18 +193,20 @@ export class TeamEnv implements TeamPart {
   private peersOf(projectId: string): PeerFiles[] {
     return this.team.linksOf(projectId).flatMap((l) => {
       const s = this.kept.seen[l.id];
-      return s ? [{ peerId: l.peerId, name: this.team.nameOf(l.peerId), linkId: l.id, seen: s.at, files: s.files }] : [];
+      return s ? [{ peerId: l.peerId, name: this.team.nameOf(l.peerId), linkId: s.link ?? l.id, seen: s.at, files: s.files }] : [];
     });
   }
 
   /** Tell a teammate what I have (fingerprints for our link), unless they heard it already. It waits for their Mac. */
   private async tell(link: TeamLink, force = false): Promise<void> {
     if (this.team.cannot(link.peerId, 'team.env')) return;
-    const files = wireFiles(await this.mine(link.projectId), this.book(link.projectId), link.id).slice(0, MAX_TEAM_ENV_FILES);
-    const print = JSON.stringify(files);
+    const mine = await this.mine(link.projectId);
+    // An older Beluga may keep a few links with you, each with its own copy: every id they know hears it.
+    const states = this.team.knownIds(link).map((id) => ({ id, files: wireFiles(mine, this.book(link.projectId), id).slice(0, MAX_TEAM_ENV_FILES) }));
+    const print = JSON.stringify(states);
     if (!force && this.told.get(link.id) === print) return;
     this.told.set(link.id, print);
-    this.team.send(link.peerId, { k: 'env_state', link: link.id, files: files.map((f) => ({ path: f.path, keys: [...f.keys] })) }, `env_state:${link.id}`);
+    for (const { id, files } of states) this.team.sendExact(link.peerId, { k: 'env_state', link: id, files: files.map((f) => ({ path: f.path, keys: [...f.keys] })) }, `env_state:${id}`);
   }
 
   private tellAll(projectId: string): void {
@@ -199,12 +246,36 @@ export class TeamEnv implements TeamPart {
     for (const s of this.kept.shares) if (s.accepted && ![...this.asked.values()].some((a) => a.shareId === s.id)) void this.fetchShare(s).catch(fail(this.deps.log));
   }
 
+  movePeer(from: string, to: string): void {
+    const moved = <T extends { readonly peerId: string }>(x: T): T => (x.peerId === from ? { ...x, peerId: to } : x);
+    this.asks = this.asks.map(moved);
+    for (const map of [this.approved, this.asked, this.offers] as Array<Map<string, { readonly peerId: string }>>) for (const [id, x] of map) if (x.peerId === from) map.set(id, moved(x));
+    if (!this.kept.shares.some((s) => s.peerId === from)) return;
+    this.kept = { ...this.kept, shares: this.kept.shares.map(moved) };
+    this.save();
+  }
+
+  relinked(from: string, link: TeamLink): void {
+    this.told.delete(from);
+    this.told.delete(link.id);
+    this.kept = moveLink(this.kept, from, link.id);
+    this.save();
+    for (const [id, a] of this.asked) if (a.linkId === from) this.asked.set(id, { ...a, linkId: link.id });
+    for (const [projectId, o] of this.offers) if (o.linkId === from) this.offers.set(projectId, { ...o, linkId: link.id });
+  }
+
+  /** The ask came on this link, whichever of its ids it named (an answer goes back under that one). */
+  private askedOn(askId: string, link: TeamLink): boolean {
+    const id = this.askLink.get(askId);
+    return id !== undefined && (id === link.id || Boolean(link.also?.includes(id)));
+  }
+
   left(link: TeamLink): void {
     this.told.delete(link.id);
     const { [link.id]: _gone, ...seen } = this.kept.seen;
     this.kept = { ...this.kept, seen };
     this.save();
-    this.asks = this.asks.filter((a) => this.askLink.get(a.id) !== link.id);
+    this.asks = this.asks.filter((a) => !this.askedOn(a.id, link));
     for (const [id, a] of this.asked) if (a.linkId === link.id) this.asked.delete(id);
     if (this.offers.get(link.projectId)?.linkId === link.id) this.offers.delete(link.projectId);
     const { [link.id]: _passed, ...passed } = this.kept.passed;
@@ -221,12 +292,13 @@ export class TeamEnv implements TeamPart {
 
   receive(from: string, m: TeamMsg): boolean {
     if (!m.k.startsWith('env_')) return false;
-    const link = this.team.linkById((m as { link: string }).link);
+    const named = (m as { link: string }).link;
+    const link = this.team.linkById(named);
     if (!link || link.peerId !== from) return true;
     const done = fail(this.deps.log);
-    if (m.k === 'env_state') void this.onState(link, m.files).catch(done);
+    if (m.k === 'env_state') void this.onState(link, m.files, named).catch(done);
     else if (m.k === 'env_share') void this.onShare(link, m).catch(done);
-    else if (m.k === 'env_ask') void this.onAsk(link, m.id, m.wants).catch(done);
+    else if (m.k === 'env_ask') void this.onAsk(link, m.id, m.wants, named).catch(done);
     else if (m.k === 'env_give') void this.onGive(link, m).catch(done);
     else if (m.k === 'env_no') this.onNo(link, m.id);
     return true;
@@ -234,8 +306,11 @@ export class TeamEnv implements TeamPart {
 
   // ------------------------------------------------------------------ in step
 
-  private async onState(link: TeamLink, files: Extract<TeamMsg, { k: 'env_state' }>['files']): Promise<void> {
-    this.kept = { ...this.kept, seen: { ...this.kept.seen, [link.id]: { files, at: this.team.now() } } };
+  /** `named`: the link id they used, which their fingerprints are for. */
+  private async onState(link: TeamLink, files: Extract<TeamMsg, { k: 'env_state' }>['files'], named: string): Promise<void> {
+    this.kept = { ...this.kept, seen: { ...this.kept.seen, [link.id]: { files, at: Math.max(this.team.now(), (this.kept.seen[link.id]?.at ?? 0) + 1), ...(named !== link.id ? { link: named } : {}) } } };
+    const own = this.team.account.byId(link.id);
+    if (own) this.team.deps.mesh.account?.changed(ENV_STORE, [own.id]);
     await this.serial(link.projectId, async () => {
       // Their value is the same as mine and a newer version: mine is that version too (nothing travels).
       const mine = await this.mine(link.projectId);
@@ -244,7 +319,7 @@ export class TeamEnv implements TeamPart {
       for (const f of files)
         for (const w of f.keys) {
           const value = mine.get(f.path)?.get(w.k);
-          if (value === undefined || w.c || linkHash(link.id, value) !== w.h) continue;
+          if (value === undefined || w.c || linkHash(named, value) !== w.h) continue;
           const m = mineOf(book, f.path, w.k, value);
           if (!m.changed && newerVersion(w, m.v)) adopt[bookKey(f.path, w.k)] = { l: w.l, a: w.a, at: w.at, h: localHash(value) };
         }
@@ -400,9 +475,11 @@ export class TeamEnv implements TeamPart {
     if (!shared.length) throw new Error('Nothing here to share');
     this.save();
     for (const link of links) {
-      const keys = shared.map((s) => ({ path: s.path, k: s.k, h: linkHash(link.id, s.value), ...s.v })).slice(0, MAX_TEAM_ENV_KEYS);
       const id = newId();
-      this.team.send(link.peerId, { k: 'env_share', link: link.id, id, keys }, `env_share:${link.id}:${id}`);
+      for (const linkId of this.team.knownIds(link)) {
+        const keys = shared.map((s) => ({ path: s.path, k: s.k, h: linkHash(linkId, s.value), ...s.v })).slice(0, MAX_TEAM_ENV_KEYS);
+        this.team.sendExact(link.peerId, { k: 'env_share', link: linkId, id, keys }, `env_share:${linkId}:${id}`);
+      }
       void this.tell(link).catch(fail(this.deps.log));
     }
     this.deps.log?.(`team env: shared ${shared.length} key(s) of ${this.deps.projectName(projectId)} with the team: ${shared.map((s) => s.k).join(', ')}`);
@@ -428,7 +505,7 @@ export class TeamEnv implements TeamPart {
         const here = value === undefined ? undefined : mineOf(book, k.path, k.k, value);
         // Older than (or the same as) what's here, late from a mailbox: dropped.
         if (here && !newerVersion(k, here.v)) continue;
-        if (value !== undefined && linkHash(link.id, value) === k.h) {
+        if (value !== undefined && linkHash(m.link, value) === k.h) {
           adopt[id] = { l: k.l, a: k.a, at: k.at, h: localHash(value) };
           continue;
         }
@@ -565,7 +642,7 @@ export class TeamEnv implements TeamPart {
 
   // ------------------------------------------------------------------ asked (the Mac that has them)
 
-  private async onAsk(link: TeamLink, id: string, wants: readonly TeamEnvWant[]): Promise<void> {
+  private async onAsk(link: TeamLink, id: string, wants: readonly TeamEnvWant[], named: string): Promise<void> {
     if (this.asks.some((a) => a.id === id) || this.approved.has(id)) return;
     const files = await this.mine(link.projectId);
     const book = this.book(link.projectId);
@@ -576,11 +653,11 @@ export class TeamEnv implements TeamPart {
       .slice(0, MAX_TEAM_ENV_FILES);
     if (!fit.length) return;
     if (this.kept.declinedByMe[link.id] === wantsPrint(fit)) {
-      this.live(link.peerId, { k: 'env_no', link: link.id, id });
+      this.live(link.peerId, { k: 'env_no', link: named, id });
       return;
     }
     const ask: TeamEnvAsk = { id, peerId: link.peerId, name: this.team.nameOf(link.peerId), projectId: link.projectId, projectName: this.deps.projectName(link.projectId), wants: fit, at: this.team.now() };
-    this.askLink.set(id, link.id);
+    this.askLink.set(id, named);
     // Without asking: Always for This Team, someone you trust fully, or values the team already shared.
     const teamValues = fit.every((w) => w.keys.every((k) => {
       const m = mineOf(book, w.path, k, files.get(w.path)!.get(k)!);
@@ -590,7 +667,7 @@ export class TeamEnv implements TeamPart {
       await this.give(ask);
       return;
     }
-    this.asks = [...this.asks.filter((a) => this.askLink.get(a.id) !== link.id), ask];
+    this.asks = [...this.asks.filter((a) => !this.askedOn(a.id, link)), ask];
     this.team.deps.notify?.({ kind: 'needsYou', tag: 'invited', title: teamEnvWords(ask), body: `${teamEnvDetail(fit)}. Only these go, over your encrypted link.`, need: `team-env:${id}`, key: `team-env:${id}` });
     this.team.publish();
   }
@@ -609,7 +686,7 @@ export class TeamEnv implements TeamPart {
     const linkId = this.askLink.get(id);
     if (choice === 'never') {
       if (linkId) {
-        this.kept = { ...this.kept, declinedByMe: { ...this.kept.declinedByMe, [linkId]: wantsPrint(ask.wants) } };
+        this.kept = { ...this.kept, declinedByMe: { ...this.kept.declinedByMe, [this.team.linkById(linkId)?.id ?? linkId]: wantsPrint(ask.wants) } };
         this.save();
         this.live(ask.peerId, { k: 'env_no', link: linkId, id });
       }
@@ -650,7 +727,8 @@ export class TeamEnv implements TeamPart {
 
   /** Send an ask's keys with their versions, read fresh now; while their Mac is away it waits here (in memory only). */
   private async give(ask: TeamEnvAsk): Promise<{ sent: number; waiting?: true }> {
-    const link = this.team.linkById(this.askLink.get(ask.id) ?? '');
+    const named = this.askLink.get(ask.id) ?? '';
+    const link = this.team.linkById(named);
     if (!link) throw new Error(`${ask.name} is no longer on this project’s team`);
     if (!this.team.deps.mesh.isLinked(link.peerId)) {
       this.approved.set(ask.id, ask);
@@ -676,7 +754,7 @@ export class TeamEnv implements TeamPart {
       if (Object.keys(vars).length) files.push({ path: w.path, vars, v });
     }
     const keys = files.flatMap((f) => Object.keys(f.vars));
-    if (keys.length && !this.live(link.peerId, { k: 'env_give', link: link.id, id: ask.id, files })) {
+    if (keys.length && !this.live(link.peerId, { k: 'env_give', link: named, id: ask.id, files })) {
       this.approved.set(ask.id, ask);
       return { sent: 0, waiting: true };
     }

@@ -81,6 +81,7 @@ export function relation(mine: Mine, myHash: string, theirs: WireKey): TeamEnvRe
 export interface PeerFiles {
   readonly peerId: string;
   readonly name: string;
+  /** The link id their fingerprints were made for. */
   readonly linkId: string;
   readonly seen: number;
   readonly files: readonly WireFile[];

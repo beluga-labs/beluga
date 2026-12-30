@@ -159,21 +159,26 @@ export class FriendBook {
   /**
    * A friend moved to another identity (moves.ts, checked before this): one record on the new id, with
    * the name and the date you became friends kept. Already a friend on the new id too: that one stays,
-   * dated from the older of the two. → the record on the new id.
+   * dated from the older of the two. → the record on the new id. `late`: another computer of yours took
+   * the move before; it counts as made right after what's here, so a friend you removed since stays removed.
    */
-  move(from: string, card: Card): FriendRecord {
+  move(from: string, card: Card, late = false): FriendRecord {
     if (!verifyCard(card)) throw new Error("That person's keys don't check out");
     const old = this.get(from);
     if (!old) throw new Error('Not a friend');
     const there = this.get(card.peerId);
     const taken = this.list.find((f) => f.peerId !== from && f.peerId !== card.peerId && f.card.address === card.address);
     if (taken) throw new Error(`That address on the network is ${taken.name}'s`);
-    const now = Date.now();
+    const last = Math.max(old.at ?? old.addedAt, there?.at ?? there?.addedAt ?? 0);
+    const now = late ? last + 1 : Date.now();
     const record: FriendRecord = { peerId: card.peerId, publicKey: card.publicKey, name: there?.name ?? old.name, addedAt: Math.min(old.addedAt, there?.addedAt ?? old.addedAt), card, at: now };
     this.gone = trimGone(new Map([...this.gone].filter(([p]) => p !== card.peerId)).set(from, Math.max(now, (old.at ?? old.addedAt) + 1)));
     this.save([...this.list.filter((f) => f.peerId !== from && f.peerId !== card.peerId), record]);
     return record;
   }
+
+  /** You (or a computer of yours) removed them, and nobody added them since. */
+  removed = (peerId: string): boolean => this.gone.has(peerId);
 
   remove(peerId: string): boolean {
     const had = this.get(peerId);

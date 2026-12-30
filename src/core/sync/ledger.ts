@@ -277,6 +277,13 @@ export class ShareLedger {
     return true;
   }
 
+  /** A friend's identity moved (BLG-1911): what's shared with them by name is shared with the new id. */
+  movePeer(from: string, to: string): void {
+    const moved = this.shares().filter((s) => s.allowed.includes(from));
+    // Right after the change it follows, the same from every computer of yours: one that hears of the move late never undoes a change since.
+    if (moved.length) this.write(moved.map((s) => ({ ...s, allowed: [...new Set(s.allowed.map((p) => (p === from ? to : p)))], at: s.at + 1 })));
+  }
+
   /**
    * The folders you shared before shares were your account's (shared-folders.json), once: each gets
    * the id it had (its folder's name, the first free one in the order they were shared again), so a

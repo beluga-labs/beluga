@@ -21,6 +21,7 @@ import { checkMessage, parseExtras, wireNote } from './extras.js';
 import { FriendBook, type FriendRecord } from './friends.js';
 import { NetWatch, type NetWatchOptions } from './net-watch.js';
 import { MoveBeacon } from './move-beacon.js';
+import { MoveLog, planSynced } from './move-log.js';
 import { olderChatIds } from './older-chats.js';
 import { type MoveNotice, planMove, signMove } from './moves.js';
 import { MAX_TEXT, type ReadMessage } from './groups/engine.js';
@@ -210,6 +211,8 @@ const LEAVING_MS = 4_000;
 const HISTORY_PAGE = 50;
 /** The duty of keeping the account's old address open (duties.ts). */
 const DOOR = 'door';
+/** Between your computers: this one closed the door, which took the address off the DHT for the one that keeps it too. */
+const DOOR_CLOSED = 'door-closed';
 /** A channel between your own computers (`sendOwn`). */
 const OWN_CHANNEL = /^[a-z][a-z0-9.-]{0,40}$/;
 
@@ -281,6 +284,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
   private closed = false;
   /** Old identities of yours telling their friends where you went (BLG-1477). */
   private readonly beacons: MoveBeacon[] = [];
+  private readonly moves: MoveLog;
   /** A fresh DHT node like the first (net-watch.ts renews it, BLG-1594). */
   private makeNode: (() => DHT) | undefined;
   /** Notices wakes, network changes and being cut off (BLG-1594). */
@@ -360,6 +364,12 @@ export class Mesh extends EventEmitter<MeshEvents> {
       onError: (err) => blackbox.record('error', `a frame from a linked computer failed: ${err instanceof Error ? err.message : String(err)}`),
     });
     this.friends = new FriendBook(path.join(opts.dir, 'friends.json'));
+    // Friends' identity moves (BLG-1911): compared before the friends themselves, so what's under an old id is moved, not dropped.
+    this.moves = new MoveLog(opts.dir, (keys) => {
+      this.account.changed(this.moves.name, keys);
+      this.applyMoves();
+    });
+    this.account.add(this.moves);
     // Your friends are the same on all your computers (BLG-1482).
     this.account.add({ name: 'friends', versions: () => this.friends.versions(), items: (keys) => this.friends.items(keys), take: (items) => this.takeFriends(items) });
     this.invitations = new InvitationBook(path.join(opts.dir, 'invitations.json'));
@@ -542,7 +552,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     // The account's old address: kept open by one computer of yours, for friends on an older Beluga (BLG-1482).
     mesh.duties.onChange((duty, held) => {
       if (duty !== DOOR) return;
-      void mesh.links.setDoor(held).catch((err: unknown) => blackbox.record('error', `the account's old address didn't ${held ? 'open' : 'close'} here: ${err instanceof Error ? err.message : String(err)}`));
+      void mesh.links.setDoor(held).then(() => (held ? undefined : mesh.sendOwn(DOOR_CLOSED, {}))).catch((err: unknown) => blackbox.record('error', `the account's old address didn't ${held ? 'open' : 'close'} here: ${err instanceof Error ? err.message : String(err)}`));
     });
     if (!mesh.devices.revoked && opts.door !== false) mesh.duties.offer(DOOR);
     mesh.ticker = setInterval(() => mesh.tick(), mesh.timing.syncMs);
@@ -1392,6 +1402,9 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const plan = planMove(raw, via, this.peerId, (peerId) => this.friends.get(peerId)?.publicKey);
     if (plan.act === 'refuse') return void blackbox.record('log', `moves: refused a move from ${this.nameFor(via)}: ${plan.why}`);
     const { from, to } = plan.notice;
+    // On to your other computers, ahead of the friends list: each checks it again (move-log.ts).
+    const fresh = this.moves.done(plan.notice);
+    if (fresh) this.account.changed(this.moves.name, [fresh]);
     if (plan.act !== 'ack') {
       const name = plan.act === 'full' ? this.friends.move(from.peerId, to).name : this.nameOf(to.peerId);
       if (plan.act === 'full') this.account.changed('friends', [from.peerId, to.peerId]);
@@ -1401,6 +1414,33 @@ export class Mesh extends EventEmitter<MeshEvents> {
     link.send({ t: 'moved_ok', to: to.peerId });
     if (plan.act === 'full') this.contactsChanged();
     else if (plan.act === 'fold') this.emit('change');
+  }
+
+  /** Moves another computer of yours took: what's here under an old id follows, once the friends list says who's who. */
+  private applyMoves(): void {
+    for (const n of this.moves.waiting()) {
+      const { from, to } = n;
+      const plan = planSynced(n, this.peerId, (peerId) => this.friends.get(peerId)?.publicKey);
+      // Removed on the new id since: the friends list takes the old one away too.
+      if (plan === undefined || plan === 'wait' || this.friends.removed(to.peerId)) continue;
+      try {
+        if (plan === 'full') this.friends.move(from.peerId, to, true);
+      } catch (err) {
+        blackbox.record('log', `moves: one from another computer of yours waits: ${err instanceof Error ? err.message : String(err)}`);
+        continue;
+      }
+      this.moves.done(n);
+      this.foldPeer(from.peerId, to.peerId, this.nameOf(to.peerId));
+      if (plan === 'full') {
+        this.account.changed('friends', [from.peerId, to.peerId]);
+        this.contactsChanged();
+      } else this.emit('change');
+    }
+  }
+
+  /** Friends' moves applied here before (core/moves.ts: anything still under an old id follows at start). */
+  movedFriends(): ReadonlyArray<{ readonly from: string; readonly to: string }> {
+    return this.moves.applied().filter((m) => !this.friends.has(m.from) && this.friends.has(m.to));
   }
 
   /**
@@ -1786,7 +1826,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
   /** Friends as another computer of yours has them (BLG-1482): one removed there is removed here, with its chat. */
   private takeFriends(items: readonly unknown[]): void {
     const taken = this.friends.take(items);
+    const moving = new Set(this.moves.waiting().map((n) => n.from.peerId));
     for (const peerId of taken.removed) {
+      // Not gone: moved to another id. What waits for them goes along (applyMoves).
+      if (moving.has(peerId)) continue;
       this.dms.forget(peerId);
       this.dmReacts.forget(peerId);
     }
@@ -1794,6 +1837,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!all.length) return;
     // On to your other computers linked here, at once.
     this.account.changed('friends', all);
+    this.applyMoves();
     this.contactsChanged();
   }
 
@@ -2003,6 +2047,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         const p = msg.p as { k?: unknown; of?: unknown; l?: unknown; c?: unknown; p?: unknown } | null;
         if (p && typeof p === 'object' && p.k === 'duty') return this.duties.heard(link.address, p);
         if (p && typeof p === 'object' && p.k === 'own') {
+          if (p.c === DOOR_CLOSED) return this.links.announceDoor();
           if (typeof p.c === 'string' && OWN_CHANNEL.test(p.c)) this.emit('own', { from: link.address, channel: p.c, payload: p.p });
           return;
         }

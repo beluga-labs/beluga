@@ -138,6 +138,7 @@ export const LOCAL_SETTINGS = [
   'policy',
   // Whether friends' requests may ask to edit outside this computer's shared folders (BLG-1244): its files, its call.
   'outsideEdits',
+  // Trust levels: each friend's follows you on its own (core/trust-sync.ts, BLG-1909), not the whole list at once.
   'people',
   'network',
   'mailbox',
