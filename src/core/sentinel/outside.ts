@@ -28,6 +28,10 @@ export interface OutsideAsk extends OutsideMark {
   readonly text: string;
   /** What was said around it, oldest first. Anybody's words. */
   readonly thread?: string;
+  /** Where its answer goes, as that app's connector can be told it again (a question handed to another computer). */
+  readonly to?: unknown;
+  /** Its chat shows it already, under this request: it was asked where this computer couldn't hear it. */
+  readonly shown?: string;
 }
 
 export interface OutsideDeps {
@@ -103,6 +107,13 @@ export class Outside {
     this.stops.clear();
   }
 
+  /** Messages another computer took (the factory, while this one was off). */
+  tookThere(keys: readonly string[]): void {
+    const known = new Set(this.taken);
+    const fresh = keys.filter((k) => !known.has(k));
+    if (fresh.length) this.keep([...this.taken, ...fresh]);
+  }
+
   /** Whether this message was taken already (a connector that looks back asks first). */
   has = (app: OutsideApp, key: string): boolean => this.taken.includes(`${app}:${key}`);
 
@@ -124,8 +135,8 @@ export class Outside {
   private async owners(s: Sentinel, a: OutsideAsk): Promise<string> {
     const { ask, wait } = this.deps;
     if (!ask || !wait) throw new OutsideRefusal('I can’t answer here right now.');
-    const requestId = randomUUID();
-    this.deps.show(s, a, a.text, requestId);
+    const requestId = a.shown ?? randomUUID();
+    if (a.shown === undefined) this.deps.show(s, a, a.text, requestId);
     const done = wait(requestId);
     // Its end may come before anyone waits for it below.
     done.catch(() => undefined);
@@ -149,7 +160,7 @@ export class Outside {
     this.stops.add(stop);
     const timer = setTimeout(() => stop.abort(), ANSWER_MS);
     timer.unref?.();
-    this.deps.show(s, a, a.text);
+    if (a.shown === undefined) this.deps.show(s, a, a.text);
     try {
       const secrets = this.deps.secrets(s);
       const found = cleanWords(this.deps.found(s), secrets) || 'Nothing yet.';
@@ -166,7 +177,11 @@ export class Outside {
 
   /** Kept before anything starts: a crash loses an answer, it never gives two. */
   private take(a: OutsideAsk): void {
-    this.taken = [...this.taken, `${a.app}:${a.key}`].slice(-KEYS_KEPT);
+    this.keep([...this.taken, `${a.app}:${a.key}`]);
+  }
+
+  private keep(taken: readonly string[]): void {
+    this.taken = taken.slice(-KEYS_KEPT);
     const { file } = this.deps;
     if (!file) return;
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });

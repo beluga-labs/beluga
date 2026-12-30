@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { isObj, num, str } from '../sentinel/triggers/types.js';
 import { type BotDeps, listensTo } from './bots.js';
 import { type Answered, type Connector, OutsideError, type WebFetch, call } from './connector.js';
@@ -49,6 +50,11 @@ export async function whoOnDiscord(o: Pick<DiscordDeps, 'fetch' | 'token'>): Pro
   if (!isObj(u) || !str(u.id) || u.bot !== true) throw new OutsideError('That isn’t a bot’s token');
   return { id: str(u.id)!, name: str(u.username) ?? 'the bot' };
 }
+
+/** Where an answer goes: the message it replies to. */
+const Id = z.string().regex(/^\w{1,40}$/);
+const To = z.object({ channel: Id, message: Id });
+type To = z.infer<typeof To>;
 
 export class DiscordConnector implements Connector {
   private readonly gateway: DiscordGateway;
@@ -105,6 +111,7 @@ export class DiscordConnector implements Connector {
     const as = listensTo(this.deps, { from, direct: !guild, ...(guild ? { place: guild } : {}) });
     if (!as) return;
     const before = isObj(m.referenced_message) ? str(m.referenced_message.content) : undefined;
+    const to: To = { channel, message: id };
     this.deps.heard({
       key: id,
       place: channel,
@@ -115,9 +122,22 @@ export class DiscordConnector implements Connector {
       url: `https://discord.com/channels/${guild ?? '@me'}/${channel}/${id}`,
       ...(before ? { thread: async () => before } : {}),
       how: guild ? `@${bot.name}` : '',
-      post: (text, whale) => this.send(channel, id, whale ? `**${whale}**\n${text}` : text),
+      to,
+      answered: () => this.hasAnswer(channel, id),
+      post: (text, whale) => this.postTo(to, text, whale),
       working: () => this.typing(channel),
     });
+  }
+
+  /** The bot replied to it: two computers of yours each get every message when they can't hear each other. */
+  private async hasAnswer(channel: string, id: string): Promise<boolean> {
+    const list = await api(this.deps, 'GET', `/channels/${channel}/messages?after=${id}&limit=50`, undefined, this.stopping.signal);
+    return Array.isArray(list) && list.some((m) => isObj(m) && isObj(m.author) && m.author.id === this.deps.bot.id && isObj(m.message_reference) && m.message_reference.message_id === id);
+  }
+
+  async postTo(address: unknown, text: string, whale?: string): Promise<void> {
+    const to = To.parse(address);
+    await this.send(to.channel, to.message, whale ? `**${whale}**\n${text}` : text);
   }
 
   private async send(channel: string, to: string, text: string): Promise<void> {

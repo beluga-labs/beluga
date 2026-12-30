@@ -24,6 +24,8 @@ export interface OutsideMark {
   readonly url?: string;
   /** The whale's owner wrote it (checked by that app's account). */
   readonly owner: boolean;
+  /** The factory it was answered from, while its owner's computers were off. */
+  readonly on?: string;
 }
 
 /** "Mia in #bugs on Slack". */

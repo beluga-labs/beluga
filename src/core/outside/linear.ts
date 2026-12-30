@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { LINEAR_API } from '../board/sync/linear.js';
 import { MINUTE, isObj, startPolling, str, time } from '../sentinel/triggers/types.js';
 import { type Connector, type ConnectorDeps, OutsideError, type WebFetch, call } from './connector.js';
@@ -51,7 +52,12 @@ const COMMENTS = `query Comments($since: DateTimeOrDuration!, $after: String) {
   }
 }`;
 const THREAD = 'query Thread($id: String!) { issue(id: $id) { title description comments(last: 15) { nodes { id body createdAt user { displayName } } } } }';
+const REPLIES = 'query Replies($id: String!) { comment(id: $id) { children(first: 50) { nodes { id createdAt } } } }';
 const POST = 'mutation Answer($input: CommentCreateInput!) { commentCreate(input: $input) { success } }';
+
+/** Where an answer goes: the comment it answers, its issue, and the first comment of the thread. */
+const To = z.object({ id: z.string().min(1).max(80), issue: z.string().min(1).max(80), root: z.string().min(1).max(80) });
+type To = z.infer<typeof To>;
 
 interface Comment {
   readonly id: string;
@@ -140,6 +146,7 @@ export class LinearConnector implements Connector {
     const words = saidToWhale(c.body);
     const owner = c.user.id === this.deps.me.id;
     if (words === undefined || (!owner && !c.user.belongs)) return;
+    const to: To = { id: c.id, issue: c.issue.id, root: c.root };
     this.deps.heard({
       key: c.id,
       place: c.issue.id,
@@ -150,12 +157,24 @@ export class LinearConnector implements Connector {
       ...(c.url ? { url: c.url } : {}),
       thread: () => this.thread(c),
       how: WHALE_WORD,
-      post: async (text, whale) => {
-        const input = { id: markedId(randomUUID()), issueId: c.issue.id, parentId: c.root, body: signed(text, whale, this.deps.me.name), doNotSubscribeToIssue: true };
-        const d = await ask(this.deps, POST, { input }, false, this.stopping.signal);
-        if (!isObj(d.commentCreate) || d.commentCreate.success !== true) throw new OutsideError('Linear didn’t take the answer');
-      },
+      to,
+      answered: () => this.hasAnswer(c),
+      post: (text, whale) => this.postTo(to, text, whale),
     });
+  }
+
+  /** A whale wrote in the thread after it: that is the answer to it. */
+  private async hasAnswer(c: Comment): Promise<boolean> {
+    const d = await ask(this.deps, REPLIES, { id: c.root }, true, this.stopping.signal);
+    const nodes = isObj(d.comment) && isObj(d.comment.children) && Array.isArray(d.comment.children.nodes) ? d.comment.children.nodes : [];
+    return nodes.some((x) => isObj(x) && isWhalePost('', str(x.id) ?? '') && time(x.createdAt) > c.created);
+  }
+
+  async postTo(address: unknown, text: string, whale?: string): Promise<void> {
+    const to = To.parse(address);
+    const input = { id: markedId(randomUUID()), issueId: to.issue, parentId: to.root, body: signed(text, whale, this.deps.me.name), doNotSubscribeToIssue: true };
+    const d = await ask(this.deps, POST, { input }, false, this.stopping.signal);
+    if (!isObj(d.commentCreate) || d.commentCreate.success !== true) throw new OutsideError('Linear didn’t take the answer');
   }
 
   private async thread(c: Comment): Promise<string | undefined> {

@@ -2,7 +2,8 @@ import type { GhRunner, GitHubRepo } from '../../workspaces/github.js';
 import { ghTrouble } from '../sentinel/triggers/github.js';
 import { MINUTE, isObj, num, startPolling, str, time } from '../sentinel/triggers/types.js';
 import { type Connector, type ConnectorDeps, type Heard, OutsideError } from './connector.js';
-import type { SavedRepo } from './files.js';
+import { z } from 'zod';
+import { type SavedRepo, repoKey } from './files.js';
 import { WHALE_WORD } from './model.js';
 import { isWhalePost } from '../../shared/outside.js';
 import { answerTo, saidToWhale, signed } from './words.js';
@@ -31,9 +32,14 @@ export interface GitHubDeps extends ConnectorDeps {
   /** Your GitHub user id: by this, never by a name. */
   readonly me: { readonly id: string; readonly name: string };
   readonly repos: () => readonly SavedRepo[];
-  readonly saw: (projectId: string, where: Where, at: number) => void;
-  readonly trouble: (projectId: string, words: string | undefined) => void;
+  /** `repo`: files.ts repoKey. */
+  readonly saw: (repo: string, where: Where, at: number) => void;
+  readonly trouble: (repo: string, words: string | undefined) => void;
 }
+
+/** Where an answer goes: the comment it answers, and the thread that one is in. */
+const To = z.object({ repo: z.string().max(400), where: z.enum(['issues', 'pulls']), number: z.number().int().positive(), id: z.string().regex(/^\d{1,30}$/), root: z.string().regex(/^\d{1,30}$/).optional() });
+type To = z.infer<typeof To>;
 
 const hostArgs = (host: string): string[] => (host === 'github.com' ? [] : ['--hostname', host]);
 const pathOf = (r: Pick<SavedRepo, 'owner' | 'repo'>): string => `repos/${r.owner}/${r.repo}`;
@@ -121,7 +127,7 @@ export class GitHubConnector implements Connector {
 
   update(): void {
     if (this.stopped) return;
-    const now = new Map(this.deps.repos().map((r) => [`${r.projectId} ${pathOf(r)}`, r]));
+    const now = new Map(this.deps.repos().map((r) => [repoKey(r), r]));
     for (const [key, stop] of this.polls) {
       if (now.has(key)) continue;
       stop();
@@ -129,7 +135,7 @@ export class GitHubConnector implements Connector {
     }
     for (const [key, r] of now) {
       if (this.polls.has(key)) continue;
-      this.polls.set(key, startPolling({ trouble: (words) => this.deps.trouble(r.projectId, words) }, () => this.look(r.projectId), { everyMs: EVERY_MS, failing: 'GitHub didn’t answer' }));
+      this.polls.set(key, startPolling({ trouble: (words) => this.deps.trouble(key, words) }, () => this.look(key), { everyMs: EVERY_MS, failing: 'GitHub didn’t answer' }));
     }
   }
 
@@ -139,10 +145,10 @@ export class GitHubConnector implements Connector {
     this.polls.clear();
   }
 
-  private async look(projectId: string): Promise<string | undefined> {
+  private async look(key: string): Promise<string | undefined> {
     try {
       for (const where of ['issues', 'pulls'] as const) {
-        const repo = this.deps.repos().find((r) => r.projectId === projectId);
+        const repo = this.deps.repos().find((r) => repoKey(r) === key);
         if (!repo || this.stopped) return undefined;
         await this.lookIn(repo, where);
       }
@@ -158,7 +164,7 @@ export class GitHubConnector implements Connector {
     const { now } = this.deps;
     const from = repo[where];
     // The first look only notes where things are: nothing written before is answered.
-    if (from === undefined) return this.deps.saw(repo.projectId, where, now());
+    if (from === undefined) return this.deps.saw(repoKey(repo), where, now());
     const since = new Date(from - OVERLAP_MS).toISOString();
     const found: Comment[] = [];
     let newest = from;
@@ -178,7 +184,7 @@ export class GitHubConnector implements Connector {
     }
     if (this.stopped) return;
     for (const c of found) await this.take(repo, where, c);
-    this.deps.saw(repo.projectId, where, newest);
+    this.deps.saw(repoKey(repo), where, newest);
   }
 
   private async take(repo: SavedRepo, where: Where, c: Comment): Promise<void> {
@@ -205,6 +211,7 @@ export class GitHubConnector implements Connector {
 
   private heardFrom(repo: SavedRepo, where: Where, c: Comment, words: string, owner: boolean): Heard {
     const name = `${repo.owner}/${repo.repo}`;
+    const to: To = { repo: repoKey(repo), where, number: c.number, id: c.id, ...(c.root ? { root: c.root } : {}) };
     return {
       key: `${name}:${where}:${c.id}`,
       place: `${name}#${c.number}`,
@@ -215,7 +222,12 @@ export class GitHubConnector implements Connector {
       ...(c.url ? { url: c.url } : {}),
       thread: () => this.thread(repo, c),
       how: WHALE_WORD,
-      post: (text, whale) => this.post(repo, where, c, signed(text, whale, this.deps.me.name, c.id)),
+      to,
+      answered: () => this.hasAnswer(repo, c),
+      post: async (text, whale) => {
+        if (this.stopped) throw new OutsideError('GitHub is not connected any more');
+        await this.postTo(to, text, whale);
+      },
     };
   }
 
@@ -230,16 +242,28 @@ export class GitHubConnector implements Connector {
     return [`#${c.number} ${str(issue.title) ?? ''}`, (str(issue.body) ?? '').slice(0, 4_000), ...lines, ...(c.about ? [`The comment is about:\n${c.about.slice(0, 3_000)}`] : [])].filter(Boolean).join('\n\n');
   }
 
-  private async post(repo: SavedRepo, where: Where, c: Comment, body: string): Promise<void> {
-    const now = this.deps.repos().find((r) => r.projectId === repo.projectId);
-    if (this.stopped || !now) throw new OutsideError('GitHub is not connected any more');
+  /** The thread's comments since this one was written: is a whale's answer to it there? */
+  private async hasAnswer(repo: SavedRepo, c: Comment): Promise<boolean> {
+    if (this.answered.has(c.id)) return true;
+    const since = encodeURIComponent(new Date(c.created).toISOString());
+    const at = c.root === undefined ? `${pathOf(repo)}/issues/${c.number}` : `${pathOf(repo)}/pulls/${c.number}`;
+    const list = await read(this.deps.gh, repo.host, [`${at}/comments?since=${since}&per_page=${PAGE}`]);
+    return Array.isArray(list) && list.some((x) => isObj(x) && typeof x.body === 'string' && isWhalePost(x.body) && answerTo(x.body) === c.id);
+  }
+
+  /** Only in a repository you picked: `address` may come from another computer. */
+  async postTo(address: unknown, text: string, whale?: string): Promise<void> {
+    const c = To.parse(address);
+    const repo = this.deps.repos().find((r) => repoKey(r) === c.repo);
+    if (!repo) throw new OutsideError('GitHub is not connected any more');
+    const body = signed(text, whale, this.deps.me.name, c.id);
     // It may have been made public since you picked it.
-    if (!now.public && (await isPublic(this.deps.gh, repo))) {
+    if (!repo.public && (await isPublic(this.deps.gh, repo))) {
       const words = 'It is public now, so nothing was posted. Turn it off and on again to let whales answer there';
-      this.deps.trouble(repo.projectId, words);
+      this.deps.trouble(c.repo, words);
       throw new OutsideError(words);
     }
-    const to = where === 'pulls' ? `${pathOf(repo)}/pulls/${c.number}/comments/${c.root}/replies` : `${pathOf(repo)}/issues/${c.number}/comments`;
+    const to = c.where === 'pulls' ? `${pathOf(repo)}/pulls/${c.number}/comments/${c.root ?? c.id}/replies` : `${pathOf(repo)}/issues/${c.number}/comments`;
     await this.deps.gh(['api', ...hostArgs(repo.host), '-X', 'POST', to, '-f', `body=${body}`]).catch((err: unknown) => {
       throw new OutsideError(ghTrouble(err) ?? 'GitHub didn’t take the answer');
     });

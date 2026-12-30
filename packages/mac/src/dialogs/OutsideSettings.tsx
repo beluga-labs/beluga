@@ -7,7 +7,6 @@ import { Icon } from '../components/Icon.js';
 import { Button, Dot, cx } from '../components/ui.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
-import { thisComputer } from '../lib/os-words.js';
 import { needsMe, outsideStatus, takeOpenAt } from '../lib/outside.js';
 import { openSheet } from '../lib/sheets.js';
 import { openExternal } from '../lib/system.js';
@@ -21,6 +20,7 @@ import o from './outside.module.css';
  * a row opens to its few steps, or to what is connected. Tokens go in once and never come back.
  */
 
+const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 const errorText = (err: unknown): string => (err instanceof Error ? err.message.replace(/^Bad arguments for [\w.]+: /, '') : String(err));
 
 const IS: Readonly<Record<ConnectedApp, string>> = {
@@ -41,7 +41,7 @@ export function OutsideSettings() {
           <AppRow key={app} app={app} view={view[app]} open={open === app} onOpen={() => setOpen(open === app ? undefined : app)} />
         ))}
       </Group>
-      <p className={o.foot}>What you paste stays on {thisComputer()}, and doesn’t go to your other computers. Whales answer there while {thisComputer()} is on.</p>
+      <p className={o.foot}>Connect once: your other computers get it over your own encrypted channel, and whales answer while one of them is on. What you paste never shows again.</p>
     </>
   );
 }
@@ -318,7 +318,7 @@ function Repos({ view }: { readonly view: OutsideAppView }) {
     }
   };
   // A project that is gone from the list, and still listens, can be turned off.
-  const gone = (view.repos ?? []).filter((r) => choices && !choices.some((c) => c.projectId === r.projectId)).map((r) => ({ projectId: r.projectId, project: r.name, name: r.name }));
+  const gone = (view.repos ?? []).filter((r) => choices && !choices.some((c) => sameRepo(c.name, r.name))).map((r) => ({ projectId: r.name, project: r.name, name: r.name }));
   const list = [...(choices ?? []), ...gone];
   return (
     <div className={o.part}>
@@ -327,7 +327,7 @@ function Repos({ view }: { readonly view: OutsideAppView }) {
       {choices && !list.length ? <div className={s.rowDetail}>None of your projects is on GitHub.</div> : null}
       <ul className={o.repos}>
         {list.map((c) => {
-          const on = view.repos?.find((r) => r.projectId === c.projectId);
+          const on = view.repos?.find((r) => sameRepo(c.name, r.name));
           return (
             <li key={c.projectId} data-busy={busy === c.projectId || undefined}>
               <span translate="no">

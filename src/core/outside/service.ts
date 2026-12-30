@@ -8,7 +8,7 @@ import type { BotDeps } from './bots.js';
 import { type Connector, type ConnectorDeps, type Heard, OutsideError, type WebFetch, said } from './connector.js';
 import { DiscordConnector, discordInvite, whoOnDiscord } from './discord.js';
 import type { GatewayDeps } from './discord-gateway.js';
-import { type OutsideSaved, type SavedBot, type SavedRepo, loadOutside, saveOutside } from './files.js';
+import { LAST_KEPT, type OutsideSaved, PLACES_KEPT, type SavedBot, type SavedRepo, SharedOutside, TAKEN_KEPT, atOf, loadOutside, mergedOutside, repoKey, saveOutside, sharedOutside } from './files.js';
 import { GitHubConnector, isPublic, whoOnGitHub } from './github.js';
 import { LinearConnector, whoOnLinear } from './linear.js';
 import { CONNECTED_APPS, type ConnectedApp, type OutsideAppView, type OutsideLink, type OutsideView, type OwnerCode, type RepoAnswer, canGoOutside } from './model.js';
@@ -24,18 +24,37 @@ import { whaleMeant, whoIsHere } from './words.js';
 
 /** Your computers tell each other which accounts they listen with, so one of them does. */
 export const HERE = 'outside.here';
+/** What is connected, and how far it was read: the same on all your computers (files.ts mergedOutside). */
+export const KEYS = 'outside.keys';
 const repoAccount = (r: Pick<SavedRepo, 'owner' | 'repo'>): string => `github:${r.owner}/${r.repo}`.toLowerCase();
 const HereMsg = z.object({ listens: z.array(z.string().max(250)).max(40) });
 
-const TAKEN_KEPT = 1_000;
-const LAST_KEPT = 300;
-const PLACES_KEPT = 200;
+/** Of what was taken before, what goes along with each new one. */
+const TAKEN_TOLD = 20;
+/** Messages that came while this computer may not talk yet. */
+const WAITING_MAX = 100;
+const HOLD_LOOK_MS = 2_000;
+/** Whether gh is still signed in as you is asked again after this. */
+const GH_AGAIN_MS = 10 * 60_000;
+const GH_SOON_MS = 60_000;
 const REPOS_MAX = 20;
 /** Posts to people who aren't you, in one conversation in an hour. */
 const OTHERS_POSTS = 30;
 const HOUR = 3_600_000;
 
 type BotApp = 'discord' | 'telegram';
+
+/** How far another place read, and what it took, with this computer's own connections. */
+export interface ReadThere {
+  readonly taken: readonly string[];
+  readonly last: Readonly<Record<string, string>>;
+  readonly repos?: ReadonlyArray<{ readonly key: string; readonly issues?: number | undefined; readonly pulls?: number | undefined }> | undefined;
+  readonly linear?: number | undefined;
+  readonly discord?: readonly string[] | undefined;
+  readonly telegram?: { readonly offset?: number | undefined; readonly places: readonly string[] } | undefined;
+}
+/** Two computers' clocks may differ by this much. */
+const SKEW_MS = 5 * 60_000;
 
 export interface OutsideServiceDeps {
   /** ~/.beluga/outside.json (null: memory only). */
@@ -54,6 +73,12 @@ export interface OutsideServiceDeps {
   /** Your other computers: this one's address, and a word to them all (or to one). */
   readonly own?: () => { readonly address: string; send(channel: string, payload: unknown, to?: string): void } | undefined;
   readonly log?: (line: string) => void;
+  /** Another place may still talk for these whales (a factory, factory/talk-home.ts): nothing is heard or posted here until it said that it stopped. */
+  readonly holds?: () => boolean;
+  /** Another place may have answered the same message: looked at before each answer. */
+  readonly twice?: () => boolean;
+  /** This answer goes out now: written down first. → whether it still may. */
+  readonly posting?: (ask: Pick<OutsideAsk, 'app' | 'key'>, text: string) => boolean;
   /** The demo: nothing is asked of anyone, every sign-in is a pretend one. */
   readonly pretend?: boolean;
 }
@@ -63,6 +88,12 @@ interface Running {
   readonly link: OutsideLink;
   readonly error?: string;
 }
+
+/** What a connector runs on: another one of these, and it starts again. */
+const signInOf = (s: OutsideSaved, app: ConnectedApp): string => {
+  const x = s[app];
+  return !x ? '' : 'bot' in x ? x.token : 'key' in x ? `${x.key} ${x.me.id}` : x.me.id;
+};
 
 const isBot = (app: ConnectedApp): app is BotApp => app === 'discord' || app === 'telegram';
 
@@ -74,6 +105,12 @@ export class OutsideService {
   private readonly theirs = new Map<string, readonly string[]>();
   private readonly posted = new Map<string, readonly number[]>();
   private codeTimer?: ReturnType<typeof setTimeout>;
+  private holdTimer?: ReturnType<typeof setTimeout>;
+  private waiting: ReadonlyArray<{ readonly app: ConnectedApp; readonly heard: Heard }> = [];
+  /** Who gh is signed in as here ('' nobody), as last asked. */
+  private ghAs?: { readonly id: string; readonly at: number };
+  private ghAsking = false;
+  private ghTimer?: ReturnType<typeof setTimeout>;
   private started = false;
   private shown = '';
   private told = '';
@@ -93,8 +130,14 @@ export class OutsideService {
   stop(): void {
     this.started = false;
     clearTimeout(this.codeTimer);
+    clearTimeout(this.holdTimer);
+    clearTimeout(this.ghTimer);
+    this.waiting = [];
     for (const app of CONNECTED_APPS) this.halt(app);
   }
+
+  /** What is kept, with its tokens: for the factory that talks for your whales, never for a screen. */
+  kept = (): OutsideSaved => this.saved;
 
   /** Every token here: masked wherever text leaves this computer. */
   secretValues(): string[] {
@@ -108,7 +151,8 @@ export class OutsideService {
     const token = key?.trim();
     const made = await this.signIn(app, token);
     this.halt(app);
-    this.save(made.saved);
+    if (app === 'github' && made.saved.github) this.ghAs = { id: made.saved.github.me.id, at: this.now() };
+    this.save(made.saved, app);
     this.refresh();
     return { as: made.as };
   }
@@ -152,7 +196,7 @@ export class OutsideService {
   disconnect(app: ConnectedApp): void {
     this.halt(app);
     this.codes.end(app);
-    this.save({ [app]: undefined });
+    this.save({ [app]: undefined }, app);
     this.refresh();
   }
 
@@ -169,21 +213,24 @@ export class OutsideService {
     return { code, until, ...(app === 'telegram' ? { link: `https://t.me/${bot.bot.name}?start=${code}` } : {}) };
   }
 
-  /** Listen in a project's repository, or not. A public one asks once first (`agreed`). */
+  /** Listen in a project's repository, or not (then also by its name: its project may be on another computer of yours). A public one asks once first (`agreed`). */
   async setRepo(projectId: string, on: boolean, agreed: boolean): Promise<RepoAnswer> {
     const github = this.saved.github;
     if (!github) return { ok: false, error: 'Connect GitHub first' };
-    const rest = github.repos.filter((r) => r.projectId !== projectId);
-    this.troubles.delete(projectId);
     if (!on) {
-      this.save({ github: { ...github, repos: rest } });
+      const its = await this.deps.repoOf(projectId).catch(() => undefined);
+      const off = (r: SavedRepo): boolean => `${r.owner}/${r.repo}` === projectId || (its ? repoKey(its) === repoKey(r) : r.projectId === projectId);
+      const now = this.saved.github ?? github;
+      for (const r of now.repos.filter(off)) this.troubles.delete(repoKey(r));
+      this.save({ github: { ...now, repos: now.repos.filter((r) => !off(r)) } }, 'github');
       this.refresh();
       return { ok: true };
     }
-    if (rest.length >= REPOS_MAX) return { ok: false, error: `Whales listen in ${REPOS_MAX} repositories at most` };
+    if (github.repos.length >= REPOS_MAX) return { ok: false, error: `Whales listen in ${REPOS_MAX} repositories at most` };
     const repo = await this.deps.repoOf(projectId);
     if (!repo) return { ok: false, error: 'This project isn’t on GitHub' };
-    if (rest.some((r) => r.host === repo.host && r.owner === repo.owner && r.repo === repo.repo)) return { ok: false, error: 'Another project of yours has the same repository, and it is on already' };
+    const key = repoKey(repo);
+    if (github.repos.some((r) => repoKey(r) === key)) return { ok: true };
     // Your user id is another one on each GitHub.
     if (repo.host !== 'github.com') return { ok: false, error: 'Only repositories on github.com, for now' };
     const open = this.deps.pretend ? false : await isPublic(this.deps.gh, repo);
@@ -192,7 +239,8 @@ export class OutsideService {
     // Read again: something may have changed while GitHub was asked.
     const now = this.saved.github;
     if (!now) return { ok: false, error: 'Connect GitHub first' };
-    this.save({ github: { ...now, repos: [...now.repos.filter((r) => r.projectId !== projectId), next] } });
+    this.troubles.delete(key);
+    this.save({ github: { ...now, repos: [...now.repos.filter((r) => repoKey(r) !== key), next] } }, 'github');
     this.refresh();
     return { ok: true };
   }
@@ -200,6 +248,7 @@ export class OutsideService {
   // ---- your other computers
 
   heardOwn(from: string, channel: string, payload: unknown): void {
+    if (channel === KEYS) return this.heardKeys(payload);
     if (channel !== HERE) return;
     const m = HereMsg.safeParse(payload);
     if (!m.success) return;
@@ -207,8 +256,49 @@ export class OutsideService {
     this.refresh();
   }
 
+  /** Another computer of yours connected something, or read on. */
+  private heardKeys(payload: unknown): void {
+    const theirs = SharedOutside.safeParse(payload);
+    if (!theirs.success) return;
+    const was = this.saved;
+    this.saved = mergedOutside(was, theirs.data);
+    saveOutside(this.deps.file, this.saved);
+    // On another account or token from now on: what runs is on the old one.
+    for (const app of CONNECTED_APPS) if (signInOf(was, app) !== signInOf(this.saved, app)) this.halt(app);
+    this.refresh();
+  }
+
+  /** What a factory read and answered with these connections: this computer goes on from there. */
+  readThere(seen: ReadThere): void {
+    const s = this.saved;
+    const upTo = this.now() + SKEW_MS;
+    const time = (mine: number | undefined, its: number | undefined): number | undefined => (its === undefined || its > upTo ? mine : Math.max(mine ?? 0, its));
+    const placed = (bot: SavedBot, places: readonly string[] = []): SavedBot => ({ ...bot, places: [...new Set([...bot.places, ...places])].slice(-PLACES_KEPT) });
+    const known = new Set(s.taken);
+    const repos = new Map((seen.repos ?? []).map((r) => [r.key, r]));
+    const on = s.telegram;
+    this.save({
+      ...(s.github ? { github: { ...s.github, repos: s.github.repos.map((r) => { const its = repos.get(repoKey(r)); const [issues, pulls] = [time(r.issues, its?.issues), time(r.pulls, its?.pulls)]; return { ...r, ...(issues === undefined ? {} : { issues }), ...(pulls === undefined ? {} : { pulls }) }; }) } } : {}),
+      ...(s.linear ? { linear: { ...s.linear, ...((since) => (since === undefined ? {} : { since }))(time(s.linear.since, seen.linear)) } } : {}),
+      ...(s.discord ? { discord: placed(s.discord, seen.discord) } : {}),
+      ...(on ? { telegram: { ...placed(on, seen.telegram?.places), ...((offset) => (offset === undefined ? {} : { offset }))(seen.telegram?.offset === undefined ? on.offset : Math.max(on.offset ?? 0, seen.telegram.offset)) } } : {}),
+      last: Object.fromEntries(Object.entries({ ...s.last, ...seen.last }).slice(-LAST_KEPT)),
+    });
+    const fresh = seen.taken.filter((k) => !known.has(k));
+    // The newest few go to your other computers with each save.
+    for (let i = 0; i < fresh.length; i += TAKEN_TOLD) this.save({ taken: [...this.saved.taken, ...fresh.slice(i, i + TAKEN_TOLD)].slice(-TAKEN_KEPT) });
+  }
+
+  /** Whether a factory may talk for your whales while your computers are off ('' none), on all your computers. */
+  setTalk(factory: string): void {
+    this.save({ talk: { factory, at: Math.max(this.now(), (this.saved.talk?.at ?? 0) + 1) } });
+  }
+
   sibling(address: string, up: boolean): void {
-    if (up) return void this.deps.own?.()?.send(HERE, { listens: this.wants() }, address);
+    if (up) {
+      this.deps.own?.()?.send(KEYS, sharedOutside(this.saved), address);
+      return void this.deps.own?.()?.send(HERE, { listens: this.wants() }, address);
+    }
     if (this.theirs.delete(address)) this.refresh();
   }
 
@@ -239,12 +329,53 @@ export class OutsideService {
   private wanted(app: ConnectedApp): boolean {
     if (!this.saved[app]) return false;
     if (isBot(app) && this.codes.waits(app)) return true;
+    if (app === 'github' && !this.isMyGh()) return false;
     return this.whalesOn(app).length > 0 && (app !== 'github' || Boolean(this.saved.github?.repos.length));
   }
+
+  /** gh here is signed in as you, by its user id. Not known yet: it is asked, and this looks again. */
+  private isMyGh(): boolean {
+    const me = this.saved.github?.me.id;
+    if (this.deps.pretend) return true;
+    if (!this.ghAsking && this.now() - (this.ghAs?.at ?? Number.NEGATIVE_INFINITY) > GH_AGAIN_MS) {
+      this.ghAsking = true;
+      void whoOnGitHub(this.deps.gh)
+        .then(
+          ({ id }) => ({ id, at: this.now() }),
+          // GitHub not answering says nothing about who gh is: asked again soon.
+          (err: unknown) => ({ id: /sign|auth|install/i.test(said(err)) ? '' : (this.ghAs?.id ?? ''), at: this.now() - GH_AGAIN_MS + GH_SOON_MS }),
+        )
+        .then((as) => {
+          this.ghAsking = false;
+          this.ghAs = as;
+          clearTimeout(this.ghTimer);
+          if (!this.started) return;
+          if (as.id !== this.saved.github?.me.id) {
+            this.ghTimer = setTimeout(() => this.refresh(), GH_AGAIN_MS);
+            this.ghTimer.unref?.();
+          }
+          this.refresh();
+        });
+    }
+    return me !== undefined && this.ghAs?.id === me;
+  }
+
+  /** Connected, with whales there, and gh here is somebody else's: another computer of yours does it. */
+  private wrongGh = (): boolean => this.ghAs !== undefined && this.saved.github !== undefined && this.saved.github.repos.length > 0 && this.whalesOn('github').length > 0 && !this.isMyGh();
 
   /** Start and stop what should run now, and show it. */
   refresh(): void {
     if (!this.started) return;
+    if (this.deps.holds?.()) {
+      for (const app of CONNECTED_APPS) this.halt(app);
+      clearTimeout(this.holdTimer);
+      this.holdTimer = setTimeout(() => this.refresh(), HOLD_LOOK_MS);
+      this.holdTimer.unref?.();
+      this.tellOwn();
+      return this.show();
+    }
+    const waited = this.waiting;
+    this.waiting = [];
     for (const app of CONNECTED_APPS) {
       const now = this.running.get(app);
       const want: OutsideLink = !this.saved[app] ? 'off' : !this.wanted(app) ? 'idle' : this.accounts(app).every((a) => this.isElsewhere(a)) ? 'standby' : 'connecting';
@@ -255,7 +386,13 @@ export class OutsideService {
         this.halt(app);
         this.running.set(app, { link: want });
       }
+      if (app === 'github' && want === 'idle' && this.wrongGh()) {
+        const elsewhere = this.accounts(app).some((a) => [...this.theirs.values()].some((l) => l.includes(a)));
+        this.running.set(app, elsewhere ? { link: 'standby' } : { link: 'error', error: `gh isn’t signed in as ${this.saved.github!.me.name} here, so whales can’t answer there from this computer` });
+      }
     }
+    // Their connector stopped meanwhile: the answer goes by its address.
+    for (const { app, heard } of waited) void this.hear(app, { ...heard, post: (text, whale) => this.answerThere(app, heard.to, text, whale) });
     this.tellOwn();
     this.show();
   }
@@ -303,10 +440,10 @@ export class OutsideService {
           gh,
           me: s.github!.me,
           repos: () => (this.saved.github?.repos ?? []).filter((r) => !this.isElsewhere(repoAccount(r))),
-          saw: (id, where, at) => this.changeRepo(id, { [where]: at }),
-          trouble: (id, words) => {
-            if (words) this.troubles.set(id, words);
-            else this.troubles.delete(id);
+          saw: (key, where, at) => this.changeRepo(key, { [where]: at }),
+          trouble: (key, words) => {
+            if (words) this.troubles.set(key, words);
+            else this.troubles.delete(key);
             this.show();
           },
         });
@@ -332,7 +469,7 @@ export class OutsideService {
         const r = this.codes.take(app, text);
         if (r === 'no-code') return undefined;
         if (r === 'wrong') return 'That code isn’t right. Make a new one in Beluga: Settings › Connections › Whales.';
-        this.changeBot(app, { me: from });
+        this.changeBot(app, { me: from }, true);
         // Told before a connector with nothing else to hear stops.
         setTimeout(() => this.refresh(), 5_000).unref?.();
         this.show();
@@ -349,14 +486,30 @@ export class OutsideService {
 
   // ---- a message
 
-  private async hear(app: ConnectedApp, h: Heard, from: Connector): Promise<void> {
+  /** Post an answer to a message that came while another place talked for this computer. */
+  async answerThere(app: ConnectedApp, to: unknown, text: string, whale?: string): Promise<void> {
+    if (!this.saved[app]) throw new OutsideError('It is not connected any more');
+    const nothing = (): void => undefined;
+    const connector = this.running.get(app)?.connector ?? this.make(app, { now: this.now, heard: nothing, state: nothing, log: this.deps.log ?? nothing });
+    await connector.postTo(to, text, whale);
+  }
+
+  private async hear(app: ConnectedApp, h: Heard, from?: Connector): Promise<void> {
     const key = `${app}:${h.key}`;
     if (this.saved.taken.includes(key)) return;
+    if (this.deps.holds?.()) {
+      if (!this.waiting.some((w) => w.app === app && w.heard.key === h.key)) this.waiting = [...this.waiting, { app, heard: h }].slice(-WAITING_MAX);
+      return;
+    }
     // Kept before anything starts: a crash loses an answer, it never gives two.
     this.save({ taken: [...this.saved.taken, key].slice(-TAKEN_KEPT) });
     const post = async (text: string, whale?: string): Promise<void> => {
-      if (this.running.get(app)?.connector !== from) return;
+      const stopped = (): boolean => !this.started || (from !== undefined && this.running.get(app)?.connector !== from);
+      if (stopped()) return;
       if (!h.owner && !this.mayPost(`${app}:${h.place}`)) return;
+      if (this.deps.twice?.() && (await h.answered?.().catch(() => false))) return;
+      // Looked again: that took a moment.
+      if (stopped() || this.deps.posting?.({ app, key: h.key }, text) === false) return;
       await h.post(text, whale).catch((err: unknown) => this.deps.log?.(`an answer didn’t reach ${app}: ${said(err)}`));
     };
     const here = this.whalesOn(app);
@@ -377,7 +530,7 @@ export class OutsideService {
     const done = h.working && (h.owner || theirs.includes(whale)) ? h.working() : undefined;
     try {
       const thread = h.owner ? await h.thread?.().catch(() => undefined) : undefined;
-      const answer = await this.deps.hear({ app, key: h.key, whale: whale.id, text: meant.text, who: h.who, owner: h.owner, ...(thread ? { thread } : {}), ...(h.where ? { where: h.where } : {}), ...(h.url ? { url: h.url } : {}) });
+      const answer = await this.deps.hear({ app, key: h.key, whale: whale.id, text: meant.text, who: h.who, owner: h.owner, to: h.to, ...(thread ? { thread } : {}), ...(h.where ? { where: h.where } : {}), ...(h.url ? { url: h.url } : {}) });
       done?.();
       if (answer) await post(answer, name);
     } catch (err) {
@@ -403,20 +556,37 @@ export class OutsideService {
 
   // ---- kept, and shown
 
-  private changeRepo(projectId: string, change: Partial<SavedRepo>): void {
+  private changeRepo(key: string, change: Partial<SavedRepo>): void {
     const { github } = this.saved;
-    const was = github?.repos.find((r) => r.projectId === projectId);
-    if (github && was && Object.entries(change).some(([k, v]) => was[k as keyof SavedRepo] !== v)) this.save({ github: { ...github, repos: github.repos.map((r) => (r.projectId === projectId ? { ...r, ...change } : r)) } });
+    const was = github?.repos.find((r) => repoKey(r) === key);
+    if (github && was && Object.entries(change).some(([k, v]) => was[k as keyof SavedRepo] !== v)) this.save({ github: { ...github, repos: github.repos.map((r) => (repoKey(r) === key ? { ...r, ...change } : r)) } });
   }
 
-  private changeBot(app: BotApp, change: Partial<SavedBot>): void {
+  private changeBot(app: BotApp, change: Partial<SavedBot>, yours = false): void {
     const was = this.saved[app];
-    if (was) this.save({ [app]: { ...was, ...change } });
+    if (was) this.save({ [app]: { ...was, ...change } }, yours ? app : undefined);
   }
 
-  private save(change: Partial<OutsideSaved>): void {
-    this.saved = { ...this.saved, ...change };
+  /** `app`: you connected, changed or disconnected it, so this one counts from now on all your computers. */
+  private save(change: Partial<OutsideSaved>, app?: ConnectedApp): void {
+    const at = app ? { at: { ...this.saved.at, [app]: Math.max(this.now(), (this.saved.at[app] ?? 0) + 1) } } : {};
+    this.saved = { ...this.saved, ...change, ...at };
     saveOutside(this.deps.file, this.saved);
+    this.tellKeys(change);
+  }
+
+  /** What changed, for your other computers: one of them may listen next. */
+  private tellKeys(change: Partial<OutsideSaved>): void {
+    const own = this.deps.own?.();
+    if (!own) return;
+    const apps = CONNECTED_APPS.filter((app) => app in change);
+    const told: SharedOutside = {
+      ...(apps.length ? { at: Object.fromEntries(apps.map((app) => [app, atOf(this.saved, app)])), ...Object.fromEntries(apps.map((app) => [app, this.saved[app] ?? null])) } : {}),
+      ...(change.taken ? { taken: change.taken.slice(-TAKEN_TOLD) } : {}),
+      ...(change.last ? { last: Object.fromEntries(Object.entries(change.last).slice(-1)) } : {}),
+      ...(change.talk ? { talk: change.talk } : {}),
+    };
+    own.send(KEYS, told);
   }
 
   private viewOf(app: ConnectedApp): OutsideAppView {
@@ -425,7 +595,7 @@ export class OutsideService {
     const state = { link: r?.link ?? (s[app] ? ('idle' as const) : ('off' as const)), ...(r?.error ? { error: r.error } : {}) };
     if (app === 'github') {
       if (!s.github) return state;
-      const repos = s.github.repos.map((x) => ({ projectId: x.projectId, name: `${x.owner}/${x.repo}`, ...(x.public ? { public: true as const } : {}), ...(this.troubles.has(x.projectId) ? { trouble: this.troubles.get(x.projectId)! } : {}) }));
+      const repos = s.github.repos.map((x) => ({ name: `${x.owner}/${x.repo}`, ...(x.public ? { public: true as const } : {}), ...(this.troubles.has(repoKey(x)) ? { trouble: this.troubles.get(repoKey(x))! } : {}) }));
       return { ...state, as: s.github.me.name, me: s.github.me.name, repos };
     }
     if (app === 'linear') return s.linear ? { ...state, as: s.linear.workspace ?? s.linear.me.name, me: s.linear.me.name } : state;

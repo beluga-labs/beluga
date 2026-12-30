@@ -21,6 +21,10 @@ export interface Heard {
   readonly how: string;
   /** Post the answer. `whale`: who wrote it (none: Beluga itself). */
   readonly post: (text: string, whale?: string) => Promise<void>;
+  /** Where the answer goes, as another computer can be told it (Connector.postTo). */
+  readonly to: unknown;
+  /** Whether a whale answered it already: two computers that can't hear each other may both have read it. */
+  readonly answered?: () => Promise<boolean>;
   /** Show there that an answer is on its way → stop. */
   readonly working?: () => () => void;
 }
@@ -30,6 +34,8 @@ export interface Connector {
   stop(): void;
   /** What it listens to may have changed (GitHub's repositories). */
   update?(): void;
+  /** Post an answer to a message another computer heard (`to`: its Heard.to), also while this one doesn't listen. */
+  postTo(to: unknown, text: string, whale?: string): Promise<void>;
 }
 
 export interface ConnectorDeps {

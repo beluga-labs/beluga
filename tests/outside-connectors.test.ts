@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WebFetch } from '../src/core/outside/connector.js';
 import { DiscordGateway, INTENTS } from '../src/core/outside/discord-gateway.js';
-import { nothingSaved } from '../src/core/outside/files.js';
+import { mergedOutside, nothingSaved, sharedOutside } from '../src/core/outside/files.js';
 import type { OutsideView } from '../src/core/outside/model.js';
 import { CODE_MS, OwnerCodes } from '../src/core/outside/owner-code.js';
 import { HERE, OutsideService, type OutsideServiceDeps } from '../src/core/outside/service.js';
@@ -113,6 +113,7 @@ describe('GitHub', () => {
     const s = serve({
       gh: async (args) => {
         const at = args.join(' ');
+        if (at === 'api user') return JSON.stringify({ id: 7, login: 'kayra' });
         if (args.includes('POST')) return posts.push([...args]), '{}';
         if (at.includes('graphql')) return JSON.stringify({ data: { node: { editor: o.editor ?? null } } });
         if (/\/issues\/comments\?/.test(at)) return JSON.stringify(comments);
@@ -326,4 +327,21 @@ it('one of your computers listens: the first by address', () => {
   s.service.sibling('a', false);
   expect(s.view().linear.link).toBe('connecting');
   s.service.stop();
+});
+
+it('an app connected on one computer works from the others, a disconnect stays, and none reads twice', () => {
+  const none = nothingSaved();
+  const bot = { token: 'old', bot: { id: '1', name: 'pod' }, places: ['g1'], offset: 5 };
+  const a = { ...none, telegram: bot, at: { telegram: 10 }, taken: ['telegram:1'] };
+  const b = mergedOutside(none, sharedOutside(a));
+  expect(b.telegram).toEqual(bot);
+  // B read on; A has a new token since: the newest token, from where B was.
+  const on = mergedOutside({ ...a, telegram: { ...bot, token: 'new' }, at: { telegram: 20 } }, sharedOutside({ ...b, telegram: { ...bot, places: ['g2'], offset: 9 }, taken: ['telegram:2'] }));
+  expect(on.telegram).toEqual({ ...bot, token: 'new', places: ['g2', 'g1'], offset: 9 });
+  expect(on.taken).toEqual(['telegram:1', 'telegram:2']);
+  // Disconnected on one: an older word doesn't bring it back.
+  const { telegram: _t, ...rest } = on;
+  const off = { ...rest, at: { telegram: 30 } };
+  expect(mergedOutside(off, sharedOutside(b)).telegram).toBeUndefined();
+  expect(mergedOutside(b, sharedOutside(off)).telegram).toBeUndefined();
 });

@@ -22,8 +22,7 @@ export type OutsideLink =
   | 'error';
 
 export interface OutsideRepo {
-  readonly projectId: string;
-  /** "acme/web". */
+  /** "acme/web": the same on every computer of yours, whatever its project is called there. */
   readonly name: string;
   /** You agreed that whales answer there although anyone can read it. */
   readonly public?: true;

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { isObj, num, str } from '../sentinel/triggers/types.js';
 import { type BotDeps, listensTo } from './bots.js';
 import { type Connector, OutsideError, type WebFetch, call, pause, said as wordsOf } from './connector.js';
@@ -30,6 +31,10 @@ export interface TelegramDeps extends BotDeps {
 
 /** 123456789:AA… */
 export const TELEGRAM_TOKEN = /^\d{5,20}:[A-Za-z0-9_-]{30,80}$/;
+
+/** Where an answer goes: the message it replies to. Telegram gives each message to one reader only, so none looks whether it was answered. */
+const To = z.object({ chat: z.number().int(), message: z.number().int(), topic: z.number().int().optional() });
+type To = z.infer<typeof To>;
 
 class Elsewhere extends OutsideError {}
 
@@ -131,6 +136,7 @@ export class TelegramConnector implements Connector {
     const as = listensTo(this.deps, { from, direct, ...(direct ? {} : { place }) });
     if (!as) return;
     const before = isObj(m.reply_to_message) ? str(m.reply_to_message.text) : undefined;
+    const to: To = { chat, message: id, ...(topic === undefined ? {} : { topic }) };
     this.deps.heard({
       key: `${chat}:${id}`,
       place: topic === undefined ? place : `${place}:${topic}`,
@@ -140,7 +146,8 @@ export class TelegramConnector implements Connector {
       where: direct ? 'a direct message' : (str(m.chat.title) ?? 'a group').slice(0, 80),
       ...(before ? { thread: async () => before } : {}),
       how: direct ? '' : WHALE_WORD,
-      post: (text, whale) => this.send(chat, id, topic, whale ? `${whale}:\n${text}` : text),
+      to,
+      post: (text, whale) => this.postTo(to, text, whale),
       working: () => this.typing(chat, topic),
     });
   }
@@ -157,6 +164,11 @@ export class TelegramConnector implements Connector {
     if (!direct && !named && !reply) return undefined;
     // "/start" is what Telegram sends when someone opens the bot.
     return text.replace(at, ' ').replace(/^\s*\/start\b/, '').trim();
+  }
+
+  async postTo(address: unknown, text: string, whale?: string): Promise<void> {
+    const to = To.parse(address);
+    await this.send(to.chat, to.message, to.topic, whale ? `${whale}:\n${text}` : text);
   }
 
   private async send(chat: number, to: number, topic: number | undefined, text: string): Promise<void> {
