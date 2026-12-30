@@ -199,6 +199,46 @@ describe('deleting a chat with threads', () => {
   });
 });
 
+describe('a scratch project goes with the chat it was made for', () => {
+  const HOME = process.env.BELUGA_SCRATCH_HOME;
+  beforeEach(() => void (process.env.BELUGA_SCRATCH_HOME = path.join(base, 'scratch')));
+  afterEach(() => (HOME === undefined ? void delete process.env.BELUGA_SCRATCH_HOME : void (process.env.BELUGA_SCRATCH_HOME = HOME)));
+
+  /** A chat with a scratch project made for it, and its worktree there. */
+  const made = async (name: string) => {
+    const c = await plainChat();
+    const project = (await ctl.newScratchProject(name, name, c.id))!;
+    const tree = (await ctl.continueInWorktree(c.id, async () => 'work', { project: project.name, quiet: true }))!;
+    expect(now(tree.id)?.chat).toBe(c.id);
+    return { c, project, tree };
+  };
+  const listed = (root: string): boolean => manager.list.some((p) => p.root === root);
+
+  it('to the Trash, and only once the chat itself goes', async () => {
+    const trash = vi.spyOn(manager, 'removeProject');
+    const { c, project, tree } = await made('csv tool');
+    expect(await ctl.remove(tree.id)).toBe(true);
+    expect(listed(project.root)).toBe(true);
+    expect(await ctl.remove(c.id)).toBe(true);
+    expect(trash.mock.calls.map(([id, o]) => [id, o?.trash])).toEqual([[project.id, true]]);
+    expect(listed(project.root)).toBe(false);
+    expect(manager.scratchProjects).toEqual([]);
+  });
+
+  it('never with a remote the list does not know yet, or when the Trash refuses it', async () => {
+    const remote = await made('remote');
+    git(remote.project.root, 'remote', 'add', 'backup', path.join(base, 'backup.git'));
+    expect(await ctl.remove(remote.c.id, { told: [remote.tree.id] })).toBe(true);
+    expect(listed(remote.project.root)).toBe(true);
+    const refused = await made('refused');
+    const real = manager.removeProject.bind(manager);
+    vi.spyOn(manager, 'removeProject').mockImplementationOnce((id, o) => real(id, { ...o, toTrash: () => Promise.reject(new Error('no Trash here')) }));
+    expect(await ctl.remove(refused.c.id, { told: [refused.tree.id] })).toBe(true);
+    expect(listed(refused.project.root)).toBe(true);
+    expect(manager.scratchProjects.map((p) => p.root)).toContain(refused.project.root);
+  });
+});
+
 describe('a thread still being made while its chat goes', () => {
   const service = (gate: Promise<void>, asks: string[]): ThreadService =>
     new ThreadService({

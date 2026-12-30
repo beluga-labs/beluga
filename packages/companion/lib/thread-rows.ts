@@ -42,7 +42,7 @@ export function branchChildren(supported: boolean, family: ThreadCountView | und
 
 /** What happens to a chat's threads, in the Mac's words. A delete that would lose work in one is refused: only the Mac can name that work. */
 export function threadsNotice(action: 'archive' | 'delete', family: ThreadCountView): string {
-  return [...threadsGo(action, family), ...(action === 'delete' ? ['If one has uncommitted files, or commits pushed nowhere, nothing is deleted.'] : [])].join(' ');
+  return [...threadsGo(action, family), ...(action === 'delete' && family.count ? ['If one has uncommitted files, or commits pushed nowhere, nothing is deleted.'] : [])].join(' ');
 }
 
 /** One row of a chat's Threads sheet: a child thread, or a native sub-agent (read-only: no Stop, no page). */

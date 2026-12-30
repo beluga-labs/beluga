@@ -81,11 +81,12 @@ function useThreadsNotice(picked: string | readonly string[], action: 'archive' 
   const freed = worktrees.reduce((n, t) => n + (planOf(t.id)?.dropBytes ?? 0), 0);
   const word = familyWord({ ...family, count: Math.max(2, family.count), worktrees: family.worktrees === family.count ? Math.max(2, family.count) : family.worktrees });
   const one = typeof picked === 'string' || picked.length === 1;
-  if (!family.count && !family.handmade.length && !asked.length) return { box: null, loses: false, word, checked: true, told: [], commits, worktrees };
+  const says = threadsGo(action, going, one);
+  if (!says.length && !family.count && !family.handmade.length && !asked.length) return { box: null, loses: false, word, checked: true, told: [], commits, worktrees };
   const hand = family.handmade.length;
   const box = (
     <div data-family-notice="">
-      {going.count ? <p>{threadsGo(action, going, one).join(' ')}</p> : null}
+      {says.length ? <p>{says.join(' ')}</p> : null}
       {!deleting && worktrees.length ? (
         <p>
           Everything of yours in {worktrees.length === 1 ? 'it' : 'them'} is kept: uncommitted changes, new files, and ignored files like <code>.env</code>. Dependencies, builds and caches are cleared to save space{freed ? ` (${formatBytes(freed)} here)` : ''}, and the {worktrees.length === 1 ? 'folder goes' : 'folders go'}. Restoring brings {worktrees.length === 1 ? 'it' : 'them'} back.

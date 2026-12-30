@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 90 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 91 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -866,7 +866,7 @@ export type BranchStepView = z.infer<typeof BranchStepView>;
 
 /** 1.6: where a worktree's branch stands, as the Mac's toolbar shows it (core/branch-state.ts), and its next step in words. */
 /** How many threads a step would touch, and how many of them work now (for the question's words). */
-export const ThreadCountView = z.object({ count: z.number().int().min(0), running: z.number().int().min(0), /** 1.80: how many of `count` are worktrees the chat works in, not threads. */ worktrees: z.number().int().min(0).optional() });
+export const ThreadCountView = z.object({ count: z.number().int().min(0), running: z.number().int().min(0), /** 1.80: how many of `count` are worktrees the chat works in, not threads. */ worktrees: z.number().int().min(0).optional(), /** 1.91: the scratch projects a delete moves to the Trash, by name. */ scratch: z.array(z.string().max(200)).max(20).optional() });
 export type ThreadCountView = z.infer<typeof ThreadCountView>;
 
 export const BranchView = z.object({

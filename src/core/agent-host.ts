@@ -915,7 +915,7 @@ export class AgentHost {
     if (fresh) {
       // Named from the task (a small model's short name for it, else its own words).
       const words = await (this.deps.nameTask?.(task, undefined, undefined) ?? Promise.resolve(task)).catch(() => task);
-      const made = await ctl.newScratchProject(task, words || task);
+      const made = await ctl.newScratchProject(task, words || task, id);
       if (!made) return "Couldn't make the new project (Beluga showed the user why). Change nothing; tell the user briefly.";
       into = made.name;
       this.store.dispatch({ type: 'system', channel, text: `Made a new project ${made.name} for this.` });
