@@ -10,4 +10,4 @@ export interface PageAsk {
   /** 16 kHz mono 16-bit, base64. None: only load what the language needs. */
   readonly pcm?: string;
 }
-export type PageAnswer = { readonly ready: true } | { readonly id: number; readonly said: TinyAsrSaid } | { readonly id: number; readonly loaded: true } | { readonly id: number; readonly error: string };
+export type PageAnswer = { readonly ready: true } | { readonly id: number; readonly said: TinyAsrSaid } | { readonly id: number; readonly loaded: true } | { readonly id: number; readonly error: string; /** It can't go on: the next phrase needs a new page. */ readonly fatal?: boolean };

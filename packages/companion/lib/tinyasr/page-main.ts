@@ -37,7 +37,10 @@ function start(files: Readonly<Record<string, string>>): Promise<TinyAsrEngine> 
 
 let engine: Promise<TinyAsrEngine> | undefined;
 async function answer(m: PageAsk): Promise<PageAnswer> {
-  const its = await (engine ??= start(m.files));
+  const its = await (engine ??= start(m.files).catch((e: unknown) => {
+    engine = undefined;
+    throw e;
+  }));
   if (!m.pcm) {
     await its.load(m.language);
     return { id: m.id, loaded: true };
@@ -52,6 +55,6 @@ async function answer(m: PageAsk): Promise<PageAnswer> {
 let turn: Promise<void> = Promise.resolve();
 host.__tinyasr = (raw) => {
   const m = JSON.parse(raw) as PageAsk;
-  turn = turn.then(async () => say(await answer(m).catch((e: unknown): PageAnswer => ({ id: m.id, error: e instanceof Error ? e.message : String(e) }))));
+  turn = turn.then(async () => say(await answer(m).catch((e: unknown): PageAnswer => ({ id: m.id, error: e instanceof Error ? e.message : String(e), ...(e instanceof WebAssembly.RuntimeError ? { fatal: true } : {}) }))));
 };
 say({ ready: true });

@@ -82,7 +82,10 @@ async function start(): Promise<TinyAsrEngine> {
 let engine: Promise<TinyAsrEngine> | undefined;
 
 async function answer(m: TinyAsrAsk): Promise<TinyAsrAnswer> {
-  const its = await (engine ??= start());
+  const its = await (engine ??= start().catch((e: unknown) => {
+    engine = undefined;
+    throw e;
+  }));
   if (m.do === 'load') {
     await its.load(m.language);
     return { id: m.id, loaded: true };

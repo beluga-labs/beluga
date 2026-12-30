@@ -15,6 +15,10 @@ it('phrases wait for the page, fail when it goes, and the next one gets a new pa
   heardFromPage(JSON.stringify({ id: asked[0]!.id, said: { text: 'Merhaba', language: 'tr' } }), () => {});
   expect(await first).toEqual({ text: 'Merhaba', language: 'tr' });
 
+  // A crash inside it, and the page taken away.
+  const crashed = writeSpeech('BBBB', 'tr');
+  heardFromPage(JSON.stringify({ id: asked.at(-1)!.id, error: 'unreachable', fatal: true }), () => {});
+  await expect(crashed).rejects.toThrow('unreachable');
   const lost = writeSpeech('BBBB', 'tr');
   speechGone();
   await expect(lost).rejects.toThrow();

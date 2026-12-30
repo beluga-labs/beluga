@@ -130,8 +130,9 @@ const nativePlatform: VoicePlatform = {
     told = undefined;
   },
   async prepare(choice, onProgress) {
-    // Nothing here can write it down: said before you speak, not after.
-    if (!choice.claude && !(choice.where === 'mac' && macWhisper()) && !voiceKnows(choice.model, choice.language)) throw new Error(`The voice model can’t do that: ${unknownLanguage(choice.language)}.`);
+    // Nobody can write it down now: said before you speak, not after. (Claude, or an older computer's Whisper, may know it.)
+    const computerKnows = choice.where === 'mac' && macOpen() && (Boolean(choice.claude) || macWhisper());
+    if (!computerKnows && !voiceKnows(choice.model, choice.language)) throw new Error(`The voice model can’t do that: ${unknownLanguage(choice.language)}.`);
     // The phone's model before you speak, so each phrase is written the moment it's cut.
     if (choice.where === 'phone' && !speechModelReady()) {
       onProgress(choice.model, 0);

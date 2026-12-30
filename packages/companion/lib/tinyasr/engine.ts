@@ -51,6 +51,8 @@ function ask(m: Omit<PageAsk, 'id' | 'files'>): Promise<PageAnswer> {
   return new Promise<PageAnswer>((resolve, reject) => {
     const w: Waiting = { ask: { id, files: FILES, ...m }, resolve, reject };
     waiting.set(id, w);
+    // Also for a page that never comes.
+    limit(w);
     if (!page) show(++pages);
     else if (send) post(w);
   }).finally(() => {
@@ -60,8 +62,13 @@ function ask(m: Omit<PageAsk, 'id' | 'files'>): Promise<PageAnswer> {
   });
 }
 
-function post(w: Waiting): void {
+function limit(w: Waiting): void {
+  clearTimeout(w.timer);
   w.timer = setTimeout(() => speechGone('The voice model took too long'), LIMIT_MS);
+}
+
+function post(w: Waiting): void {
+  limit(w);
   send?.(JSON.stringify(w.ask));
 }
 
@@ -77,8 +84,9 @@ export function heardFromPage(raw: string, reply: (m: string) => void): void {
   if (!w) return;
   waiting.delete(a.id);
   clearTimeout(w.timer);
-  if ('error' in a) w.reject(new Error(a.error));
-  else w.resolve(a);
+  if (!('error' in a)) return w.resolve(a);
+  w.reject(new Error(a.error));
+  if (a.fatal) speechGone(a.error);
 }
 
 /** The page stopped (the phone wanted its memory back), or never came: what waited fails, and the next phrase gets a new one. */
