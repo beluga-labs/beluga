@@ -1054,6 +1054,9 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.stop': 'mac',
   // Claude changing a sentinel (the page's box, Describe it) is the Mac's: the phone has no editor.
   'sentinel.ask': 'mac',
+  'sentinel.bringPlaces': 'mac',
+  'sentinel.bringLook': 'mac',
+  'sentinel.bringMake': 'mac',
   'sentinel.recipes': 'mac',
   'sentinel.setRunAtOnce': 'mac',
   'sentinel.rotateSecret': 'mac',

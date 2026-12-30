@@ -1,3 +1,4 @@
+import { BringWhaleSheet } from './BringWhaleSheet.js';
 import { ShareWhaleSheet } from './ShareWhaleSheet.js';
 import { shortBranch } from '@beluga/shared/branch-label.js';
 import { NewLabelSheet } from '../../tasks/NewLabelSheet.js';
@@ -235,6 +236,8 @@ export function NativeSheets() {
       return <WorktreeEnvSheet key={sheet.workspaceId} workspaceId={sheet.workspaceId} close={close} />;
     case 'new_plan':
       return <NewPlanSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} close={close} />;
+    case 'bring_whale':
+      return <BringWhaleSheet close={close} />;
     case 'share_whale':
       return <ShareWhaleSheet key={sheet.sentinelId} sentinelId={sheet.sentinelId} close={close} />;
     case 'new_dashboard':

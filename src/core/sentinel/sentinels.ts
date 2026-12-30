@@ -43,6 +43,7 @@ import { type ExportFormat, exportName, metricExport } from './data-export.js';
 import { safeName } from '../../net/mesh/files.js';
 import { type Measured, type MetricLine, COMPARE_WORDS, cellRows, describePoints, formatMetric, keptWords, labelOf, measureFrom, metricName, pointOf, readOutput, toNumber } from './metrics.js';
 import { type SentinelTest, type SourcePreview, describePreviews, previewBroken, previewFailed, previewOf } from './preview.js';
+import type { BringPort } from './bring-over/make.js';
 import { LEARNED_AT_MOST, LEARNED_MAX,
   type Bot,
   type ChatSchedule,
@@ -888,7 +889,7 @@ export class Sentinels {
   // ------------------------------------------------------------------ changing
 
   /** A new sentinel, paused until you Turn It On. */
-  create(draft: SentinelDraft, by: { readonly madeBy?: string } = {}): Sentinel {
+  create(draft: SentinelDraft, by: { readonly madeBy?: string; /** Its first words come from who makes it. */ readonly quiet?: true } = {}): Sentinel {
     if (this.items.length >= MAX_SENTINELS) throw new Error(`Up to ${MAX_SENTINELS} whales: delete one you don’t need first`);
     const at = this.now();
     const past = pastOnce(draft.trigger, at);
@@ -935,8 +936,23 @@ export class Sentinels {
     this.put(item);
     // A ready one's own choice is not yours: that one is still asked.
     if (draft.notify && !draft.recipe) this.voice.reachSaid(item);
-    this.voice.hello(item);
+    if (!by.quiet) this.voice.hello(item);
     return item;
+  }
+
+  /** Whales from the bots of another app (bring-over/make.ts): what of the pod it needs. */
+  bringPort(): BringPort {
+    return {
+      create: (draft) => this.create(draft, { quiet: true }),
+      say: (s, text) => this.voice.says(s, text, { kind: 'hello' }),
+      learn: (id, learned) => void this.update(id, { learned }),
+      write: (id, name, text) => this.whaleFiles.write(id, name, Buffer.from(text, 'utf8')),
+      variables: (id) => {
+        const names = this.envNames(id);
+        return [...names.own, ...names.yours, ...(names.pod ?? [])];
+      },
+      room: () => MAX_SENTINELS - this.items.length,
+    };
   }
 
   /** The projects it may use the variables of, each once, its own left out. On a factory those are the admins' to give: a member's gets its own project's only. */

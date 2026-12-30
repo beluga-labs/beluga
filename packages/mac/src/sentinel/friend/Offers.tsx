@@ -117,8 +117,8 @@ const Fact = ({ icon, text }: { icon: IconName; text: string }) => (
 );
 
 /** One step: what it is, and all of what it would run a click away. */
-export function StepLine({ name, kind, text }: { name: string; kind: string; text: string }) {
-  const [open, setOpen] = useState(false);
+export function StepLine({ name, kind, text, start = false }: { name: string; kind: string; text: string; /** Open from the start. */ start?: boolean }) {
+  const [open, setOpen] = useState(start);
   return (
     <li>
       <button type="button" className={s.step} aria-expanded={open} onClick={() => setOpen(!open)}>
