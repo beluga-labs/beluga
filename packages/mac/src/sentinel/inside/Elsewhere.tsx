@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { readsPrivate } from '@beluga/core/sentinel/clone.js';
 import type { Sentinel } from '@beluga/core/sentinel/model.js';
@@ -12,6 +12,8 @@ import { openSettings } from '../../lib/native-routes.js';
 import { openExternal } from '../../lib/system.js';
 import { useSentinelActions } from '../use-sentinel.js';
 import f from './inside.module.css';
+import { AppRow } from './AppRow.js';
+import { ElsewhereOthers } from './ElsewhereOthers.js';
 import s from './elsewhere.module.css';
 
 /**
@@ -28,7 +30,7 @@ export function Elsewhere({ item }: { readonly item: Sentinel }) {
       <h3 className={f.title}>Where else I am</h3>
       <div className={s.rows}>
         <InSlack item={item} />
-        {/* The other apps' rows (GitHub, Linear, Discord, Telegram) go here, each an AppRow: ElsewhereOthers.tsx. */}
+        <ElsewhereOthers item={item} />
       </div>
       {outside ? (
         <label className={s.sub}>
@@ -40,21 +42,6 @@ export function Elsewhere({ item }: { readonly item: Sentinel }) {
         </label>
       ) : null}
     </section>
-  );
-}
-
-/** One app: its mark, how I am there, and what you can do about it. `under`: what belongs to this app only. */
-export function AppRow({ mark, name, says, trouble, children, under }: { readonly mark: ReactNode; readonly name: string; readonly says: ReactNode; readonly trouble?: boolean; readonly children?: ReactNode; readonly under?: ReactNode }) {
-  return (
-    <div className={s.app} role="group" aria-label={name}>
-      <span className={s.mark}>{mark}</span>
-      <div className={s.words}>
-        <strong>{name}</strong>
-        <span role="status" data-trouble={trouble || undefined}>{says}</span>
-      </div>
-      <div className={s.control}>{children}</div>
-      {under ? <div className={s.under}>{under}</div> : null}
-    </div>
   );
 }
 

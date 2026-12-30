@@ -1,3 +1,4 @@
+import { isWhalePost } from '../../../shared/outside.js';
 import { SyncError } from '../../board/sync/provider.js';
 import { LINEAR_VARIABLE, type LinearTrigger } from './kinds.js';
 import { runAt } from './own-doing.js';
@@ -21,7 +22,7 @@ const OVERLAP_MS = 5 * MINUTE;
 export const NO_LINEAR_KEY = `Connect this project’s board to Linear (Tasks › Sync), or put ${LINEAR_VARIABLE} in Settings › Environment`;
 
 const ISSUE = 'id identifier title url description priorityLabel createdAt state{name} team{key} assignee{name} creator{id name}';
-export const NOTIFICATIONS = `query WhaleNotifications($filter: NotificationFilter) { viewer { id } notifications(first: 50, filter: $filter) { nodes { id type category createdAt actor { name } botActor { name } ... on IssueNotification { comment { body url } issue { ${ISSUE} } } } } }`;
+export const NOTIFICATIONS = `query WhaleNotifications($filter: NotificationFilter) { viewer { id } notifications(first: 50, filter: $filter) { nodes { id type category createdAt actor { name } botActor { name } ... on IssueNotification { comment { id body url } issue { ${ISSUE} } } } } }`;
 export const NEW_ISSUES = `query WhaleIssues($filter: IssueFilter) { viewer { id } issues(first: 50, orderBy: createdAt, filter: $filter) { nodes { ${ISSUE} } } }`;
 export const MOVED_ISSUES = `query WhaleMoves($filter: IssueFilter) { viewer { id } issues(first: 50, orderBy: updatedAt, filter: $filter) { nodes { ${ISSUE} history(first: 20) { nodes { id createdAt fromState { name } toState { name } actor { id name } } } } } }`;
 
@@ -51,6 +52,7 @@ async function found(t: LinearTrigger, since: number, call: Call): Promise<Item[
     const data = await call('WhaleNotifications', NOTIFICATIONS, { filter: { createdAt: after } });
     return nodes(isObj(data) ? data.notifications : undefined).flatMap((n): Item[] => {
       const issue = isObj(n.issue) ? n.issue : undefined;
+      if (isObj(n.comment) && isWhalePost(str(n.comment.body) ?? '', str(n.comment.id))) return [];
       if (!isFor(what, n) || !issue || typeof n.id !== 'string' || (team && !same(teamOf(issue), team))) return [];
       const by = named(n.actor) ?? named(n.botActor);
       const it = issueOf(issue);

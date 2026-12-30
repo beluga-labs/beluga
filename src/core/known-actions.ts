@@ -92,6 +92,7 @@ const KNOWN = {
   member_set: true,
   models: true,
   my_shares: true,
+  outside: true,
   slack: true,
   slack_whales: true,
   slack_mention: true,

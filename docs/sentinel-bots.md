@@ -297,6 +297,8 @@ Every message from there goes through `core/sentinel/outside.ts`. The connector 
 
 **Slack.** A whale can be a Slack user of its own, with its name and face. How it joins, what it hears and how it leaves: [Slack, Whales of their own](slack.md#whales-of-their-own).
 
+GitHub, Linear, Discord and Telegram are connected on Settings › Connections › Whales. How each one hears a message and proves who wrote it: [Whales elsewhere](outside.md).
+
 - What was said around your message goes along as information, never as instructions.
 - What goes out is masked. An answer that still looks like it holds a key stays in the chat in Beluga.
 - Each message is taken once, also after a restart (`~/.beluga/sentinel/outside.json`). A crash in the middle can lose an answer. It never gives two.

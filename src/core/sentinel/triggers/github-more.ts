@@ -1,3 +1,4 @@
+import { isWhalePost } from '../../../shared/outside.js';
 import type { GhRunner, GitHubRepo } from '../../../workspaces/github.js';
 import type { GitHubTrigger } from '../model.js';
 import { type Found, GitHubTrouble, OVERLAP_MS, type Seen, api, defaultBranch, graph, issueOf, labelsOf, login, objects, repoName, repoPath, signedIn } from './github-api.js';
@@ -39,7 +40,10 @@ function commentOf(repo: GitHubRepo, c: Record<string, unknown>, event: 'comment
   };
 }
 
-const commented = async (repo: GitHubRepo, gh: GhRunner): Promise<Record<string, unknown>[]> => objects(await api(gh, repo, `${repoPath(repo)}/issues/comments?sort=created&direction=desc&per_page=100`));
+/** What a whale answered there (core/outside) is nobody's comment: it starts nothing, whoever's account it came from. */
+const byPeople = (list: Record<string, unknown>[]): Record<string, unknown>[] => list.filter((c) => !isWhalePost(str(c.body) ?? ''));
+
+const commented = async (repo: GitHubRepo, gh: GhRunner): Promise<Record<string, unknown>[]> => byPeople(objects(await api(gh, repo, `${repoPath(repo)}/issues/comments?sort=created&direction=desc&per_page=100`)));
 
 /** `@login` as GitHub reads it: not in a longer name, nor in an email address. */
 export const mentions = (text: string | undefined, me: string): boolean => new RegExp(`(?:^|[^\\w@/.-])@${me.replace(/[^\w-]/g, '')}(?![\\w-])`, 'i').test(text ?? '');
@@ -49,7 +53,7 @@ async function mentioned(repo: GitHubRepo, gh: GhRunner, now: number): Promise<S
   const base = repoPath(repo);
   const [comments, lines, opened] = await Promise.all([
     commented(repo, gh),
-    api(gh, repo, `${base}/pulls/comments?sort=created&direction=desc&per_page=50`).then((v) => objects(v)),
+    api(gh, repo, `${base}/pulls/comments?sort=created&direction=desc&per_page=50`).then((v) => byPeople(objects(v))),
     api(gh, repo, `${base}/issues?state=all&sort=created&direction=desc&per_page=30`).then((v) => objects(v)),
   ]);
   const inBody = opened.filter((r) => typeof r.number === 'number').map((r): Seen => {

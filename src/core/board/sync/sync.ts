@@ -170,6 +170,11 @@ export class TaskSync {
     for (const id of Object.keys(this.data.projects)) this.publish(id);
   }
 
+  /** A Linear key a board syncs with, for the whales that answer there (core/outside); it stays on this computer. */
+  anyLinearKey(): string | undefined {
+    return Object.values(this.data.projects).find((e) => e.provider === 'linear')?.key;
+  }
+
   private now(): number {
     return this.deps.now?.() ?? Date.now();
   }

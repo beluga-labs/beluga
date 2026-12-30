@@ -7,6 +7,7 @@ import type { TraceDestinations } from './destinations.js';
 import { attachObserver } from './hook.js';
 import { TelemetryService } from './service.js';
 import { whalesInSlack } from '../core/slack/whales/registry.js';
+import { outsideOf } from '../core/outside/launch.js';
 import { slackOf } from '../core/slack/launch.js';
 
 /** The telemetry service of each session (the IPC handlers find it here). */
@@ -47,7 +48,7 @@ export function launchTelemetry(host: { readonly session: object & { readonly en
     ...(config ? { config } : {}),
     version: installedVersion(),
     ...(host.demo ? { file: null, pretend: true, config: DEMO, fetch: demoFetch } : {}),
-    secrets: () => [...host.session.env.secretValues(), ...(slackOf(host.session)?.secretValues() ?? []), ...(whalesInSlack(host.session)?.secretValues() ?? [])],
+    secrets: () => [...host.session.env.secretValues(), ...(slackOf(host.session)?.secretValues() ?? []), ...(whalesInSlack(host.session)?.secretValues() ?? []), ...(outsideOf(host.session)?.secretValues() ?? [])],
     destinations: host.session.env,
     runtimes: () => ready,
   });

@@ -698,6 +698,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `stripe.connect` | ✓ Connect Earnings… (a project's right-click and ⋯ menus, the Overview's hint and Earnings card), then Connect Stripe in the sheet: it checks the key with Stripe and shows the account |
 | `stripe.disconnect` | ✓ the Earnings sheet › Stripe › Disconnect |
 | `stripe.refresh` | ✓ Refresh in the sheet and the Overview's Earnings card (the daemon also looks for new payments every 10 minutes by itself) |
+| `outside.connect` | Mac only: Settings › Connections › Whales › an app's Set Up › Connect (GitHub through gh, Linear with a key or the tasks board's, Discord and Telegram with a bot's token) |
+| `outside.disconnect` | Mac only: Settings › Connections › Whales › an app's Details › Disconnect |
+| `outside.repos` | Mac only: Settings › Connections › Whales › GitHub › Repositories to listen in |
+| `outside.setRepo` | Mac only: the switch of each repository there; a public one asks once first |
+| `outside.ownerCode` | Mac only: Settings › Connections › Whales › Discord or Telegram › Link your account |
 | `slack.manifest` | Mac only (nothing on the phone): Settings › Connections › Slack › Create the Slack App (opens Slack's new-app page with Beluga's manifest filled in) and Copy Manifest |
 | `slack.setup` | Mac only: Settings › Connections › Slack › the two token fields › Connect (it checks both tokens with Slack; they stay in ~/.beluga/slack.json) |
 | `slack.connectLink` | Mac only: a `beluga://slack/connect` link from the bot in Slack opens Settings › Slack, which then asks you to confirm; or paste one there |

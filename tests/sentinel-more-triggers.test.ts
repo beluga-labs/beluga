@@ -1,3 +1,4 @@
+import { signed } from '../src/core/outside/words.js';
 import { describe, expect, it } from 'vitest';
 import { cronDaily, cronProblem, cronSentence } from '../src/core/sentinel/cron.js';
 import { dueNow, lastSlotAt, nextRunAt } from '../src/core/sentinel/clock.js';
@@ -90,6 +91,8 @@ describe('GitHub, what people do', () => {
     const first = await lookGitHub(what, repo, undefined, run, T0);
     expect(first.events).toEqual([]);
     comments.unshift(comment(3, 'max', T0 + 2 * MIN), comment(2, 'lena', T0 + MIN));
+    // What a whale answered from somebody's account is nobody's comment.
+    comments.unshift(comment(4, 'max', T0 + 2 * MIN, signed('All fine.', 'Pearl', 'max', 're=3')));
     const next = await lookGitHub(what, repo, first.cursor, run, T0 + 3 * MIN);
     expect(next.events.map((e) => (e.payload as { author: string }).author)).toEqual(['max']);
     expect((await lookGitHub(what, repo, next.cursor, run, T0 + 5 * MIN)).events).toEqual([]);

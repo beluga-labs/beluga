@@ -397,6 +397,11 @@ export const MEMBER: Record<Method, MemberSide> = {
   'stripe.disconnect': 'refuse',
   'stripe.refresh': 'refuse',
   // ---- slack
+  'outside.connect': 'refuse',
+  'outside.disconnect': 'refuse',
+  'outside.repos': 'refuse',
+  'outside.setRepo': 'refuse',
+  'outside.ownerCode': 'refuse',
   'slack.manifest': 'admin',
   'slack.setup': 'admin',
   'slack.connectLink': 'admin',
