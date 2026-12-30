@@ -595,6 +595,8 @@ export interface BotMark {
   readonly mended?: string;
   /** The loose end it reminds you of (ends.ts). */
   readonly endId?: string;
+  /** The factory it said this from, while your computers were off. */
+  readonly on?: string;
 }
 
 export interface Sentinel {
@@ -781,6 +783,8 @@ export interface RunTrigger {
   readonly slot?: number;
   /** It should have run earlier. */
   readonly late?: Late;
+  /** On a factory that covers: the question it answers (factory/talk-here.ts). */
+  readonly ask?: string;
 }
 
 export interface Run {

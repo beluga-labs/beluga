@@ -681,6 +681,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.setPlaces': { refused: DEVICE_LINK },
   'sentinel.coverSay': { refused: DEVICE_LINK },
   'sentinel.coverTake': { refused: DEVICE_LINK },
+  'sentinel.coverTalk': { refused: DEVICE_LINK },
+  'sentinel.setCoverTalk': { refused: DEVICE_LINK },
   'sentinel.coverChunk': { refused: DEVICE_LINK },
   // Shared with a friend: another person's yes, a change to what runs here, and a secret's way to them are a person's to give.
   'sentinel.shareWith': { refused: GRANTS },

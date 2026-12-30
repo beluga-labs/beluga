@@ -696,6 +696,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'sentinel.setPlaces': 'refuse',
   'sentinel.coverSay': 'all',
   'sentinel.coverTake': 'all',
+  'sentinel.coverTalk': 'all',
+  'sentinel.setCoverTalk': 'refuse',
   'sentinel.coverChunk': 'all',
   // A whale shared with a friend is on a person's own computer: a factory shares none.
   'sentinel.shareWith': 'refuse',

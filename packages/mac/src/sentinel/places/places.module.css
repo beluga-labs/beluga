@@ -40,6 +40,27 @@
   min-height: 52px;
   padding: 8px 12px 8px 10px;
 }
+/* The factory's own switch, under its row: its words start where the row's do. */
+.talk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 14px 12px 89px;
+  font-size: 12.5px;
+}
+.talk > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.talk small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
 .grip {
   display: inline-flex;
   padding: 5px 3px;

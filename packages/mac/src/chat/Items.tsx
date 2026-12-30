@@ -244,7 +244,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
           {editing ? null : reactions.button}
           <div className={s.body}>
             {item.via ? <div className={s.sentBy} data-sent-by={item.via.id}>Sent by {item.via.name}</div> : null}
-            {item.outside ? <div className={s.sentBy} data-sent-by-app={item.outside.app}>You{item.outside.where ? ` in ${item.outside.where}` : ''} on {OUTSIDE_NAMES[item.outside.app]}</div> : null}
+            {item.outside ? <div className={s.sentBy} data-sent-by-app={item.outside.app}>You{item.outside.where ? ` in ${item.outside.where}` : ''} on {OUTSIDE_NAMES[item.outside.app]}{item.outside.on ? ` · heard on ${item.outside.on}` : ''}</div> : null}
             {item.fromApp ? <div className={s.sentBy} data-sent-by-app={item.fromApp}>Sent by the {item.fromApp} app</div> : null}
             {editing && wsId ? (
               <EditPrompt wsId={wsId} lineId={item.id} text={item.text} worktree={kind === 'worktree'} onClose={() => setEditing(false)} />
@@ -299,7 +299,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                 {prefs.timestamps ? <span className={s.time}>{time(item.ts)}</span> : null}
               </div>
             )}
-            {item.outside ? <div className={cx(s.sentBy, s.sentByTheirs)} data-sent-by-app={item.outside.app}>{item.outside.where ? `In ${item.outside.where} on` : 'On'} {OUTSIDE_NAMES[item.outside.app]}</div> : null}
+            {item.outside ? <div className={cx(s.sentBy, s.sentByTheirs)} data-sent-by-app={item.outside.app}>{item.outside.where ? `In ${item.outside.where} on` : 'On'} {OUTSIDE_NAMES[item.outside.app]}{item.outside.on ? ` · heard on ${item.outside.on}` : ''}</div> : null}
             {item.via ? <div className={cx(s.sentBy, s.sentByTheirs)} data-sent-by={item.via.id}>Sent by {item.via.name}</div> : null}
             {text ? (
               <div className={cx(s.theirBubble, ends && s.theirTail)}>

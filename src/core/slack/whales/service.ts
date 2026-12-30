@@ -7,13 +7,13 @@ import type { SlackAction } from '../model.js';
 import { Reactions } from '../reactions.js';
 import { toMrkdwn } from '../report.js';
 import { SlackSocket, type SocketLike, type SocketState } from '../socket.js';
-import { SlackError, type SlackChannel, type SlackWeb } from '../web.js';
+import { NOT_CONNECTED, SlackError, type SlackChannel, type SlackWeb } from '../web.js';
 import { esc } from '../work.js';
 import { type SlackApps } from './apps.js';
 import { type Kept, OWN_WHALES, Shared, type Step, type WhaleApp, loadKept, merged, saveKept, secretsOf, sharedOf } from './kept.js';
 import { slackName, whaleManifest } from './manifest.js';
 import { type SlackWhales, type WhaleInSlack, type WhaleSlackState, SLACK_APPS_PAGE, appPage } from './model.js';
-import { type Said, saidTo, talk } from './talk.js';
+import { type Said, SaidIn, saidTo, talk } from './talk.js';
 import { KEY_WORDS, isApproval, isGone, isKeyGone, isLater, maybeMade, whaleWords } from './words.js';
 
 /**
@@ -60,6 +60,10 @@ export interface WhaleSlackDeps {
   readonly sendOwn: (channel: string, payload: unknown, to?: string) => void;
   /** Whether this computer is the one of yours that hears this whale. */
   readonly hearsHere: (id: string) => boolean;
+  /** Another place may still talk for them (a factory): nothing is heard or said here until it said that it stopped. */
+  readonly holds?: () => boolean;
+  /** This answer goes out now: written down first. → whether it still may. */
+  readonly posting?: (key: string, text: string) => boolean;
   /** Which whales it could hear changed (own-work tells the others). */
   readonly talks?: () => void;
   /** Said in the whale's own chat. */
@@ -82,6 +86,8 @@ interface Ear {
 /** Marks what @Beluga posts for a whale, so a reply there finds it: its id, and its owner's Slack account. */
 export const WHALE_POST = 'beluga_whale';
 const TICK_MS = 30_000;
+/** Messages of a channel looked through for a report that may be there already. */
+const LOOK_BACK = 200;
 /** How long until a step that Slack didn't take is tried again, and an admin's answer is looked for. */
 export const AGAIN_MS = 10 * 60_000;
 /** A computer of yours that began to make one and says nothing for this long won't. */
@@ -123,6 +129,15 @@ export class WhaleSlack {
     this.ears.clear();
   }
 
+  /** Other whales' apps from now on (on a factory: a member's, as their computer gave them). */
+  use(kept: Kept): void {
+    this.kept = kept;
+    saveKept(this.deps.file, kept);
+    this.changed();
+  }
+
+  /** What is kept, with its tokens: for the factory that talks for your whales (cover-talk.ts takes what it needs), never for a screen. */
+  keeps = (): Kept => this.kept;
   secretValues = (): string[] => secretsOf(this.kept);
   /** Who has the key that adds whales, to say so to a teammate: a name, nothing more. */
   keyOf = (): string | undefined => this.kept.key?.name;
@@ -343,28 +358,65 @@ export class WhaleSlack {
     this.changed();
   }
 
-  /** One of its reports, cleaned already, to its channel: as itself where it is, else as @Beluga under its name. */
-  async report(id: string, text: string): Promise<void> {
+  /**
+   * One of its reports, cleaned already, to its channel: as itself where it is, else as @Beluga under its
+   * name. `run` goes with it, so it is found again (reported). → false: it goes to no channel. Throws
+   * what Slack said (report-box.ts tries again, or tells).
+   */
+  async report(id: string, text: string, run?: string): Promise<boolean> {
     const to = this.reportsTo(id);
     const here = this.deps.slack();
     const s = this.deps.whales.get(id);
-    if (!to || !here || !s) return;
+    if (!to || !s) return false;
+    if (!here) throw new SlackError(NOT_CONNECTED, 'Slack isn’t connected here now');
     const own = this.ownWeb(id);
     const said = toMrkdwn(text);
-    try {
-      if (own) {
-        try {
-          return void (await own.post(to.id, said));
-        } catch (e) {
-          if (!(e instanceof SlackError && (e.code === 'not_in_channel' || e.code === 'channel_not_found'))) throw e;
-        }
+    const metadata = { event_type: WHALE_POST, event_payload: { whale: id, ...(here.me ? { owner: here.me.user } : {}), ...(run ? { run } : {}) } };
+    if (own) {
+      try {
+        await own.post(to.id, said, { metadata });
+        return true;
+      } catch (e) {
+        if (!notInThere(e)) throw e;
       }
-      const name = slackName(botOf(s).name);
-      const metadata = { event_type: WHALE_POST, event_payload: { whale: id, ...(here.me ? { owner: here.me.user } : {}) } };
-      await here.web.post(to.id, here.postsAs ? said : `*${esc(name)}*\n${said}`, { metadata, ...(here.postsAs ? { username: name } : {}) });
-    } catch (e) {
-      this.deps.tell(id, `My report didn’t reach #${to.name} in Slack: ${e instanceof Error ? e.message : String(e)}`);
     }
+    const name = slackName(botOf(s).name);
+    await here.web.post(to.id, here.postsAs ? said : `*${esc(name)}*\n${said}`, { metadata, ...(here.postsAs ? { username: name } : {}) });
+    return true;
+  }
+
+  /** Whether a run's report is in its channel, posted after `since`. Undefined: that can't be told. */
+  async reported(id: string, run: string, since: number): Promise<boolean | undefined> {
+    const to = this.reportsTo(id);
+    const here = this.deps.slack();
+    if (!to) return false;
+    if (!here) throw new SlackError(NOT_CONNECTED, 'Slack isn’t connected here now');
+    const own = this.ownWeb(id);
+    const read = async (web: SlackWeb) => web.history(to.id, LOOK_BACK);
+    const messages = await (own ? read(own).catch((e: unknown) => (notInThere(e) ? read(here.web) : Promise.reject(e))) : read(here.web)).catch((e: unknown) => {
+      // Slack answered, and doesn't let it look.
+      if (e instanceof SlackError && !['unreachable', 'ratelimited', 'bad_answer'].includes(e.code)) return undefined;
+      throw e;
+    });
+    if (!messages) return undefined;
+    if (messages.some((m) => m.metadata?.event_type === WHALE_POST && m.metadata.event_payload['run'] === run)) return true;
+    // A busy channel: it may be further back than was looked.
+    return messages.length < LOOK_BACK || Number(messages.at(-1)!.ts) * 1000 < since ? false : undefined;
+  }
+
+  /** Slack doesn't take its reports: its owner reads why in its chat. */
+  reportRefused(id: string, e: unknown): void {
+    const to = this.reportsTo(id);
+    if (to) this.deps.tell(id, `My report didn’t reach #${to.name} in Slack: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  /** Answer something said while another place talked for this computer (`to`: talk.ts), in its thread. */
+  async answerThere(id: string, to: unknown, text: string): Promise<void> {
+    const m = SaidIn.parse(to);
+    const here = this.deps.slack();
+    const web = this.ownWeb(id) ?? here?.web;
+    if (!web) throw new SlackError(NOT_CONNECTED, 'Slack isn’t connected here now');
+    await web.post(m.channel, toMrkdwn(text), { thread: m.thread ?? m.ts });
   }
 
   /** A mention of @Beluga under one of this whale's reports is for the whale. */
@@ -380,13 +432,13 @@ export class WhaleSlack {
     const key = `${id}:${m.channel}:${m.ts}`;
     if (this.answering.has(key)) return;
     this.answering.add(key);
-    await talk({ web, botUser, team: here.team, me: here.me?.user, reactions: new Reactions(() => web, (l) => this.log(l)), took: this.deps.whales.took, hear: this.deps.whales.hear, paused: here.paused, log: (l) => this.log(l) }, id, m).finally(() => this.answering.delete(key));
+    await talk({ web, botUser, team: here.team, me: here.me?.user, reactions: new Reactions(() => web, (l) => this.log(l)), took: this.deps.whales.took, hear: this.deps.whales.hear, paused: here.paused, ...(this.deps.posting ? { posting: this.deps.posting } : {}), log: (l) => this.log(l) }, id, m).finally(() => this.answering.delete(key));
   }
 
   /** Open a connection for each whale this computer hears, and close the others. */
   private listen(): void {
     const here = this.deps.slack();
-    const wanted = new Map(this.stopped || !here ? [] : this.talkIds().flatMap((id) => {
+    const wanted = new Map(this.stopped || !here || this.deps.holds?.() ? [] : this.talkIds().flatMap((id) => {
       const a = this.kept.apps[id]!;
       return a.team === here.team && a.appToken && a.botToken && a.botUser && this.deps.hearsHere(id) ? [[id, a] as const] : [];
     }));
@@ -624,4 +676,5 @@ export class WhaleSlack {
   }
 }
 
+const notInThere = (e: unknown): boolean => e instanceof SlackError && (e.code === 'not_in_channel' || e.code === 'channel_not_found');
 const unsureWords = (name: string): string => `Beluga didn’t hear back from Slack, so there may be an app called “${name}” there. Look in your Slack apps and delete it if it is there. Then try again.`;

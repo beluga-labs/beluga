@@ -1111,6 +1111,8 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.setPlaces': 'mac',
   'sentinel.coverSay': 'mac',
   'sentinel.coverTake': 'mac',
+  'sentinel.coverTalk': 'mac',
+  'sentinel.setCoverTalk': 'mac',
   'sentinel.coverChunk': 'mac',
   'dashboard.refresh': 'phone',
   'dashboard.create': 'mac',

@@ -1,3 +1,4 @@
+import type { ReportBox } from './report-box.js';
 import type { WhaleSlack } from './service.js';
 
 /** Which whales' Slack part serves a session (the daemon's). */
@@ -10,3 +11,8 @@ export function needWhales(session: object): WhaleSlack {
   if (!w) throw new Error('Whales join Slack from the Beluga app on your own computer, not from a factory');
   return w;
 }
+
+const boxes = new WeakMap<object, ReportBox>();
+export const attachReports = (session: object, box: ReportBox | undefined): void => void (box ? boxes.set(session, box) : boxes.delete(session));
+/** The reports on their way to Slack here. */
+export const reportsOf = (session: object): ReportBox | undefined => boxes.get(session);

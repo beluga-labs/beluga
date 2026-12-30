@@ -15,6 +15,7 @@ import f from './inside.module.css';
 import { OUTSIDE_NAMES } from '@beluga/shared/outside.js';
 import { openOutside } from '../../lib/outside.js';
 import { PickMenu } from '../../tasks/PickMenu.js';
+import { CoverTalk } from '../places/CoverTalk.js';
 import { AppRow, Pill } from './AppRow.js';
 import { APPS, OtherApp, hasRow } from './ElsewhereOthers.js';
 import s from './elsewhere.module.css';
@@ -67,6 +68,7 @@ export function Elsewhere({ item }: { readonly item: Sentinel }) {
           <Switch on={outside.others} onChange={(others) => void a.act(() => a.api.outside(item.id, { apps: [...outside.apps], others }))} label="Others there may ask what I found" />
         </label>
       ) : null}
+      {outside?.apps.length ? <CoverTalk className={s.sub!} its /> : null}
     </section>
   );
 }

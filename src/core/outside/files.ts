@@ -52,6 +52,8 @@ const SavedSchema = z.object({
   /** When each app was connected, changed or disconnected: the newest counts on all your computers, a disconnect too. */
   at: z.record(z.string(), At).default({}).catch({}),
   talk: TalkSchema.optional().catch(undefined),
+  /** Another computer of yours has these too, so it may have read on while this one was off. */
+  others: z.literal(true).optional().catch(undefined),
   /** `<app>:<message>` taken lately, oldest first. */
   taken: z.array(z.string()).default([]).catch([]),
   /** `<app>:<conversation>` → the whale talked to last there. */

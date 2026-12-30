@@ -2,7 +2,7 @@
 
 You can talk to a whale where the work is, and it answers there. What a message may do is one rule for every app: [Talked to from outside](sentinel-bots.md#talked-to-from-outside). This page is about the connectors in `src/core/outside/`: how they hear a message, how they prove who wrote it, and how they answer. Slack has its own bot ([Slack](slack.md)).
 
-Beluga has no server. Every connection starts on your computer. A connector runs only while you connected its app **and** at least one whale is let there (About › You and Me › Where else I am). On GitHub, you also pick at least one repository.
+Beluga has no server. Every connection starts on one of your computers, or on the factory that covers for them ([They answer from there too](factory.md#they-answer-from-there-too)), if you turned that on. A connector runs only while you connected its app **and** at least one whale is let there (About › You and Me › Where else I am). On GitHub, you also pick at least one repository.
 
 ## How each app works
 
@@ -46,6 +46,11 @@ An answer on GitHub and Linear is posted from your account, so it would count as
 
 ## What is kept
 
-`~/.beluga/outside.json` (0600) holds the tokens, who you are in each app, the repositories, how far each was read, the last messages taken, and which whale was talked to last. A token goes in once. It never enters the state, a log, an error, the phone, or a friend's or teammate's Beluga. It doesn't go to your other computers either: whales answer from the computer you connected on, while that is on.
+`~/.beluga/outside.json` (0600) holds the tokens, who you are in each app, the repositories, how far each was read, the last messages taken, and which whale was talked to last. A token goes in once. It never enters the state, a log, an error, the phone, or a friend's or teammate's Beluga.
 
-When you connect the same account on two of your computers, they tell each other what they listen to (`outside.here`), and the first by address goes on. The other stands by. When they are not linked, Telegram itself lets only one read (409). On GitHub, a comment that already has a whale's answer gets no second one.
+**Connect once.** Your other computers get the connections over your own encrypted channel (`outside.keys`), so whales answer while any of them is on. For each app the newest change counts, and a disconnect is a change too, so an app doesn't come back from a computer that was off. How far each app was read, the messages taken, and the whale talked to last go along: the next computer goes on where the last one was.
+
+- GitHub also needs `gh` on that computer, signed in as the same user. A computer where it isn't leaves the repositories to another one, and says so when there is none.
+- A repository is known by its host, owner and name. It doesn't need a project on each computer.
+
+Your computers tell each other what they listen to (`outside.here`), and the first by address goes on. The others stand by. When they are not linked, Telegram itself lets only one read (409). On GitHub, a comment that already has a whale's answer gets no second one.

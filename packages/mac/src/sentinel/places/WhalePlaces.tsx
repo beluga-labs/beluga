@@ -8,6 +8,7 @@ import { thisComputer, upFirst } from '../../lib/os-words.js';
 import { placeMark } from '../../machines/MachineMark.js';
 import { useMachines } from '../../machines/use-machines.js';
 import { Blocks } from './Blocks.js';
+import { CoverTalk } from './CoverTalk.js';
 import { usePlaces } from './use-places.js';
 import s from './places.module.css';
 
@@ -21,6 +22,7 @@ export function WhalePlaces() {
   const { home } = useBeluga();
   const machines = useMachines(home);
   const ending = useApp((st) => st.sentinel.cover?.ending);
+  const covers = useApp((st) => st.sentinel.cover?.id);
   /** What you just made of it, until the daemon has it. */
   const [mine, setMine] = useState<readonly string[]>();
   const [open, setOpen] = useState<string>();
@@ -122,6 +124,7 @@ export function WhalePlaces() {
                 </ActionsDropdown>
               </div>
               {open === p.id && shows ? <Blocks place={p} blocks={p.blocks} /> : null}
+              {p.id === covers ? <CoverTalk className={s.talk!} /> : null}
             </li>
           );
         })}

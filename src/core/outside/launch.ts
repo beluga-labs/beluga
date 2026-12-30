@@ -10,6 +10,7 @@ import type { Session } from '../session.js';
 import { isRealProject } from '../slack/launch.js';
 import type { Store } from '../store.js';
 import type { WebFetch } from './connector.js';
+import { talkHolds } from '../../factory/talk-home.js';
 import { seedDemoOutside } from './demo.js';
 import { outsideFile } from './files.js';
 import type { RepoChoice } from './model.js';
@@ -19,6 +20,11 @@ import { OutsideService } from './service.js';
  * Start the connectors for the daemon (docs/outside.md): what is connected from ~/.beluga/outside.json,
  * the pod for the answers, your computers for who listens. The demo's are pretend: no call leaves it.
  */
+
+/** The network comes up in this time after a start, or doesn't. */
+const NETWORK_MS = 20_000;
+/** What another computer of yours says as it links is here by then. */
+const SAY_MS = 5_000;
 
 interface Here {
   readonly service: OutsideService;
@@ -45,7 +51,11 @@ export function launchOutside(host: { readonly session: Session; readonly store:
     return session.workspaces?.mainSync.githubRepo(id);
   };
   const linearBase = belugaEnv('LINEAR_API');
-  const service = new OutsideService({
+  // Your other computers may have read on since this one was last on: they say so as they link.
+  const startedAt = Date.now();
+  let linkedAt: number | undefined;
+  const settling = (): boolean => !demo && service.kept().others === true && (linkedAt === undefined ? Date.now() - startedAt < NETWORK_MS : Date.now() - linkedAt < SAY_MS);
+  const service: OutsideService = new OutsideService({
     file: demo ? null : outsideFile(belugaHome()),
     dispatch: (outside) => store.dispatch({ type: 'outside', outside }),
     whales: () => store.getState().sentinel.items,
@@ -57,6 +67,8 @@ export function launchOutside(host: { readonly session: Session; readonly store:
     ...(linearBase ? { linearBase } : {}),
     own: () => mesh && { address: mesh.deviceAddress, send: (channel, payload, to) => void mesh?.sendOwn(channel, payload, to) },
     log: (line) => blackbox.record('log', `whales elsewhere: ${line}`),
+    holds: () => settling() || talkHolds(session, service.kept().talk?.factory),
+    twice: () => Boolean(service.kept().talk?.factory),
     pretend: demo,
   });
 
@@ -69,6 +81,7 @@ export function launchOutside(host: { readonly session: Session; readonly store:
   const unwatch = watchNetwork(session, (net) => {
     leave();
     mesh = net?.mesh;
+    if (mesh) linkedAt ??= Date.now();
     mesh?.on('own', onOwn);
     mesh?.on('sibling', onSibling);
     service.networkUp();

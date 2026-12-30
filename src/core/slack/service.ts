@@ -291,6 +291,13 @@ export class SlackService {
     return { team: app.team, botUser: app.botUser, ...(me ? { me } : {}), web, paused: () => this.paused(), postsAs: web.scopes()?.includes(POST_AS) === true, ...(this.saved.whalesBy ? { whalesBy: this.saved.whalesBy } : {}) };
   }
 
+  /** @Beluga for the factory that posts a whale's reports while your computers are off: its bot token, never the one that connects or makes apps. */
+  forTalk(): { readonly team: string; readonly botUser: string; readonly postsAs: boolean; readonly botToken: string; readonly me?: { readonly user: string; readonly name: string } } | undefined {
+    const here = this.here();
+    const { app } = this.saved;
+    return here && app ? { team: here.team, botUser: here.botUser, postsAs: here.postsAs, botToken: app.botToken, ...(here.me ? { me: here.me } : {}) } : undefined;
+  }
+
   secretValues(): string[] {
     const app = this.saved.app;
     return app ? [app.botToken, app.appToken] : [];

@@ -1,3 +1,4 @@
+import { CoverTalk } from '../core/sentinel/cover-talk.js';
 import { z } from 'zod';
 import { MAX_RUN_AT_ONCE } from '../core/sentinel/model.js';
 import { OutsideReachSchema, SentinelDraftSchema, SentinelPatchSchema } from '../core/sentinel/schema.js';
@@ -158,6 +159,10 @@ export const SENTINEL_API = {
   'sentinel.setPlaces': { args: z.tuple([z.array(PlaceId).min(1).max(PLACES_MAX)]) },
   // On that factory, for a member's own computer: it is here, or goes, and the sentinels it keeps → CoverHeard (core/sentinel/cover-model.ts).
   'sentinel.coverSay': { args: z.tuple([CoverSay]) },
+  // On that factory too: the connections it posts and answers with while their computers are off, once they turned it on, and what was said there → TalkHeard (core/sentinel/cover-talk.ts).
+  'sentinel.coverTalk': { args: z.tuple([CoverTalk]) },
+  // Here: that factory posts and answers for your whales while your computers are off, or not. Your own click on a screen of your computer, nothing else.
+  'sentinel.setCoverTalk': { args: z.tuple([z.boolean()]) },
   // What they did there meanwhile, those runs by id, in one package → { token, chunks }.
   'sentinel.coverTake': { args: z.tuple([z.array(id).max(COVER_RUNS_MAX)]) },
   // One piece of it.

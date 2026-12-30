@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { WHALE_POST_ID, WHALE_POST_MARK } from '../../shared/outside.js';
 import { botOf } from '../sentinel/bot.js';
 import { callsIt } from '../sentinel/bot-names.js';
@@ -105,3 +106,9 @@ export const answerTo = (body: string): string | undefined => new RegExp(`${WHAL
  * who posts it may choose: a UUID that starts with these eight.
  */
 export const markedId = (uuid: string): string => `${WHALE_POST_ID}${uuid.slice(WHALE_POST_ID.length)}`;
+
+/** The id of the one answer to a comment on Linear: the same on every computer, so that two of them can't both post it. */
+export function answerId(comment: string): string {
+  const h = createHash('sha256').update(comment).digest('hex');
+  return markedId(`${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`);
+}

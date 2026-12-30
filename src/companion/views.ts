@@ -1500,7 +1500,9 @@ function elsewhereOf(state: DomainState, sn: Sentinel): Pick<SentinelSummary, 'e
   const inSlack = whalesIn(state.slack).each[sn.id];
   const lines = (sn.outside?.apps ?? []).filter((app) => app !== 'slack' || !inSlack).map((app) => (app === 'slack' ? 'In Slack, under its reports' : `On ${OUTSIDE_NAMES[app]}`));
   const slack = !inSlack || inSlack.state === 'leaving' ? [] : [inSlack.state === 'on' ? `In Slack as @${inSlack.name}` : inSlack.state === 'approval' ? 'Slack: waits for your Slack admin' : inSlack.state === 'adding' ? 'Joining Slack' : 'Slack: needs a look on your computer'];
-  const all = [...slack, ...lines];
+  const { cover } = state.sentinel;
+  const talk = cover?.talk?.on && !cover.talk.why && (slack.length || lines.length) ? [`From ${cover.factory} while your computers are off`] : [];
+  const all = [...slack, ...lines, ...talk];
   return all.length ? { elsewhere: all.map((l) => clip(l, 200)) } : {};
 }
 

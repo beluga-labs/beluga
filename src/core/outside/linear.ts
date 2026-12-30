@@ -5,7 +5,7 @@ import { MINUTE, isObj, startPolling, str, time } from '../sentinel/triggers/typ
 import { type Connector, type ConnectorDeps, OutsideError, type WebFetch, call } from './connector.js';
 import { WHALE_WORD } from './model.js';
 import { isWhalePost } from '../../shared/outside.js';
-import { markedId, saidToWhale, signed } from './words.js';
+import { answerId, markedId, saidToWhale, signed } from './words.js';
 
 /**
  * Linear, with your own API key (docs/outside.md): "/whale Pearl …" in a comment on an issue. The
@@ -52,7 +52,7 @@ const COMMENTS = `query Comments($since: DateTimeOrDuration!, $after: String) {
   }
 }`;
 const THREAD = 'query Thread($id: String!) { issue(id: $id) { title description comments(last: 15) { nodes { id body createdAt user { displayName } } } } }';
-const REPLIES = 'query Replies($id: String!) { comment(id: $id) { children(first: 50) { nodes { id createdAt } } } }';
+const REPLIES = 'query Replies($id: String!) { comment(id: $id) { children(first: 50) { nodes { id } } } }';
 const POST = 'mutation Answer($input: CommentCreateInput!) { commentCreate(input: $input) { success } }';
 
 /** Where an answer goes: the comment it answers, its issue, and the first comment of the thread. */
@@ -159,20 +159,24 @@ export class LinearConnector implements Connector {
       how: WHALE_WORD,
       to,
       answered: () => this.hasAnswer(c),
-      post: (text, whale) => this.postTo(to, text, whale),
+      // One answer to a comment, with an id of its own: Linear itself takes it once.
+      post: (text, whale) => this.send(to, answerId(c.id), text, whale),
     });
   }
 
-  /** A whale wrote in the thread after it: that is the answer to it. */
   private async hasAnswer(c: Comment): Promise<boolean> {
     const d = await ask(this.deps, REPLIES, { id: c.root }, true, this.stopping.signal);
     const nodes = isObj(d.comment) && isObj(d.comment.children) && Array.isArray(d.comment.children.nodes) ? d.comment.children.nodes : [];
-    return nodes.some((x) => isObj(x) && isWhalePost('', str(x.id) ?? '') && time(x.createdAt) > c.created);
+    return nodes.some((x) => isObj(x) && x.id === answerId(c.id));
   }
 
   async postTo(address: unknown, text: string, whale?: string): Promise<void> {
-    const to = To.parse(address);
-    const input = { id: markedId(randomUUID()), issueId: to.issue, parentId: to.root, body: signed(text, whale, this.deps.me.name), doNotSubscribeToIssue: true };
+    // Beside what was said there already ("when your computer is back").
+    await this.send(To.parse(address), markedId(randomUUID()), text, whale);
+  }
+
+  private async send(to: To, id: string, text: string, whale?: string): Promise<void> {
+    const input = { id, issueId: to.issue, parentId: to.root, body: signed(text, whale, this.deps.me.name), doNotSubscribeToIssue: true };
     const d = await ask(this.deps, POST, { input }, false, this.stopping.signal);
     if (!isObj(d.commentCreate) || d.commentCreate.success !== true) throw new OutsideError('Linear didn’t take the answer');
   }

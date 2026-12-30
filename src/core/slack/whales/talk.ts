@@ -36,6 +36,9 @@ export function saidTo(payload: unknown, team: string, botUser: string): Said | 
   return { channel: e.channel, ts: e.ts, ...(e.thread_ts && e.thread_ts !== e.ts ? { thread: e.thread_ts } : {}), user: e.user, text: e.text };
 }
 
+/** Where an answer goes: the message and its thread, as another computer of yours is told them. */
+export const SaidIn = z.object({ channel: z.string().regex(SlackId), ts: z.string().max(40), thread: z.string().max(40).optional() });
+
 export interface TalkDeps {
   readonly web: SlackWeb;
   readonly reactions: Reactions;
@@ -46,6 +49,8 @@ export interface TalkDeps {
   readonly took: (key: string) => boolean;
   readonly hear: (ask: OutsideAsk) => Promise<string | undefined>;
   readonly paused: () => boolean;
+  /** This answer goes out now: written down first. → whether it still may. */
+  readonly posting?: (key: string, text: string) => boolean;
   readonly log: (line: string) => void;
 }
 
@@ -75,6 +80,7 @@ export async function talk(d: TalkDeps, whale: string, m: Said): Promise<void> {
   }
   void d.reactions.set(msg, 'heard');
   const answer = async (text: string, end: 'done' | 'failed'): Promise<void> => {
+    if (d.posting?.(key, text) === false) return void d.reactions.clear(msg);
     await d.web.post(m.channel, toMrkdwn(text), { thread });
     void d.reactions.set(msg, end);
   };
@@ -84,7 +90,7 @@ export async function talk(d: TalkDeps, whale: string, m: Said): Promise<void> {
     const [place, url, before] = await Promise.all([d.web.channel(m.channel).catch(() => undefined), d.web.permalink(m.channel, m.ts), saidBefore(d, m)]);
     void d.reactions.set(msg, 'working');
     const where = m.channel.startsWith('D') ? 'a direct message' : place?.name ? `#${place.name}` : undefined;
-    const said = await d.hear({ app: 'slack', key, whale, text, who: who.name, owner: m.user === d.me, ...(where ? { where } : {}), ...(url ? { url } : {}), ...(before ? { thread: before } : {}) });
+    const said = await d.hear({ app: 'slack', key, whale, text, who: who.name, owner: m.user === d.me, to: { channel: m.channel, ts: m.ts, ...(m.thread ? { thread: m.thread } : {}) }, ...(where ? { where } : {}), ...(url ? { url } : {}), ...(before ? { thread: before } : {}) });
     if (said === undefined) return void d.reactions.clear(msg);
     await answer(said, 'done');
   } catch (e) {

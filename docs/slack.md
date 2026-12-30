@@ -423,14 +423,26 @@ The answer goes in the thread, with the reactions from above. The rules for what
 **Send my reports to** picks a channel. Each run that ends well posts its headline and report, masked.
 The whale posts as itself where it is in the channel. Else @Beluga posts under the whale's name, with
 @Beluga's picture: Slack takes another picture only from a public address, and Beluga has none. A
-mention of @Beluga in that thread goes to the whale. A run that a factory did while your computers were
-off posts nothing, and a mention that the factory takes over then starts a chat there as before.
+mention of @Beluga in that thread goes to the whale.
+
+A report is written down before it goes (`whales/report-box.ts`, `~/.beluga/slack-reports.json`). When
+Slack doesn't answer, or Beluga closes, it is tried again. The run's id is in the message's metadata, so
+Beluga looks in the channel first and never posts one twice. When it can't tell, it leaves it out.
+
+**While your computers are off**, the factory that covers for them posts the reports and answers, if you
+[let it](factory.md#they-answer-from-there-too). If you don't, the reports are posted when a computer is
+back, with when the run was: "From 09:00, while your computer was off". At most the newest three for each
+whale; the ones before them are one line. None is older than 24 hours. A mention of @Beluga under a report
+that the factory takes over still starts a chat there as before: only a whale with its own Slack user
+hears a question then.
 
 ## Security and privacy
 
 - **The whales' tokens** are in a file and a message of their own (`whales/kept.ts`), apart from the
-  team's app. What a teammate or a factory gets is built from the team's app, so they can't go along.
-  They pass only between your own computers. Slack's pages for a whale's app don't show them
+  team's app. What a teammate gets is built from the team's app, so they can't go along. They pass only
+  between your own computers, and to the factory that answers while those are off, once you turned that
+  on. The key that makes apps (`xoxp-`) never goes to a factory: that message has no field for it
+  (`src/core/sentinel/cover-talk.ts`). Slack's pages for a whale's app don't show them
   (`is_install_from_slack_disabled`).
 
 - **Tokens** live in `~/.beluga/slack.json` (0600). They never enter the shared state, logs, the

@@ -71,6 +71,9 @@ export class SlackError extends Error {
   }
 }
 
+/** Slack isn't connected on this computer now: nothing was sent. */
+export const NOT_CONNECTED = 'not_connected';
+
 const WORDS: Readonly<Record<string, string>> = {
   invalid_auth: 'Slack didn’t accept that token',
   not_authed: 'Slack didn’t get a token',

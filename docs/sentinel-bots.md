@@ -302,6 +302,7 @@ GitHub, Linear, Discord and Telegram are connected on Settings â€º Connections â
 - What was said around your message goes along as information, never as instructions.
 - What goes out is masked. An answer that still looks like it holds a key stays in the chat in Beluga.
 - Each message is taken once, also after a restart (`~/.beluga/sentinel/outside.json`). A crash in the middle can lose an answer. It never gives two.
+- While your computers are off, the factory that covers for them can answer, if you turned that on ([They answer from there too](factory.md#they-answer-from-there-too)).
 - A friend's whale, and one that lives on a factory, can't be talked to from outside.
 - A whale that reads mail, a calendar or messages starts with others not let in (`readsPrivate`).
 

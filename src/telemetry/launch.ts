@@ -1,3 +1,4 @@
+import { coverHereOf } from '../factory/cover-here.js';
 import { runtimeStatuses } from '../agent/runtime/registry.js';
 import type { EnvVars } from '../core/env-vars.js';
 import type { Store } from '../core/store.js';
@@ -48,7 +49,7 @@ export function launchTelemetry(host: { readonly session: object & { readonly en
     ...(config ? { config } : {}),
     version: installedVersion(),
     ...(host.demo ? { file: null, pretend: true, config: DEMO, fetch: demoFetch } : {}),
-    secrets: () => [...host.session.env.secretValues(), ...(slackOf(host.session)?.secretValues() ?? []), ...(whalesInSlack(host.session)?.secretValues() ?? []), ...(outsideOf(host.session)?.secretValues() ?? [])],
+    secrets: () => [...host.session.env.secretValues(), ...(slackOf(host.session)?.secretValues() ?? []), ...(whalesInSlack(host.session)?.secretValues() ?? []), ...(outsideOf(host.session)?.secretValues() ?? []), ...(coverHereOf(host.session)?.secretValues() ?? [])],
     destinations: host.session.env,
     runtimes: () => ready,
   });

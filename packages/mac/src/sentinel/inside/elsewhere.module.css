@@ -73,6 +73,9 @@
   gap: 2px;
   min-width: 0;
 }
+.sub + .sub {
+  margin-top: 12px;
+}
 .rows + .sub {
   margin-top: 4px;
   padding-top: 12px;

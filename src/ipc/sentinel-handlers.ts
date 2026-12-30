@@ -12,6 +12,7 @@ import { keepRunsWith } from '../factory/host.js';
 import { needFactorySentinels } from '../factory/sentinels-here.js';
 import { needCoverHere } from '../factory/cover-here.js';
 import { coverHomeOf } from '../factory/cover-home.js';
+import { talkSwitchOf } from '../factory/talk-home.js';
 import { needPlaces } from '../factory/places-here.js';
 import type { CoverSayOf } from '../core/sentinel/cover-model.js';
 import { currentAsker } from '../core/client-context.js';
@@ -131,6 +132,14 @@ const HERE = {
   'sentinel.places': (s) => needPlaces(s).show(),
   'sentinel.setPlaces': (s, ids) => needPlaces(s).setOrder(ids),
   'sentinel.coverSay': (s, msg) => needCoverHere(s).say(member(), memberName(), msg as unknown as CoverSayOf),
+  'sentinel.coverTalk': (s, msg) => needCoverHere(s).tellTalk(member(), msg),
+  'sentinel.setCoverTalk': async (s, on) => {
+    // It gives keys away: only a person at a screen of their computer says so.
+    if (fromPhone() || currentAsker()) throw new Error('Turn this on in the Beluga app on your computer.');
+    const set = talkSwitchOf(s);
+    if (!set) throw new Error('This needs the Beluga app on your own computer.');
+    await set(on);
+  },
   'sentinel.coverTake': (s, runs) => needCoverHere(s).take(member(), runs),
   'sentinel.coverChunk': (s, token, n) => needCoverHere(s).chunk(token, n),
   'sentinel.shareWith': (s, id, peer, own) => {
@@ -163,7 +172,7 @@ const HERE = {
 } satisfies SentinelHandlers;
 
 /** Those whose first argument isn't a sentinel or a run, the variables, and opening a file of its own (which brings it here): never sent to a factory. */
-const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.endTap', 'sentinel.endSettle', 'sentinel.endLater', 'sentinel.endAlone', 'sentinel.offerAnswer', 'sentinel.podInvited', 'sentinel.fileOpen', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.podEnvGet', 'sentinel.podEnvSet', 'sentinel.create', 'sentinel.bringPlaces', 'sentinel.bringLook', 'sentinel.bringMake', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.places', 'sentinel.setPlaces', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.endTap', 'sentinel.endSettle', 'sentinel.endLater', 'sentinel.endAlone', 'sentinel.offerAnswer', 'sentinel.podInvited', 'sentinel.fileOpen', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.podEnvGet', 'sentinel.podEnvSet', 'sentinel.create', 'sentinel.bringPlaces', 'sentinel.bringLook', 'sentinel.bringMake', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.places', 'sentinel.setPlaces', 'sentinel.coverSay', 'sentinel.coverTalk', 'sentinel.setCoverTalk', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 
 /** A call about a sentinel that lives on a factory you're in goes there (core/sentinel/guests.ts); the rest is done here. */
 const orThere = <M extends SentinelMethod>(method: M, here: (s: Session, ...args: Args<M>) => unknown) =>

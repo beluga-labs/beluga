@@ -280,6 +280,8 @@ const FIRST_TICK_MS = 10_000;
 /** A run over its runs per day says this. */
 /** The last runs a sentinel looks at to notice something by itself. */
 const NOTICE_RUNS = 6;
+/** A run somebody asked for outside Beluga is waited for this long. */
+const ASKED_RUN_MS = 30 * 60_000;
 const OVER_DAY = 'Over its runs per day';
 /** How a friend's whale's step says that nobody was here to allow something (launch.ts). */
 export const NEEDED_YES = 'it needed your yes';
@@ -304,6 +306,16 @@ const notAlike = (a: Pick<Sentinel, 'name'>, b: Pick<Sentinel, 'name'>): string 
 
 /** On a factory: the member whose sentinels an agent reaches; nobody, when no member asked. */
 export type Scope = AskedBy | 'nobody';
+
+/** What came of a question asked where the whale only stands in: words, or that its computer does it. None: stopped. */
+export type AnsweredThere = { readonly say: string } | { readonly later: true } | { readonly doing: true } | undefined;
+export interface TalkPort {
+  readonly ask: (id: string, question: string, ask: string, signal: AbortSignal) => Promise<AnsweredThere>;
+  readonly found: (s: Sentinel) => string;
+  readonly secrets: (id: string) => Readonly<Record<string, string>>;
+  readonly tellable: (run: Pick<Run, 'id' | 'sentinelId' | 'headline'>) => string | undefined;
+  readonly answer?: NonNullable<SentinelsDeps['answer']>;
+}
 
 export interface RunSentinel {
   readonly tools: SentinelTools;
@@ -1850,6 +1862,96 @@ export class Sentinels {
   /** Someone wrote to one outside Beluga → what to post there (none: nothing). The connector checked who wrote it. */
   heardOutside = (ask: OutsideAsk): Promise<string | undefined> => this.outside.ask(ask);
   tookOutside = (ask: Pick<OutsideAsk, 'app' | 'key'>): boolean => this.outside.has(ask.app, ask.key);
+  /** What another place that talked for this computer took (factory/talk-home.ts). */
+  tookThere = (keys: readonly string[]): void => this.outside.tookThere(keys);
+  tookHere = (): readonly string[] => this.outside.took();
+
+  /**
+   * What was said to one, and what it answered, while the factory talked for this computer: in its own
+   * chat, at the time it was said. Always marked as written elsewhere, so nothing goes by it as by words
+   * typed here. One that was left → the request its message shows under, for the turn that answers it.
+   */
+  saidThere(m: { readonly id: string; readonly whale: string; readonly app: OutsideAsk['app']; readonly who: string; readonly owner: boolean; readonly text: string; readonly where?: string | undefined; readonly url?: string | undefined; readonly at: number; readonly answer?: string | undefined; readonly answeredAt?: number | undefined; readonly left?: true | undefined }, place: string): string | undefined {
+    const s = this.items.find((x) => x.id === m.whale);
+    if (!s) return undefined;
+    const channel = this.chats.own(s.id);
+    const id = `there_${m.id}`;
+    const was = this.deps.store.getState().log.find((l) => l.type === 'chat' && l.id === id);
+    if (was?.type === 'chat') return was.request;
+    // Of this computer's making: a request the other one named could be one of yours here.
+    const request = m.left ? randomUUID() : undefined;
+    const now = this.now();
+    const at = Math.min(m.at, now);
+    this.deps.store.dispatch({ type: 'chat', id, from: this.deps.selfId(), text: m.text, ts: at, byAgent: false, channel, ...(request ? { request } : {}), outside: { app: m.app, who: m.who, ...(m.where ? { where: m.where } : {}), ...(m.url ? { url: m.url } : {}), owner: m.owner, on: place }, ...(m.owner ? {} : { by: { id: `outside:${m.app}:${m.who}`, name: m.who } }) });
+    if (m.answer) this.voice.says(s, m.answer, { kind: 'note', on: place }, Math.min(m.answeredAt ?? at, now));
+    return request;
+  }
+
+  /** On a factory that covers: what talking for a member needs of the copies (factory/talk-here.ts). */
+  talkPort(): TalkPort {
+    return {
+      ask: (id, question, ask, signal) => this.askedThere(id, question, ask, signal),
+      found: (s) => this.foundBy(s),
+      secrets: (id) => this.heldBy(id),
+      tellable: (run) => this.tellable(run),
+      ...(this.deps.answer ? { answer: this.deps.answer } : {}),
+    };
+  }
+
+  /** Its owner asked it something where it runs for their computer: it looks and answers, or does its own job now. */
+  private async askedThere(id: string, question: string, ask: string, signal: AbortSignal): Promise<AnsweredThere> {
+    const s = this.items.find((x) => x.id === id);
+    if (!s) return undefined;
+    const came = await this.thinker.asked(s, question, signal);
+    if (!came || !('run' in came)) return came;
+    const run = await new Promise<Run | undefined>((resolve) => {
+      let its: string | undefined;
+      let off: () => void = () => undefined;
+      const end = (r?: Run): void => {
+        off();
+        signal.removeEventListener('abort', stop);
+        clearTimeout(timer);
+        resolve(r);
+      };
+      const stop = (): void => end();
+      const timer = setTimeout(stop, ASKED_RUN_MS);
+      timer.unref?.();
+      signal.addEventListener('abort', stop, { once: true });
+      off = this.onRunEnd((_s, r) => {
+        if (r.id === its || r.trigger.ask === ask) end(r);
+      });
+      this.leftAsks.set(ask, end);
+      try {
+        const started = this.start(id, 'claude', { kind: 'manual', summary: 'You asked for it', ask });
+        its = started.id;
+        if (!isLive(started.state)) end();
+      } catch {
+        end();
+      }
+    });
+    this.leftAsks.delete(ask);
+    if (signal.aborted) {
+      const going = this.runs.find((r) => r.trigger.ask === ask && isLive(r.state));
+      if (!going) return undefined;
+      // What only looks starts again on its computer; what may have changed something goes on, and isn't done twice.
+      if (s.access !== 'look') return { doing: true };
+      this.letGo(going.id);
+      return undefined;
+    }
+    // It lacked something there, or didn't get to it: its computer does it.
+    if (!run || run.state === 'needs-you' || run.state === 'skipped') return { later: true };
+    if (run.state !== 'done') return { say: `That didn’t work: ${this.clean(id, firstLine(run.why ?? run.headline, 300))}` };
+    const text = this.tellable(run);
+    return text ? { say: text } : { say: 'I did it. The report has something in it that should not be posted here: it is in my chat in Beluga.' };
+  }
+  /** Runs somebody waits for the end of, by their question: one that is left for its computer ends there. */
+  private readonly leftAsks = new Map<string, () => void>();
+  /** A run that was to answer a question is left for its computer. → whether it was one. */
+  leftAsk(ask: string | undefined): boolean {
+    const end = ask === undefined ? undefined : this.leftAsks.get(ask);
+    end?.();
+    return ask !== undefined;
+  }
 
   /** A run as it may be posted outside Beluga: its headline and report, masked. None: nothing to say, or it still looks like it holds a key. */
   tellable(run: Pick<Run, 'id' | 'sentinelId' | 'headline'>): string | undefined {

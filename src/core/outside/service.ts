@@ -83,6 +83,13 @@ export interface OutsideServiceDeps {
   readonly pretend?: boolean;
 }
 
+interface LateAnswer {
+  readonly app: ConnectedApp;
+  readonly to: unknown;
+  readonly text: string;
+  readonly whale: string | undefined;
+}
+
 interface Running {
   readonly connector?: Connector;
   readonly link: OutsideLink;
@@ -110,6 +117,7 @@ export class OutsideService {
   /** Who gh is signed in as here ('' nobody), as last asked. */
   private ghAs?: { readonly id: string; readonly at: number };
   private ghAsking = false;
+  private late: readonly LateAnswer[] = [];
   private ghTimer?: ReturnType<typeof setTimeout>;
   private started = false;
   private shown = '';
@@ -135,6 +143,18 @@ export class OutsideService {
     this.waiting = [];
     for (const app of CONNECTED_APPS) this.halt(app);
   }
+
+  /** Other connections from now on (on a factory: a member's, as their computer gave them). */
+  use(saved: OutsideSaved): void {
+    const was = this.saved;
+    this.saved = saved;
+    saveOutside(this.deps.file, saved);
+    for (const app of CONNECTED_APPS) if (signInOf(was, app) !== signInOf(saved, app)) this.halt(app);
+    this.refresh();
+  }
+
+  /** Whether gh is known to be somebody else's here. */
+  notMyGh = (): boolean => this.ghAs !== undefined && this.ghAs.id !== this.saved.github?.me.id;
 
   /** What is kept, with its tokens: for the factory that talks for your whales, never for a screen. */
   kept = (): OutsideSaved => this.saved;
@@ -261,7 +281,7 @@ export class OutsideService {
     const theirs = SharedOutside.safeParse(payload);
     if (!theirs.success) return;
     const was = this.saved;
-    this.saved = mergedOutside(was, theirs.data);
+    this.saved = { ...mergedOutside(was, theirs.data), others: true };
     saveOutside(this.deps.file, this.saved);
     // On another account or token from now on: what runs is on the old one.
     for (const app of CONNECTED_APPS) if (signInOf(was, app) !== signInOf(this.saved, app)) this.halt(app);
@@ -374,6 +394,7 @@ export class OutsideService {
       this.tellOwn();
       return this.show();
     }
+    this.sendLate();
     const waited = this.waiting;
     this.waiting = [];
     for (const app of CONNECTED_APPS) {
@@ -505,10 +526,12 @@ export class OutsideService {
     this.save({ taken: [...this.saved.taken, key].slice(-TAKEN_KEPT) });
     const post = async (text: string, whale?: string): Promise<void> => {
       const stopped = (): boolean => !this.started || (from !== undefined && this.running.get(app)?.connector !== from);
-      if (stopped()) return;
+      // On the factory it is the computer's now. Here only its connector went (a sleep, another sign-in): it goes by its address.
+      if (stopped()) return this.deps.posting || !this.started ? undefined : this.sendLater({ app, to: h.to, text, whale });
       if (!h.owner && !this.mayPost(`${app}:${h.place}`)) return;
       if (this.deps.twice?.() && (await h.answered?.().catch(() => false))) return;
       // Looked again: that took a moment.
+      if (stopped() && !this.deps.posting && this.started) return this.sendLater({ app, to: h.to, text, whale });
       if (stopped() || this.deps.posting?.({ app, key: h.key }, text) === false) return;
       await h.post(text, whale).catch((err: unknown) => this.deps.log?.(`an answer didn’t reach ${app}: ${said(err)}`));
     };
@@ -538,6 +561,18 @@ export class OutsideService {
       if (!(err instanceof OutsideRefusal)) this.deps.log?.(`a whale had no answer for ${app}`);
       await post(err instanceof OutsideRefusal ? err.message : 'I couldn’t answer that. Try again later.', name);
     }
+  }
+
+  /** An answer that was ready while nothing may go out here: once it may. */
+  private sendLater(a: LateAnswer): void {
+    this.late = [...this.late, a].slice(-WAITING_MAX);
+    if (!this.deps.holds?.()) this.sendLate();
+  }
+
+  private sendLate(): void {
+    const late = this.late;
+    this.late = [];
+    for (const a of late) void this.answerThere(a.app, a.to, a.text, a.whale).catch((err: unknown) => this.deps.log?.(`an answer didn’t reach ${a.app}: ${said(err)}`));
   }
 
   private mayPost(place: string): boolean {

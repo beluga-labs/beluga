@@ -192,6 +192,35 @@ describe('Linear', () => {
   });
 });
 
+it('an answer that is ready while this computer has to wait goes out once it may, not lost and not twice', async () => {
+  let holds = false;
+  let ready: ((text: string) => void) | undefined;
+  const posts: Record<string, any>[] = [];
+  const s = serve({
+    holds: () => holds,
+    hear: () => new Promise((resolve) => (ready = resolve)),
+    fetch: web((_url, b) => {
+      if (String(b.query).includes('commentCreate')) return posts.push(b.variables.input), { data: { commentCreate: { success: true } } };
+      return { data: { issue: { title: '' }, comments: { nodes: [{ id: 'mine', body: '/whale Pearl hi', createdAt: iso(T0 - 1_000), user: { id: 'u1', displayName: 'K', active: true, guest: false, app: false }, issue: { id: 'i1', identifier: 'ENG-1' } }], pageInfo: { hasNextPage: false } } } };
+    }),
+  });
+  s.service.start();
+  s.service.seed({ linear: { key: 'k', me: { id: 'u1', name: 'kayra' }, since: T0 - 60_000 } });
+  await until(() => ready !== undefined);
+  holds = true;
+  s.service.refresh();
+  ready!('Two things.');
+  await new Promise((r) => setTimeout(r, 10));
+  expect(posts).toHaveLength(0);
+  holds = false;
+  s.service.refresh();
+  await until(() => posts.length === 1);
+  s.service.refresh();
+  await new Promise((r) => setTimeout(r, 10));
+  s.service.stop();
+  expect(posts).toHaveLength(1);
+});
+
 describe('Telegram', () => {
   const token = `12345678:${'A'.repeat(35)}`;
   let update = 0;

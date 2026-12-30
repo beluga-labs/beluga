@@ -52,6 +52,8 @@ export class OutsideError extends Error {
     message: string,
     /** The token is wrong: no point in trying again. */
     readonly fatal = false,
+    /** It asked to wait: nothing arrived, and it may be sent again. */
+    readonly later = false,
   ) {
     super(message);
   }
@@ -116,7 +118,7 @@ export async function call(url: string, o: CallOptions): Promise<Answered> {
     const body = await res.json().catch(() => undefined);
     if (res.status === 429 && !last) {
       const told = o.waitIn?.(body) ?? Number(res.headers.get('retry-after') ?? Number.NaN);
-      if (Number.isFinite(told) && told > LONGEST_WAIT_S) throw new OutsideError(`${o.name} asked Beluga to slow down`);
+      if (Number.isFinite(told) && told > LONGEST_WAIT_S) throw new OutsideError(`${o.name} asked Beluga to slow down`, false, true);
       await pause(Math.max(0.25, Number.isFinite(told) ? told : 2 ** n) * 1000, o.signal);
       if (o.signal?.aborted) throw new OutsideError('Stopped');
       continue;
@@ -125,7 +127,7 @@ export async function call(url: string, o: CallOptions): Promise<Answered> {
       await pause(1000 * 2 ** n, o.signal);
       continue;
     }
-    if (res.status === 429) throw new OutsideError(`${o.name} asked Beluga to slow down`);
+    if (res.status === 429) throw new OutsideError(`${o.name} asked Beluga to slow down`, false, true);
     if (res.status >= 500) throw new OutsideError(`${o.name} had a problem answering`);
     return { status: res.status, body };
   }

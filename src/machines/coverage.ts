@@ -699,6 +699,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'sentinel.setPlaces': 'drive',
   'sentinel.coverSay': 'drive',
   'sentinel.coverTake': 'drive',
+  'sentinel.coverTalk': 'drive',
+  'sentinel.setCoverTalk': 'drive',
   'sentinel.coverChunk': 'drive',
   'sentinel.shareWith': 'drive',
   'sentinel.shareAnswer': 'drive',
