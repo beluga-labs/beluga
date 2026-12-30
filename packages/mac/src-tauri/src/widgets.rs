@@ -64,14 +64,14 @@ pub fn elapsed(etime: &str) -> Option<u64> {
 fn stop_stale() -> bool {
     let Some(bin) = extension() else { return false };
     let Some(built) = changed_at(&bin) else { return false };
-    let Ok(out) = std::process::Command::new("/usr/bin/pgrep").arg("-f").arg(&bin).output() else { return false };
+    let Ok(out) = crate::quiet::command("/usr/bin/pgrep").arg("-f").arg(&bin).output() else { return false };
     let mut stopped = false;
     for pid in String::from_utf8_lossy(&out.stdout).split_whitespace() {
-        let Ok(ps) = std::process::Command::new("/bin/ps").args(["-o", "etime=", "-p", pid]).output() else { continue };
+        let Ok(ps) = crate::quiet::command("/bin/ps").args(["-o", "etime=", "-p", pid]).output() else { continue };
         let Some(secs) = elapsed(&String::from_utf8_lossy(&ps.stdout)) else { continue };
         let started = SystemTime::now() - Duration::from_secs(secs);
         if started + Duration::from_secs(2) < built {
-            stopped |= std::process::Command::new("/bin/kill").arg(pid).status().is_ok_and(|s| s.success());
+            stopped |= crate::quiet::command("/bin/kill").arg(pid).status().is_ok_and(|s| s.success());
         }
     }
     stopped

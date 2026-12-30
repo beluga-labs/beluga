@@ -9,7 +9,7 @@ import { type Column, parseView, readJson } from '../lib/render';
 import { convHref, Prose } from './Conv';
 import { JsonTree } from './render/JsonTree';
 import { store } from '../lib/store';
-import { color, radius, tint, type } from '../lib/theme';
+import { color, tint, type } from '../lib/theme';
 import { ChartView } from './render/Chart';
 import { COMPARES, type CompareKey, compareOf, toneInkOf } from './tile-parts';
 import { Shore } from './Sea';
@@ -337,7 +337,7 @@ export function Chips<K extends string>({ value, options, onChange }: { readonly
   );
 }
 
-// ---- Home's row: the first dashboard's first three numbers
+// ---- the pod's numbers: the first dashboard's first three numbers
 
 export function NumbersHome() {
   const on = useSupports('dashboard');
@@ -345,7 +345,7 @@ export function NumbersHome() {
   const n = view?.data.numbers;
   if (!on || !n?.items.length) return null;
   return (
-    <Press scaleTo={0.985} onPress={() => router.push(dashboardHref(n.dashboard.id) as never)} accessibilityLabel={`${n.dashboard.name}: ${n.items.map((i) => `${i.label} ${i.value}${i.change ? `, ${i.change}` : ''}`).join('; ')}`} style={{ marginHorizontal: 16, marginTop: 10 }}>
+    <Press scaleTo={0.985} onPress={() => router.push(dashboardHref(n.dashboard.id) as never)} accessibilityLabel={`${n.dashboard.name}: ${n.items.map((i) => `${i.label} ${i.value}${i.change ? `, ${i.change}` : ''}`).join('; ')}`} style={{ marginHorizontal: 16 }}>
       <Card style={{ paddingVertical: 12, paddingHorizontal: 14, gap: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <LayoutDashboard color={color.text3} size={14} strokeWidth={1.9} />

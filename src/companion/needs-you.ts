@@ -11,6 +11,7 @@ import { canGiveSees, canGiveWords, offerSees, offerWords, varAskSees, varAskWor
 import { changeWords } from '../core/sentinel/mend.js';
 import { OFFER_DETAIL, type TeamAssignment, givenNeedId, knockWords, offerWords as teamUpWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
+import type { Notice } from '../core/work-store.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import { type TaskView as GwTask, originalOf } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
@@ -971,6 +972,13 @@ export function pushNeeds(state: DomainState): NeedsYou[] {
     const place = n.topic?.startsWith('conv:') ? n.topic.slice(5) : n.topic?.startsWith('plan:') ? n.topic : undefined;
     return place === undefined || !mutedChat(state, place);
   });
+}
+
+/** The request a notice is about: its `need`, or the approval or question it names (`ref`). */
+export function noticeNeed(n: Pick<Notice, 'need' | 'ref' | 'tag'>): string | undefined {
+  if (n.need) return n.need;
+  if (n.ref === undefined) return undefined;
+  return n.tag === 'approval' ? `approval:${n.ref}` : `question:${n.ref}`;
 }
 
 /** A notice's `need` names this item: its id, or the start of it (`gwq:<task>` for that task's question). */

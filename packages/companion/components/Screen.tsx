@@ -6,6 +6,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanim
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { asOf, useLink, useOutbox, useToasts, useComputerWords } from '../lib/hooks';
 import { store } from '../lib/store';
+import { topicHref } from '../lib/where';
 import { color, spring } from '../lib/theme';
 import { Card, IconBadge, Press, T, type Tone } from './ui';
 import { WhySheet } from './WhySheet';
@@ -203,9 +204,8 @@ export function Toasts() {
           <Press
             onPress={() => {
               store.dismissToast(t.id);
-              if (t.topic?.startsWith('conv:')) router.push(`/conv/${encodeURIComponent(t.topic.slice(5))}`);
-              else if (t.topic?.startsWith('chat:')) router.push(`/chat/${encodeURIComponent(t.topic.slice(5))}`);
-              else if (t.topic?.startsWith('sentinel:')) router.push(`/sentinel/${encodeURIComponent(t.topic.slice(9))}`);
+              const href = topicHref(t.topic);
+              if (href) router.push(href as never);
             }}
           >
             <Card r={18} style={{ paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>

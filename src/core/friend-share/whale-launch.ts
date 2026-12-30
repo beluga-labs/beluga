@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { ownWorkOf } from '../../machines/own-work.js';
 import { type Feature, cannotTake } from '../../net/mesh/features.js';
 import { readDotenv } from '../env-vars.js';
@@ -21,7 +22,7 @@ import { WHALE_CHANNEL, Whales, attachWhales, whalesOf } from './whales.js';
 /** Whales shared with friends, for the daemon (whales.ts): beside Sentinel for as long as it runs, over the network whenever that is on. */
 
 const FEATURE: Feature = 'share.whale';
-const FEATURES: readonly Feature[] = [FEATURE, 'share.whale.clone'];
+const FEATURES: readonly Feature[] = [FEATURE, 'share.whale.clone', 'share.whale.files'];
 
 /** What Sentinels asks about a friend's whale here (SentinelsDeps). Until this part is up, one of a friend's waits. */
 export function sharedWhaleDeps(session: Session): Required<Pick<SentinelsDeps, 'held' | 'sharedIn'>> {
@@ -59,6 +60,7 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
   const st = () => store.getState();
   const whales = new Whales({
     dir: demo ? null : belugaHome(),
+    home: homedir(),
     self: () => mesh()?.peerId ?? st().self?.peerId ?? 'me',
     port: sentinels.whalePort(),
     projectRef: (id) => sync.projectRef(id),

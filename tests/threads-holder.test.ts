@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { familyIds, familyHolds, handmadeIn } from '../src/core/threads/family.js';
+import { familyIds, familyHolds, handmadeIn, scratchGoing } from '../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../src/core/threads/holder.js';
 import { type DomainState, initialState } from '../src/core/store.js';
 import { autoArchive } from '../src/core/triage/auto-archive.js';
@@ -28,6 +28,32 @@ function state(workspaces: readonly Workspace[], over: Partial<DomainState> = {}
 const holders = (s: DomainState) => Object.fromEntries(rowHolders(s));
 const run = (channel: string, status = 'started') => ({ id: `r-${channel}`, type: 'agent', owner: 'me', channel, status, text: '', ts: 1 }) as never;
 const question = (channel: string) => ({ qid: `q-${channel}`, channel, question: { kind: 'choice' } }) as never;
+
+describe('which scratch projects a delete takes', () => {
+  const tree = (id: string, chat?: string) => ws(id, { projectId: 's', projectRoot: '/s', kind: 'worktree', ...(chat ? { chat } : {}) });
+  const going = (trees: readonly Workspace[], ids: readonly string[], over: object = {}) => {
+    const s = state([ws('maker'), ws('other')]);
+    const scratch = { id: 's', name: 's', root: '/s', base: 'main', scratch: { at: 1, chat: 'maker' }, workspaces: [ws('main', { projectId: 's', kind: 'main' }), ...trees], ...over };
+    return scratchGoing([...s.projects, scratch], ids).map((p) => p.id);
+  };
+
+  it('those that only the deleted chats made or worked in', () => {
+    expect(going([], ['maker'])).toEqual(['s']);
+    expect(going([tree('t', 'maker')], ['maker'])).toEqual(['s']);
+    // Made before Beluga noted for whom: its worktree says it.
+    expect(going([tree('t', 'maker')], ['maker'], { scratch: { at: 1 } })).toEqual(['s']);
+    expect(going([tree('t', 'maker'), tree('u', 'other')], ['maker', 'other'])).toEqual(['s']);
+  });
+
+  it('never one that something else still uses, kept, or with a remote', () => {
+    expect(going([tree('t', 'maker'), tree('u', 'other')], ['maker'])).toEqual([]);
+    expect(going([tree('t', 'other')], ['other'])).toEqual([]);
+    expect(going([tree('yours')], ['maker'])).toEqual([]);
+    expect(going([tree('t', 'maker')], ['t'])).toEqual([]);
+    expect(going([], ['maker'], { scratch: undefined })).toEqual([]);
+    expect(going([], ['maker'], { origin: 'https://example.com/s.git' })).toEqual([]);
+  });
+});
 
 describe('whose row stands for a thread', () => {
   it('a thread in another project is under the chat that started it, at any depth', () => {

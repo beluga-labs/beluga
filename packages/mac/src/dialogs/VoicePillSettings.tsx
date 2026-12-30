@@ -56,7 +56,7 @@ function Preview() {
           <i />
         </span>
         <div className={s.place} style={{ [look.side]: `${pillLift(look) * 100}%` }}>
-          <PillView state={state} levels={levels} there={t < LEFT_MS} said={said} boxed onCopy={nothing} onDrop={nothing} />
+          <PillView state={state} levels={levels} there={t < LEFT_MS} said={said} boxed onAnswer={nothing} />
         </div>
       </div>
     </div>

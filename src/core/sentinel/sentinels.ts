@@ -109,7 +109,7 @@ import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { defaultAgentOf } from '../../protocol.js';
 import { dashboardAskBrief, describeSentinels, fence, sentinelAskBrief, sentinelChatBrief, sentinelMaterial, sentinelNote } from './prompt.js';
 import { RECIPES } from './recipes.js';
-import { type ActiveRun, NO_CHAT_WAKE, OUTPUT_KEPT, type RunnerDeps, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, type FriendsAgent, SentinelRunner, type YourAnswer, mergePinned, prName, runSentinelShell } from './runner.js';
+import { type ActiveRun, inOwnFolder, NO_CHAT_WAKE, OUTPUT_KEPT, type RunnerDeps, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, type FriendsAgent, SentinelRunner, type YourAnswer, mergePinned, prName, runSentinelShell } from './runner.js';
 import { MetricUnitSchema, StepInputSchema, pastOnce } from './schema.js';
 import { withThisChat } from './wake.js';
 import type { ToolDraft, ToolPatch, ToolStep } from './tool-draft.js';
@@ -2289,7 +2289,7 @@ export class Sentinels {
       }, CHECK_MS);
       timer.unref?.();
     });
-    const got = await Promise.race([fetch(source, this.cwdOfProject(projectId), abort.signal, { byClaude, ...(of ? this.ownVars(of) : {}) }).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), timeout]).finally(() => clearTimeout(timer));
+    const got = await Promise.race([fetch(inOwnFolder(source, of ? this.whaleFiles.folder(of) : undefined), this.cwdOfProject(projectId), abort.signal, { byClaude, ...(of ? this.ownVars(of) : {}) }).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), timeout]).finally(() => clearTimeout(timer));
     if (typeof got === 'string') return { stepId, preview: previewFailed(stepId, stepName, 'failed', this.clean(of, got)), found: [] };
     if ('needsYes' in got) return { stepId, preview: previewFailed(stepId, stepName, 'not-checked', `it runs ${firstLine(got.needsYes, 200)}, which waits for the user’s yes: it runs on their Run Now`), found: [] };
     const rows = cellRows(got.rows as Record<string, unknown>[]);

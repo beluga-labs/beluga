@@ -55,9 +55,9 @@ export function threadFamilyOf(state: DomainState, channel: string): Pick<ConvVi
 
 /** The threads and worktrees that archiving or deleting this chat takes along. Same counts as the Mac's dialogs. */
 export function familyOf(state: DomainState, id: string): Pick<BranchView, 'threads'> {
-  const of = (action: 'archive' | 'delete') => (({ count, running, worktrees }) => ({ count, running, ...(worktrees ? { worktrees } : {}) }))(threadFamily(state, id, action));
+  const of = (action: 'archive' | 'delete') => (({ count, running, worktrees, scratch }) => ({ count, running, ...(worktrees ? { worktrees } : {}), ...(scratch ? { scratch: scratch.slice(0, 20).map((n) => clip(n, 200)) } : {}) }))(threadFamily(state, id, action));
   const del = of('delete');
-  return del.count ? { threads: { archive: of('archive'), delete: del } } : {};
+  return del.count || del.scratch ? { threads: { archive: of('archive'), delete: del } } : {};
 }
 
 /** The chat's native sub-agents (no background work), the newest 40, as its runs list them: read-only rows with the chat's harness. */

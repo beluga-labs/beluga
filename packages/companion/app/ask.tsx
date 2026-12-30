@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { ProjectMark } from '../components/ProjectMark';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowUp, ChevronDown, Folder, ImagePlus, Laptop, MessageCircleQuestion, MessageSquare, Mic, Sparkles, Square, Workflow, X } from 'lucide-react-native';
+import { Activity, ArrowUp, Camera, ChevronDown, Folder, ImagePlus, Laptop, ListChecks, MessageCircleQuestion, MessageSquare, Mic, Sparkles, Square, Workflow, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withSpring } from 'react-native-reanimated';
@@ -55,7 +55,7 @@ const MODES: ReadonlyArray<{ mode: Mode; label: string; Icon: typeof Folder; ton
 
 export default function Ask() {
   const w = useComputerWords();
-  const params = useLocalSearchParams<{ friend?: string; topic?: string; text?: string; to?: string; how?: string }>();
+  const params = useLocalSearchParams<{ friend?: string; topic?: string; text?: string; to?: string; how?: string; voice?: string }>();
   // A start that didn't go gives its words back (and where they were going): from its screen, or left for here.
   const [back] = useState(() => (params.text !== undefined ? { text: params.text, target: params.to, how: params.how } : sends.draft));
   const [visible, setVisible] = useState(true);
@@ -75,7 +75,7 @@ export default function Ask() {
   // keyboard's lift was measured too early and the sheet stayed under the keyboard.
   const field = useRef<React.ComponentRef<typeof TextInput>>(null);
   useEffect(() => {
-    if (Platform.OS !== 'ios') return;
+    if (Platform.OS !== 'ios' || params.voice) return;
     const t = setTimeout(() => field.current?.focus(), 350);
     return () => clearTimeout(t);
   }, []);
@@ -91,6 +91,10 @@ export default function Ask() {
   // Speaking (BLG-161): ■ puts the words in the box to edit; ↑ sends them as you said them, once written down.
   const said = useRef<(words: string) => void>(() => {});
   const voice = useVoice({ text: (words) => setText((t) => appendSpoken(t, words)), send: (words) => said.current(words) });
+  // Opened by the dock's microphone: it listens at once.
+  useEffect(() => {
+    if (params.voice && voiceAvailable()) voice.start();
+  }, []);
   const speaking = voice.view.phase === 'listening' || voice.view.phase === 'writing' || (voice.view.phase === 'getting' && voice.view.kept === true);
 
   const targets = useMemo<Target[]>(() => {
@@ -237,7 +241,7 @@ export default function Ask() {
               ) : (
                 <TextInput
                   ref={field}
-                  autoFocus={Platform.OS !== 'ios'}
+                  autoFocus={Platform.OS !== 'ios' && !params.voice}
                   value={text}
                   onChangeText={setText}
                   multiline
@@ -256,6 +260,7 @@ export default function Ask() {
               ) : null}
               <VoiceNote voice={voice} />
             </View>
+            {target?.kind === 'mac' && !text && !photo && !voiceActive(voice.view) ? <QuickAsks onAsk={(words) => send(words)} /> : null}
             {target?.kind === 'project' && modes ? <ModeChips mode={mode} onMode={setMode} agent={agent} onAgent={setAgent} /> : null}
             {computers.length ? <RunsOnRow on={onComputer} onPress={() => setChoosing(true)} /> : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, gap: 10 }}>
@@ -309,6 +314,27 @@ export default function Ask() {
         })}
       />
     </>
+  );
+}
+
+/** What people ask their computer most, one tap each: it goes at once, and the answer opens. */
+const QUICK = [
+  { label: 'Screenshot', Icon: Camera, ask: 'Take a screenshot and send it to me' },
+  { label: 'What’s running?', Icon: Activity, ask: 'What is running now, and is anything stuck?' },
+  { label: 'What got done today?', Icon: ListChecks, ask: 'What got done today, in a few lines?' },
+] as const;
+function QuickAsks({ onAsk }: { readonly onAsk: (words: string) => void }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
+      {QUICK.map((q) => (
+        <Press key={q.label} onPress={() => onAsk(q.ask)} accessibilityLabel={q.ask} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 38, paddingHorizontal: 13, borderRadius: 19, backgroundColor: color.sunken }}>
+          <q.Icon color={color.text2} size={16} />
+          <T v="callout" c={color.text} style={{ fontWeight: '500' }}>
+            {q.label}
+          </T>
+        </Press>
+      ))}
+    </ScrollView>
   );
 }
 

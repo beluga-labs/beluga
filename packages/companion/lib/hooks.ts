@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { HomeView, NeedsYou, OutputView, Topic } from './link/protocol';
+import type { HomeView, InboxNotice, InboxView, NeedsYou, OutputView, Topic } from './link/protocol';
+import { useNoticeChanges, withChanges } from './inbox';
 import { type RunningThere, runningOn, type WaitingHere, waitingAll } from './link/homes';
 import { kv } from './kv';
 import type { ComputerLinkState } from './link/computers';
@@ -101,6 +102,43 @@ export function useAllHomes(macWaiting: HomeView['waiting']): { readonly running
   const running = useMemo(() => runningOn(homes), [homes]);
   const waiting = useMemo(() => waitingAll(macWaiting, homes), [macWaiting, homes]);
   return { running, waiting };
+}
+
+/** One line of the inbox: the computer's notice, and which of your computers it's from (none: your paired one). */
+export type ShownNotice = InboxNotice & { readonly on?: string; readonly computer?: string };
+
+/** 1.90: every computer's notices in one list, less the ones you just cleared (lib/inbox.ts). */
+export function useNotices(): { readonly notices: readonly ShownNotice[]; readonly at?: number; readonly known: boolean } {
+  const can = useSupports('inbox');
+  const mine = useView<InboxView>(can ? 'inbox' : undefined);
+  const others = useComputers().filter((c) => store.supportsOn(c.computer.id, 'inbox'));
+  const ids = others.map((c) => c.computer.id).join(',');
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const offs = (ids ? ids.split(',') : []).flatMap((id) => [store.watchOn(id, 'inbox'), store.subscribe(`view:${id}|inbox`, () => redraw((n) => n + 1))]);
+    return () => offs.forEach((off) => off());
+  }, [ids]);
+  const changes = useNoticeChanges();
+  const all: ShownNotice[] = [...(mine?.data.notices ?? []), ...others.flatMap((c) => (store.viewOn<InboxView>(c.computer.id, 'inbox')?.data.notices ?? []).map((n) => ({ ...n, on: c.computer.id, computer: c.computer.name })))];
+  return { notices: withChanges(all, changes), known: can, ...(mine ? { at: mine.at } : {}) };
+}
+
+/** 1.90: what just finished on your computer and on every other one of yours, newest first. */
+export function useFinished(mac: HomeView['finished']): readonly { readonly c: NonNullable<HomeView['finished']>[number]; readonly on?: { readonly id: string; readonly name: string } }[] {
+  const homes = useSyncExternalStore(
+    (fn) => store.subscribe('computer-homes', fn),
+    () => store.computerHomes(),
+  );
+  return [...(mac ?? []).map((c) => ({ c })), ...homes.flatMap((x) => (x.home?.finished ?? []).map((c) => ({ c, on: { id: x.id, name: x.name } })))].sort((a, b) => (b.c.lastAt ?? 0) - (a.c.lastAt ?? 0)).slice(0, 6);
+}
+
+/** Unread notices on every computer (the bell on Home). */
+export function useUnreadNotices(mac: HomeView['unread'] | undefined): number {
+  const homes = useSyncExternalStore(
+    (fn) => store.subscribe('computer-homes', fn),
+    () => store.computerHomes(),
+  );
+  return (mac?.notices ?? 0) + homes.reduce((n, h) => n + (h.home?.unread.notices ?? 0), 0);
 }
 
 /** Needs-you items minus the ones you've just answered (until the Mac drops them). */

@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 #[cfg(unix)]
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// launchd's name for it (src/cli/service.ts LAUNCHD_LABEL).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -52,7 +52,7 @@ pub fn installed() -> bool {
 /// launchctl or systemctl, quietly (Windows has no service: nothing runs there).
 #[cfg(unix)]
 fn run(program: &str, args: &[&str]) -> bool {
-    Command::new(program)
+    crate::quiet::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

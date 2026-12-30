@@ -33,13 +33,15 @@ export const VOICE_API = {
   // Claude Code's own dictation (src/agent/claude-voice.ts), on the computer whose microphone it is:
   // whether it can → { available, why? }.
   'voice.claude': { args: z.tuple([]) },
+  // The languages this computer is set up for, and its keyboards' → ['en', 'tr'] (a window knows only the display language).
+  'voice.languages': { args: z.tuple([]) },
   // Have one opened and ready, not listening (asked again now and then to keep it).
   'voice.claudeWarm': { args: z.tuple([z.enum(CLAUDE_VOICE_LANGUAGES)]) },
   // Listening from when it answers → { id }. It fails when it can't: the computer's own model does it then.
   'voice.claudeStart': { args: z.tuple([z.enum(CLAUDE_VOICE_LANGUAGES)]) },
   // The words so far → { text, listening }. Asked a few times a second: when nobody asks, it stops listening.
   'voice.claudeWords': { args: z.tuple([z.string().max(40)]) },
-  // Stop → { text }: all the words ('' when it heard none).
+  // Stop → { text, why? }: all the words ('' when it gave none, and why: claude-voice.ts ClaudeVoiceTrouble).
   'voice.claudeStop': { args: z.tuple([z.string().max(40)]) },
   // Throw it away, also one still starting.
   'voice.claudeCancel': { args: z.tuple([]) },

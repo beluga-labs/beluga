@@ -21,7 +21,7 @@ export function Segments<K extends string>({ value, options, onChange }: { reado
       {options.map((o) => (
         <Press key={o.key} onPress={() => onChange(o.key)} style={{ width: seg || undefined, flex: seg ? undefined : 1, height: 30, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 }}>
           {o.Icon ? <o.Icon color={o.key === value ? color.text : color.text2} size={16} strokeWidth={1.9} /> : null}
-          <T v="callout" c={o.key === value ? color.text : color.text2} style={{ fontWeight: o.key === value ? '600' : '500' }}>
+          <T v="callout" numberOfLines={1} c={o.key === value ? color.text : color.text2} style={{ flexShrink: 1, fontWeight: o.key === value ? '600' : '500' }}>
             {o.label}
           </T>
           {o.badge ? (

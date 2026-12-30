@@ -122,7 +122,7 @@ function putAwayTools({ archive, restore, remove }: ChatTools) {
     ),
     tool(
       'delete_chat',
-      'Delete any chat or worktree of the user on this computer for good, as the app\'s Delete does: its chat, folder and branch go, with the threads under it. Only when the user asks for a delete: to clean up, use archive_chat. Work that a delete would lose (uncommitted files, commits on no remote) refuses it.',
+      'Delete any chat or worktree of the user on this computer for good, as the app\'s Delete does: its chat, folder and branch go, with the threads under it. A scratch project made for it, that no other chat uses and that has no remote, goes to the Trash. Only when the user asks for a delete: to clean up, use archive_chat. Work that a delete would lose (uncommitted files, commits on no remote) refuses it.',
       { ref: PUT_AWAY_REF, stop: STOP, discard: z.boolean().optional().describe('true: delete also when that loses work. Only when the user said so') },
       (a) => guarded(() => remove(a.ref, { ...(a.stop ? { stop: true } : {}), ...(a.discard ? { discard: true } : {}) })),
       { annotations: CHANGES_OWN_CHAT },

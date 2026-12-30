@@ -115,7 +115,7 @@ function scratchEntries(raw: readonly unknown[]): ScratchEntry[] {
     if (typeof r === 'string') return [{ root: r, at: 0 }];
     if (!r || typeof r !== 'object' || typeof (r as ScratchEntry).root !== 'string') return [];
     const e = r as ScratchEntry;
-    return [{ root: e.root, at: typeof e.at === 'number' ? e.at : 0, ...(typeof e.purpose === 'string' ? { purpose: e.purpose.slice(0, 500) } : {}), ...(typeof e.archivedAt === 'number' ? { archivedAt: e.archivedAt } : {}), ...(e.told && typeof e.told.at === 'number' && typeof e.told.work === 'string' ? { told: { at: e.told.at, work: e.told.work.slice(0, 200) } } : {}) }];
+    return [{ root: e.root, at: typeof e.at === 'number' ? e.at : 0, ...(typeof e.purpose === 'string' ? { purpose: e.purpose.slice(0, 500) } : {}), ...(typeof e.chat === 'string' ? { chat: e.chat } : {}), ...(typeof e.archivedAt === 'number' ? { archivedAt: e.archivedAt } : {}), ...(e.told && typeof e.told.at === 'number' && typeof e.told.work === 'string' ? { told: { at: e.told.at, work: e.told.work.slice(0, 200) } } : {}) }];
   });
 }
 

@@ -171,11 +171,17 @@ export const SENTINEL_API = {
   // a friend, by their id: nothing is theirs before they accept.
   // `vars`: the variables of yours that go along once they accept, by name.
   // `clone`: one like it that is theirs alone, nothing linked. What is yours in its steps is taken out, but for the texts in `keep`.
-  'sentinel.shareWith': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/), z.union([z.object({ clone: z.literal(true), keep: z.array(z.string().max(400)).max(200) }), z.object({ vars: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)).max(100) })]).optional()]) },
+  'sentinel.shareWith': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/), z.union([z.object({ clone: z.literal(true), keep: z.array(z.string().max(400)).max(200), files: z.array(z.string().max(300)).max(200).optional() }), z.object({ vars: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)).max(100), files: z.array(z.string().max(300)).max(200).optional() })]).optional()]) },
+  // `files`: of the files it needs, the ones that go along, by their name in the whale's folder (none given: all that sentinel.shareFiles says go).
+  // The files it needs from this computer, before you share it → CarryView (core/sentinel/carry-model.ts): never their content.
+  'sentinel.shareFiles': { args: z.tuple([id]) },
+  // What is in a file a friend's whale brings, before you say yes: by the offer's id, or your whale's when a change waits → { text? }.
+  'sentinel.shareFileText': { args: z.tuple([id, z.string().max(300)]) },
   // The variables it uses, before you share it with that friend → WhaleShareVar[]: names, whether you have each, never a value.
   'sentinel.shareVars': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/)]) },
   // The friend's copy lacks variables you have (WhaleShare.canGive): share these with it, or not. Values go over the live link, never through here.
-  'sentinel.shareGive': { args: z.tuple([id, z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)).min(1).max(100), z.boolean()]) },
+  // A file its steps use since then is named by its place here, always with a `/`.
+  'sentinel.shareGive': { args: z.tuple([id, z.array(z.string().min(1).max(600)).min(1).max(100), z.boolean()]) },
   // Your answer to a friend's offer, by the offer's id → { sentinelId? }, the whale here once you accepted.
   // `version`: the one the card showed (WhaleOffer.version); another one isn't taken.
   'sentinel.shareAnswer': { args: z.tuple([id, z.boolean(), z.string().max(40)]) },

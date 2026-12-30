@@ -4,7 +4,6 @@ import { KeyboardLift } from '../../components/KeyboardLift';
 import { Infinity as Always, CircleSlash, EyeOff, ListTodo, MessageSquare, Monitor, Workflow } from 'lucide-react-native';
 import { useState } from 'react';
 import { Platform, ScrollView, TextInput, View } from 'react-native';
-import { chatHref, convHref } from '../../components/Conv';
 import { answer, NeedButtons, NeedFace, plainOf, sendOwn, skipAllOf } from '../../components/Needs';
 import { Sheet } from '../../components/Sheet';
 import { Card, Hairline, Press, Row, T } from '../../components/ui';
@@ -12,6 +11,7 @@ import { useAllNeeds, useView, useComputerWords } from '../../lib/hooks';
 import { calls } from '../../lib/link/calls';
 import type { HomeView } from '../../lib/link/protocol';
 import { store } from '../../lib/store';
+import { topicHref } from '../../lib/where';
 import { color } from '../../lib/theme';
 import { WhaleTail } from '../../components/WhaleTail';
 
@@ -65,7 +65,7 @@ export default function Need() {
                   label={aboutTasks ? (opens === 'tasks' ? 'Open your tasks' : 'Open the task') : opens.startsWith('plan:') ? 'Open the plan' : opens.startsWith('sentinel:') ? 'Open the whale' : 'Open the conversation'}
                   onPress={() => {
                     const t = opens;
-                    close(() => router.push(t === 'tasks' ? '/tasks' : t.startsWith('task:') ? `/task/${encodeURIComponent(t.slice(5))}` : t.startsWith('plan:') ? `/plan/${t.slice(5)}` : t.startsWith('sentinel:') ? `/sentinel/${encodeURIComponent(t.slice(9))}` : t.startsWith('chat:') ? chatHref(t) : (convHref(t, on) as never)));
+                    close(() => router.push((topicHref(t, on) ?? '/') as never));
                   }}
                 />
               ) : null}

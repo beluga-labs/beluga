@@ -5,7 +5,6 @@
 //! refuses a session that isn't at the device (ssh, the remote Desktop), so this page can't
 //! weaken it. On macOS and Windows the page shows the command to run instead.
 
-use std::process::Command;
 use tauri::AppHandle;
 
 #[derive(serde::Serialize)]
@@ -80,11 +79,11 @@ pub async fn factory_lock(
         let mut cmd = if admin {
             // polkit asks for an administrator's password in its own window (the policy installed
             // with the app names this action); Beluga never sees it.
-            let mut c = Command::new("pkexec");
+            let mut c = crate::quiet::command("pkexec");
             c.arg(&node);
             c
         } else {
-            Command::new(&node)
+            crate::quiet::command(&node)
         };
         cmd.arg(&script).args(&args);
         let out = cmd

@@ -474,9 +474,23 @@ The window says **Pod** for the section, **whale** for one, and calls each by it
 | Who sees what it finds | Each only their own | Both the same |
 | For example | A check of your mail | The numbers of a product you run together |
 
+### Its files go along
+
+A whale often runs scripts that lie on its giver's computer. They go with it, in a clone and in a mirror (`core/sentinel/carry.ts`, `carry-model.ts`, `core/friend-share/whale-inbox.ts`).
+
+- **What Beluga finds.** The files its steps name, what those scripts import or name (a helper, a template, a picture from another folder), and the scripts beside them in a folder made for them, or in the whale's own `work/`.
+- **What it doesn't look through.** The home folder, the folders directly in it, such as the Desktop, and a project. Of those, only the files that a step or a script names go.
+- **The sheet lists each file.** Files the whale needs are ticked. A file that a run wrote isn't, as it may hold your data. A file that nothing names isn't either. You can change each tick.
+- **What never goes:** a secret (`.env`, credentials), a file with a key written in it, a link to another place, a file over 3 MB, or more than 6 MB together. The sheet names each file that can't go, and why. The friend hears which files are missing before the first run.
+- **At the friend's** the files land in the whale's own folder, under `work/`, and its steps find them there with `$WHALE_FILES`. Files that belong together keep their places. A path to a file in the text of a Python, JavaScript or shell script is changed to the new place, only in the copy that goes. In a clone, your private details are taken out of the files too.
+- **Accept waits for all of them.** The friend can read each file on the card first. If a file doesn't come, share the whale again.
+- **A mirror keeps up.** Your own steps and files stay where they are. When you change a script, the new version goes to the friend, and waits there for **Use It**. What a run writes doesn't go this way. A file that its steps use since you shared it goes only after your yes: the card “Mia needs …” asks you. A file the friend changed is kept beside the new one.
+- **An older Beluga** can't take files. The sheet says so. You can still share the whale without its files.
+- **Shared before this?** Give the clone again. For a mirror, stop sharing, then share it again.
+
 ### Clone
 
-BLG-1885, `core/sentinel/clone.ts`. The friend gets the steps, when it runs, its look, its access and its limits. They get no variable, file, run, number, chat or anything it learned about you. The clone has another colour, so nobody takes one for the other. Nothing links the two afterwards.
+BLG-1885, `core/sentinel/clone.ts`. The friend gets the steps, when it runs, its look, its access and its limits. They get no variable, run, number, chat or anything it learned about you. Of your files they get the ones on the sheet. The clone has another colour, so nobody takes one for the other. Nothing links the two afterwards.
 
 - **What is yours is taken out before it goes:** email addresses, your name, your home folder's path and long numbers. The sheet lists each one, and you can leave one in. It shows every step as they will get it: read them, as Beluga can't know every private word.
 - **Left out:** steps that write in your chats or to your people, or that start another whale of yours. A whale that runs after another one becomes one they start by hand.
@@ -503,13 +517,13 @@ One whale for two people (BLG-1825, `core/friend-share/whales.ts`). It is one au
 
 Back home, the first word asks the friend's side how far it came. That side stops, and answers with its last slot and what its trigger saw. Only then does home start anything. A whale that changes something waits for that answer for up to a day after the goodbye, and the friend's side runs it for a day at most. Its times stay those of its home's time zone. The same slot has one run (`sameWork`). Each run says who ran it.
 
-**What stays at home** (`onlyAtHome` in `core/sentinel/whale-def.ts`): webhooks, things that happen on a computer, Beluga's own events, one that follows or starts another whale, the Stripe connection, Plastic, a chat or a message, local files and addresses, tasks and chats, the browser. The screen says so: “Only Theo's computer can do this one”. While another computer of the owner, or a factory, may go on with it, the friend's side does not step in for a whale that changes something. One that only looks steps in all the same, as what the factory found reaches the friend only once home is back. Home then keeps one run for each slot. What a factory or another computer of the owner ran goes to the friend too (`Whales.adopted`).
+**What stays at home** (`onlyAtHome` in `core/sentinel/whale-def.ts`): webhooks, things that happen on a computer, Beluga's own events, one that follows or starts another whale, the Stripe connection, Plastic, a chat or a message, local files that don't go along and addresses, tasks and chats, the browser. The screen says so: “Only Theo's computer can do this one”. While another computer of the owner, or a factory, may go on with it, the friend's side does not step in for a whale that changes something. One that only looks steps in all the same, as what the factory found reaches the friend only once home is back. Home then keeps one run for each slot. What a factory or another computer of the owner ran goes to the friend too (`Whales.adopted`).
 
 **Changes go both ways** (`mergeWhale`, `whaleLine`, pure and tested). Each field has a stamp, and the later change wins on both sides. A change that loses to one made at the same time is named in its author's chat. What a change may do on the *other* person's computer depends on what it is:
 
 | At once | After **Use It** there |
 | --- | --- |
-| Name, look, personality, another time, a tighter limit, going to sleep, a step's time limit, what a notification says, how a number is labelled | A script, a command, a prompt, a model, an address, a query, a source, a step's name, another kind of trigger, running more often or longer, a limit taken off, the access, the project, a step more, less or in another place, waking it where its owner put it to sleep, a notification that fills something in (`{{…}}`) |
+| Name, look, personality, another time, a tighter limit, going to sleep, a step's time limit, what a notification says, how a number is labelled | A script, a command, a prompt, a model, an address, a query, a source, a step's name, another kind of trigger, running more often or longer, a limit taken off, the access, the project, a file it uses, a step more, less or in another place, waking it where its owner put it to sleep, a notification that fills something in (`{{…}}`) |
 
 **Use It** takes the version its card showed, and no newer one. With **Full trust** in that friend all of it counts at once. Until Use It, that computer goes on with the version its owner said yes to, and both sides say so. A whale that mends itself changes it like anyone else; on the friend's computer it asks first.
 

@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { WhaleShareVar } from '@beluga/core/friend-share/whale-model.js';
+import { type CarryView, NOTHING_CARRIED, goesByItself, swapped, swapsFor } from '@beluga/core/sentinel/carry-model.js';
 import { cloneOf, readsPrivate } from '@beluga/core/sentinel/clone.js';
 import { defOf, onlyAtHome, stepText } from '@beluga/core/sentinel/whale-def.js';
 import { STEP_INFO } from '@beluga/core/sentinel/model.js';
@@ -40,11 +41,22 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
   const [keep, setKeep] = useState<readonly string[]>([]);
   const [vars, setVars] = useState<readonly WhaleShareVar[]>();
   const [held, setHeld] = useState<readonly string[]>([]);
+  const [carry, setCarry] = useState<CarryView>();
+  const [files, setFiles] = useState<readonly string[]>([]);
   const [state, setState] = useState<'choosing' | 'sending' | 'sent'>('choosing');
   const [problem, setProblem] = useState<string>();
   const def = useMemo(() => (item?.steps.length ? defOf(item) : undefined), [item]);
   const names = useMemo(() => [self, network.self?.name].filter((x): x is string => Boolean(x)), [self, network.self?.name]);
-  const clone = useMemo(() => (def ? cloneOf(def, names, keep) : undefined), [def, names, keep]);
+  const swaps = useMemo(() => swapsFor(carry?.swaps ?? [], files), [carry, files]);
+  const clone = useMemo(() => (def ? cloneOf({ ...def, steps: swapped(def.steps, swaps) }, names, keep) : undefined), [def, names, keep, swaps]);
+  useEffect(() => {
+    let here = true;
+    api.sentinel.shareFiles(sentinelId).then(
+      (v) => here && (setCarry(v), setFiles(goesByItself(v))),
+      (err: unknown) => here && (setCarry(NOTHING_CARRIED), setProblem(err instanceof Error ? err.message : String(err))),
+    );
+    return () => void (here = false);
+  }, [api, sentinelId]);
   // The only friend is the one.
   const to = friends.find((x) => x.peerId === picked) ?? (friends.length === 1 ? friends[0] : undefined);
   const toId = to?.peerId;
@@ -58,7 +70,9 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
   if (!item || !def || !clone) return null;
   const me = botOf(item);
   const friend = to?.name ?? 'Your friend';
-  const only = onlyAtHome(def);
+  // An agent's step reads no file at a friend's, so its paths stay as they are in a mirror.
+  const both = { ...def, steps: def.steps.map((st) => (st.kind === 'claude' ? st : swapped([st], swaps)[0]!)) };
+  const only = onlyAtHome(both);
   const cloning = how === 'clone';
   const why = !to
     ? undefined
@@ -66,7 +80,7 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
       ? share.name === to.name ? `${me.name} is mirrored with ${to.name} already.` : `${me.name} is mirrored with ${share.name}, and a whale has one mirror. You can still clone it.`
       : cloning && !clone.def.steps.length
         ? 'All of its steps use your chats or your people, so a clone would have nothing to do.'
-        : to.beluga ? cannotTake(to.name, to.beluga, cloning ? 'share.whale.clone' : 'share.whale', to.online) : `Beluga hasn’t met ${to.name}’s computer yet. Try again when ${to.name} is online.`;
+        : to.beluga ? (cannotTake(to.name, to.beluga, cloning ? 'share.whale.clone' : 'share.whale', to.online) ?? (files.length && (cloning || !only) ? cannotTake(to.name, to.beluga, 'share.whale.files', to.online) : undefined)) : `Beluga hasn’t met ${to.name}’s computer yet. Try again when ${to.name} is online.`;
   const mine = (vars ?? []).filter((v) => v.set);
   const unset = (vars ?? []).filter((v) => !v.set).map((v) => v.name);
   const goes = mine.map((v) => v.name).filter((x) => !held.includes(x));
@@ -77,7 +91,7 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
     setState('sending');
     setProblem(undefined);
     try {
-      await (cloning ? api.sentinel.shareWith(item.id, to.peerId, { clone: true, keep: [...keep] }) : api.sentinel.shareWith(item.id, to.peerId, { vars: asksVars ? goes : [] }));
+      await (cloning ? api.sentinel.shareWith(item.id, to.peerId, { clone: true, keep: [...keep], files: [...files] }) : api.sentinel.shareWith(item.id, to.peerId, { vars: asksVars ? goes : [], files: [...files] }));
       setState('sent');
     } catch (err) {
       setState('choosing');
@@ -95,8 +109,18 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
       </Sheet>
     );
   }
-  const out = clone.personal.filter((p) => !keep.includes(p.text)).length;
-  const steps = (cloning ? clone.def : def).steps;
+  // What is yours in the files that go counts with what is yours in the steps.
+  const personal = [...new Map([...clone.personal, ...(carry?.files ?? []).filter((x) => files.includes(x.name)).flatMap((x) => x.personal ?? [])].map((p) => [p.text, p])).values()];
+  const out = personal.filter((p) => !keep.includes(p.text)).length;
+  const steps = (cloning ? clone.def : both).steps;
+  const shown = cloning || !only ? (carry ?? NOTHING_CARRIED) : NOTHING_CARRIED;
+  const left = carry?.left ?? [];
+  // What goes unless you say no is in sight; what stays unless you say so is a click away.
+  const mainFiles = shown.files.filter((x) => x.goes || x.needed);
+  const moreFiles = shown.files.filter((x) => !x.goes && !x.needed);
+  const row = (x: CarryView['files'][number]): ReactNode => (
+    <Check key={x.name} checked={files.includes(x.name)} onChange={(yes) => setFiles(yes ? [...files, x.name] : files.filter((y) => y !== x.name))} label={x.from} {...(files.includes(x.name) ? {} : { detail: x.why ?? `Without it, it may not run for ${friend === 'Your friend' ? 'your friend' : friend}` })} />
+  );
   return (
     <Sheet
       wide
@@ -108,7 +132,7 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
         <>
           <span className={f.stays}>{asksVars && goes.length ? 'Your chat with it never goes.' : 'Your keys, and your chat with it, never go.'}</span>
           <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" disabled={!to || why !== undefined || state === 'sending' || (!cloning && vars === undefined)} onClick={() => void send()}>
+          <Button variant="primary" disabled={!to || why !== undefined || state === 'sending' || !carry || (!cloning && vars === undefined)} onClick={() => void send()}>
             {!to ? 'Pick a Friend' : state === 'sending' ? 'Sending…' : cloning ? `Give ${to.name} a Clone` : `Mirror with ${to.name}`}
           </Button>
         </>
@@ -139,6 +163,24 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
             ? `${friend} gets a whale of their own for the same job. You don’t see each other’s reports.`
             : `One run is enough for both of you. ${friend} reads its steps and all it finds from now on.${only ? ` Only ${yourComputer()} can run it, because it ${only}.` : ` When ${yourComputer()} is off, it can run on ${friend === 'Your friend' ? 'your friend' : friend}’s.`}`}
         </p>
+        {mainFiles.length ? (
+          <div className={n.vars} data-share-files="">
+            <strong>{files.length ? `${friend} also gets ${files.length === 1 ? '1 file' : `${files.length} files`}` : 'No files go along'}</strong>
+            <span>{`The steps need what is ticked. ${friend} can read it all before saying yes.`}</span>
+            {mainFiles.map(row)}
+          </div>
+        ) : null}
+        {left.length ? (
+          <div className={n.warn} role="note" data-share-left="">
+            <Icon name="alert" size={15} />
+            <span>
+              {`${left.length === 1 ? 'One file can’t' : `${left.length} files can’t`} go along, so it may not run for ${friend === 'Your friend' ? 'your friend' : friend}:`}
+              {left.map((x) => (
+                <span key={x.from} className={n.leftFile}>{`${x.from} ${x.why}.`}</span>
+              ))}
+            </span>
+          </div>
+        ) : null}
         {asksVars && to ? (
           <div className={n.vars} data-share-vars="">
             <strong>{`${to.name} also gets ${goes.length === 1 ? 'this variable' : 'these variables'}`}</strong>
@@ -167,18 +209,20 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
           </p>
         ) : null}
         <div className={n.folds}>
-          {cloning && clone.personal.length ? (
-            <Fold icon="lock" label={out === clone.personal.length ? `${out === 1 ? '1 private detail is' : `${out} private details are`} taken out` : `${clone.personal.length - out} of ${clone.personal.length} private details stay in`}>
-              {clone.personal.map((p) => (
+          {moreFiles.length ? (
+            <Fold icon="file" label={`${moreFiles.length === 1 ? '1 other file' : `${moreFiles.length} other files`} beside them`}>
+              {moreFiles.map(row)}
+            </Fold>
+          ) : null}
+          {cloning && personal.length ? (
+            <Fold icon="lock" label={out === personal.length ? `${out === 1 ? '1 private detail is' : `${out} private details are`} taken out` : `${personal.length - out} of ${personal.length} private details stay in`}>
+              {personal.map((p) => (
                 <Check key={p.text} checked={!keep.includes(p.text)} onChange={(yes) => setKeep(yes ? keep.filter((k) => k !== p.text) : [...keep, p.text])} label={p.text} detail={keep.includes(p.text) ? `${friend} will see this` : `${friend} sees ${p.becomes}`} />
               ))}
             </Fold>
           ) : null}
-          {cloning && clone.files.length + clone.without.length ? (
-            <Fold icon="file" label={`${clone.files.length + clone.without.length === 1 ? '1 thing doesn’t' : `${clone.files.length + clone.without.length} things don’t`} go along`}>
-              {clone.files.map((x) => (
-                <span key={x}>{`${x} stays on ${yourComputer()}. ${friend}’s clone asks for one of its own.`}</span>
-              ))}
+          {cloning && clone.without.length ? (
+            <Fold icon="rows" label={`${clone.without.length === 1 ? '1 step doesn’t' : `${clone.without.length} steps don’t`} go along`}>
               {clone.without.map((x) => (
                 <span key={x}>{`“${x}” is left out: it uses your chats or your people.`}</span>
               ))}

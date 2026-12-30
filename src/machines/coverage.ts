@@ -711,6 +711,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'sentinel.shareSend': 'drive',
   'sentinel.shareGive': 'drive',
   'sentinel.shareVars': 'drive',
+  'sentinel.shareFiles': 'drive',
+  'sentinel.shareFileText': 'drive',
   'sentinel.chatNew': 'drive',
   'sentinel.chatOpen': 'drive',
   'sentinel.chatClear': 'drive',
@@ -1047,6 +1049,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'voice.shapeCancel': 'drive',
   // Refused: it opens that computer's microphone, not the one you speak into.
   'voice.claude': 'refuse',
+  'voice.languages': 'refuse',
   'voice.claudeWarm': 'refuse',
   'voice.claudeStart': 'refuse',
   'voice.claudeWords': 'refuse',

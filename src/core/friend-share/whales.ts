@@ -13,12 +13,16 @@ import type { WhalePort } from '../sentinel/cover-port.js';
 import { inertLine } from '../sentinel/inert.js';
 import { MASK_MIN } from '../sentinel/mask.js';
 import { blanksIn, cloneOf } from '../sentinel/clone.js';
+import { Carry, type Packed, textOf } from '../sentinel/carry.js';
+import { type CarrySwap, type CarryView, type Carries, goesByItself, swapped, swapsFor, unswapped } from '../sentinel/carry-model.js';
+import { baseName } from '../sentinel/whale-file-model.js';
 import { changeWords } from '../sentinel/mend.js';
 import { CLAUDE_CHANGED, type Mind, type Run, type RunSummary, type RunTrigger, type Sentinel, capPayload, isLive, sameProject } from '../sentinel/model.js';
-import { type Stamps, StampsSchema, WHALE_DEF_MAX, WhaleDefSchema, type WhaleDef, type WhaleField, WHALE_FIELDS, type WhaleNeeds, beforeAfter, changesIn, defOf, differs, mergeWhale, onlyAtHome, readDef, same, stamped, whaleLine, whaleNeeds, wireDef, withFields } from '../sentinel/whale-def.js';
+import { type Stamps, StampsSchema, WHALE_DEF_MAX, WhaleDefSchema, type WhaleDef, type WhaleField, WHALE_FIELDS, type WhaleNeeds, beforeAfter, changesIn, defOf, differs, newFiles, mergeWhale, onlyAtHome, readDef, same, stamped, whaleLine, whaleNeeds, wireDef, withFields } from '../sentinel/whale-def.js';
 import type { TrustLevel } from '../trust.js';
+import { WhaleInbox, filePieces } from './whale-inbox.js';
 import { WHALE_CURSOR_MAX, WHALE_PIECES, type WhaleMsg } from './protocol.js';
-import { NO_WHALES, type WhaleLacks, type WhaleOffer, type WhaleShare, type WhaleShareVar, type WhaleShares, type WhaleVarAsk, canGiveSees, canGiveWords, lacksAny, lacksWords, offerWords, runningWords, varAskWords } from './whale-model.js';
+import { NO_WHALES, type WhaleLacks, type WhaleOffer, type WhaleOfferFile, type WhaleShare, type WhaleShareVar, type WhaleShares, type WhaleVarAsk, canGiveSees, canGiveWords, isFileName, lacksAny, lacksWords, offerWords, runningWords, varAskWords } from './whale-model.js';
 import { ANSWER_MS, UNANSWERED_MS, type Want, byHand, pressWay, wantNext } from './whale-press.js';
 import { keepNumbers, keepRun, packHistory, packRun, piecesOf, readPack } from './whale-pack.js';
 
@@ -38,6 +42,9 @@ import { keepNumbers, keepRun, packHistory, packRun, piecesOf, readPack } from '
  *   (whale-press.ts), whatever the whale does.
  * - A variable is asked for by name, only one the whale names. Its value goes after a yes, over the live
  *   link, straight into the whale's own variables. It is in no file of this service, no log, no chat.
+ *
+ * - A script or another file it needs goes along by the mark of its content, in the definition a yes is to. It
+ *   waits apart (whale-inbox.ts) and lands in the whale's own folder only after that yes (sentinel/carry.ts).
  *
  * File: `whales.json` (the shares, offers and questions; never a value).
  */
@@ -76,6 +83,11 @@ const ASKS_AN_HOUR = 10;
 const PRESSES_AN_HOUR = 20;
 const LEFT_MAX = 5;
 
+/** A file the friend's computer still lacks goes again after this long. */
+const FILES_AGAIN_MS = 5 * 60_000;
+/** The files of a shared whale are looked at so often, for a change. */
+const LOOK_FILES_MS = 60_000;
+
 /** The answers to what it lacks, in its chat. */
 const askThem = (name: string): string => `Ask ${name} for It`;
 const ADD_IT = 'I’ll Add It';
@@ -85,7 +97,7 @@ const LOOK_AGAIN = 'Look Again';
 const id = z.string().min(1).max(80);
 const Offer = z.object({ id, peer: id, def: WhaleDefSchema, stamps: StampsSchema, at: z.number(), clone: z.literal(true).optional(), gives: z.array(z.string()).optional() });
 type Offer = { readonly id: string; readonly peer: string; readonly def: WhaleDef; readonly stamps: Stamps; readonly at: number; readonly clone?: true; readonly gives?: readonly string[] };
-const There = z.object({ n: z.number(), seen: z.number(), left: z.number().optional(), alone: z.boolean(), going: z.boolean(), can: z.boolean(), lacks: z.array(z.string()), answers: z.boolean().optional() });
+const There = z.object({ n: z.number(), seen: z.number(), left: z.number().optional(), alone: z.boolean(), going: z.boolean(), can: z.boolean(), lacks: z.array(z.string()), answers: z.boolean().optional(), awaits: z.array(z.string()).optional() });
 type There = Readonly<z.infer<typeof There>>;
 const NOBODY: There = { n: 0, seen: 0, alone: false, going: false, can: false, lacks: [] };
 type LeftHere = Readonly<z.infer<typeof Left>>;
@@ -141,6 +153,10 @@ const Link = z.object({
   refused: z.array(z.string()).optional(),
   /** At the friend's: names its owner said come along. */
   promised: z.array(z.string()).optional(),
+  /** At its home: what stands in its steps here, and there, for the files that go along; the ones its owner let go, and the ones they didn't. */
+  carry: z.object({ places: z.array(z.object({ dir: z.string(), to: z.string() })), /** By their place here: the names there may change. */ sent: z.array(z.string()), swaps: z.array(z.object({ step: z.string(), lang: z.enum(['text', 'python', 'node']), from: z.string(), to: z.string(), under: z.string() })), held: z.array(z.string()) }).optional(),
+  /** At the friend's: the files that are in its folder, with the mark each came with. */
+  put: z.record(z.string(), z.string()).optional(),
 });
 interface Link extends Omit<z.infer<typeof Link>, 'newest' | 'agreed' | 'stamps'> {
   readonly newest: WhaleDef;
@@ -157,6 +173,8 @@ const Saved = z.object({ links: z.array(z.unknown()), offers: z.array(z.unknown(
 export interface WhalesDeps {
   /** Where whales.json is; null: in memory (tests). */
   readonly dir: string | null;
+  /** This person's home folder: the files their whales use from it go along (none: no files do). */
+  readonly home?: string;
   readonly self: () => string;
   readonly port: WhalePort;
   readonly projectRef: (projectId: string) => { readonly name: string; readonly origin?: string } | undefined;
@@ -168,7 +186,7 @@ export interface WhalesDeps {
   readonly nameFor: (peer: string) => string;
   readonly trust: (peer: string) => TrustLevel;
   /** Why their Beluga can't take one (undefined: it said it can). */
-  readonly cannot: (peer: string, feature?: 'share.whale' | 'share.whale.clone') => string | undefined;
+  readonly cannot: (peer: string, feature?: 'share.whale' | 'share.whale.clone' | 'share.whale.files') => string | undefined;
   /** What you are called, to find in a whale you give away (sentinel/clone.ts). */
   readonly names?: () => readonly string[];
   /** `reliable`: it waits for them, in the outbox and their mailbox. → whether it left now. */
@@ -241,6 +259,15 @@ export class Whales {
   private readonly sentVars = new Map<string, { readonly mark: string; readonly at: number }>();
   /** What was looked up with the team, so it is asked once for each lack. */
   private readonly teamAsked = new Map<string, string>();
+  private readonly inbox: WhaleInbox;
+  /** At its home: when its files last went, and how they and its steps were when last looked at. */
+  private readonly sentFiles = new Map<string, number>();
+  private readonly filesSeen = new Map<string, string>();
+  private readonly lookedAt = new Map<string, number>();
+  private readonly stepsSeen = new Map<string, string>();
+  /** Files its steps use since it was shared, by their place here: they go after a yes. */
+  private readonly newInSteps = new Map<string, readonly string[]>();
+  private sweptAt = 0;
   private started = 0;
   private until = 0;
   private quietUntil = 0;
@@ -255,6 +282,7 @@ export class Whales {
 
   constructor(private readonly deps: WhalesDeps) {
     this.file = deps.dir ? new JsonFile(path.join(deps.dir, 'whales.json'), () => ({ links: this.links, offers: this.offers, asks: this.asks, mine: this.mine }), 300) : undefined;
+    this.inbox = new WhaleInbox(deps.dir, () => this.now());
     this.load(deps.dir ? readJson(path.join(deps.dir, 'whales.json')) : undefined);
     const now = this.now();
     this.started = now;
@@ -335,7 +363,8 @@ export class Whales {
     const barred = this.barred(l);
     if (barred) return barred;
     // What it surely needs. A program is a guess from its text: the run itself says when one isn't here.
-    const lacks = this.lacking(l.agreed, this.deps.vars.of(l.sid), undefined);
+    const sure = this.lacking(l.agreed, this.deps.vars.of(l.sid), undefined);
+    const lacks = { ...sure, others: [...this.filesLacked(l), ...sure.others] };
     if (!lacksAny(lacks)) return undefined;
     const one = lacks.variables.length + lacks.others.length === 1;
     const away = this.there(l) ? '' : `${l.name}’s computer can’t be reached, and to run here I lack something: `;
@@ -380,8 +409,17 @@ export class Whales {
   /** What decides whether a try here goes better than the last one. */
   private stamp = (l: Link): string => JSON.stringify([l.agreed.steps, l.agreed.trigger, Object.keys(this.deps.vars.of(l.sid)).sort(), this.missing.get(l.id)?.programs]);
 
-  private lacks(l: Pick<Link, 'id' | 'sid' | 'agreed'>): WhaleLacks {
-    return this.lacking(l.agreed, this.deps.vars.of(l.sid), this.missing.get(l.id));
+  private lacks(l: Pick<Link, 'id' | 'sid' | 'agreed' | 'put'>): WhaleLacks {
+    const lacks = this.lacking(l.agreed, this.deps.vars.of(l.sid), this.missing.get(l.id));
+    return { ...lacks, others: [...this.filesLacked(l), ...lacks.others] };
+  }
+
+  /** At the friend's: the files it goes by that aren't in its folder here. */
+  private filesLacked(l: Pick<Link, 'sid' | 'agreed' | 'put'>): string[] {
+    const { carries } = l.agreed;
+    if (!carries) return [];
+    const without = carries.without.filter((n) => !this.deps.port.files.pathOf(l.sid, n));
+    return [...carries.files.filter((f) => l.put?.[f.name] !== f.sha).map((f) => f.name), ...without].map(fileWords);
   }
 
   /** By name only. A variable counts when the whale has it itself: yours are never used. */
@@ -420,7 +458,7 @@ export class Whales {
 
   /** Offer one of yours to a friend. Nothing is theirs before they accept. */
   /** `vars`: the variables of yours that go along, by name; each goes once they accepted. */
-  share(sid: string, peer: string, vars: readonly string[] = []): void {
+  share(sid: string, peer: string, vars: readonly string[] = [], files?: readonly string[]): void {
     const s = this.item(sid);
     if (!s) throw new Error('That whale is gone');
     if (s.friend) throw new Error(`${s.friend.name} shares this whale with you: they can share it, you can’t pass it on`);
@@ -433,15 +471,166 @@ export class Whales {
     const cannot = this.deps.cannot(peer);
     if (cannot) throw new Error(cannot);
     if (this.links.length >= SHARES_MAX) throw new Error(`Up to ${SHARES_MAX} shared whales: stop one first`);
-    const def = this.defHere(s);
+    const { def, bytes, carry } = this.mirrored(s, peer, files);
     if (this.hasKey(sid, def)) throw new Error('One of its steps has a key written in it. Put the key in a variable of the whale and name it there, like $API_KEY. Then share it');
     if (JSON.stringify(def).length > WHALE_DEF_MAX) throw new Error('Its steps are too long to share');
     const grants = givable(def, this.varsOf(s)).filter((n) => vars.includes(n));
-    const link: Link = { id: `wh_${newId()}`, sid, peer, name: this.deps.nameFor(peer), home: true, grants, state: 'offered', newest: def, stamps: {}, agreed: def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(def), asked: [], given: [], ...(def.paused ? { sleeps: true } : {}) };
+    const link: Link = { id: `wh_${newId()}`, sid, peer, name: this.deps.nameFor(peer), home: true, grants, state: 'offered', newest: def, stamps: {}, agreed: def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(def), asked: [], given: [], ...(def.paused ? { sleeps: true } : {}), ...(carry ? { carry } : {}) };
     this.links = [...this.links, link];
     this.deps.send(peer, { k: 'whale_offer', id: link.id, def: wireDef(def), stamps: {}, at: this.now(), ...(grants.length ? { gives: grants } : {}) }, { reliable: true, key: `whale:${link.id}` });
+    this.sendFiles(link.id, peer, bytes);
     this.changed();
   }
+
+  // ---------------------------------------------------------------- the files that go along
+
+  /** What it needs from this computer, looked for now. */
+  private carryOf(s: Sentinel, places?: NonNullable<Link['carry']>['places']): Carry | undefined {
+    if (!this.deps.home) return undefined;
+    const { port } = this.deps;
+    const secrets = this.secrets(s.id);
+    return new Carry({ steps: s.steps, home: this.deps.home, folder: port.files.folder(s.id), runs: port.runsOf(s.id), keyed: (t) => this.masked(t, secrets) !== t, names: this.deps.names?.() ?? [], ...(places ? { places } : {}) });
+  }
+
+  /** The files it needs, for the sheet: names and why one can't go, never what is in them. */
+  shareFiles(sid: string): CarryView {
+    const s = this.item(sid);
+    if (!s) throw new Error('That whale is gone');
+    const { files, left, swaps } = this.carryOf(s) ?? { files: [], left: [], swaps: [] };
+    return { files, left, swaps };
+  }
+
+  /** The definition both go by, and its files. One that can only run here anyway takes none along. */
+  private mirrored(s: Sentinel, peer: string, files?: readonly string[]): { readonly def: WhaleDef; readonly bytes: Packed['bytes']; readonly carry?: NonNullable<Link['carry']> } {
+    const as = this.defHere(s);
+    const none = { def: as, bytes: new Map<string, Uint8Array>() };
+    const found = this.carryOf(s);
+    if (!found) return none;
+    if (!found.files.length && !found.left.length) return onlyAtHome(as) || this.deps.cannot(peer, 'share.whale.files') ? none : { ...none, carry: { places: [], sent: [], swaps: [], held: [] } };
+    const names = files ?? goesByItself(found);
+    const swaps = swapsFor(found.swaps, names);
+    const def = readDef({ ...as, steps: forBoth(as.steps, swaps) });
+    if (onlyAtHome(def)) return none;
+    const packed = found.pack(names);
+    if (packed.carries.files.length) this.needsFilesThere(peer);
+    return { def: readDef({ ...def, carries: packed.carries }), bytes: packed.bytes, carry: { places: [...found.places], sent: found.files.filter((f) => names.includes(f.name)).map((f) => f.from), swaps, held: found.files.filter((f) => !names.includes(f.name)).map((f) => f.from) } };
+  }
+
+  private needsFilesThere(peer: string): void {
+    const cannot = this.deps.cannot(peer, 'share.whale.files');
+    if (cannot) throw new Error(cannot);
+  }
+
+  private sendFiles(shareId: string, peer: string, bytes: Packed['bytes']): void {
+    for (const [sha, b] of bytes) for (const [i, data] of filePieces(b).entries()) this.deps.send(peer, { k: 'whale_file', id: shareId, sha, i, of: Math.max(1, filePieces(b).length), data }, { reliable: true, key: `whale_file:${shareId}:${sha}:${i}` });
+    if (bytes.size) this.sentFiles.set(shareId, this.now());
+  }
+
+  /**
+   * At its home: a file that went, and that you or it changed since, goes to the friend again, where it waits
+   * for their yes. What a run writes doesn't. A file that is new in the steps goes only after your yes (canGive).
+   */
+  private lookAtFiles(l: Link, stepsChanged = false): void {
+    const s = l.home && l.carry ? this.item(l.sid) : undefined;
+    // A run that goes on may have written half a file.
+    if (!s || this.deps.port.going(l.sid) || (!stepsChanged && this.now() - (this.lookedAt.get(l.id) ?? 0) < LOOK_FILES_MS)) return;
+    const steps = JSON.stringify(s.steps);
+    if (stepsChanged && this.stepsSeen.get(l.id) === steps) return;
+    this.stepsSeen.set(l.id, steps);
+    this.lookedAt.set(l.id, this.now());
+    const had = l.agreed.carries?.files ?? [];
+    let found: Carry | undefined;
+    try {
+      found = this.carryOf(s, l.carry!.places);
+      if (!found) return;
+      const seen = JSON.stringify([s.steps, found.files.map((f) => [f.name, f.size, found!.marks.get(f.name)]), found.left]);
+      const awaits = new Set(l.they.awaits);
+      const lacked = had.some((f) => awaits.has(f.sha)) && this.now() - (this.sentFiles.get(l.id) ?? 0) >= FILES_AGAIN_MS;
+      if (!stepsChanged && !lacked && this.filesSeen.get(l.id) === seen) return;
+      const names = found.files.filter((f) => l.carry!.sent.includes(f.from)).map((f) => f.name);
+      this.newInSteps.set(l.id, found.files.filter((f) => f.goes && f.needed && !l.carry!.sent.includes(f.from) && !l.carry!.held.includes(f.from)).map((f) => (f.from.includes('/') ? f.from : `./${f.from}`)));
+      const packed = found.pack(names);
+      if (!l.agreed.carries && !packed.carries.files.length && !packed.carries.without.length) return;
+      // What a run wrote since stays as it went.
+      const wrote = new Set(found.files.filter((f) => !f.goes).map((f) => f.name));
+      const carries: Carries = { ...packed.carries, files: packed.carries.files.map((f) => (wrote.has(f.name) ? (had.find((x) => x.name === f.name) ?? f) : f)) };
+      const swaps = swapsFor(found.swaps, names);
+      const after = readDef({ ...l.agreed, carries });
+      this.filesSeen.set(l.id, seen);
+      const changed = !same(after.carries, l.agreed.carries);
+      this.edit(l.id, { carry: { ...l.carry!, places: [...found.places], swaps: this.kept(l.carry!.swaps, swaps) } });
+      if (changed) this.edit(l.id, { newest: withFields(l.newest, after, ['carries']), agreed: after, stamps: stamped(l.stamps, ['carries'], this.deps.self(), this.now()), theyUse: false });
+      const send = new Map([...packed.bytes].filter(([sha]) => carries.files.some((f) => f.sha === sha) && ((lacked && awaits.has(sha)) || !had.some((f) => f.sha === sha))));
+      this.sendFiles(l.id, l.peer, send);
+      if (changed && !stepsChanged) this.settle(l.id);
+    } catch (err) {
+      this.deps.log?.(`whales: its files could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private kept = (was: readonly CarrySwap[], now: readonly CarrySwap[]): CarrySwap[] => [...now, ...was.filter((x) => !now.some((y) => y.step === x.step && y.from === x.from && y.lang === x.lang))].slice(0, 400);
+
+  /** Into the whale's folder here, after a yes. A file that changed here since it came is kept beside the new one. → whether all are there. */
+  private putFiles(from: { readonly id: string; readonly peer: string }, sid: string, carries: Carries | undefined, put: Readonly<Record<string, string>> = {}): Readonly<Record<string, string>> {
+    const { files } = this.deps.port;
+    let done = put;
+    for (const f of carries?.files ?? []) {
+      if (done[f.name] === f.sha) continue;
+      const bytes = this.inbox.get(from.peer, from.id, f.sha);
+      if (!bytes) continue;
+      const here = files.read(sid, f.name)?.bytes;
+      const mark = here && createHash('sha256').update(here).digest('base64url');
+      if (here && mark !== f.sha && mark !== done[f.name] && !files.write(sid, asideName(f.name, this.now()), here)) continue;
+      if (mark === f.sha || files.write(sid, f.name, bytes, f.exec)) done = { ...done, [f.name]: f.sha };
+    }
+    return done;
+  }
+
+  /** At the friend's: what they said yes to lands, once it is here and no run goes. */
+  private landFiles(l: Link): void {
+    if (l.home || !l.agreed.carries || this.deps.port.going(l.sid)) return;
+    const put = this.putFiles(l, l.sid, l.agreed.carries, l.put);
+    if (same(put, l.put ?? {})) return;
+    this.edit(l.id, { put, stuck: undefined });
+    if (same(l.agreed, l.newest) && !this.filesLacked(this.byId(l.id)!).length) this.inbox.forget(l.peer, l.id);
+  }
+
+  /** At the friend's: files of what they go by, and of a change that waits, that aren't here. */
+  private awaited(l: Link): string[] {
+    return [...new Set([l.agreed, l.newest].flatMap((d) => {
+      const lacks = this.inbox.lacks(l.peer, l.id, d.carries);
+      return (d.carries?.files ?? []).filter((f) => lacks.includes(f.name) && l.put?.[f.name] !== f.sha).map((f) => f.sha);
+    }))].slice(0, 120);
+  }
+
+  private onFile(from: string, m: Extract<WhaleMsg, { k: 'whale_file' }>): void {
+    if (!this.inbox.add(from, m)) return;
+    const l = this.from(from, m.id);
+    if (l) {
+      this.landFiles(l);
+      this.stand();
+    }
+    this.publish();
+  }
+
+  private filesOf(peer: string, share: string, files: Carries['files']): WhaleOfferFile[] {
+    const lacks = new Set(this.inbox.lacks(peer, share, { files } as Carries));
+    return files.map((f) => ({ name: f.name, size: f.size, ...(lacks.has(f.name) ? { coming: true as const } : {}) }));
+  }
+
+  /** What is in a file a friend's whale brings: to read before a yes. */
+  fileText(ref: string, name: string): { readonly text?: string } {
+    const offer = this.offers.find((o) => o.id === ref);
+    const l = offer ? undefined : this.links.find((x) => x.sid === ref && !x.home);
+    const [peer, share, def] = offer ? [offer.peer, offer.id, offer.def] : l ? [l.peer, l.id, l.newest] : [];
+    const f = def?.carries?.files.find((x) => x.name === name);
+    if (!f) throw new Error('That file isn’t here any more');
+    const bytes = this.inbox.get(peer!, share!, f.sha) ?? (l && l.put?.[name] === f.sha ? this.deps.port.files.read(l.sid, name)?.bytes : undefined);
+    if (!bytes) throw new Error('That file is still on its way');
+    const text = textOf(bytes);
+    return text === undefined ? {} : { text };
+  }
+
 
   /** The variables one of yours uses, before you share it with this friend: names, and whether you have each. */
   async shareVars(sid: string, peer: string): Promise<WhaleShareVar[]> {
@@ -458,7 +647,7 @@ export class Whales {
    * Give a friend one like it, theirs alone (sentinel/clone.ts). Nothing links the two: no run, number
    * or word of either reaches the other. `keep`: what was found of yours in its steps that you leave in.
    */
-  giveOne(sid: string, peer: string, keep: readonly string[]): void {
+  giveOne(sid: string, peer: string, keep: readonly string[], files?: readonly string[]): void {
     const s = this.item(sid);
     if (!s) throw new Error('That whale is gone');
     if (s.friend) throw new Error(`${s.friend.name} shares this whale with you: they can give it, you can’t pass it on`);
@@ -467,12 +656,19 @@ export class Whales {
     if (this.deps.trust(peer) === 'blocked') throw new Error(`You blocked ${this.deps.nameFor(peer)}`);
     const cannot = this.deps.cannot(peer, 'share.whale.clone');
     if (cannot) throw new Error(cannot);
-    const { def } = cloneOf(this.defHere(s), this.deps.names?.() ?? [], keep);
+    const found = this.carryOf(s);
+    const chosen = files ?? (found ? goesByItself(found) : []);
+    const packed = found && (found.files.length || found.left.length) ? found.pack(chosen, { keep }) : undefined;
+    if (packed?.carries.files.length) this.needsFilesThere(peer);
+    const as = this.defHere(s);
+    const { def: clean } = cloneOf({ ...as, steps: swapped(as.steps, swapsFor(found?.swaps ?? [], chosen)) }, this.deps.names?.() ?? [], keep);
+    const def = packed && clean.steps.length ? readDef({ ...clean, carries: packed.carries }) : clean;
     if (!def.steps.length) throw new Error('Nothing in it would work for someone else: its steps use your chats and your people');
     if (this.hasKey(sid, def)) throw new Error('One of its steps has a key written in it. Put the key in a variable of the whale and name it there, like $API_KEY. Then share it');
     if (JSON.stringify(def).length > WHALE_DEF_MAX) throw new Error('Its steps are too long to share');
     const id = `wh_${newId()}`;
     this.deps.send(peer, { k: 'whale_clone', id, def: wireDef(def), at: this.now() }, { reliable: true, key: `whale:${id}` });
+    if (packed) this.sendFiles(id, peer, packed.bytes);
   }
 
   private onOffer(from: string, m: Extract<WhaleMsg, { k: 'whale_offer' | 'whale_clone' }>): void {
@@ -498,18 +694,26 @@ export class Whales {
       this.changed();
       throw new Error(`${name} isn’t your friend any more, or you blocked them. Nothing was taken`);
     }
+    const had = offer.clone && this.item(cloneId(offer.id));
+    const coming = yes && !had ? this.inbox.lacks(offer.peer, offer.id, offer.def.carries).length : 0;
+    if (coming) throw new Error(`${coming === 1 ? 'One of its files is' : `${coming} of its files are`} still on the way from ${name}. Accept it when all are here. If they don’t come, ask ${name} to share it again`);
     if (yes && this.deps.port.items().length >= 200) throw new Error('Up to 200 whales: delete one you don’t need first');
     this.offers = this.offers.filter((o) => o !== offer);
     if (offer.clone) return this.mineNow(offer, yes, name);
-    this.deps.send(offer.peer, { k: 'whale_answer', id: offer.id, yes }, { reliable: true });
+    if (!yes) this.inbox.forget(offer.peer, offer.id);
+    const say = (): void => void this.deps.send(offer.peer, { k: 'whale_answer', id: offer.id, yes }, { reliable: true });
     if (!yes) {
+      say();
       this.changed();
       return {};
     }
     const now = this.now();
     const sid = `sn_${randomBytes(6).toString('hex')}`;
+    // Their computer hears the yes once all of it is here.
+    const put = this.landAll(offer, sid);
+    say();
     // Its id here is made here: theirs could be one of yours.
-    const link: Link = { id: offer.id, sid, peer: offer.peer, name, home: false, state: 'on', newest: offer.def, stamps: offer.stamps, agreed: offer.def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(offer.def), asked: [], given: [], ...(offer.gives ? { promised: [...offer.gives] } : {}) };
+    const link: Link = { id: offer.id, sid, peer: offer.peer, name, home: false, state: 'on', newest: offer.def, stamps: offer.stamps, agreed: offer.def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(offer.def), asked: [], given: [], ...(offer.gives ? { promised: [...offer.gives] } : {}), ...(put ? { put } : {}) };
     this.links = [...this.links, link];
     const item: Sentinel = { id: sid, name: offer.def.name, icon: offer.def.icon, friend: { id: offer.peer, name }, trigger: offer.def.trigger, steps: [], access: 'look', limits: offer.def.limits, notify: 'mac', paused: true, failures: 0, remember: 90, lastScheduledAt: now, createdAt: now, updatedAt: now };
     this.put(this.with(item, offer.def));
@@ -524,19 +728,49 @@ export class Whales {
     return { sentinelId: sid };
   }
 
+  /** All its files, or none and no whale: one with half of them would only fail. */
+  private landAll(offer: Offer, sid: string): Readonly<Record<string, string>> | undefined {
+    const { carries } = offer.def;
+    if (!carries?.files.length) return undefined;
+    const put = this.putFiles(offer, sid, carries);
+    if (carries.files.some((f) => put[f.name] !== f.sha)) {
+      this.deps.port.files.clear(sid);
+      this.offers = [...this.offers, offer];
+      throw new Error('Its files couldn’t be kept in its folder, so nothing was taken. Look whether your disk is full, then try again');
+    }
+    this.inbox.forget(offer.peer, offer.id);
+    return put;
+  }
+
+  /** The places its files leave open for this person, where the giver's own words were. */
+  private blanksInFiles(sid: string, carries: Carries | undefined): string[] {
+    return (carries?.files ?? []).flatMap((f) => {
+      const bytes = this.deps.port.files.read(sid, f.name)?.bytes;
+      return blanksIn({ name: '', trigger: { kind: 'manual' }, steps: [{ prompt: (bytes && textOf(bytes)) ?? '' }] as unknown as WhaleDef['steps'] }).map((b) => `${b}, in the file ${baseName(f.name)}`);
+    });
+  }
+
   /** One a friend gave you to be yours: from here on it is like any you made, asleep until you wake it. */
   private mineNow(offer: Offer, yes: boolean, name: string): { readonly sentinelId?: string } {
-    this.changed();
-    if (!yes) return {};
+    if (!yes) {
+      this.inbox.forget(offer.peer, offer.id);
+      this.changed();
+      return {};
+    }
     const { def } = offer;
     const now = this.now();
     // The same id on each computer of yours that says yes: they come to one whale, not two.
-    const sid = `sn_${createHash('sha256').update(offer.id).digest('hex').slice(0, 12)}`;
-    if (this.item(sid)) return { sentinelId: sid };
+    const sid = cloneId(offer.id);
+    if (this.item(sid)) {
+      this.changed();
+      return { sentinelId: sid };
+    }
+    this.landAll(offer, sid);
+    this.changed();
     const item: Sentinel = { id: sid, name: def.name, icon: def.icon, bot: { ...def.look, thinks: 'calm' }, trigger: def.trigger, steps: [], access: def.access, limits: def.limits, notify: 'mac', paused: true, failures: 0, remember: 90, lastScheduledAt: now, createdAt: now, updatedAt: now };
     this.put(this.with(item, { ...def, paused: true }));
     const lacks = this.lacking(def, {}, undefined);
-    const needs = [...blanksIn(def), ...lacks.variables.map((v) => `the variable ${v}`), ...lacks.others, ...cloneOf(def, []).files.map((f) => `the file ${f}`)];
+    const needs = [...blanksIn(def), ...lacks.variables.map((v) => `the variable ${v}`), ...lacks.others, ...new Set([...cloneOf(def, []).files, ...(def.carries?.without ?? []).map(baseName)].map((f) => `the file ${f}`)), ...this.blanksInFiles(sid, def.carries)];
     this.say({ sid }, `Hi, I’m ${def.look.name}, and I’m yours alone. ${name} gave me my job. I use your accounts, and ${name} never sees what I find.${needs.length ? ` Before you wake me, I need this from you:\n\n${needs.map((n) => `- ${n}`).join('\n')}\n\nTell me here, and I put it in my steps.` : ' Wake me when you want me to start.'}`);
     return { sentinelId: sid };
   }
@@ -560,11 +794,16 @@ export class Whales {
   // ---------------------------------------------------------------- one definition for both
 
   /** Its shared part as it is here. A project that is the same one keeps the name both know it by. */
-  private defHere(s: Sentinel, agreed?: WhaleDef): WhaleDef {
+  private defHere(s: Sentinel, l?: Link): WhaleDef {
+    const agreed = l?.agreed;
     const here = s.away ?? (s.projectId ? this.deps.projectRef(s.projectId) : undefined);
     const known = agreed?.project;
     const project = known && here && (sameProject(known, here) || this.deps.findProject(known) === s.projectId) ? known : here;
-    return defOf(s, project);
+    const def = defOf(s, project);
+    if (!l) return def;
+    // Its files are at another place here than in its folder at the friend's.
+    const steps = l.home && l.carry ? forBoth(def.steps, l.carry.swaps) : def.steps;
+    return readDef({ ...def, steps, ...(agreed?.carries ? { carries: agreed.carries } : {}) });
   }
 
   /** A whale as this definition has it; what is this person's own (its chat, how it reaches them, what it knows) stays. */
@@ -581,7 +820,7 @@ export class Whales {
       bot: { ...own, ...d.look },
       ...(projectId ? { projectId } : d.project ? { away: d.project } : {}),
       trigger: d.trigger,
-      steps: d.steps,
+      steps: this.stepsHere(s, d),
       access: d.access,
       limits: d.limits,
       paused: d.paused,
@@ -592,16 +831,29 @@ export class Whales {
     };
   }
 
+  /** At its home a step goes on as it stands there: with the files at their old place. */
+  private stepsHere(s: Sentinel, d: WhaleDef): Sentinel['steps'] {
+    const l = this.of(s.id);
+    const swaps = l?.home ? l.carry?.swaps : undefined;
+    if (!swaps?.length) return d.steps;
+    return d.steps.map((st) => {
+      const mine = s.steps.find((x) => x.id === st.id);
+      const known = mine && defOf({ ...s, steps: forBoth([mine], swaps) }).steps[0];
+      return mine && same(known, st) ? mine : unswapped([st], swaps)[0]!;
+    });
+  }
+
   /** You (or it, mending itself) changed whales here: what is shared of them goes to the other side. */
   onLocal(ids: readonly string[]): void {
     if (this.applying || this.closed) return;
     for (const sid of ids) {
-      const l = this.of(sid);
       const s = this.item(sid);
+      if (s && this.of(sid)?.state === 'on') this.lookAtFiles(this.of(sid)!, true);
+      const l = this.of(sid);
       if (!l || !s) continue;
       let here: WhaleDef;
       try {
-        here = this.defHere(s, l.agreed);
+        here = this.defHere(s, l);
       } catch {
         // Without a step for a moment, or one that can't be sent as it is: the friend goes on with what they have.
         continue;
@@ -628,9 +880,13 @@ export class Whales {
     if (!l || l.state !== 'on') return;
     // A clock can be wrong by some; a stamp from years ahead would keep every later change out.
     if (Object.values(m.stamps).some((x) => x && x.at > this.now() + STAMP_AHEAD_MS)) return;
-    const theirs = { def: readDef(m.def), stamps: m.stamps as Stamps };
-    const merged = mergeWhale({ def: l.newest, stamps: l.stamps }, theirs);
-    this.edit(l.id, { newest: merged.def, stamps: merged.stamps, theyUse: m.uses && !merged.ahead });
+    // Which files go along is its home's to say: they are its files.
+    const { carries: sent, ...rest } = m.stamps as Stamps;
+    const { carries: here, ...mine } = l.stamps;
+    const theirs = { def: readDef(m.def), stamps: l.home ? rest : (m.stamps as Stamps) };
+    const merged = mergeWhale({ def: l.newest, stamps: l.home ? mine : l.stamps }, theirs);
+    this.edit(l.id, { newest: merged.def, stamps: l.home && here ? { ...merged.stamps, carries: here } : merged.stamps, theyUse: m.uses && !merged.ahead && (!l.home || sent?.at === here?.at) });
+    if (!l.home) this.inbox.prune(l.peer, l.id, new Set([...(l.agreed.carries?.files ?? []), ...(merged.def.carries?.files ?? [])].map((f) => f.sha)));
     if (merged.took.length && !same(merged.def, l.newest)) this.tellChange(l, merged.def, merged.over);
     this.settle(l.id);
   }
@@ -655,6 +911,7 @@ export class Whales {
     const s = this.item(l.sid);
     if (s && !same(use, l.agreed)) this.put(this.with(s, use), same(use.trigger, l.agreed.trigger) ? undefined : { value: undefined });
     this.edit(l.id, { agreed: use, ...(waits.length ? {} : { waitsAt: undefined, later: undefined }) });
+    this.landFiles(this.byId(l.id)!);
     this.sendDef(this.byId(l.id)!);
     this.look(l.id, use);
     this.changed();
@@ -678,6 +935,8 @@ export class Whales {
       return this.changed();
     }
     if (seen !== versionOf(l.newest)) throw new Error(`${l.name} changed it again since you looked. Look at it as it is now, then say yes`);
+    const coming = this.inbox.lacks(l.peer, l.id, { files: newFiles(l.agreed, l.newest) } as Carries).filter((n) => l.put?.[n] !== l.newest.carries?.files.find((f) => f.name === n)?.sha);
+    if (coming.length) throw new Error(`${coming.length === 1 ? 'A file' : `${coming.length} files`} of it ${coming.length === 1 ? 'is' : 'are'} still on the way from ${l.name}. Use it when all are here`);
     const s = this.item(sid);
     if (s) this.put(this.with(s, l.newest), { value: undefined });
     this.edit(l.id, { agreed: l.newest, sleeps: undefined, names: namesOf(l.newest), waitsAt: undefined, later: undefined, stuck: undefined });
@@ -709,6 +968,7 @@ export class Whales {
     // You trust them fully since: what waited counts.
     for (const l of this.links) if (l.state === 'on' && this.trusts(l) && !same(l.agreed, l.newest)) this.settle(l.id);
     if (now >= this.quietUntil) for (const l of this.links) if (l.state === 'on') this.beat(l);
+    for (const l of this.links) if (l.state === 'on') (l.home ? this.lookAtFiles(l) : this.landFiles(l));
     for (const l of this.links) if (!l.home) this.look(l.id, l.agreed);
     for (const o of this.offers) this.look(o.id, o.def);
     for (const l of this.links) this.wanted(l);
@@ -763,6 +1023,7 @@ export class Whales {
       ...(slot !== undefined && slot >= 0 ? { slot: Math.floor(slot) } : {}),
       ...(fits && (l.home || l.stood) ? { cursor } : {}),
       ...(l.stood ? { stood: true } : {}),
+      ...(!l.home && this.awaited(l).length ? { awaits: this.awaited(l) } : {}),
       ...(l.left.length ? { left: [...l.left] } : {}),
       ...(l.took.length ? { took: [...l.took] } : {}),
     };
@@ -778,7 +1039,7 @@ export class Whales {
     if (!l || l.state !== 'on' || m.n <= l.they.n) return;
     const now = this.now();
     // A goodbye counts from when it was said: one that waited in a mailbox is no new one.
-    const they: There = { n: m.n, seen: now, ...(m.state === 'leaves' ? { left: Math.min(now, m.n) } : {}), alone: m.alone ?? false, going: m.going ?? false, can: m.can ?? false, lacks: m.lacks ?? [], ...(m.answers ? { answers: true } : {}) };
+    const they: There = { n: m.n, seen: now, ...(m.state === 'leaves' ? { left: Math.min(now, m.n) } : {}), alone: m.alone ?? false, going: m.going ?? false, can: m.can ?? false, lacks: m.lacks ?? [], ...(m.answers ? { answers: true } : {}), ...(m.awaits?.length ? { awaits: m.awaits } : {}) };
     if (l.home && they.going !== l.they.going) this.waited.set(l.sid, they.going ? { from: now } : { from: this.waited.get(l.sid)?.from ?? now, to: now });
     if (l.home) this.hearFriend(l, m, they);
     else this.hearHome(l, m, they);
@@ -1148,10 +1409,11 @@ export class Whales {
 
   /** At its home: what the friend's copy says it lacks, that is here and isn't shared yet. */
   private canGive(l: Link): string[] {
-    const s = l.home && l.state === 'on' && l.they.lacks.length ? this.item(l.sid) : undefined;
-    if (!s || onlyAtHome(l.agreed)) return [];
+    const s = l.home && l.state === 'on' ? this.item(l.sid) : undefined;
+    const files = s ? (this.newInSteps.get(l.id) ?? []) : [];
+    if (!s || !l.they.lacks.length || onlyAtHome(l.agreed)) return [...files];
     const asked = this.asks.filter((a) => a.share === l.id).map((a) => a.variable);
-    return helps(l.agreed, givable(l.agreed, this.varsOf(s)), l.they.lacks).filter((n) => !l.grants?.includes(n) && !asked.includes(n));
+    return [...helps(l.agreed, givable(l.agreed, this.varsOf(s)), l.they.lacks).filter((n) => !l.grants?.includes(n) && !asked.includes(n)), ...files];
   }
 
   /** The friend's copy lacks something you have: it goes at once when the team shares it already or you trust them fully, else you are asked. */
@@ -1161,7 +1423,9 @@ export class Whales {
     const s = this.item(l.sid);
     if (!s || !names.length || this.teamAsked.get(l.id) === what) return;
     this.teamAsked.set(l.id, what);
-    const known = this.trusts(l) ? Promise.resolve(names) : this.teamHas(s, l.peer, names, this.varsOf(s));
+    // A file is never sent without a yes: nobody saw it yet.
+    const vars = names.filter((n) => !isFileName(n));
+    const known = this.trusts(l) ? Promise.resolve(vars) : this.teamHas(s, l.peer, vars, this.varsOf(s));
     void known.catch((): readonly string[] => []).then((had) => {
       const now = this.closed ? undefined : this.byId(l.id);
       if (!now) return;
@@ -1172,7 +1436,18 @@ export class Whales {
     });
   }
 
-  private grant(l: Link, names: readonly string[]): void {
+  private grant(l: Link, all: readonly string[]): void {
+    const names = all.filter((n) => !isFileName(n));
+    const files = all.filter(isFileName).map((n) => n.replace(/^\.\//, ''));
+    if (files.length && l.carry) {
+      this.needsFilesThere(l.peer);
+      this.edit(l.id, { carry: { ...l.carry, sent: [...l.carry.sent, ...files] }, refused: (l.refused ?? []).filter((n) => !all.includes(n)) });
+      this.filesSeen.delete(l.id);
+      this.lookedAt.delete(l.id);
+      this.lookAtFiles(this.byId(l.id)!);
+      if (!names.length) return;
+      return this.grant(this.byId(l.id)!, names);
+    }
     this.edit(l.id, { grants: [...new Set([...(l.grants ?? []), ...names])], refused: (l.refused ?? []).filter((n) => !names.includes(n)) });
     this.giveVars(this.byId(l.id)!);
   }
@@ -1296,7 +1571,9 @@ export class Whales {
     if (l.home || l.toHome || onlyAtHome(l.agreed) || port.chats.askOf(l.sid) || !this.missing.has(l.id)) return;
     const lacks = this.lacks(l);
     const variable = lacks.variables.find((v) => !l.asked.includes(v) && !l.promised?.includes(v));
-    const other = variable ? undefined : lacks.others.find((v) => !l.asked.includes(v));
+    // A file of it that is on its way is no question.
+    const onWay = new Set((l.agreed.carries?.files ?? []).map((f) => fileWords(f.name)));
+    const other = variable ? undefined : lacks.others.find((v) => !l.asked.includes(v) && !onWay.has(v));
     const what = variable ?? other;
     const s = this.item(l.sid);
     if (!what || !s) return;
@@ -1348,6 +1625,7 @@ export class Whales {
   private onStop(from: string, m: Extract<WhaleMsg, { k: 'whale_stop' }>): void {
     const offer = this.offers.find((o) => o.id === m.id && o.peer === from);
     if (offer) {
+      this.inbox.forget(from, m.id);
       this.offers = this.offers.filter((o) => o !== offer);
       return this.changed();
     }
@@ -1362,7 +1640,8 @@ export class Whales {
     this.links = this.links.filter((x) => x.id !== l.id);
     this.asks = this.asks.filter((a) => a.share !== l.id);
     this.mine = this.mine.filter((a) => a.share !== l.id);
-    for (const map of [this.sentDef, this.minds, this.missing, this.packs, this.coming, this.said, this.askedAt, this.lastN, this.pressed, this.askedLately, this.leftLately, this.ranLately, this.wants, this.unanswered, this.saidGoing, this.teamAsked]) map.delete(l.id);
+    for (const map of [this.sentDef, this.minds, this.missing, this.packs, this.coming, this.said, this.askedAt, this.lastN, this.pressed, this.askedLately, this.leftLately, this.ranLately, this.wants, this.unanswered, this.saidGoing, this.teamAsked, this.sentFiles, this.filesSeen, this.lookedAt, this.stepsSeen, this.newInSteps]) map.delete(l.id);
+    this.inbox.forget(l.peer, l.id);
     for (const key of this.sentVars.keys()) if (key.startsWith(`${l.id} `)) this.sentVars.delete(key);
     this.heard.delete(l.id);
     const s = this.item(l.sid);
@@ -1390,6 +1669,10 @@ export class Whales {
 
   /** Friends who are none any more, or blocked; whales and offers that are gone. */
   private sweep(): void {
+    if (this.now() - this.sweptAt > 60 * 60_000) {
+      this.sweptAt = this.now();
+      this.inbox.sweep();
+    }
     const online = this.deps.online();
     for (const l of this.links) {
       if (!this.item(l.sid)) this.removed(l.sid);
@@ -1412,6 +1695,12 @@ export class Whales {
   /** A friend's message, over their own link (`passed`: another computer of yours heard it, and passed it here). */
   receive(from: string, m: WhaleMsg, passed = false): void {
     if (this.closed || !this.deps.isFriend(from) || this.deps.trust(from) === 'blocked') return;
+    if (m.k === 'whale_file') {
+      this.onFile(from, m);
+      // The offer it belongs to may be on another computer of yours.
+      if (!passed && !this.from(from, m.id) && !this.offers.some((o) => o.id === m.id && o.peer === from)) this.deps.pass?.({ f: from, m });
+      return;
+    }
     if (m.k !== 'whale_offer' && m.k !== 'whale_clone' && !this.from(from, m.id) && !this.offers.some((o) => o.id === m.id && o.peer === from)) {
       // Another computer of yours may keep it.
       const kept = passed || m.k === 'whale_stop' ? 1 : (this.deps.pass?.({ f: from, m }) ?? 0);
@@ -1556,7 +1845,7 @@ export class Whales {
         ...(l.home && l.grants?.length ? { gives: l.grants } : {}),
         ...(l.toHome ? { leftToHome: true as const } : {}),
         ...(!l.home && l.tz && l.tz !== this.deps.tz() ? { tz: l.tz } : {}),
-        ...(waits.length ? { waits: { version: versionOf(l.newest), changes: waits, parts: beforeAfter(l.agreed, l.newest), at: l.waitsAt ?? this.now(), ...(l.later ? { later: true as const } : {}) } } : {}),
+        ...(waits.length ? { waits: { version: versionOf(l.newest), changes: waits, parts: beforeAfter(l.agreed, l.newest), ...(newFiles(l.agreed, l.newest).length ? { files: this.filesOf(l.peer, l.id, newFiles(l.agreed, l.newest)) } : {}), at: l.waitsAt ?? this.now(), ...(l.later ? { later: true as const } : {}) } } : {}),
         ...(l.state === 'on' && !l.theyUse && this.sentDef.has(l.id) ? { theyWait: true as const } : {}),
       };
     });
@@ -1564,7 +1853,7 @@ export class Whales {
       shares,
       offers: this.offers.map((o): WhaleOffer => {
         const only = onlyAtHome(o.def);
-        return { id: o.id, version: versionOf(o.def), peerId: o.peer, name: this.deps.nameFor(o.peer), def: o.def, ...(only ? { only } : {}), lacks: { ...this.lacking(o.def, {}, this.missing.get(o.id)), variables: lackedAfter(o.def, o.gives ?? []) }, at: o.at, ...(o.gives?.length ? { gives: o.gives } : {}), ...(o.clone ? { clone: true as const, blanks: blanksIn(o.def) } : {}) };
+        return { id: o.id, version: versionOf(o.def), peerId: o.peer, name: this.deps.nameFor(o.peer), def: o.def, ...(only ? { only } : {}), lacks: ((x) => ({ variables: lackedAfter(o.def, o.gives ?? []), others: [...(o.def.carries?.without ?? []).map(fileWords), ...x.others] }))(this.lacking(o.def, {}, this.missing.get(o.id))), at: o.at, ...(o.gives?.length ? { gives: o.gives } : {}), ...(o.def.carries?.files.length ? { files: this.filesOf(o.peer, o.id, o.def.carries.files) } : {}), ...(o.clone ? { clone: true as const, blanks: blanksIn(o.def) } : {}) };
       }),
       asks: this.asks.flatMap((a): WhaleVarAsk[] => {
         const l = this.byId(a.share);
@@ -1583,6 +1872,13 @@ export class Whales {
     this.mine = each<MyAsk>(saved.data.mine, MyAsk);
   }
 }
+
+const cloneId = (offer: string): string => `sn_${createHash('sha256').update(offer).digest('hex').slice(0, 12)}`;
+const fileWords = (name: string): string => `the file ${baseName(name)}`;
+/** The steps as both know them. An agent's step stays as it is: at a friend's it may not read the folder, so one with files in it stays at home. */
+const forBoth = (steps: Sentinel['steps'], swaps: readonly CarrySwap[]): Sentinel['steps'] => steps.map((st) => (st.kind === 'claude' ? st : swapped([st], swaps)[0]!));
+/** "work/a/run.py" → "work/a/run (yours 1735570000).py". */
+const asideName = (name: string, now: number): string => name.replace(/(\.[^./]+)?$/, (ext) => ` (yours ${Math.floor(now / 1000)})${ext}`);
 
 /** Names that carry a credential, by the name alone. */
 const SECRET_NAME = /PASSWORD|PASSWD|SECRET|PRIVATE|SERVICE_ROLE|API_?KEY|TOKEN|CREDENTIAL|_KEY$|_DSN$|_URL$/i;

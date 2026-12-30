@@ -331,6 +331,8 @@ interface ClientEvents extends Record<string, unknown[]> {
   /** A finished view for a topic (replacing the last one). */
   view: [Topic, unknown, number];
   nudge: [Extract<MacFrame, { t: 'nudge' }>];
+  /** 1.90: needs answered elsewhere: their notifications go. */
+  untell: [Extract<MacFrame, { t: 'untell' }>];
   /** 1.7: a terminal's output or status (BLG-42). */
   term: [Extract<MacFrame, { t: 'term_data' | 'term_status' }>];
   /** 1.16: the Mac wants the phone to do something (BLG-150); answer with reply(). */
@@ -354,6 +356,8 @@ export interface CompanionClientOptions {
   readonly app: string;
   readonly platform: 'android' | 'ios';
   readonly topics?: readonly Topic[];
+  /** 1.90: dialed in the background (Stay connected): nudges only, and what it missed. */
+  readonly away?: boolean;
   readonly keepAliveMs?: number;
   readonly timeoutMs?: number;
   /** The relay and what worked last time (dial.ts). */
@@ -426,7 +430,7 @@ export class CompanionClient extends Emitter<ClientEvents> {
         }
         this.heard = Date.now();
         // No `lan` attempt in the hello: a Mac before 1.68 refuses a hello with a way it doesn't know.
-        this.send({ t: 'hello', v: { ...COMPANION_PROTO }, app: this.opts.app.slice(0, 40), platform: this.opts.platform, topics: this.topics, via: { path: dialed.path, tried: dialed.tried.filter((t) => t.way !== 'lan').slice(-8) } });
+        this.send({ t: 'hello', v: { ...COMPANION_PROTO }, app: this.opts.app.slice(0, 40), platform: this.opts.platform, topics: this.topics, ...(this.opts.away ? { away: true } : {}), via: { path: dialed.path, tried: dialed.tried.filter((t) => t.way !== 'lan').slice(-8) } });
         this.beatEvery(this.opts.keepAliveMs ?? KEEPALIVE_MS);
       }
       sock.on('pong', () => (this.heard = Date.now()));
@@ -582,6 +586,10 @@ export class CompanionClient extends Emitter<ClientEvents> {
   video(f: Extract<PhoneFrame, { t: 'vid' | 'vid_end' }>): void {
     this.send(f);
   }
+  /** 1.90: these nudges arrived. */
+  told(ids: readonly string[]): void {
+    for (let at = 0; at < ids.length; at += 100) this.send({ t: 'told', ids: ids.slice(at, at + 100) });
+  }
   /** Answer a `req` from the Mac. */
   reply(id: number, ok: boolean, value?: unknown, error?: string): void {
     this.send({ t: 'reply', id, ok, ...(value !== undefined ? { value } : {}), ...(error ? { error: error.slice(0, 2000) } : {}) });
@@ -655,6 +663,8 @@ export class CompanionClient extends Emitter<ClientEvents> {
         return this.emit('view', f.topic, f.data, f.rev);
       case 'nudge':
         return this.emit('nudge', f);
+      case 'untell':
+        return this.emit('untell', f);
       case 'term_data':
       case 'term_status':
         return this.emit('term', f);

@@ -42,7 +42,8 @@ const list = (names: readonly string[]): string => (names.length < 2 ? (names[0]
 function says(factory: string, talk: TalkView, on: boolean): string {
   if (on && talk.why) return `${talk.why}.`;
   if (!on && talk.ending) return `${factory} hasn’t said yet that the keys are gone from there. It does when it is on.`;
-  const names = list(talk.apps.map((x) => OUTSIDE_NAMES[x]));
-  const keys = on ? `The keys for ${names} are kept there, and its admins could read them.` : `The keys for ${names} are then kept there, and its admins could read them.`;
-  return on && talk.github ? `${keys} GitHub waits for your computer: sign in to it on ${factory} yourself, and it answers there too.` : keys;
+  // For GitHub nothing is given: it answers with your own sign-in there.
+  const given = talk.apps.filter((x) => x !== 'github').map((x) => OUTSIDE_NAMES[x]);
+  const keys = given.length ? `The keys for ${list(given)} are ${on ? '' : 'then '}kept there, and its admins could read them.` : `It uses your own GitHub sign-in on ${factory}, which its admins could read.`;
+  return on && talk.github ? `${given.length ? `${keys} ` : ''}GitHub waits for your computer: sign in to it on ${factory} yourself, and it answers there too.` : keys;
 }

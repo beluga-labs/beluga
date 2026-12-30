@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 90 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 92 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -229,10 +229,16 @@ export const COMPANION_PROTO = { major: 1, minor: 90 } as const;
  * 1.89 (BLG-1912): loose ends: `SentinelSummary.ends` and `TurnView.ends`, what a whale found and nobody settled yet, with
  * its own buttons (`sentinel.endTap`, `sentinel.endSettle`, `sentinel.endLater`); an urgent one is a `decision` too. A whale
  * that went silent says so in `trouble`. An older Mac sends none; an older phone drops them.
- * 1.90 (BLG-1925): `SentinelSummary.elsewhere`: where a whale can be talked to outside Beluga, a line per app, to read only.
+ * 1.90 (BLG-1928): the phone's inbox (the `inbox` topic: what the computer's bell lists, less what still waits), its count
+ * (`HomeView.unread.notices`) and what just finished (`HomeView.finished`), with `inbox.clear`. None lost, none twice:
+ * a nudge has an `id` the phone confirms (`told`), and one that isn't confirmed comes again when the phone is back
+ * (`hello.away`: it's kept linked in the background). `NudgeNeed`: its answer, on the notification itself, and `untell`
+ * takes it down once it's answered elsewhere. An older computer sends none of it (the phone lists what waits, and
+ * notifies as before); an older phone gets nudges without ids and no `untell`.
+ * 1.92 (BLG-1925): `SentinelSummary.elsewhere`: where a whale can be talked to outside Beluga, a line per app, to read only.
  * An older computer sends none; an older phone drops it.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -289,6 +295,8 @@ export const Topic = z.union([
   z.string().regex(/^dashboard:[\w.-]{1,200}$/),
   /** 1.26: every board tile, for the phone's Home-screen widgets. */
   z.literal('widgets'),
+  /** 1.90: what happened while you were elsewhere, as the computer's bell lists it. */
+  z.literal('inbox'),
 ]);
 export type Topic = z.infer<typeof Topic>;
 
@@ -724,7 +732,10 @@ export const HomeView = z.object({
    * Kept, empty, so older phones still read Home.
    */
   outputs: z.array(OutputView.extend({ topic: Topic.optional() })).max(30),
-  unread: z.object({ work: z.number().int().min(0), chats: z.number().int().min(0) }),
+  /** 1.90: `notices`, the inbox's unread ones (what waits for you isn't counted in it). */
+  unread: z.object({ work: z.number().int().min(0), chats: z.number().int().min(0), notices: z.number().int().min(0).optional() }),
+  /** 1.90: conversations whose agent finished in the last hours, newest first. */
+  finished: z.array(ConvSummary).max(6).optional(),
   /** 1.5: "Your Mac" (`conv:mac:assistant`): its last line and whether it works, for Home's "Ask your Mac". Since BLG-102 the chat open on the Mac (its topic may be `conv:mac:assistant:<id>`, see isMacTopic). */
   assistant: ConvSummary.optional(),
   /** 1.14: every one of Your Mac's chats in the Mac's tab order, each titled by its tab ("New chat" until you write), for the phone's chat list. */
@@ -857,7 +868,7 @@ export type BranchStepView = z.infer<typeof BranchStepView>;
 
 /** 1.6: where a worktree's branch stands, as the Mac's toolbar shows it (core/branch-state.ts), and its next step in words. */
 /** How many threads a step would touch, and how many of them work now (for the question's words). */
-export const ThreadCountView = z.object({ count: z.number().int().min(0), running: z.number().int().min(0), /** 1.80: how many of `count` are worktrees the chat works in, not threads. */ worktrees: z.number().int().min(0).optional() });
+export const ThreadCountView = z.object({ count: z.number().int().min(0), running: z.number().int().min(0), /** 1.80: how many of `count` are worktrees the chat works in, not threads. */ worktrees: z.number().int().min(0).optional(), /** 1.91: the scratch projects a delete moves to the Trash, by name. */ scratch: z.array(z.string().max(200)).max(20).optional() });
 export type ThreadCountView = z.infer<typeof ThreadCountView>;
 
 export const BranchView = z.object({
@@ -1259,7 +1270,7 @@ export const SentinelSummary = z.object({
   unread: z.number().int().min(0).optional(),
   /** 1.89: what it found and nobody settled yet, the most pressing first. */
   ends: z.array(EndView).max(10).optional(),
-  /** 1.90: where it can be talked to outside Beluga ("In Slack as @Noodling Bob"). It is changed on the computer. */
+  /** 1.92: where it can be talked to outside Beluga ("In Slack as @Noodling Bob"). It is changed on the computer. */
   elsewhere: z.array(z.string().max(200)).max(8).optional(),
   /** 1.84: the first number it keeps, with how it moved and its last points. */
   number: z.object({ label: z.string().max(100), value: z.string().max(60), change: z.string().max(60).optional(), tone: z.union([z.enum(['good', 'bad', 'flat', 'none']), z.string().max(10)]), trend: z.array(z.number()).max(40) }).optional(),
@@ -1898,6 +1909,29 @@ export type PhoneComputer = z.infer<typeof PhoneComputer>;
 /** Computers one Mac tells a phone about (a device set holds at most MAX_SET_DEVICES). */
 export const MAX_PHONE_COMPUTERS = 32;
 
+/** 1.90: one thing the computer's bell lists: in words, no code, opened by its topic. */
+export const InboxNotice = z.object({
+  id: z.number().int().min(0),
+  /** The computer's own kind (done, needsYou, problems, people, pr, mentions, background) and what exactly (sentinel, conflict…): a newer one draws plainly. */
+  kind: z.string().max(40),
+  tag: z.string().max(40).optional(),
+  title: z.string().max(200),
+  body: z.string().max(300).optional(),
+  at: ts,
+  read: z.boolean(),
+  topic: Topic.optional(),
+});
+export type InboxNotice = z.infer<typeof InboxNotice>;
+/** 1.90: the `inbox` topic. What still waits for you isn't in it: that's `HomeView.needsYou`. */
+export const InboxView = z.object({ notices: z.array(InboxNotice).max(100) });
+export type InboxView = z.infer<typeof InboxView>;
+
+/** 1.90: what a `done` nudge is, for the phone's switches: a problem, or a whale's. A newer one counts as its kind. */
+export const NudgeSort = z.string().max(20);
+/** 1.90: the need a nudge is about, and how it's answered on the notification (none: it opens the app). */
+export const NudgeNeed = z.object({ id, actions: z.array(NeedAction).max(3).optional(), answer: NeedAnswer.optional() });
+export type NudgeNeed = z.infer<typeof NudgeNeed>;
+
 // ---- frames
 
 export const PhoneFrame = z.discriminatedUnion('t', [
@@ -1907,6 +1941,8 @@ export const PhoneFrame = z.discriminatedUnion('t', [
     app: z.string().max(40),
     platform: z.enum(['android', 'ios']),
     topics: z.array(Topic).max(16),
+    /** 1.90: kept linked in the background (Stay connected): it hears nudges as notifications, and what it missed. */
+    away: z.boolean().optional(),
     /** How this link got here, and what was tried first (the Mac's Settings › Phone says it in words). */
     via: z.object({ path: LinkPath, tried: z.array(DialAttempt).max(8) }).optional(),
   }),
@@ -1922,6 +1958,8 @@ export const PhoneFrame = z.discriminatedUnion('t', [
   z.object({ t: z.literal('push'), platform: z.enum(['fcm', 'apns']), token: z.string().max(4096), relayKey: z.string().max(200) }),
   /** The app went to the background (the link closes after the grace) or came back. */
   z.object({ t: z.literal('focus'), on: z.boolean() }),
+  /** 1.90: nudges the phone has (by their ids): they aren't told again. */
+  z.object({ t: z.literal('told'), ids: z.array(z.string().max(64)).min(1).max(100) }),
   /**
    * 1.7: a terminal on the phone's screen (a key companion.terminals or termOpen gave). The Mac
    * sends what it wrote lately, then its output as it comes (coalesced, TERM_COALESCE_MS), until
@@ -1970,7 +2008,9 @@ export const MacFrame = z.discriminatedUnion('t', [
   z.object({ t: z.literal('view'), topic: Topic, rev: z.number().int().min(0), data: z.unknown() }),
   z.object({ t: z.literal('result'), id: z.number().int().min(0), ok: z.boolean(), value: z.unknown().optional(), error: z.string().max(2000).optional() }),
   z.object({ t: z.literal('chunk'), id: z.number().int().min(0), off: z.number().int().min(0), b64: z.string().max(Math.ceil(COMPANION_PIECE / 3) * 4 + 4), eof: z.boolean(), size: z.number().int().min(0), mime: z.string().max(100) }),
-  z.object({ t: z.literal('nudge'), kind: z.enum(['needsYou', 'done', 'mentions']), title: z.string().max(200), body: z.string().max(1000), topic: Topic.optional() }),
+  z.object({ t: z.literal('nudge'), kind: z.enum(['needsYou', 'done', 'mentions']), title: z.string().max(200), body: z.string().max(1000), topic: Topic.optional(), id: z.string().max(64).optional(), at: ts.optional(), sort: NudgeSort.optional(), need: NudgeNeed.optional() }),
+  /** 1.90: these needs wait no more (answered on the computer, or gone): their notifications go. */
+  z.object({ t: z.literal('untell'), needs: z.array(id).min(1).max(100) }),
   /** 1.7: a terminal's output (raw, as the program wrote it). `reset`: what follows is the whole screen again (clear first). */
   z.object({ t: z.literal('term_data'), term: termKey, data: z.string().max(TERM_PIECE), reset: z.boolean().optional() }),
   /** 1.7: whether it runs, how it ended, and its size (the Mac's: when the Mac resizes it, this comes again). */
@@ -2005,6 +2045,7 @@ export function viewSchema(topic: Topic): z.ZodType {
   if (topic.startsWith('sentinel:')) return SentinelPageView;
   if (topic.startsWith('dashboard:')) return DashboardView;
   if (topic === 'widgets') return WidgetsView;
+  if (topic === 'inbox') return InboxView;
   return ChatView;
 }
 

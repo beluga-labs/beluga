@@ -1,5 +1,4 @@
 import { router } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
 import { Activity, Bell, Bot, Calendar, Check, CircleDot, CirclePause, Clock, Coins, Eye, FileText, Gauge, GitMerge, GitPullRequest, Globe, Network, Hand, Loader, type LucideIcon, MessageSquare, Minus, Play, RefreshCw, Shield, SquareTerminal, Tag, Terminal, TriangleAlert, Users, Wrench, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -12,7 +11,7 @@ import { convHref } from './Conv';
 import { Creature } from './Creature';
 import { Sea, Shore } from './Sea';
 import { SentinelIdeas } from './SentinelIdeas';
-import { Card, Hairline, IconBadge, Pill, Press, T, type Tone, toneBg, toneInk } from './ui';
+import { Card, Hairline, Pill, Press, T, type Tone, toneBg, toneInk } from './ui';
 import { toneInkOf } from './tile-parts';
 import { nextText } from './when';
 import { WhaleTail } from './WhaleTail';
@@ -211,46 +210,5 @@ export function SentinelsList() {
         New whales are made on {w.your}. What one does you can change here, in its chat.
       </T>
     </View>
-  );
-}
-
-/** Without a last look, "since you looked" means the last 12 hours. */
-const FIRST_LOOK_MS = 12 * 3_600_000;
-
-/**
- * Home's Sentinel row (1.21): how many runs ended since you last opened Sentinel (and how many of
- * them failed), else how many watch and the next run. A tap opens the list. Nothing to show
- * without sentinels.
- */
-export function SentinelHome() {
-  const on = useSupports('sentinel');
-  const view = useView<SentinelsView>(on ? 'sentinels' : undefined);
-  const v = view?.data;
-  if (!v?.sentinels.length) return null;
-  const seen = kv.get<number>(SENTINEL_SEEN) ?? Date.now() - FIRST_LOOK_MS;
-  const fresh = v.recent.filter((r) => r.at > seen && r.state !== 'skipped');
-  const failed = fresh.filter((r) => r.state === 'failed').length;
-  const watching = v.sentinels.filter((s) => !s.paused).length;
-  const next = v.sentinels.flatMap((s) => (s.nextAt ? [s.nextAt] : [])).sort((a, b) => a - b)[0];
-  const live = v.sentinels.some((s) => s.live);
-  const caption = fresh.length
-    ? `${fresh.length} ran since you looked${failed ? ` · ${failed} failed` : ''}`
-    : [watching ? `${watching} watching` : 'All paused', live ? 'one running now' : next ? `next at ${nextText(next)}` : undefined].filter(Boolean).join(' · ');
-  return (
-    <Press scaleTo={0.985} onPress={() => router.push('/sentinels' as never)} accessibilityLabel={`Pod, ${caption}`} style={{ marginHorizontal: 16, marginTop: 28 }}>
-      <Card style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <IconBadge Icon={WhaleTail} tone={failed ? 'rose' : 'sky'} />
-        <View style={{ flex: 1 }}>
-          <T v="heading" numberOfLines={1}>
-            Pod
-          </T>
-          <T v="caption" numberOfLines={1}>
-            {caption}
-          </T>
-        </View>
-        {fresh.length ? <Pill label={String(fresh.length)} tone={failed ? 'rose' : 'mint'} /> : null}
-        <ChevronRight color={color.text3} size={18} />
-      </Card>
-    </Press>
   );
 }
