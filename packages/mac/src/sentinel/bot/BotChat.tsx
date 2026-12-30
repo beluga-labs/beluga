@@ -15,6 +15,7 @@ import { useActions } from '../../lib/actions.js';
 import { useApp } from '../../lib/beluga.js';
 import { useOpenFolderLabel } from '../../lib/remote-open.js';
 import { useSentinelMoveTo } from '../move-to.js';
+import { FriendTag } from '../friend/FriendTag.js';
 import { LockButton, PlaceTag, useShareItem } from '../place.js';
 import { NOTIFY_LABEL, nextText, troubleOf } from '../sentinel-model.js';
 import { useNameDraft } from '../use-draft.js';
@@ -181,10 +182,13 @@ export function BotHead({ item }: { item: Sentinel }) {
           <LockButton item={item} />
         </>
       ) : (
-        // Seen on another computer's page: which one. Here it goes without saying.
-        <span className={s.where}>
-          <RunsOnLabel tip="It lives on this computer until you move it." inBox />
-        </span>
+        // Who it is shared with. And seen on another computer's page: which one. Here it goes without saying.
+        <>
+          <FriendTag id={item.id} full />
+          <span className={s.where}>
+            <RunsOnLabel tip="It lives on this computer until you move it." inBox />
+          </span>
+        </>
       )}
       {theirs || isNewborn(item) ? null : <IconButton icon="bulb" label="What can you do for me?" disabled={mood === 'working'} onClick={() => actions.submit(WHAT_CAN_YOU_DO)} />}
       {theirs || isNewborn(item) ? null : (

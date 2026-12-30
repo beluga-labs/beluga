@@ -14,7 +14,9 @@ import { type LoadedTeams, loadTeams, saveTeams, wasOf } from './team-files.js';
  *
  * - links (`l:<id>`): which friend you teamed up with on which repository. Per repository, not per
  *   project: the same repository on two of your computers is one team-up. A link you left stays
- *   gone (a tombstone), so a late copy never brings it back.
+ *   gone (a tombstone), so a late copy never brings it back. One link per friend and repository
+ *   (BLG-1907): a second one is merged into the one with the smallest id (`fold`), and its tombstone
+ *   says into which (`into`, with `gone` 0: a real leave always wins over it). The id still works.
  * - offers (`o:<friend>|<repository>`): found, asked, invited, Not Now.
  * - the roster (`m:<repository>|<person>`): who's on each team, last writer wins on `at`.
  * - what each friend's Mac said it has (`t:<friend>`): fingerprints of their repositories.
@@ -124,7 +126,7 @@ const OfferSchema = z.object({
 const MemberSchema = z.object({ peerId: peer, name: z.string().max(80), since: int, on: z.boolean(), at: int, by: z.string().max(80).optional() });
 const Item = z.discriminatedUnion('k', [
   z.object({ k: z.literal('l'), l: LinkSchema }),
-  z.object({ k: z.literal('x'), id: z.string().min(1).max(60), gone: int }),
+  z.object({ k: z.literal('x'), id: z.string().min(1).max(60), gone: int, into: z.string().min(1).max(60).optional() }),
   z.object({ k: z.literal('o'), o: OfferSchema }),
   z.object({ k: z.literal('m'), r: z.string().min(1).max(400), m: MemberSchema }),
   z.object({ k: z.literal('t'), p: peer, prints: z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(500), at: int }),
@@ -142,6 +144,8 @@ const stampWins = <T extends { readonly at: number }>(x: T, y: T | undefined): b
 
 /** Left links remembered (each a tombstone), the newest. */
 const MAX_GONE = 2_000;
+/** The tombstone time of a link merged into another: older than any real leave, and the same on every computer. */
+const MERGED = 0;
 
 /** What changed when items from another computer of yours were taken. */
 export interface Taken {
@@ -167,6 +171,10 @@ export class TeamAccount {
   readonly links = new Map<string, AcctLink>();
   /** Links left, and when. */
   readonly gone = new Map<string, number>();
+  /** Links merged into another of the same friend and repository: the id that went → the one that stayed. */
+  private readonly merged = new Map<string, string>();
+  /** Link ids friends used themselves, so they surely know them. This computer's own. */
+  private readonly heard = new Set<string>();
   readonly offers = new Map<string, AcctOffer>();
   readonly rosters: TeamRosters;
   readonly theirs = new Map<string, TheirRepos>();
@@ -183,6 +191,8 @@ export class TeamAccount {
     if (loaded) {
       for (const l of loaded.links) this.links.set(l.id, l);
       for (const [id, at] of loaded.gone) this.gone.set(id, at);
+      for (const [id, into] of Object.entries(loaded.merged)) if (into < id) this.merged.set(id, into);
+      for (const id of loaded.heard) this.heard.add(id);
       for (const o of loaded.offers) this.offers.set(offerKey(o), o);
       for (const [d, r] of Object.entries(loaded.devices)) this.devices.set(d, r);
       for (const [repo, p] of Object.entries(loaded.pins)) this.pins.set(repo, p);
@@ -201,30 +211,119 @@ export class TeamAccount {
     return [...this.links.values()];
   }
 
+  /** The team-up with this id, or the one it was merged into. */
+  byId(id: string): AcctLink | undefined {
+    return this.links.get(this.merged.get(id) ?? id);
+  }
+
+  /** Every id of a team-up: its own, and the ones merged into it (a friend may know only one of them). */
+  idsOf(id: string): string[] {
+    return [id, ...[...this.merged].filter(([, into]) => into === id).map(([from]) => from).sort()];
+  }
+
+  /** The ids of a team-up its friend surely knows: the ones they used, or all while none was heard. */
+  knownIds(id: string): string[] {
+    const ids = this.idsOf(id);
+    const heard = ids.filter((x) => this.heard.has(x));
+    return heard.length ? heard : ids;
+  }
+
+  /** Whether the friend used one of its ids yet. */
+  isHeard(id: string): boolean {
+    return this.heard.has(id);
+  }
+
+  hear(id: string): void {
+    if (this.heard.has(id)) return;
+    this.heard.add(id);
+    this.save();
+  }
+
   // ---- changes made here
 
-  putLink(l: Omit<AcctLink, 'rev'>): AcctLink {
+  putLink(l: Omit<AcctLink, 'rev'>, rev?: number): AcctLink {
     const had = this.links.get(l.id);
-    const next: AcctLink = { ...l, rev: this.tick(had?.rev) };
+    const next: AcctLink = { ...l, rev: rev ?? this.tick(had?.rev) };
     this.links.set(l.id, next);
+    const folded = this.foldLinks();
     this.save();
-    this.host.changed([`l:${l.id}`]);
-    return next;
+    this.host.changed([...new Set([`l:${l.id}`, ...folded])]);
+    return this.byId(l.id) ?? next;
   }
 
   dropLink(id: string): void {
-    if (!this.links.has(id) && this.gone.has(id)) return;
-    this.links.delete(id);
-    this.gone.set(id, this.host.now());
+    if (!this.byId(id) && this.gone.has(id)) return;
+    const keys = this.bury(id, this.host.now());
     this.trimGone();
     this.save();
-    this.host.changed([`l:${id}`]);
+    this.host.changed(keys);
+  }
+
+  /** Merge links saved twice for one friend and repository (at start: from before BLG-1907). */
+  fold(): void {
+    const keys = this.foldLinks();
+    if (!keys.length) return;
+    this.save();
+    this.host.changed(keys);
+  }
+
+  /** A team-up left: gone under every id it had. → the keys that changed. */
+  private bury(id: string, at: number): string[] {
+    const root = this.merged.get(id) ?? id;
+    const ids = [...new Set([id, ...this.idsOf(root)])];
+    for (const x of ids) {
+      this.links.delete(x);
+      this.merged.delete(x);
+      this.gone.set(x, Math.max(at, this.gone.get(x) ?? 0));
+    }
+    return ids.map((x) => `l:${x}`);
+  }
+
+  /**
+   * One link per friend and repository: of two or more, the smallest id stays (every computer of
+   * yours picks the same) and the others are merged into it. → the keys that changed.
+   */
+  private foldLinks(): string[] {
+    const groups = new Map<string, AcctLink[]>();
+    for (const l of this.links.values()) {
+      if (!l.repo) continue;
+      const key = `${l.peerId}|${l.repo}`;
+      groups.set(key, [...(groups.get(key) ?? []), l]);
+    }
+    const keys: string[] = [];
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const [stays, ...rest] = group.sort((a, b) => (a.id < b.id ? -1 : 1)) as [AcctLink, ...AcctLink[]];
+      for (const l of rest) keys.push(...this.mergeInto(l, stays.id));
+      const next: AcctLink = { ...stays, since: Math.min(...group.map((l) => l.since)), theirProject: group.find((l) => l.theirProject)?.theirProject ?? '' };
+      if (canon(next) !== canon(stays)) this.links.set(stays.id, { ...next, rev: this.tick(stays.rev) });
+      // Always told with the ids that went: a computer of yours may have only one of those.
+      keys.push(`l:${stays.id}`);
+    }
+    return keys;
+  }
+
+  /** `l` goes, and its id (and any merged into it) means `into` from now on. → the keys that changed. */
+  private mergeInto(l: AcctLink, into: string): string[] {
+    const ids = this.idsOf(l.id);
+    this.links.delete(l.id);
+    for (const x of ids) {
+      this.merged.set(x, into);
+      this.gone.set(x, MERGED);
+    }
+    // What was still kept under where it was (before BLG-1484) goes to the repository now: nothing else names it.
+    if (l.was && l.repo) {
+      const from = wasKey(l.was);
+      for (const o of [...this.offers.values()]) if (!o.repo && !o.moved && o.was && wasKey(o.was) === from) this.moveOffer(o, { key: l.repo, label: l.label ?? l.repo });
+      if (this.rosters.move(from, l.repo)) this.host.changed([]);
+    }
+    return ids.map((x) => `l:${x}`);
   }
 
   /** Set an offer (`undefined` fields drop out). */
-  putOffer(o: Omit<AcctOffer, 'rev'>): AcctOffer {
+  putOffer(o: Omit<AcctOffer, 'rev'>, rev?: number): AcctOffer {
     const key = offerKey(o);
-    const next = Object.fromEntries(Object.entries({ ...o, rev: this.tick(this.offers.get(key)?.rev) }).filter(([, v]) => v !== undefined)) as unknown as AcctOffer;
+    const next = Object.fromEntries(Object.entries({ ...o, rev: rev ?? this.tick(this.offers.get(key)?.rev) }).filter(([, v]) => v !== undefined)) as unknown as AcctOffer;
     this.offers.set(key, next);
     this.save();
     this.host.changed([`o:${key}`]);
@@ -270,18 +369,23 @@ export class TeamAccount {
     return true;
   }
 
-  /** A teammate's identity moved (BLG-1477): their links and offers follow them. → whether anything changed. */
+  /**
+   * A teammate's identity moved (BLG-1477): their links and offers follow them. Each counts as changed right
+   * after what's here (`rev`), so a computer of yours that hears of it late never undoes a change since
+   * (BLG-1911). → whether anything changed.
+   */
   movePeer(from: string, to: string): boolean {
     let changed = false;
     for (const l of [...this.links.values()]) {
-      if (l.peerId !== from) continue;
-      this.putLink({ ...l, peerId: to });
+      if (l.peerId !== from || !this.links.has(l.id)) continue;
+      this.putLink({ ...l, peerId: to }, l.rev + 1);
       changed = true;
     }
     for (const o of [...this.offers.values()]) {
       if (o.peerId !== from || o.moved) continue;
-      this.putOffer({ ...o, moved: true });
-      this.putOffer({ ...o, peerId: to });
+      this.putOffer({ ...o, moved: true }, o.rev + 1);
+      const next: AcctOffer = { ...o, peerId: to, rev: o.rev + 1 };
+      if (wins(next, this.offers.get(offerKey(next)))) this.putOffer(next, next.rev);
       changed = true;
     }
     if (this.rosters.movePeer(from, to)) changed = true;
@@ -337,7 +441,10 @@ export class TeamAccount {
       },
       items: (keys) => {
         const all = new Map(this.entries());
-        return keys.flatMap((k) => (all.has(k) ? [all.get(k)!] : []));
+        const found = keys.flatMap((k) => (all.has(k) ? [all.get(k)!] : []));
+        // The link that stays before the ones merged into it: an older Beluga takes them one by one.
+        const isGone = (i: unknown): number => ((i as Item).k === 'x' ? 1 : 0);
+        return found.sort((a, b) => isGone(a) - isGone(b));
       },
       take: (items) => this.take(items),
     };
@@ -346,7 +453,7 @@ export class TeamAccount {
   /** Every item this computer has, by key. */
   private *entries(): Generator<readonly [string, unknown]> {
     for (const l of this.links.values()) yield [`l:${l.id}`, { k: 'l', l: { ...l } }];
-    for (const [id, gone] of this.gone) yield [`l:${id}`, { k: 'x', id, gone }];
+    for (const [id, gone] of this.gone) yield [`l:${id}`, { k: 'x', id, gone, ...(this.merged.has(id) ? { into: this.merged.get(id)! } : {}) }];
     for (const o of this.offers.values()) yield [`o:${offerKey(o)}`, { k: 'o', o }];
     // Only rosters of a team-up still on: one left is forgotten here, and a copy of it isn't asked for again.
     const on = new Set(this.live().map(rosterKey));
@@ -389,11 +496,12 @@ export class TeamAccount {
           break;
         }
         case 'x': {
-          if ((this.gone.get(item.id) ?? -1) >= item.gone) break;
-          this.links.delete(item.id);
-          this.gone.set(item.id, Math.max(item.gone, this.gone.get(item.id) ?? 0));
+          // A merge an older Beluga passed on without saying into which: not a leave. The whole one comes from elsewhere.
+          if (item.gone === MERGED && !item.into) break;
+          const keys = item.into && item.into < item.id && item.gone === MERGED ? this.takeMerged(item.id, item.into) : (this.gone.get(item.id) ?? -1) >= item.gone ? [] : this.bury(item.id, item.gone);
+          if (!keys.length) break;
           links = true;
-          forward.push(`l:${item.id}`);
+          forward.push(...keys);
           break;
         }
         case 'o': {
@@ -436,6 +544,8 @@ export class TeamAccount {
       }
     }
     if (!forward.length) return;
+    // Two computers of yours (or of the friend's) can each have made one: it's one team-up.
+    if (links) forward.push(...this.foldLinks());
     this.trimGone();
     this.save();
     // On to your other computers linked here (each skips what it has).
@@ -445,16 +555,34 @@ export class TeamAccount {
     this.host.taken({ links, offers, roster: [...roster], theirs, devices });
   }
 
+  /** Another computer of yours merged link `id` into `into`. → the keys that changed. */
+  private takeMerged(id: string, into: string): string[] {
+    const had = this.merged.get(id);
+    // Left since, or merged into that one (or, on the way there, a smaller one) already.
+    if ((this.gone.get(id) ?? MERGED) > MERGED || (had && had <= into)) return [];
+    const left = this.gone.get(into);
+    if (left !== undefined && left > MERGED && !this.merged.has(into)) return this.bury(id, left);
+    const target = this.merged.get(into) ?? into;
+    const mine = this.links.get(id);
+    // The one it went into isn't here yet: this one goes by that id until it comes (`rev` 0: the real one wins).
+    if (mine && !this.links.has(target)) this.links.set(target, { ...mine, id: target, rev: 0 });
+    return this.mergeInto(mine ?? { id, peerId: '', theirProject: '', since: 0, rev: 0 }, target);
+  }
+
   private trimGone(): void {
     if (this.gone.size <= MAX_GONE) return;
-    const oldest = [...this.gone].sort((a, b) => a[1] - b[1]).slice(0, this.gone.size - MAX_GONE);
-    for (const [id] of oldest) this.gone.delete(id);
+    // An id merged into a team-up still on is in use.
+    const oldest = [...this.gone].filter(([id]) => !this.byId(id)).sort((a, b) => a[1] - b[1]).slice(0, this.gone.size - MAX_GONE);
+    for (const [id] of oldest) {
+      this.gone.delete(id);
+      this.merged.delete(id);
+    }
   }
 
   save(): void {
     if (!this.host.dir) return;
     try {
-      saveTeams(this.host.dir, { links: this.live(), gone: [...this.gone], offers: [...this.offers.values()], devices: Object.fromEntries(this.devices), pins: Object.fromEntries(this.pins) });
+      saveTeams(this.host.dir, { links: this.live(), gone: [...this.gone], merged: Object.fromEntries(this.merged), heard: [...this.heard].filter((id) => this.byId(id)), offers: [...this.offers.values()], devices: Object.fromEntries(this.devices), pins: Object.fromEntries(this.pins) });
     } catch {
       // Best effort: it's in memory, and written again on the next change.
     }

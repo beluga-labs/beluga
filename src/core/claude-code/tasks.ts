@@ -36,7 +36,7 @@ export function bgLaunchOf(toolUseId: string, name: string, input: Readonly<Reco
 
 const ID = /^[\w-]{1,64}$/;
 const ID_IN_TEXT = /(?:in background with ID:|started \(task)\s*([\w-]{1,64})/;
-const OUTPUT_IN_TEXT = /Output is being written to: (\S+?\.output)(?=[.\s]|$)/;
+const OUTPUT_IN_TEXT = /Output is being written to: (.+?\.output)(?=[.\s]|$)/;
 
 /** The task id Claude Code gave a background command or watch (from its result). */
 export function taskIdOf(toolUseResult: unknown, text: string): string | undefined {

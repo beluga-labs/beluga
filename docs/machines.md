@@ -531,6 +531,10 @@ and nobody picks one: friends see one of you, whichever of your computers is awa
   link; your friends and chats follow it over the network. **Not Now** keeps it a computer that only
   does work. Its **•••** › **Be Me While My Devices Sleep** changes your answer; turned off, its copy
   goes and it leaves the network.
+- **Who you trust is the same everywhere** (BLG-1909, `src/core/trust-sync.ts`). A friend's request can reach any
+  computer of yours, so a level you choose for them, or a block, counts on all of them. The later choice
+  wins. Levels from before that differed settle to the stricter one. Your default for new people stays each
+  computer's own. A computer on an older Beluga keeps its own levels until you update it.
 - **What still has one runner.** A few things must happen once, not on every computer. Your
   computers that are linked pick one for each, and when that one sleeps or quits, the next one takes
   over in a moment, with nobody seeing it:
@@ -608,6 +612,10 @@ charge of the others.
   worktree does the task. The friend's Mac keeps the message until a computer that can take it
   has it, also while that computer sleeps. A request (a knock, an `.env` ask, a review) is handled
   once, never on two computers.
+- **What a teammate shares shows on all of them** (BLG-1910). A shared plan, the project's context and what
+  a teammate says of their `.env` keys (names and fingerprints, never a value) reach one computer of yours,
+  and your computers pass them on. The project's context follows you without a team-up too. An offer to ask
+  for `.env` keys, or a share of them to use, is shown on the computer it reached.
 - **You're one person to your team.** Your teammates see you once, whichever computers you use. You
   are working on a task while any computer of yours is. When two tasks get the same number, one
   computer of yours settles it (the first with the repository by its address), the same one

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { Sentinel } from './model.js';
-import { defOf, whaleNeeds } from './whale-def.js';
+import { defOf, variablesLacked, whaleNeeds } from './whale-def.js';
 
 /**
  * Whether this computer has what a whale needs, for one that came from another computer of yours
@@ -50,7 +50,7 @@ export function lacksOf(s: Sentinel, deps: LacksDeps): string | undefined {
   if (missing) return `the program ${missing}`;
   if (!needs.variables.length) return undefined;
   const env = deps.env(s);
-  const name = needs.variables.find((v) => env[v] === undefined);
+  const name = variablesLacked(needs, (v) => env[v] !== undefined)[0];
   return name && `the variable ${name}`;
 }
 

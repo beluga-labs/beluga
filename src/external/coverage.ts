@@ -669,6 +669,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.shareStepIn': { refused: GRANTS },
   'sentinel.shareAsk': { refused: SECRET_VALUES },
   'sentinel.shareSend': { refused: SECRET_VALUES },
+  'sentinel.shareGive': { refused: SECRET_VALUES },
+  'sentinel.shareVars': { refused: SECRET_VALUES },
   'sentinel.chatNew': 'covered',
   'sentinel.chatOpen': 'covered',
   'sentinel.chatClear': 'covered',

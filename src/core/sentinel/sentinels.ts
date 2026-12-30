@@ -241,7 +241,12 @@ export interface SentinelsDeps {
    * here stopped for lack of something, so its own computer does it.
    */
   readonly sharedIn?: {
-    readonly stays: (s: Sentinel) => string | undefined;
+    /** `pressed`: a person asks for it now, which may run where its clock doesn't. */
+    readonly stays: (s: Sentinel, pressed?: boolean) => string | undefined;
+    /** You press Run Now, and the other person's computer runs it or was asked to: what to say. Undefined: this computer does it. */
+    readonly elsewhere: (s: Sentinel) => string | undefined;
+    /** Since when its clock here waited for a run on the other person's computer: what came due meanwhile isn't late. */
+    readonly waitedSince: (id: string) => number | undefined;
     readonly agent: FriendsAgent;
     /**
      * One shared with a friend, either way, as an agent working for both is told of it: by the names this
@@ -259,6 +264,8 @@ export interface SentinelsDeps {
   readonly stopChat?: (channel: string) => void;
 }
 
+/** The id of a run another person's computer was asked for: its own comes here once it ended. */
+const ASKED_RUN = 'asked';
 const TICK_MS = 30_000;
 /** A chain of sentinels running each other (after, Run another sentinel) stops this long. */
 const MAX_CHAIN = 64;
@@ -379,7 +386,7 @@ export class Sentinels {
   private readonly changeWatchers = new Set<(c: SentinelChange) => void>();
   /** Told each run's end (BLG-1539: a factory tells the sentinel's owner and followers). */
   private readonly endWatchers = new Set<(s: Sentinel, run: Run) => void>();
-  private readonly adoptWatchers = new Set<() => void>();
+  private readonly adoptWatchers = new Set<(runs: readonly RunSummary[]) => void>();
   /** A change taken from another computer of yours is being applied (it isn't said back as this one's). */
   private fromSibling = false;
   /** Events that came while a run went and another waited: the history's note of them, by sentinel. */
@@ -1296,8 +1303,11 @@ export class Sentinels {
     const yours = by === 'you' || by === 'phone';
     if (s.paused && !yours && !evenPaused) throw new Error(`“${s.name}” is paused: turn it on first`);
     if (s.away) throw new Error(awayWords(s.away));
+    const pressed = !trigger && (yours || evenPaused);
+    const there = pressed ? this.deps.sharedIn?.elsewhere(s) : undefined;
+    if (there) return { id: ASKED_RUN, sentinelId: s.id, by, trigger: { kind: 'manual', summary: 'You pressed Run' }, state: 'queued', startedAt: this.now(), headline: there, steps: [], tasks: [] };
     if (s.friend) {
-      const why = this.deps.sharedIn?.stays(s) ?? (this.deps.sharedIn ? undefined : `${s.friend.name}’s computer runs this one`);
+      const why = this.deps.sharedIn?.stays(s, pressed) ?? (this.deps.sharedIn ? undefined : `${s.friend.name}’s computer runs this one`);
       if (why) throw new Error(why);
     }
     const fired: RunTrigger = trigger ?? { kind: yours || by === 'claude' ? 'manual' : s.trigger.kind, summary: by === 'you' ? 'You pressed Run' : by === 'phone' ? 'You ran it from your phone' : by === 'claude' ? `${this.yourAgent()} ran it` : scheduleSentence(s.trigger) };
@@ -1465,7 +1475,8 @@ export class Sentinels {
     for (const s of this.items) {
       if (s.away || s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s) || this.held(s)) continue;
       const tz = this.tzOf(s.id);
-      const due = dueNow(s.trigger, s.lastScheduledAt, now, { ...(tz ? { tz } : {}), ...(seenAt !== undefined ? { seenAt } : {}) });
+      const since = Math.min(seenAt ?? Infinity, this.deps.sharedIn?.waitedSince(s.id) ?? Infinity);
+      const due = dueNow(s.trigger, s.lastScheduledAt, now, { ...(tz ? { tz } : {}), ...(since < Infinity ? { seenAt: since } : {}) });
       if (due.kind === 'wait') {
         // The clock jumped: what the window says comes next is worked out again.
         if (woke) this.put(s);
@@ -2670,7 +2681,7 @@ export class Sentinels {
   }
 
   /** Runs that ended somewhere else came into the history here. → stop. */
-  onAdopted(fn: () => void): () => void {
+  onAdopted(fn: (runs: readonly RunSummary[]) => void): () => void {
     this.adoptWatchers.add(fn);
     return () => void this.adoptWatchers.delete(fn);
   }
@@ -2755,13 +2766,13 @@ export class Sentinels {
         this.save();
         this.showAll();
         for (const id of new Set(runs.map((r) => r.sentinelId))) this.syncOutputs(id);
-        if (runs.length) for (const w of this.adoptWatchers) w();
+        if (runs.length) for (const w of this.adoptWatchers) w(runs);
       },
       numbersCame: (id) => {
         this.tookNumbers(id);
         this.thinker.numbers(id);
       },
-      start: (id, by, trigger) => void this.start(id, by, trigger),
+      start: (id, by, trigger) => this.start(id, by, trigger),
       follow: (s, run, only) => this.follow(s, run, only),
       heldChanged: () => {
         // A try still to come of a slot that failed on the network: its computer does that slot itself.
@@ -3544,7 +3555,8 @@ export class Sentinels {
         } catch {
           continue;
         }
-        if (isLive(run.state)) await new Promise<void>((resolve) => this.endWaiters.set(run.id, [...(this.endWaiters.get(run.id) ?? []), resolve]));
+        // One the other person's computer does comes by itself.
+        if (run.id !== ASKED_RUN && isLive(run.state)) await new Promise<void>((resolve) => this.endWaiters.set(run.id, [...(this.endWaiters.get(run.id) ?? []), resolve]));
       }
       set(undefined);
     })();
@@ -3920,6 +3932,7 @@ export class Sentinels {
         if (s.paused && unwatched) throw new Error(`“${s.name}” is paused: only the user, or their agent in one of their chats, runs a paused one`);
         const run = this.start(s.id, 'claude', undefined, undefined, !unwatched);
         const still = s.paused ? ' It stays paused: sentinel_resume turns it on.' : '';
+        if (run.id === ASKED_RUN) return `“${s.name}”: ${run.headline}`;
         return run.state === 'queued' ? `“${s.name}” is running already: this run waits for it` : run.state === 'skipped' ? `“${s.name}” didn’t run: ${run.headline}` : `Started “${s.name}” (\`sentinel:${s.id}\`).${still}`;
       },
       pause: (ref: string) => {

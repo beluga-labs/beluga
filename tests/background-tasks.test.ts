@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,10 +6,11 @@ import * as outputFiles from '../src/core/claude-code/output-files.js';
 import { cleanTerminal } from '../src/core/claude-code/tasks.js';
 import { ClaudeCodeWatcher } from '../src/core/claude-code/watch.js';
 import { attachClaudeCode } from '../src/core/claude-code/launch.js';
-import { Store, initialState } from '../src/core/store.js';
+import { type LogItem, Store, initialState } from '../src/core/store.js';
 import type { Session } from '../src/core/session.js';
 import { CLAUDE_CODE_HANDLERS } from '../src/ipc/claude-code-handlers.js';
 import { parseArgs } from '../src/ipc/api.js';
+import { tasksForWorkspace } from '../packages/mac/src/claude-code/background-model.js';
 
 describe('background commands in a transcript', () => {
   it('cleans terminal output for reading: colours, carriage-return redraws', () => {
@@ -132,6 +133,54 @@ describe('the watcher: background commands, followed live', () => {
     later.publish();
     expect(tasksOf().find((t) => t.id === 'bdev')?.status).toBe('idle');
     later.stop();
+  });
+
+  it("one that writes nothing until it ends: running for as long as Beluga's own run waits on it", async () => {
+    const card = { type: 'agent', subagents: [{ id: 't3', status: 'running', kind: 'background' }] } as unknown as LogItem;
+    store = new Store({ ...initialState('room'), log: [card] });
+    let at = now;
+    const quiet = new ClaudeCodeWatcher({ home: path.join(root, 'claude'), store, watch: false, publishMs: 0, now: () => at });
+    await quiet.scan();
+    quiet.poll();
+    // Past the time a silent session is kept (30 min).
+    at = now + 60 * 60_000;
+    await quiet.scan();
+    quiet.publish();
+    expect(tasksOf().find((t) => t.id === 'blog')?.status).toBe('running');
+    expect(tasksOf().some((t) => t.id === 'bdev')).toBe(false);
+    quiet.stop();
+  });
+
+  it('follows a conversation that moved to another folder: its transcript was copied there and goes on there', async () => {
+    const folder = path.join(root, 'claude', 'projects', 'moved');
+    mkdirSync(folder);
+    const copy = path.join(folder, `${SID}.jsonl`);
+    copyFileSync(session, copy);
+    // Where Claude Code writes on Windows: a plain `claude` folder, here under a user name with a space.
+    const windows = path.join(root, 'Some One', 'claude', '0a1b2c3d', SID, 'tasks');
+    mkdirSync(windows, { recursive: true });
+    writeFileSync(path.join(windows, 'bmoved.output'), 'Tests  7 passed\n');
+    appendFileSync(copy, use('t7', 'Bash', { command: 'npm test', description: 'Run them in the worktree', run_in_background: true }, now - 100) + started('t7', 'bmoved', now - 50).replaceAll(JSON.stringify(tasks).slice(1, -1), JSON.stringify(windows).slice(1, -1)));
+    const written = (now + 1000) / 1000;
+    utimesSync(copy, written, written);
+    for (const _scan of ['finds it', 'stays on it']) {
+      await w.scan();
+      w.poll();
+      w.publish();
+      // The agent it started before the move is still there too, from the first folder.
+      expect(tasksOf().map((t) => t.id)).toEqual(expect.arrayContaining(['bmoved', 'bdev', 'bbuild']));
+    }
+    expect(w.taskOutput(SID, undefined, 'bmoved')?.text).toBe('Tests  7 passed\n');
+  });
+
+  it("a worktree a chat works in lists that chat's commands, and no one else's", () => {
+    const sessions = [{ ...store.getState().claudeCode.sessions[0]!, workspaceId: 'chat-1' }];
+    const listed = (ws: { id: string; path: string; chat?: string }) => tasksForWorkspace(sessions, ws).map((t) => t.task.id);
+    expect(listed({ id: 'wt-1', path: cwd, chat: 'chat-1' })).toEqual(listed({ id: 'chat-1', path: root }));
+    expect(listed({ id: 'chat-1', path: root })).toContain('bdev');
+    // One run there by hand is the worktree's own.
+    expect(tasksForWorkspace([{ ...sessions[0]!, workspaceId: 'wt-1' }], { id: 'wt-1', path: cwd, chat: 'chat-1' }).length).toBeGreaterThan(0);
+    expect(listed({ id: 'wt-2', path: cwd })).toEqual([]);
   });
 
   it('goes through the API, arguments checked', () => {

@@ -198,6 +198,11 @@ export class ChatKnocks {
     this.deps.notify({ kind: 'needsYou', tag: 'invited', title: `${k.name} is knocking on ${k.title}`, body: 'They opened a link to this chat and ask to be let in.', channel: `ws:${m.ws}`, need: `chat-knock:${k.id}`, key: `chat-knock:${k.id}` });
   }
 
+  movePeer(from: string, to: string): void {
+    if (this.knocks.some((k) => k.peerId === from)) this.keep(this.knocks.map((k) => (k.peerId === from ? { ...k, peerId: to } : k)));
+    if (this.mine.some((k) => k.owner === from)) this.keepMine(this.mine.map((k) => (k.owner === from ? { ...k, owner: to } : k)));
+  }
+
   private reply(k: ChatKnock, answer: WsRole | 'no'): void {
     this.drop(k);
     this.deps.send(k.peerId, { k: 'chat_knock_answer', id: k.theirs, answer });

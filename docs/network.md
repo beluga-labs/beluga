@@ -504,7 +504,14 @@ takeover). Its identity changes, and its friends would keep writing to an id nob
   new id's link (`planMove`: the link must be `to`'s, with the key on `to`'s card). Their Mac folds what
   it still keeps under the old id (the chat, its unread count, trust, team links and rosters) into the
   new id. A move never adds a friend.
-- **Limits.** Groups still list the old id until its members are added again. When the account's
+- **Everything under the old id follows** (BLG-1911, `core/moves.ts`): your rules about them and tasks
+  between you, projects, folders and whales shared either way, tasks given to them, shared plans, knocks,
+  `.env` shares, and what waits in each outbox. Each start goes over the moves taken before, so a word a
+  teammate still says about the old id ends up on the new one.
+- **On every computer of yours.** The computer that took the move passes the signed notice to the others
+  (the `moves` store, `move-log.ts`), and each checks both signatures again before it moves anything. Each
+  applies a move once. `~/.beluga/friend-moves.json` keeps them.
+- **Limits.** Moves taken before BLG-1911 weren't kept, so what stayed on an old id then stays there. Groups still list the old id until its members are added again. When the account's
   network runs on another computer, the move waits until this computer runs it. A friend's Mac from
   before BLG-1477 ignores `moved` and keeps the old id.
 
@@ -1436,8 +1443,10 @@ are de-duplicated by id, and a message handed on is remembered by the replay gua
 `whale_offer` and `whale_answer`: nothing is there before the yes. `whale_def`: the definition as one side has it, each field
 with who changed it and when, and whether that side goes by all of it. `whale_here`: a computer is there, or goes (`n` rises with
 each, so one that comes late out of a mailbox says nothing; `saw` is the last word of the home the friend's side heard). `whale_part`
-and `whale_got`: a run's package in 128 KB pieces, 160 at most, one package at a time, over the link only. `whale_mind`, `whale_run`,
-`whale_ask` (a variable, by name), `whale_var` (its value: over the live link or not at all, never the outbox or a mailbox) and
+and `whale_got`: a run's package in 128 KB pieces, 160 at most, one package at a time, over the link only. `whale_mind`, `whale_run` (they pressed Run, with
+`q`; `whale_here` answers at once with `going`, or `wont` with that `q` and the reason, and `answers` says that it does so. An older Beluga sends none of
+these, so a press waits longer for it),
+`whale_ask` (a variable, by name), `whale_gives` (the variables the owner shares with it: `whale_offer` names them in `gives`; live link only), `whale_var` (its value: over the live link or not at all, never the outbox or a mailbox) and
 `whale_stop`. A friend's message about a share that another computer of yours keeps is passed to it (`share.whale` between your computers).
 
 **A whale given to a friend** (feature `share.whale.clone`). `whale_clone`: the definition, without what is the giver's own. Nothing is answered and

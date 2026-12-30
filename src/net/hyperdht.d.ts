@@ -27,6 +27,8 @@ declare module 'hyperdht' {
   }
 
   export interface Server extends EventEmitter {
+    /** Announce it again soon (it may have been taken off the DHT). */
+    refresh(): void;
     listen(keyPair: KeyPair): Promise<void>;
     close(): Promise<void>;
     address(): { host: string; port: number; publicKey: Buffer } | null;

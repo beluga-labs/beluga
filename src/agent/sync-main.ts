@@ -252,11 +252,17 @@ const ASK_ITS_AGENT = "When you can't tell what the other side of a conflict mea
 /**
  * "Solve merge conflict": the worktree's agent merges its branch into the main folder. Where git is
  * outside that folder plain git finds nothing there, and a Plastic workspace is checked in by the owner.
+ * `taken`: main's uncommitted copies that the branch was built on (manager.takenInMain); all are named, as the agent asks about any other.
  */
-export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; conflicts: readonly string[]; dirty?: readonly string[]; plastic?: boolean; sideGit?: { readonly gitDir: string; readonly workTree: string } }): string {
+export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; conflicts: readonly string[]; taken?: readonly string[]; dirty?: readonly string[]; plastic?: boolean; sideGit?: { readonly gitDir: string; readonly workTree: string } }): string {
   const list = ctx.conflicts.length ? ` Conflicting files: ${ctx.conflicts.join(', ')}.` : '';
   return [
     `Merge branch ${ctx.branch} into the main checkout at ${ctx.mainFolder}. Resolve any conflicts carefully, keeping both sides' intent, then run the tests and commit the merge.${list}`,
+    ...(ctx.taken?.length
+      ? [
+          `These files in the main checkout are uncommitted copies this task started with, unchanged since: ${ctx.taken.join(', ')}. The branch was built on them, so its version takes their place: don't ask the user about them. Right before you merge there, set them aside: git stash push --include-untracked -m "already in ${ctx.branch}" -- <those files>. Once the merge is committed, drop that stash entry (only that one: the list is shared); if you don't commit the merge, put it back with git stash apply. What is said below about asking, keeping and discarding is for every other file.`,
+        ]
+      : []),
     "If git refuses because untracked files in the main checkout would be overwritten: compare each with the branch's version; one that is the same or a generated file (a lockfile an install made) can go; ask the user before you delete anything else.",
     // force (B2-71): the main folder has the owner's own uncommitted changes; the merge goes in anyway, and they stay.
     ...(ctx.dirty?.length

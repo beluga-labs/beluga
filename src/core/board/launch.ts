@@ -49,6 +49,7 @@ import { TeamAssign } from '../team/assign.js';
 import { TeamContext } from '../team/context-share.js';
 import { TeamKnocks } from '../team/knock.js';
 import { TeamPlans } from '../team/plan-share.js';
+import { attachTeamEnv } from '../team/env-registry.js';
 import { TeamEnv } from '../team/env-share.js';
 import { envRecord } from '../../shared/env-vars.js';
 import { blackbox } from '../blackbox/recorder.js';
@@ -305,6 +306,7 @@ export function launchBoard(host: BoardHost): () => void {
         dir: teamDir,
         log: (line) => blackbox.record('log', line),
       });
+      attachTeamEnv(session, teamEnv);
       return [teamSync, new TeamAssign(team, { board, sync: teamSync, dir: teamDir }), teamPlans, new TeamContext(team, board), knocks, teamEnv];
     },
   });

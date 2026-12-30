@@ -1,5 +1,6 @@
 import { livesWords } from '@beluga/core/friend-share/whale-model.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
+import { changeWords } from '@beluga/core/sentinel/mend.js';
 import type { Sentinel } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
@@ -58,6 +59,13 @@ export function WithFriend({ item }: { item: Sentinel }) {
             </div>
           ))
         : null}
+      {share.gives?.length ? <p>{`${share.name}’s computer has ${changeWords(share.gives)} from you, for me only.`}</p> : null}
+      {share.canGive ? (
+        <div className={s.lack}>
+          <code>{share.canGive.names.join(', ')}</code>
+          <Button size="small" onClick={() => void a.act(() => a.api.shareGive(item.id, [...share.canGive!.names], true), `Shared with ${share.name}`)}>{`Share with ${share.name}`}</Button>
+        </div>
+      ) : null}
       <div className={s.ways}>
         {share.home || share.only ? null : (
           <label className={s.stepIn}>

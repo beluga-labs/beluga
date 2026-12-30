@@ -78,7 +78,10 @@ export function launchTeam(host: TeamHost): () => void {
     };
     current = team;
     services.set(session, team);
-    void team.start();
+    void team.start().then(() => {
+      // Anything that came under an old id since (a teammate who didn't hear of the move).
+      if (current === team) for (const m of net.mesh.movedFriends()) team.movePeer(m.from, m.to);
+    });
   };
   const off = watchNetwork(session, apply);
   return () => {

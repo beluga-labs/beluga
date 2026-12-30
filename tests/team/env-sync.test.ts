@@ -109,4 +109,16 @@ describe('a teamed project’s env, in step', () => {
     // B, changed here, stays.
     expect(readFileSync(path.join(t.kayRoot, '.env'), 'utf8')).toBe('A=2\nB=mine\n');
   });
+
+  it('a whale’s variables: a teammate has without asking what was shared with the team, as it is now', async () => {
+    const t = await teamOfTwo('SHARED="v 1"\nMINE=x\n', 'SHARED=1\n');
+    const has = (peer = t.k.id, vars: Record<string, string> = { SHARED: 'v 1', MINE: 'x' }) => t.env(t.a).has('pa', peer, vars);
+    expect(await has()).toEqual([]);
+    await t.env(t.a).share('pa', [{ path: '.env', key: 'SHARED' }]);
+    expect(await has()).toEqual(['SHARED']);
+    // Another value under that name, or someone who isn't in the team.
+    expect([await has(t.k.id, { SHARED: 'other' }), await has('nobody')]).toEqual([[], []]);
+    t.a.store.dispatch({ type: 'trust_level', peerId: t.k.id, level: 'full' });
+    expect(await has()).toEqual(['SHARED', 'MINE']);
+  });
 });

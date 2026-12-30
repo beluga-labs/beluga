@@ -21,8 +21,8 @@ export interface EnvKept {
   declinedByMe: Record<string, string>;
   /** Project id → its book. */
   book: Record<string, Book>;
-  /** Link id → what that teammate last said they have, and when. */
-  seen: Record<string, { readonly files: readonly WireFile[]; readonly at: number }>;
+  /** Link id → what that teammate last said they have, and when (`link`: the link id its fingerprints are for, when another). */
+  seen: Record<string, { readonly files: readonly WireFile[]; readonly at: number; readonly link?: string }>;
   shares: ShareRec[];
   /** Project id → `path\0key` → the version you said Not Now to (a newer one asks again). */
   skipped: Record<string, Record<string, Pick<TeamEnvVersion, 'l' | 'a'>>>;
@@ -62,6 +62,22 @@ export function loadKept(dir: string | null): EnvKept {
     shares,
     skipped,
     passed,
+  };
+}
+
+/** What was kept under link `from`, under `to` now (two links merged, BLG-1907): the newer word, and everything passed over on either. */
+export function moveLink(kept: EnvKept, from: string, to: string): EnvKept {
+  const { [from]: seen, ...seenRest } = kept.seen;
+  const { [from]: passed, ...passedRest } = kept.passed;
+  const { [from]: byThem, ...byThemRest } = kept.declinedByThem;
+  const { [from]: byMe, ...byMeRest } = kept.declinedByMe;
+  const cur = seenRest[to];
+  return {
+    ...kept,
+    seen: seen && (!cur || seen.at > cur.at) ? { ...seenRest, [to]: { ...seen, link: seen.link ?? from } } : seenRest,
+    passed: passed ? { ...passedRest, [to]: [...new Set([...(passedRest[to] ?? []), ...passed])].slice(-MAX_PASSED) } : passedRest,
+    declinedByThem: byThem ? { [to]: byThem, ...byThemRest } : byThemRest,
+    declinedByMe: byMe ? { [to]: byMe, ...byMeRest } : byMeRest,
   };
 }
 

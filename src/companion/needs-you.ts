@@ -7,7 +7,7 @@ import type { Approval, DomainState, TransferAsk } from '../core/store.js';
 import { transmitLabel } from '../shared/transfer-policy.js';
 import { alwaysChoices } from '../core/approval-choices.js';
 import { chatKnockSees, chatKnockWords } from '../core/friend-share-store.js';
-import { offerSees, offerWords, varAskSees, varAskWords, waitsWords } from '../core/friend-share/whale-model.js';
+import { canGiveSees, canGiveWords, offerSees, offerWords, varAskSees, varAskWords, waitsWords } from '../core/friend-share/whale-model.js';
 import { changeWords } from '../core/sentinel/mend.js';
 import { OFFER_DETAIL, type TeamAssignment, givenNeedId, knockWords, offerWords as teamUpWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
@@ -626,6 +626,24 @@ function whaleItems(state: DomainState): NeedsYou[] {
         askedAt: x.waits.at,
         actions: [
           { label: 'Not Now', tone: 'plain' as const, method: 'sentinel.shareUse', args: [x.sentinelId, false, x.waits.version] },
+        ],
+      }];
+    }),
+    ...shares.flatMap((x) => {
+      const topic = sentinelTopic(x.sentinelId);
+      const whale = sentinelById(state.sentinel, x.sentinelId);
+      if (!x.canGive || x.canGive.later || !whale) return [];
+      const { names } = x.canGive;
+      return [{
+        id: `whale-give:${x.id}`,
+        kind: 'request' as const,
+        title: clip(canGiveWords(x, botOf(whale).name, names), 500),
+        detail: clip(canGiveSees(x, names), 64_000),
+        from: clip(x.name, 100),
+        ...(topic ? { topic } : {}),
+        actions: [
+          { label: 'Share', tone: 'main' as const, method: 'sentinel.shareGive', args: [x.sentinelId, [...names], true] },
+          { label: 'Not Now', tone: 'plain' as const, method: 'sentinel.shareGive', args: [x.sentinelId, [...names], false] },
         ],
       }];
     }),

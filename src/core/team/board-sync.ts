@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { JournalFile } from '../journal-file.js';
 import type { Board } from '../board/board.js';
-import { type Activity, type Actor, type Assignee, BRIEF_SECTIONS, type BriefSection, type Issue, isArchived, isOpen, worktreeDoing } from '../board/model.js';
+import { type Activity, type Actor, type AnyAssignee, type Assignee, BRIEF_SECTIONS, type BriefSection, type Issue, isArchived, isOpen, personOf, worktreeDoing } from '../board/model.js';
 import type { Action } from '../store.js';
 import { type Field, type Merged, type SharedTask, canon, digest, fieldsOf, fromBoard, isPresence, maxClock, merge, onBoard } from './crdt.js';
 import { repoTag } from './account.js';
@@ -282,6 +282,42 @@ export class TeamBoardSync implements TeamPart {
     // Nobody left to share with: your tasks stay as they are, and stop being team tasks.
     this.forget(link.projectId);
     this.save();
+  }
+
+  /**
+   * A teammate's identity moved (BLG-1911): tasks given to them are theirs under the new id, and nobody
+   * works on anything under the old one. Every Mac that hears of the move writes the very same values
+   * (the next clock, by who gave it), so it isn't a change of anyone's: no line in the task's history.
+   */
+  movePeer(from: string, to: string): void {
+    const patch = (rec: SharedTask): Record<string, Field> => {
+      const out: Record<string, Field> = {};
+      const f = rec.fields.assignee;
+      const who = f?.v ? personOf(f.v as AnyAssignee) : undefined;
+      if (f && who?.id === from) out.assignee = { v: { ...who, id: to }, l: f.l + 1, a: f.a === from ? to : f.a };
+      for (const name of [`working.${from}`, `running.${from}`]) if (rec.fields[name]?.v === true) out[name] = { v: null, l: rec.fields[name]!.l + 1, a: from };
+      return out;
+    };
+    let changed = false;
+    for (const copy of [this.tasks, this.own]) {
+      for (const [projectId, byId] of Object.entries(copy)) {
+        for (const rec of Object.values(byId)) {
+          const fields = patch(rec);
+          if (!Object.keys(fields).length) continue;
+          const merged = merge(rec, { id: rec.id, fields, acts: [] });
+          byId[rec.id] = merged.task;
+          this.clocks[projectId] = Math.max(this.clocks[projectId] ?? 0, maxClock(fields));
+          changed = true;
+          if (copy === this.own) this.bring(projectId, rec.id, undefined, merged);
+          else {
+            this.write(projectId, merged.task, merged.won, [], []);
+            if (this.active(projectId)) this.pass(projectId, { id: rec.id, fields, acts: [] });
+          }
+          this.toSiblings(projectId, [`t:${rec.id}`]);
+        }
+      }
+    }
+    if (changed) this.save();
   }
 
   private forget(projectId: string): void {

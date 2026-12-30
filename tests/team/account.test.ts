@@ -6,6 +6,10 @@ import { Board } from '../../src/core/board/board.js';
 import { generateIdentity, saveIdentity } from '../../src/net/crypto.js';
 import { TeamAccount } from '../../src/core/team/account.js';
 import { TeamBoardSync } from '../../src/core/team/board-sync.js';
+import { TeamContext } from '../../src/core/team/context-share.js';
+import { linkHash } from '../../src/core/team/env-book.js';
+import { TeamEnv } from '../../src/core/team/env-share.js';
+import { TeamPlans } from '../../src/core/team/plan-share.js';
 import { TeamBoards } from '../../src/core/team/service.js';
 import type { TeamMsg } from '../../src/core/team/protocol.js';
 import { waitFor } from '../helpers.js';
@@ -202,5 +206,107 @@ describe('team-ups on every computer of yours (BLG-1484)', () => {
     expect(Object.keys(teamA.rosters.of(API)).sort()).toEqual([YOU, FRIEND].sort());
     teamA.stop();
     teamB.stop();
+  });
+
+  it('what a teammate shares reaches every computer of yours, and so does taking it back (BLG-1910)', async () => {
+    const LINK = 'tl_api111111';
+    const home = new Home();
+    const a = new Computer('a'.repeat(64), home);
+    const b = new Computer('b'.repeat(64), home);
+    const mac = async (c: Computer, projectId: string) => {
+      const store = storeWith([{ id: projectId, name: 'api' }]);
+      const board = new Board({ store, dir: null, projectName: () => 'api' });
+      const team = new TeamBoards({ store, mesh: c, dir: null, repoOf: repoOf(store) });
+      const plans = new TeamPlans(team, { edit: () => undefined, dir: null });
+      const env = new TeamEnv(team, { root: () => '/tmp/api', projectName: () => 'api', kept: { vars: () => ({}), add: () => 0 }, dir: null, read: async () => new Map([['.env', new Map([['KEY', 'v1']])]]) });
+      for (const part of [plans, new TeamContext(team, board), env]) team.use(part);
+      await team.start();
+      const shown = () => store.getState().team.plans.map((p) => [p.title, p.projectId]);
+      return { store, board, team, plans, shown, env };
+    };
+    const ma = await mac(a, 'pa');
+    const mb = await mac(b, 'pb');
+    home.link(a, b);
+    ma.team.account.take([{ k: 'l', l: { id: LINK, peerId: FRIEND, repo: API, label: 'acme/api', theirProject: 'api', since: 1, rev: 1 } }]);
+    await waitFor(() => ma.team.teamed('pa') && mb.team.teamed('pb'));
+    const ata = new FriendMac();
+    ata.lands = a;
+    a.friend = ata;
+    let n = 0;
+    const say = (m: TeamMsg): boolean => ata.sendTeam('', { f: `frame${String(n++).padStart(6, '0')}`, m });
+    const plan = { id: 'plan-1', title: 'Launch', body: { title: 'Launch', goal: 'Ship', milestones: [] }, rev: 1, status: 'draft' as const, reviews: [] };
+    say({ k: 'plan', link: LINK, plan });
+    say({ k: 'context', link: LINK, text: 'An API', by: 'Ata', at: 50 });
+    say({ k: 'env_state', link: LINK, files: [{ path: '.env', keys: [{ k: 'KEY', h: linkHash(LINK, 'v1'), l: 0, a: '', at: 0 }] }] });
+    await waitFor(() => mb.shown().length && mb.board.state().projects.pb?.context?.text === 'An API' && mb.store.getState().team.envSync?.['pb']?.[0]?.state === 'same');
+    // On each computer it's about that computer's own project.
+    expect([ma.shown(), mb.shown()]).toEqual([[['Launch', 'pa']], [['Launch', 'pb']]]);
+
+    // While B is away: the context changes here, and the plan is no longer shared.
+    home.unlink(a, b);
+    ma.board.setContext('pa', 'An API, v2', 'Kay');
+    say({ k: 'plan_gone', link: LINK, id: 'plan-1' });
+    await waitFor(() => !ma.shown().length);
+    expect(mb.shown()).toHaveLength(1);
+    home.link(a, b);
+    await waitFor(() => !mb.shown().length && mb.board.state().projects.pb?.context?.text === 'An API, v2');
+    expect(ma.shown()).toEqual([]);
+
+    // Heard by the other one first: a plan only B has yet is taken back through A.
+    home.unlink(a, b);
+    a.friend = undefined;
+    b.friend = ata;
+    ata.lands = b;
+    say({ k: 'plan', link: LINK, plan: { ...plan, id: 'plan-2' } });
+    await waitFor(() => mb.shown().length);
+    a.friend = ata;
+    ata.lands = a;
+    say({ k: 'plan_gone', link: LINK, id: 'plan-2' });
+    // It can comment meanwhile: that doesn't share it again.
+    await waitFor(() => ma.plans.isGone(FRIEND, 'plan-2'));
+    mb.plans.review(FRIEND, 'plan-2', { kind: 'comment', text: 'Nice' });
+    home.link(a, b);
+    await waitFor(() => !mb.shown().length);
+    expect(ma.shown()).toEqual([]);
+    for (const m of [ma, mb]) m.team.stop();
+  });
+
+  it('a teammate’s identity moved: their tasks, shared plans and waiting messages follow, and an old word about them doesn’t bring them back (BLG-1911)', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'team-move-'));
+    writeFileSync(path.join(dir, 'teams.json'), JSON.stringify({ v: 2, links: [{ id: 'tl_api111111', peerId: FRIEND, repo: API, label: 'acme/api', theirProject: 'api', since: 1, rev: 1 }, { id: 'tl_lea222222', peerId: 'h'.repeat(32), repo: API, label: 'acme/api', theirProject: 'api', since: 1, rev: 1 }], gone: [], offers: [], devices: {}, pins: {} }));
+    writeFileSync(path.join(dir, 'team-board.json'), JSON.stringify({ seq: 0, clocks: {}, tasks: { pa: [] } }));
+    writeFileSync(path.join(dir, 'team-plans.json'), JSON.stringify({ shares: [{ planId: 'mine', peers: [FRIEND], reviews: [] }], received: [{ owner: FRIEND, ownerName: 'Ata', id: 'p1', projectId: 'pa', title: 'Launch', body: { title: 'Launch', goal: '', milestones: [] }, rev: 1, status: 'draft', reviews: [], updatedAt: 1 }] }));
+    const c = new Computer('a'.repeat(64), new Home());
+    c.isFriend = () => true;
+    const store = storeWith([{ id: 'pa', name: 'api' }]);
+    const board = new Board({ store, dir: null, projectName: () => 'api' });
+    const team = new TeamBoards({ store, mesh: c, dir, repoOf: repoOf(store) });
+    team.use(new TeamBoardSync(team, { board, live: () => false, dir }));
+    team.use(new TeamPlans(team, { edit: () => undefined, dir }));
+    await team.start();
+    const task = board.create({ projectId: 'pa', title: 'Rate limits' }, me);
+    board.update(task.id, { assignee: { kind: 'person', id: FRIEND, name: 'Ata' } }, me);
+    const lines = board.get(task.id)!.activity.length;
+    const waits = (p: string): number => team.courier.waitingFor(() => true).filter((w) => w.to === p).length;
+    const before = waits(FRIEND);
+    expect(before).toBeGreaterThan(0);
+
+    team.movePeer(FRIEND, FRIEND2);
+    expect(waits(FRIEND)).toBe(0);
+    expect(waits(FRIEND2)).toBeGreaterThanOrEqual(before);
+    expect(board.get(task.id)!.assignee).toEqual({ kind: 'person', id: FRIEND2, name: 'Ata' });
+    // Nobody changed the task: its history says nothing.
+    expect(board.get(task.id)!.activity).toHaveLength(lines);
+    expect(store.getState().team.plans.map((p) => p.owner)).toEqual([FRIEND2]);
+    expect(store.getState().team.planShares.mine?.peers).toEqual([FRIEND2]);
+
+    // Lea didn't hear of the move, and still names the old id.
+    c.emit('team', 'h'.repeat(32), { f: 'frame-roster-01', m: { k: 'roster', link: 'tl_lea222222', members: [{ peerId: FRIEND, name: 'Ata', since: 1, on: true, at: Date.now() }] } });
+    expect(store.getState().team.teams.pa?.mates.map((m) => m.peerId).sort()).toEqual([FRIEND2, 'h'.repeat(32)].sort());
+    // Told again at the next start: nothing more happens.
+    const task2 = board.get(task.id);
+    team.movePeer(FRIEND, FRIEND2);
+    expect(board.get(task.id)).toEqual(task2);
+    team.stop();
   });
 });

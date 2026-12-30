@@ -253,6 +253,7 @@ export const PhoneCalls = {
   'sentinel.shareAnswer': entry('sentinel.shareAnswer', z.object({ sentinelId: z.string().optional() })),
   'sentinel.shareUse': entry('sentinel.shareUse', done),
   'sentinel.shareSend': entry('sentinel.shareSend', done),
+  'sentinel.shareGive': entry('sentinel.shareGive', done),
   'sentinel.forChat': entry('sentinel.forChat', z.array(ChatScheduleResult)),
   'sentinel.runs': entry('sentinel.runs', z.array(SentinelRunResult)),
   'sentinel.runGet': entry('sentinel.runGet', z.object({ run: SentinelRunResult, sentinel: z.object({ id: z.string(), name: z.string() }).optional(), report: z.string().optional() }).passthrough()),

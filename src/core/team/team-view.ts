@@ -73,7 +73,8 @@ export function teamView(src: ViewSource, refs: readonly string[], out: (ref: st
     const source = ref;
     if (!src.links.some((l) => l.projectId === ref)) continue;
     // A team is the whole group (BLG-510): your own links, and whoever the roster says is on it through them.
-    const direct = src.links.filter((l) => l.projectId === source).map((l) => ({ peerId: l.peerId, name: src.nameFor(l.peerId), since: l.since }));
+    // Each person once, whatever links there are.
+    const direct = [...new Map(src.links.filter((l) => l.projectId === source).sort((a, b) => b.since - a.since).map((l) => [l.peerId, l])).values()].map((l) => ({ peerId: l.peerId, name: src.nameFor(l.peerId), since: l.since }));
     const seen = new Set(direct.map((m) => m.peerId));
     const through = src.members(source).filter((m) => !seen.has(m.peerId));
     const mates = [...direct, ...through.map((m) => ({ peerId: m.peerId, name: src.isFriend(m.peerId) ? src.nameFor(m.peerId) : m.name, since: m.since, indirect: true as const }))].sort((a, b) => a.since - b.since);

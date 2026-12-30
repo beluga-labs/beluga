@@ -111,6 +111,17 @@ export class TaskBook {
     this.save();
   }
 
+  /** A friend's identity moved (BLG-1911): their tasks, and what waits for them, are the new id's. */
+  movePeer(from: string, to: string): void {
+    if (this.tasks.some((t) => t.peerId === from)) {
+      this.tasks = this.tasks.map((t) => (t.peerId === from ? { ...t, peerId: to } : t));
+      // A request taken in before isn't taken in again from the new id.
+      this.handledRequests = Object.fromEntries(Object.entries(this.handledRequests).map(([k, at]) => [k.startsWith(`${from}:`) ? `${to}:${k.slice(from.length + 1)}` : k, at]));
+      this.save();
+    }
+    if (this.outbox.some((o) => o.to === from)) this.saveOutbox(this.outbox.map((o) => (o.to === from ? { to, frame: o.frame, expiresAt: o.expiresAt } : o)));
+  }
+
   // ---- outbox
 
   waiting(to?: string, now = Date.now()): readonly Outgoing[] {

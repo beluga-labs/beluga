@@ -788,10 +788,11 @@ function touchesDotenv(toolName: string, input: Record<string, unknown>, ctx: Po
  * The file names a search is limited to (Glob's pattern, Grep's glob), each alternative of a
  * `{a,b}` on its own and with its wildcards out, so `.env*` names .env and `*.pem` a key.
  * A glob that is only an exclusion (`!…`) names nothing to read: it leaves those files out.
+ * Never Grep's pattern: it is text to find, and Windows takes one that starts with `\b` for a full path.
  */
 const namesOf = (toolName: string, input: Record<string, unknown>): string[] =>
-  [toolName === 'Glob' && typeof input.pattern === 'string' && input.pattern.trim().startsWith('!') ? undefined : input.pattern, typeof input.glob === 'string' && input.glob.trim().startsWith('!') ? undefined : input.glob]
-    .filter((v): v is string => typeof v === 'string')
+  [toolName === 'Grep' ? undefined : input.pattern, input.glob]
+    .filter((v): v is string => typeof v === 'string' && !v.trim().startsWith('!'))
     .flatMap((g) => [g, ...g.split(/[{},]/).map((part) => part.split(/[\\/]/).at(-1)?.replace(/[*?[\]!]/g, '') ?? '')])
     .filter(Boolean);
 

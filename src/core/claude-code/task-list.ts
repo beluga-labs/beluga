@@ -17,8 +17,8 @@ import { type BgLaunch, cleanTerminal, exitCodeOf } from './tasks.js';
 
 /** The most of a task's output sent to a screen at once (its end). */
 const TAIL_BYTES = 64 * 1024;
-/** A task's output file: in Claude Code's temp folder, named after the task. */
-const TASK_FILE = /[\\/]claude-[\w-]+[\\/].+[\\/]tasks[\\/]([\w-]{1,64})\.output$/;
+/** A task's output file: in Claude Code's temp folder (`claude-<uid>`; on Windows a plain `claude`, so there its session's folder too), named after the task. */
+const TASK_FILE = /[\\/](?:claude-[\w-]+[\\/].+|claude[\\/].+[\\/][0-9a-f-]{36})[\\/]tasks[\\/]([\w-]{1,64})\.output$/;
 
 /** Files' last writes, looked at again at most this often (the list is redrawn several times a second). */
 const MTIME_TTL_MS = 2000;
@@ -59,11 +59,12 @@ function factsOf(t: TranscriptTracker): TaskFacts[] {
 }
 
 /**
- * How each is doing. With no word from Claude Code on it, it counts as running while its output
- * grows, or just after it started while its session is at work; otherwise there's no telling
- * (its session may be gone): idle.
+ * How each is doing. With no word from Claude Code on it, it counts as running while one of Beluga's
+ * runs waits on it (`waitedOn`: the calls that started such work), while its output grows, or just
+ * after it started while its session is at work; otherwise there's no telling (its session may be
+ * gone): idle.
  */
-export function tasksOf(t: TranscriptTracker, agentId: string | undefined, now: number, idleMs: number): CcTask[] {
+export function tasksOf(t: TranscriptTracker, agentId: string | undefined, waitedOn: ReadonlySet<string>, now: number, idleMs: number): CcTask[] {
   const live = now - t.lastAt <= idleMs;
   return factsOf(t).map(({ launch, id, file }) => {
     const notice = t.notices.get(id);
@@ -71,7 +72,7 @@ export function tasksOf(t: TranscriptTracker, agentId: string | undefined, now: 
     let status: CcAgentStatus;
     if (notice) status = noticeStatus(notice.status);
     else if (result?.error) status = 'failed';
-    else status = (live && now - launch.ts <= idleMs) || now - mtimeOf(file, now) <= idleMs ? 'running' : 'idle';
+    else status = waitedOn.has(launch.toolUseId) || (live && now - launch.ts <= idleMs) || now - mtimeOf(file, now) <= idleMs ? 'running' : 'idle';
     const exitCode = exitCodeOf(notice?.summary);
     return {
       id,

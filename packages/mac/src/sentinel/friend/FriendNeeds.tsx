@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type WhaleShare, type WhaleVarAsk, varAskSees, varAskWords, waitsWords } from '@beluga/core/friend-share/whale-model.js';
+import { type WhaleShare, type WhaleVarAsk, canGiveSees, canGiveWords, varAskSees, varAskWords, waitsWords } from '@beluga/core/friend-share/whale-model.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { changeWords } from '@beluga/core/sentinel/mend.js';
 import type { Sentinel } from '@beluga/core/sentinel/model.js';
@@ -15,10 +15,12 @@ export function FriendNeeds({ item, inChat }: { item: Sentinel; inChat?: boolean
   const every = useApp((st) => st.whales.asks);
   const asks = every.filter((x) => x.sentinelId === item.id);
   const change = share?.waits && (inChat || !share.waits.later) ? share : undefined;
-  if (!change && !asks.length) return null;
+  const give = share?.canGive && (inChat || !share.canGive.later) ? share : undefined;
+  if (!change && !asks.length && !give) return null;
   return (
     <div className={s.needs} data-in-chat={inChat || undefined}>
       {change ? <Change item={item} share={change} /> : null}
+      {give ? <Lacks item={item} share={give} /> : null}
       {asks.map((x) => (
         <AskedFor key={x.id} ask={x} />
       ))}
@@ -29,7 +31,7 @@ export function FriendNeeds({ item, inChat }: { item: Sentinel; inChat?: boolean
 /** On the pod: the same, of every whale. */
 export function PodNeeds({ items }: { items: readonly Sentinel[] }) {
   const whales = useApp((st) => st.whales);
-  const of = items.filter((x) => whales.asks.some((a) => a.sentinelId === x.id) || whales.shares.some((y) => y.sentinelId === x.id && y.waits && !y.waits.later));
+  const of = items.filter((x) => whales.asks.some((a) => a.sentinelId === x.id) || whales.shares.some((y) => y.sentinelId === x.id && ((y.waits && !y.waits.later) || (y.canGive && !y.canGive.later))));
   return of.length ? (
     <section className={s.offers} aria-label="From your friends">
       {of.map((x) => (
@@ -84,6 +86,37 @@ const Side = ({ label, text, after }: { label: string; text: string | undefined;
     <pre className={s.code}>{text ?? 'Nothing'}</pre>
   </div>
 );
+
+/** Their computer lacks variables you have: share them with this whale, all at once, or not. */
+function Lacks({ item, share }: { item: Sentinel; share: WhaleShare }) {
+  const a = useSentinelActions();
+  const [sent, setSent] = useState(false);
+  const { names, later } = share.canGive!;
+  const title = canGiveWords(share, botOf(item).name, names);
+  const tap = (yes: boolean) => () => {
+    setSent(true);
+    void a.act(() => a.api.shareGive(item.id, [...names], yes), yes ? `Shared with ${share.name}` : undefined).finally(() => setSent(false));
+  };
+  return (
+    <section className={s.need} data-whale-give={item.id} aria-label={title}>
+      <header>
+        <PersonAvatar name={share.name} id={share.peerId} size={20} />
+        <strong>{title}</strong>
+      </header>
+      <p>{canGiveSees(share, names)}</p>
+      <Ctas>
+        <Cta main disabled={sent} onTap={tap(true)}>
+          Share
+        </Cta>
+        {later ? null : (
+          <Cta disabled={sent} onTap={tap(false)}>
+            Not Now
+          </Cta>
+        )}
+      </Ctas>
+    </section>
+  );
+}
 
 /** A variable they lack, by name: send its value straight to them, or not. */
 function AskedFor({ ask }: { ask: WhaleVarAsk }) {

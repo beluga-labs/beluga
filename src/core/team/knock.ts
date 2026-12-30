@@ -236,6 +236,13 @@ export class TeamKnocks implements TeamPart {
     return true;
   }
 
+  movePeer(from: string, to: string): void {
+    if (![...this.knocks, ...this.mine].some((k) => k.peerId === from)) return;
+    this.knocks = this.knocks.map((k) => (k.peerId === from ? { ...k, peerId: to } : k));
+    this.mine = this.mine.map((k) => (k.peerId === from ? { ...k, peerId: to } : k));
+    this.save();
+  }
+
   left(link: TeamLink): void {
     const before = this.knocks.length + this.mine.length;
     this.knocks = this.knocks.filter((k) => !(k.peerId === link.peerId && k.projectId === link.projectId));

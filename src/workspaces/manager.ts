@@ -3236,6 +3236,14 @@ export class WorkspaceManager {
     this.store.saveConfig(this.config);
   }
 
+  /** A friend's identity moved (BLG-1911): copies of their projects are the new id's (their trust decides if setup asks). */
+  moveCopiedFrom(from: string, to: string): void {
+    const scripts = Object.entries(this.config.scripts ?? {});
+    if (!scripts.some(([, s]) => s.copiedFrom === from)) return;
+    this.config = { ...this.config, scripts: Object.fromEntries(scripts.map(([root, s]) => [root, s.copiedFrom === from ? { ...s, copiedFrom: to } : s])) };
+    this.store.saveConfig(this.config);
+  }
+
   /** The project in `root` is your copy of one this friend shared (ProjectScripts.copiedFrom). */
   noteCopiedFrom(root: string, peerId: string): void {
     const had = this.config.scripts?.[root] ?? {};
@@ -3779,7 +3787,7 @@ export class WorkspaceManager {
     const squash = await squashMessage(ws.projectRoot, branch, target ?? 'HEAD');
     const message = task ? `${task}\n\n${squash}` : squash;
     // Carried files the branch took (B2-74) are its own: they never stand in the way.
-    const taken = await this.takenInMain(ws, target);
+    const taken = await this.takenInMain(ws);
     // The main folder's own changes stay, when they're in files the merge doesn't change.
     const result = await mergeKeepingChanges(ws.projectRoot, branch, target, () => g.mergeInto(ws.projectRoot, branch, target, { squash: message, taken }), taken);
     await this.refresh();
@@ -3790,10 +3798,11 @@ export class WorkspaceManager {
    * The files that came along which the branch changed, and which the main folder still has
    * uncommitted exactly as they came (B2-74): the branch's version holds that change, so a merge
    * replaces it and doesn't clash with it. One changed in the main folder since is a real clash.
+   * `branch`: what is merged, for a Straight to main worktree with no branch (its commit).
    */
-  private async takenInMain(ws: Workspace, target?: string): Promise<string[]> {
-    if (!ws.carried?.files.length || !ws.branch) return [];
-    const inBranch = new Set((await g.git(ws.projectRoot, ['diff', '--name-only', '-z', `${target ?? 'HEAD'}...${ws.branch}`])).split('\0'));
+  async takenInMain(ws: Workspace, branch = ws.branch): Promise<string[]> {
+    if (!ws.carried?.files.length || !branch) return [];
+    const inBranch = new Set((await g.git(ws.projectRoot, ['diff', '--name-only', '-z', `${this.mergeTarget(ws) ?? 'HEAD'}...${branch}`])).split('\0'));
     const dirty = new Set(changedFiles(await g.git(ws.projectRoot, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'])));
     return carriedAtSource(ws.projectRoot, ws.carried, dirty).filter((f) => inBranch.has(f));
   }

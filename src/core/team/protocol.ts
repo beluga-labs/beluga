@@ -152,7 +152,7 @@ const envWants = z.array(z.object({ path: envPath, keys: z.array(envKey).max(MAX
 const envAskId = z.string().regex(/^[\w-]{8,40}$/);
 const envPrint = z.string().regex(/^[\w-]{1,44}$/);
 const envVersion = { l: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), a: z.union([peerId, z.literal('')]), at: z.number().int().min(0) };
-const envState = z.array(z.object({ path: envPath, keys: z.array(z.object({ k: envKey, h: envPrint, ...envVersion, c: z.literal(true).optional() })).max(MAX_TEAM_ENV_KEYS) })).max(MAX_TEAM_ENV_FILES);
+export const EnvStateFiles = z.array(z.object({ path: envPath, keys: z.array(z.object({ k: envKey, h: envPrint, ...envVersion, c: z.literal(true).optional() })).max(MAX_TEAM_ENV_KEYS) })).max(MAX_TEAM_ENV_FILES);
 
 export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('repos'), prints: z.array(hex32).max(500) }),
@@ -181,7 +181,7 @@ export const TeamMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('knock'), link: linkId, id: knockId, task: taskId, note: words(500).optional() }),
   z.object({ k: z.literal('knock_answer'), link: linkId, id: knockId, answer: z.enum(['view', 'contribute', 'decline', 'gone']), ws: z.string().regex(/^[\w:.-]{1,80}$/).optional() }),
   z.object({ k: z.literal('knock_cancel'), link: linkId, id: knockId }),
-  z.object({ k: z.literal('env_state'), link: linkId, files: envState }),
+  z.object({ k: z.literal('env_state'), link: linkId, files: EnvStateFiles }),
   z.object({ k: z.literal('env_share'), link: linkId, id: envAskId, keys: z.array(z.object({ path: envPath, k: envKey, h: envPrint, ...envVersion })).max(MAX_TEAM_ENV_KEYS) }),
   z.object({ k: z.literal('env_ask'), link: linkId, id: envAskId, wants: envWants }),
   z.object({ k: z.literal('env_give'), link: linkId, id: envAskId, files: z.array(z.object({ path: envPath, vars: z.record(envKey, z.string().max(32_000)), v: z.record(envKey, z.object(envVersion)).optional() })).max(MAX_TEAM_ENV_FILES) }),

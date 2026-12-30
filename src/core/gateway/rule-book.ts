@@ -111,6 +111,11 @@ export class RuleBook {
     return true;
   }
 
+  /** A friend's identity moved (BLG-1911): your rules about them, Never ones too, hold for the new id. */
+  movePeer(from: string, to: string): void {
+    if (this.list.some((r) => r.peerId === from)) this.write(this.list.map((r) => (r.peerId === from ? { ...r, peerId: to } : r)));
+  }
+
   /** Forget everything about one person (they were removed). */
   forget(peerId: string): void {
     if (this.list.some((r) => r.peerId === peerId)) this.write(this.list.filter((r) => r.peerId !== peerId));

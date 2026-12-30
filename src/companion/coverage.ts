@@ -1108,6 +1108,8 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.shareAnswer': 'phone',
   'sentinel.shareUse': 'phone',
   'sentinel.shareSend': 'phone',
+  'sentinel.shareGive': 'phone',
+  'sentinel.shareVars': 'mac',
   'sentinel.shareWith': 'mac',
   'sentinel.shareStop': 'mac',
   'sentinel.shareStepIn': 'mac',

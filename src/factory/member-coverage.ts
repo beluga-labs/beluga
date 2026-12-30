@@ -686,6 +686,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'sentinel.shareStepIn': 'refuse',
   'sentinel.shareAsk': 'refuse',
   'sentinel.shareSend': 'refuse',
+  'sentinel.shareGive': 'refuse',
+  'sentinel.shareVars': 'refuse',
   'sentinel.chatNew': 'owner',
   'sentinel.chatOpen': 'owner',
   'sentinel.chatClear': 'owner',

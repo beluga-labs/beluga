@@ -15,13 +15,13 @@ import { PortsTab } from './PortsTab.js';
 /** Something runs in the background here (the tab's dot). */
 export function useBackgroundRunning(ws: Workspace | undefined): boolean {
   const sessions = useApp((st) => st.claudeCode.sessions);
-  return useMemo(() => Boolean(ws) && tasksForWorkspace(sessions, ws!).some((t) => t.task.status === 'running'), [sessions, ws?.id, ws?.path]);
+  return useMemo(() => Boolean(ws) && tasksForWorkspace(sessions, ws!).some((t) => t.task.status === 'running'), [sessions, ws?.id, ws?.path, ws?.chat]);
 }
 
 export function BackgroundTab({ wsId }: { wsId: string }) {
   const sessions = useApp((st) => st.claudeCode.sessions);
   const ws = useApp((st) => findWorkspace(st.projects, wsId));
-  const items = useMemo(() => (ws ? tasksForWorkspace(sessions, ws) : []), [sessions, ws?.id, ws?.path]);
+  const items = useMemo(() => (ws ? tasksForWorkspace(sessions, ws) : []), [sessions, ws?.id, ws?.path, ws?.chat]);
   return (
     <>
       <PortsTab wsId={wsId} />

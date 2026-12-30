@@ -3400,13 +3400,17 @@ export class WorkspaceController {
     const project = this.deps.manager.list.find((p) => p.id === ws.projectId);
     const mainFolder = project?.root ?? ws.projectRoot;
     const side = gitEnv(mainFolder);
+    // What a clean merge replaces without a word (B2-74), its agent replaces too: unnamed, it asks you about each one.
+    const taken = await this.deps.manager.takenInMain(ws, branch).catch((): string[] => []);
+    const mine = dirty?.filter((f) => !taken.includes(f));
     this.open(id);
     this.deps.askClaude(
       mergeIntoMainPrompt({
         branch,
         mainFolder,
         conflicts,
-        ...(dirty?.length ? { dirty } : {}),
+        ...(taken.length ? { taken } : {}),
+        ...(mine?.length ? { dirty: mine } : {}),
         ...(this.plasticOf(ws.projectId) ? { plastic: true } : {}),
         ...(side.GIT_DIR && side.GIT_WORK_TREE ? { sideGit: { gitDir: side.GIT_DIR, workTree: side.GIT_WORK_TREE } } : {}),
       }),

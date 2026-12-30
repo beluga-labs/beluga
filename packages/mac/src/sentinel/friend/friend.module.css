@@ -20,6 +20,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tag[data-full] {
+  max-width: 240px;
+}
+.mark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
 .ranBy {
   display: inline-flex;
   align-items: center;

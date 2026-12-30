@@ -434,14 +434,16 @@ One whale for two people (BLG-1825, `core/friend-share/whales.ts`). It is one au
 | Name, look, personality, steps, when it runs, access, limits, whether it sleeps, its project | The chat with it, what it knows about them, how it reaches them, how it takes initiative |
 | Runs with their reports and outputs, kept numbers, moments ahead, thoughts that led to something (none that came out of a chat) | The variables it holds there |
 
-**One home, and one that steps in.** Home is the computer it was shared from. The friend's computer keeps a live copy (`Sentinel.friend` marks it). The copy runs in two cases:
+**Who sees that it is shared.** Both do: a tag with the other person on its card and its page, and their picture on its row in the sidebar. While a run goes on the other computer, the tag says “Running on Theo's computer”.
+
+**One home, and one that steps in.** Home is the computer it was shared from. The friend's computer keeps a live copy (`Sentinel.friend` marks it). By its clock and its triggers, the copy runs in two cases:
 
 - Home said goodbye: it went to sleep, or Beluga quit.
 - Home has been silent for three minutes, and the whale has Look access. One with Work or Ship access never steps in after a silence: “off” and “out of reach” look the same from the other side.
 
 Back home, the first word asks the friend's side how far it came. That side stops, and answers with its last slot and what its trigger saw. Only then does home start anything. A whale that changes something waits for that answer for up to a day after the goodbye, and the friend's side runs it for a day at most. Its times stay those of its home's time zone. The same slot has one run (`sameWork`). Each run says who ran it.
 
-**What stays at home** (`onlyAtHome` in `core/sentinel/whale-def.ts`): webhooks, things that happen on a computer, Beluga's own events, one that follows or starts another whale, the Stripe connection, Plastic, a chat or a message, local files and addresses, tasks and chats, the browser. The screen says so: “Only Theo's computer can do this one”. While another computer of the owner, or a factory, may go on with it, the friend's side does not step in either.
+**What stays at home** (`onlyAtHome` in `core/sentinel/whale-def.ts`): webhooks, things that happen on a computer, Beluga's own events, one that follows or starts another whale, the Stripe connection, Plastic, a chat or a message, local files and addresses, tasks and chats, the browser. The screen says so: “Only Theo's computer can do this one”. While another computer of the owner, or a factory, may go on with it, the friend's side does not step in for a whale that changes something. One that only looks steps in all the same, as what the factory found reaches the friend only once home is back. Home then keeps one run for each slot. What a factory or another computer of the owner ran goes to the friend too (`Whales.adopted`).
 
 **Changes go both ways** (`mergeWhale`, `whaleLine`, pure and tested). Each field has a stamp, and the later change wins on both sides. A change that loses to one made at the same time is named in its author's chat. What a change may do on the *other* person's computer depends on what it is:
 
@@ -451,9 +453,31 @@ Back home, the first word asks the friend's side how far it came. That side stop
 
 **Use It** takes the version its card showed, and no newer one. With **Full trust** in that friend all of it counts at once. Until Use It, that computer goes on with the version its owner said yes to, and both sides say so. A whale that mends itself changes it like anyone else; on the friend's computer it asks first.
 
-**What it needs there** is looked up by name: variables, programs, a GitHub sign-in, projects. It says in its chat what is missing, with answers to tap. For a variable: **Ask Theo for It**, **I'll Add It**, **Leave It to Theo**. Theo sees who asks and for which name, and says yes or no. A run that stops for lack of something is no failure: its home does it. A real failure there is looked into there, with the friend's rules, and each computer counts its own failures. No other whale of yours starts after a run on a friend's computer.
+**Its variables go along** (`whale-give.ts`). Sharing the whale means sharing what it needs to run.
 
-**Run Now** on the friend's side asks home to run it while home is there.
+1. The sheet lists the variables the whale uses, all ticked, and says that the friend gets them. It also says which ones aren't set on your computer.
+2. The friend's card names the ones that come along.
+3. After **Accept**, the values go straight to the friend's computer. A change you make to a value later follows by itself. A value the friend set themselves stays.
+
+- **Something is missing later,** or the whale was shared before this: you get a card, “Mia needs 2 variables to run Doris”, with **Share** and **Not Now**. It is on the pod, in the sidebar and on the phone.
+- **You work in the same team.** A variable the project's team shares already (Share with the Team, Always for This Team), or a friend you trust fully: it goes without a question.
+- **A database that a step finds by itself** counts as `DATABASE_URL`, whatever it is called on your computer.
+
+**What else it needs there** is looked up by name: programs, a GitHub sign-in, projects. It says in its chat what is missing, with answers to tap. For a variable that doesn't come along: **Ask Theo for It**, **I'll Add It**, **Leave It to Theo**. Theo sees who asks and for which name, and says yes or no. A run that stops for lack of something is no failure: its home does it. A real failure there is looked into there, with the friend's rules, and each computer counts its own failures. No other whale of yours starts after a run on a friend's computer.
+
+**Run Now** works for both people (`whale-press.ts`). A person's press is not held to the rules for a clock.
+
+| What Beluga last heard | What happens |
+| --- | --- |
+| A run goes on the other computer | No second run. It says “Running on Theo's computer”, and the result comes to both |
+| Home is there | Home runs it. Home says at once that it runs, or why it doesn't (paused, its runs for the day are used up) |
+| Home is off or out of reach | It runs on the computer of the person who pressed, with any access, also when a factory may cover for home |
+
+- **When the other computer goes silent.** One that doesn't answer a press within 10 seconds is taken as gone. One that said it runs, and then says nothing for 90 seconds, is too. A whale with Look access then runs here by itself. One with Work or Ship access says so in its chat and waits for another press, as the other computer may have done some of the work.
+- **While a run goes at the friend's**, home's clock waits. What came due meanwhile runs after it, and doesn't count as missed.
+- **What is missing.** Beluga refuses only for a variable or a project that surely isn't there, and names it. A missing program is a guess from the text, so the run itself says it.
+- **What can still happen twice.** Two people who press while their computers can't hear each other get two runs. Both are kept.
+- **After a long absence** the runs come one after the other, up to 240 an hour. None is dropped: one that isn't taken is sent again.
 
 **Stop.** Either stops at any time (••• › **Stop Sharing…**). The copy sleeps for good and the variables the friend sent go. Runs, reports and numbers stay with both. Unfriending, blocking and deleting the whale end it the same way.
 

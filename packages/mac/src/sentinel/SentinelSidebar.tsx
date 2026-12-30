@@ -16,6 +16,7 @@ import { CreatureFace } from './bot/Creature.js';
 import { DashGlyph } from './DashGlyph.js';
 import { ago } from '../tasks/tasks-model.js';
 import { brokenWords, clockOf, headlineOf, isRunning, needsOf, nextText } from './sentinel-model.js';
+import { FriendMark } from './friend/FriendTag.js';
 import { SideFriends, useFriendWaits } from './friend/SideFriends.js';
 import { SideNeeds } from './SideNeeds.js';
 import { useSentinelActions, useShownDashboard } from './use-sentinel.js';
@@ -182,7 +183,7 @@ function SentinelGroup({ sentinel, runs, next }: { sentinel: Sentinel; runs: rea
   ) : null;
   const trailing = (
     <span className={x.sideTrail}>
-      {sentinel.from ? <Icon name="factory" size={11} className={x.sidePlace} /> : null}
+      {sentinel.from ? <Icon name="factory" size={11} className={x.sidePlace} /> : <FriendMark id={sentinel.id} />}
       {mark}
       {word ? (
         <span className={x.sideWord} role="img" title={nextHint} aria-label={nextHint}>
