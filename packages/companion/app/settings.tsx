@@ -13,7 +13,7 @@ import { useLink, useSupports, useView, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { HomeView } from '../lib/link/protocol';
 import { COMPANION_PROTO } from '../lib/link/protocol';
-import { type NotifyPrefs, permission, prefs, setPrefs } from '../lib/notifications';
+import { notificationsAvailable, type NotifyPrefs, permission, prefs, setPrefs } from '../lib/notifications';
 import { pathLabel } from '../lib/link/diagnose';
 import { sizeOf } from '../components/Outputs';
 import { useSaved } from '../lib/saved';
@@ -162,16 +162,18 @@ export default function Settings() {
         <Animated.View entering={FadeIn.duration(300)}>
           <Card>
             <Row first Icon={Monitor} tone="mint" label={link.mac?.name ?? link.pairing?.macName ?? w.Your} sub={link.mode === 'demo' ? `Demo ${w.Title}` : `Beluga ${link.mac?.version ?? ''}`} right={<Pill label={link.phase === 'open' ? 'Linked' : link.phase === 'asleep' ? 'Asleep' : 'Away'} tone={link.phase === 'open' ? 'mint' : 'sky'} />} />
-            <Row
-              Icon={Bell}
-              tone="butter"
-              label="Notifications"
-              sub={perm === 'denied' ? `Off in ${Platform.OS === 'ios' ? 'iPhone' : 'Android'} settings: tap to turn them on` : undefined}
-              right={toggle(all && perm !== 'denied', () => {})}
-              // Off in Android: the switch takes you there (lib/notifications.ts), whatever the app's own choice.
-              onPress={() => (perm === 'denied' ? void permission(true).then(setPerm) : save({ needsYou: !all, done: !all, mentions: !all }))}
-              chevron={false}
-            />
+            {notificationsAvailable() ? (
+              <Row
+                Icon={Bell}
+                tone="butter"
+                label="Notifications"
+                sub={perm === 'denied' ? 'Off in Android settings: tap to turn them on' : undefined}
+                right={toggle(all && perm !== 'denied', () => {})}
+                // Off in Android: the switch takes you there (lib/notifications.ts), whatever the app's own choice.
+                onPress={() => (perm === 'denied' ? void permission(true).then(setPerm) : save({ needsYou: !all, done: !all, mentions: !all }))}
+                chevron={false}
+              />
+            ) : null}
             {link.mode === 'bare' && stayAvailable() ? (
               <Row
                 Icon={Cable}
@@ -329,16 +331,18 @@ export default function Settings() {
                 </T>
               </View>
             ) : null}
-            <View style={{ gap: 8 }}>
-              <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
-                Notify me about
-              </T>
-              <Card>
-                <Row first Icon={Hand} tone="peach" label="Needs you" right={toggle(p.needsYou, () => {})} onPress={() => save({ ...p, needsYou: !p.needsYou })} chevron={false} />
-                <Row Icon={CircleCheck} tone="mint" label="Done" sub={stay ? 'When your agent finishes' : 'Things you asked from the phone'} right={toggle(p.done, () => {})} onPress={() => save({ ...p, done: !p.done })} chevron={false} />
-                <Row Icon={AtSign} tone="sky" label="Mentions" right={toggle(p.mentions, () => {})} onPress={() => save({ ...p, mentions: !p.mentions })} chevron={false} />
-              </Card>
-            </View>
+            {notificationsAvailable() ? (
+              <View style={{ gap: 8 }}>
+                <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
+                  Notify me about
+                </T>
+                <Card>
+                  <Row first Icon={Hand} tone="peach" label="Needs you" right={toggle(p.needsYou, () => {})} onPress={() => save({ ...p, needsYou: !p.needsYou })} chevron={false} />
+                  <Row Icon={CircleCheck} tone="mint" label="Done" sub={stay ? 'When your agent finishes' : 'Things you asked from the phone'} right={toggle(p.done, () => {})} onPress={() => save({ ...p, done: !p.done })} chevron={false} />
+                  <Row Icon={AtSign} tone="sky" label="Mentions" right={toggle(p.mentions, () => {})} onPress={() => save({ ...p, mentions: !p.mentions })} chevron={false} />
+                </Card>
+              </View>
+            ) : null}
 
             {link.mode === 'demo' ? (
               <View style={{ gap: 8 }}>
