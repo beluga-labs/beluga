@@ -43,11 +43,15 @@ const ASKS_MS = 1_500;
 /** The box takes keys within this long, and shows it's recording within this long, or it isn't going to. */
 const READY_MS = 8_000;
 const RECORDING_MS = 4_000;
-/** Submitted by itself (three words or more) within this long after Space. */
-const SUBMITS_MS = 1_500;
+/** Its words show within this long after Space, and it submits them by itself (three or more). */
+const SUBMITS_MS = 3_000;
 /** Fewer words wait in the box for Return: pressed once they've stayed the same this long. */
 const SETTLED_MS = 350;
-const WORDS_MS = 4_000;
+/**
+ * Submitted, the words come back through the hook, a program that takes seconds to start on a slow
+ * computer. Less than the hook's own 10 s: past those, Claude Code would send the words to a model.
+ */
+const WORDS_MS = 9_000;
 /** The window asks for the words a few times a second: this long without, and it's gone. */
 const WINDOW_GONE_MS = 8_000;
 /** After it couldn't start, the computer's own model is used at once for this long. */
@@ -196,6 +200,10 @@ class Dictation {
   /** When it last began to record. */
   private recordingAt = 0;
   closed = false;
+  /** The last words in its box: they're heard, also once the box is empty again. */
+  private shown = '';
+  /** The hook never brought them: `shown` stands in. */
+  private hookLost = false;
   /** Going on after it stopped by itself. */
   private going: Promise<boolean> | undefined;
   /** It couldn't go on. */
@@ -245,7 +253,9 @@ class Dictation {
 
   private screen(): VoiceScreen {
     const b = this.term.buffer.active;
-    return readVoiceScreen(Array.from({ length: ROWS }, (_, i) => b.getLine(b.viewportY + i)?.translateToString(true) ?? '').filter((l) => l.trim()));
+    const s = readVoiceScreen(Array.from({ length: ROWS }, (_, i) => b.getLine(b.viewportY + i)?.translateToString(true) ?? '').filter((l) => l.trim()));
+    if (s.words) this.shown = s.words;
+    return s;
   }
 
   private async until(done: () => boolean, ms: number): Promise<boolean> {
@@ -331,7 +341,7 @@ class Dictation {
     try {
       return (JSON.parse(readFileSync(this.out, 'utf8')) as { prompt: string }).prompt.trim();
     } catch {
-      return undefined;
+      return this.hookLost ? this.shown : undefined;
     }
   }
 
@@ -353,13 +363,15 @@ class Dictation {
             last = s.words;
             since = Date.now();
           }
+          // Submitted: its box is empty again, and the hook has the words.
+          if (this.shown && !s.recording && !s.words) return true;
           return Boolean(last) && last.split(' ').length < 3 && Date.now() - since >= SETTLED_MS;
         }, SUBMITS_MS);
       }
       // One or two words, or it had stopped by itself: they wait in the box for Return.
-      if (!has() && this.screen().words) {
-        this.pty.write('\r');
-        await this.until(has, WORDS_MS);
+      if (!has() && (this.screen().words || this.shown)) {
+        if (this.screen().words) this.pty.write('\r');
+        this.hookLost = !(await this.until(has, WORDS_MS));
       }
       const text = this.kept() ?? '';
       if (text) return { text };
