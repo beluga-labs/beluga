@@ -424,6 +424,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `voice.shape` | The same, when you stop: what you said through its prompt, then pasted where you're typing |
 | `voice.shapeCancel` | esc in the voice pill, or nothing said |
 | `voice.claude` | Settings › Voice › Model: whether Claude Code can write down what you say here |
+| `voice.languages` | The first time you speak with Language on Any and Claude writing: the languages it asks about, in the message box or the pill |
 | `voice.claudeWarm` | One Claude kept open, not listening, while you use it to speak (and on pointing at the composer's microphone), so speaking starts at once |
 | `voice.claudeStart` | The composer's microphone and the talk shortcut, when Claude writes it down |
 | `voice.claudeWords` | The words so far, in the strip over the message box |

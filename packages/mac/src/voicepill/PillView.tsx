@@ -1,8 +1,9 @@
 import type { PillLevel } from '@beluga/shared/voice-pill.js';
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { dictationWave, type DictationState, gettingLine } from '../lib/dictation.js';
+import { type DictationAnswer, type Question, questionOf } from '../lib/dictation-question.js';
 import { usePrefs } from '../lib/prefs.js';
 import { VoicePill } from '../voice/VoicePill.js';
 import { pillScale } from './pill-look.js';
@@ -16,6 +17,11 @@ const wordsOf = (d: DictationState): string => (d.kind === 'listening' || d.kind
 
 /** The words drift away when you've been quiet this long, and come back with the next one. */
 const QUIET_MS = 2_600;
+/** The model still coming, as you wait for it. */
+const comingLine = (d: DictationState): string => {
+  const its = d.kind === 'getting' ? d : d.kind === 'writing' ? d.getting : undefined;
+  return its && its.progress > 0 ? gettingLine(its) : '';
+};
 /** Its size: a round mark, the bars alone, or the bars in a tab on one line of words (PillShape.tsx). */
 const ROUND = 36;
 const BARS = { width: TAB, height: 30 };
@@ -23,17 +29,16 @@ const OPEN = 54;
 /** The room beside the words, and before what it says at the end (after its mark). */
 const SIDES = 40;
 const MARK = 58;
-/** The card that asks, and how long it waits for you: esc meant to let go. */
+/** The card that asks. It waits for you as long as it takes, as the message box does. */
 const CARD = 348;
-const ASKS_MS = 12_000;
 
 /** The last word on it: where your words went, or what went wrong. */
-export type SaidKind = 'pasted' | 'unsure' | 'copied' | 'moved' | 'waits' | 'error';
+export type SaidKind = 'pasted' | 'unsure' | 'copied' | 'moved' | 'waits' | 'instead' | 'error';
 export interface Said {
   readonly kind: SaidKind;
   readonly text: string;
 }
-const MARKS: Readonly<Record<SaidKind, 'alert' | 'copy' | 'check'>> = { pasted: 'check', waits: 'check', unsure: 'copy', copied: 'copy', moved: 'copy', error: 'alert' };
+const MARKS: Readonly<Record<SaidKind, 'alert' | 'copy' | 'check'>> = { pasted: 'check', waits: 'check', instead: 'check', unsure: 'copy', copied: 'copy', moved: 'copy', error: 'alert' };
 
 interface PillProps {
   readonly state: DictationState;
@@ -44,12 +49,11 @@ interface PillProps {
   readonly levels?: () => readonly PillLevel[];
   /** It shows in a box of a page (a preview), not in a window of its own. */
   readonly boxed?: boolean;
-  readonly onCopy: () => void;
-  readonly onDrop: () => void;
+  readonly onAnswer: (answer: DictationAnswer) => void;
 }
 
 /** The pill, from what's going on: never larger than what it says. */
-export function PillView({ state: d, there, said, shaping, levels = dictationWave, boxed, onCopy, onDrop }: PillProps) {
+export function PillView({ state: d, there, said, shaping, levels = dictationWave, boxed, onAnswer }: PillProps) {
   const prefs = usePrefs();
   const look = prefs.voiceLook;
   const words = prefs.voicePillWords ? wordsOf(d) : '';
@@ -60,13 +64,14 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
     const t = setTimeout(() => setResting(true), QUIET_MS);
     return () => clearTimeout(t);
   }, [words]);
-  const news = said && said.kind !== 'pasted' ? said.text : shaping ? shaping : d.kind === 'getting' && d.progress > 0 ? gettingLine(d) : '';
+  const news = said && said.kind !== 'pasted' ? said.text : shaping ? shaping : comingLine(d);
   // What leaves keeps its text while it fades.
   const kept = useRef({ words: '', news: '' });
   if (words) kept.current.words = words;
   if (!there && !words) kept.current.words = '';
   if (news) kept.current.news = news;
-  const asks = d.kind === 'kept' && there;
+  const question = questionOf(d);
+  const asks = Boolean(question) && there;
   const talking = Boolean(words) && !resting && !news;
   const open = !asks && (talking || Boolean(news));
   const [wide, setWide] = useState({ words: 0, news: 0 });
@@ -98,38 +103,37 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
           <Teleprompter key={`w${there}`} text={kept.current.words} away={!talking || asks} onWidth={(w) => setWide((x) => (x.words === w ? x : { ...x, words: w }))} />
           <Teleprompter key={`n${Boolean(said)}`} text={kept.current.news} quiet fromStart={Boolean(said)} away={!news || asks} onWidth={(w) => setWide((x) => (x.news === w ? x : { ...x, news: w }))} />
         </div>
-        {d.kind === 'kept' ? <Keep words={d.words} waits={d.waits} onCopy={onCopy} onDrop={onDrop} onTall={setTall} /> : null}
+        {question ? <Asks question={question} onAnswer={onAnswer} onTall={setTall} /> : null}
         </div>
       </div>
     </div>
   );
 }
 
-/** Esc stopped it: copy what you said, or let it go. A line runs out as it waits; the pointer on it holds it. */
-function Keep({ words, waits, onCopy, onDrop, onTall }: { readonly words: string; /** You may be away: no time runs out. */ readonly waits: boolean; readonly onCopy: () => void; readonly onDrop: () => void; readonly onTall: (height: number) => void }) {
-  const card = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState(false);
-  const drop = useRef(onDrop);
-  drop.current = onDrop;
-  useLayoutEffect(() => onTall(card.current!.offsetHeight), [words]);
-  useEffect(() => {
-    if (held || waits) return;
-    const t = setTimeout(() => drop.current(), ASKS_MS);
-    return () => clearTimeout(t);
-  }, [held, waits]);
+/** What it asks: what became of what you said, or the language you speak. */
+function Asks({ question, onAnswer, onTall }: { readonly question: Question; readonly onAnswer: (answer: DictationAnswer) => void; readonly onTall: (height: number) => void }) {
+  // Its height follows the words, which may still come in.
+  const card = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return;
+      const watch = new ResizeObserver(() => onTall(el.offsetHeight));
+      onTall(el.offsetHeight);
+      watch.observe(el);
+      return () => watch.disconnect();
+    },
+    [onTall],
+  );
   return (
-    <div ref={card} className={s.keep} role="group" aria-label="Keep what you said?" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
-      <strong className={s.ask}>Keep what you said?</strong>
-      <p className={s.what}>{words}</p>
+    <div ref={card} className={s.keep} role="group" aria-label={question.title}>
+      <strong className={cx(s.ask, question.busy && s.busy)}>{question.title}</strong>
+      <p className={s.what}>{question.text}</p>
       <div className={s.answers}>
-        <button type="button" className={s.drop} onClick={onDrop}>
-          Discard <kbd>esc</kbd>
-        </button>
-        <button type="button" className={s.copy} onClick={onCopy}>
-          Copy <kbd>↩</kbd>
-        </button>
+        {question.choices.map((c) => (
+          <button key={c.answer} type="button" className={c.main ? s.copy : s.drop} onClick={() => onAnswer(c.answer)}>
+            {c.label} {c.keys ? <kbd>{c.keys}</kbd> : null}
+          </button>
+        ))}
       </div>
-      {held || waits ? null : <span className={s.runs} style={{ animationDuration: `${ASKS_MS}ms` }} aria-hidden="true" />}
     </div>
   );
 }

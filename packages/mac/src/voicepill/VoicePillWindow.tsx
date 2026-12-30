@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { connect, inApp } from '../lib/boot.js';
 import { FOLLOW, type Followed } from '../lib/dictation-away.js';
 import { HOLD_MS } from '../lib/dictation-model.js';
-import { askAbout, cancelDictation, dictateThrough, dictateTo, finishDictation, getDictation, startDictation, stopDictation, useDictation } from '../lib/dictation.js';
+import { answerDictation, askAbout, cancelDictation, dictateThrough, dictationNote, dictateTo, finishDictation, getDictation, startDictation, stopDictation, useDictation } from '../lib/dictation.js';
+import { type DictationAnswer, questionOf } from '../lib/dictation-question.js';
 import { getPrefs } from '../lib/prefs.js';
 import { type Said, PillView } from './PillView.js';
 import { LEAVES_MS, SAYS_MS } from './pill-times.js';
@@ -14,7 +15,7 @@ import { actionReady, type VoiceAction } from './voice-actions.js';
 /**
  * Speaking into any app (BLG-1780): the talk shortcut shows this pill over what you're doing, with
  * your last words gliding by in it (Teleprompter.tsx). Hold and talk, let go; or tap, talk, then Return or the
- * shortcut again. Esc stops it and asks: copy what you said, or let it go. The words go where you were typing (src-tauri/src/voice_pill.rs pastes them), or wait on
+ * shortcut again. Esc stops it and asks: copy what you said, or let it go (lib/dictation-question.ts has all it asks). The words go where you were typing (src-tauri/src/voice_pill.rs pastes them), or wait on
  * the clipboard when they can't.
  *
  * It listens itself, in its own window: Beluga's window may be hidden, and nothing about your
@@ -94,9 +95,8 @@ export function VoicePillWindow() {
   /** Beluga's window asks, and only shows it here: it hears your answer. */
   const asksThere = useRef(false);
   const copy = (): void => {
-    if (asksThere.current) return void native('voice_pill_answer', { copy: true });
     const now = getDictation();
-    if (now.kind !== 'kept') return;
+    if (now.kind !== 'kept' && now.kind !== 'failed') return;
     stopping.current = false;
     cancelDictation();
     void native('voice_pill_copy', { text: now.words }).then(
@@ -110,10 +110,16 @@ export function VoicePillWindow() {
       },
     );
   };
-  const drop = (): void => {
-    if (asksThere.current) return void native('voice_pill_answer', { copy: false });
-    cancelDictation();
-    leave(0);
+  const answer = (its: DictationAnswer): void => {
+    if (asksThere.current) return void native('voice_pill_answer', { answer: its });
+    if (its === 'copy') return copy();
+    if (its === 'drop') {
+      cancelDictation();
+      return leave(0);
+    }
+    // It goes on: esc before now isn't why it ends.
+    stopping.current = false;
+    answerDictation(its, reach());
   };
 
   useEffect(() => {
@@ -121,8 +127,10 @@ export function VoicePillWindow() {
     const paste = (text: string, whereYouWere: boolean): void =>
       void native<Pasted>('voice_pill_paste', { text, marked: whereYouWere }).then(
         (how) => {
-          setSaid({ kind: how, text: how === 'pasted' ? text : PASTED[how] });
-          leave(SAYS_MS[how]);
+          const instead = how === 'pasted' ? dictationNote() : undefined;
+          const last: Said = instead ? { kind: 'instead', text: instead } : { kind: how, text: how === 'pasted' ? text : PASTED[how] };
+          setSaid(last);
+          leave(SAYS_MS[last.kind]);
         },
         () => {
           setSaid({ kind: 'error', text: 'Couldn’t put it there or on the clipboard' });
@@ -184,6 +192,7 @@ export function VoicePillWindow() {
       if (k === 'enter') {
         downAt.current = 0;
         if (now.kind === 'kept') return copy();
+        if (now.kind === 'failed') return answer('retry');
         if (now.kind === 'listening') void finishDictation({ send: false });
         return;
       }
@@ -192,7 +201,8 @@ export function VoicePillWindow() {
           downAt.current = 0;
           return void finishDictation({ send: false });
         }
-        if (now.kind === 'writing' || now.kind === 'kept') return;
+        if (now.kind === 'failed') return answer('retry');
+        if (now.kind === 'writing' || now.kind === 'kept' || now.kind === 'language') return;
         if (now.kind === 'getting') {
           cancelDictation();
           return leave(0);
@@ -237,18 +247,19 @@ export function VoicePillWindow() {
   }, []);
 
   // Return is the pill's only while it listens or asks: the app you're in has it back at once. Clicks reach it while it asks.
-  const itAsks = d.kind === 'off' && followed.state?.kind === 'kept';
+  const itAsks = d.kind === 'off' && Boolean(followed.state && questionOf(followed.state));
   asksThere.current = itAsks;
-  const asks = d.kind === 'kept';
+  const asks = Boolean(questionOf(d));
+  const takesReturn = d.kind === 'kept' || d.kind === 'failed';
   const listening = d.kind === 'listening';
   useEffect(() => {
     if (!inApp()) return;
-    const say = (): void => void native('voice_pill_listening', { on: listening || asks, asks: asks || itAsks }).catch(() => undefined);
+    const say = (): void => void native('voice_pill_listening', { on: listening || takesReturn, asks: asks || itAsks }).catch(() => undefined);
     say();
     // Said again while it listens: the keyboard gets Return back by itself when this page stops saying so.
     const t = listening ? setInterval(say, 60_000) : undefined;
     return () => clearInterval(t);
-  }, [listening, asks, itAsks]);
+  }, [listening, takesReturn, asks, itAsks]);
 
   // You stopped speaking: where you're typing now is where a model's answer goes. Nothing said: the model isn't needed.
   useEffect(() => {
@@ -274,5 +285,5 @@ export function VoicePillWindow() {
     leave(SAYS_MS.error);
   }, [error]);
 
-  return <PillView state={d.kind === 'off' ? (followed.state ?? d) : d} {...(d.kind === 'off' && followed.state ? { levels: followed.levels } : {})} there={there} said={said} shaping={shaping} onCopy={copy} onDrop={drop} />;
+  return <PillView state={d.kind === 'off' ? (followed.state ?? d) : d} {...(d.kind === 'off' && followed.state ? { levels: followed.levels } : {})} there={there} said={said} shaping={shaping} onAnswer={answer} />;
 }

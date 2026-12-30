@@ -1039,6 +1039,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'voice.shape': 'refuse',
   'voice.shapeCancel': 'refuse',
   'voice.claude': 'refuse',
+  'voice.languages': 'refuse',
   'voice.claudeWarm': 'refuse',
   'voice.claudeStart': 'refuse',
   'voice.claudeWords': 'refuse',

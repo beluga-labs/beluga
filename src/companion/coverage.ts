@@ -991,6 +991,7 @@ export const PHONE: Record<Method, Side> = {
   'voice.shape': 'mac',
   'voice.shapeCancel': 'mac',
   'voice.claude': 'mac',
+  'voice.languages': 'mac',
   'voice.claudeWarm': 'mac',
   'voice.claudeStart': 'mac',
   'voice.claudeWords': 'mac',

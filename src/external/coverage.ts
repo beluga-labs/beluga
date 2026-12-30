@@ -922,6 +922,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'voice.shape': { refused: MICROPHONE },
   'voice.shapeCancel': { refused: MICROPHONE },
   'voice.claude': { refused: MICROPHONE },
+  'voice.languages': { refused: MICROPHONE },
   'voice.claudeWarm': { refused: MICROPHONE },
   'voice.claudeStart': { refused: MICROPHONE },
   'voice.claudeWords': { refused: MICROPHONE },
