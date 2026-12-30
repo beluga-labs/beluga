@@ -650,6 +650,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const prompts = new PromptQueue();
       prompts.push(isCompactCommand(input.prompt) ? input.prompt.trim() : content(input), { uuid: input.promptId });
       const background = new BackgroundAgents();
+      const stops = new BackgroundStops((task) => q.stopTask(task), (row) => subagents.taskOf(row));
       const turns = new TurnRouter({ onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}), ...(input.onAnswered ? { onDone: input.onAnswered } : {}) });
       // Steps in detail go to the request whose turn it is (a follow-up's turn: the follow-up).
       let stepTo = input.onStep;
@@ -668,6 +669,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         if (keptOpen) input.onFollowUps?.(undefined); // only if follow-ups were offered
         input.onSteer?.(undefined);
         turns.failPending('Claude finished before getting to this message');
+        stops.close();
         prompts.close();
       };
       /** A message into the live session. `steer`: Claude works on a turn, and takes it in at its next step. */
@@ -844,7 +846,6 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         turns.drop(uuid);
         return true;
       };
-      const stops = new BackgroundStops((task) => q.stopTask(task), (row) => subagents.taskOf(row));
       const stopBackground = async (row: string): Promise<boolean> => !prompts.closed && !left && stops.stop(row);
       input.onSteer?.(Object.assign(steerIn, { status, interrupt, force, cancel, stopBackground }) satisfies Steer);
 

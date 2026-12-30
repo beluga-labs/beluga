@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 
 /** A scripted Claude Code: for each prompt it reads, it yields the next scripted turn (a promise in it: waited for). */
 type Turn = (prompt: string) => Array<object | Promise<object>>;
-const script: { turns: Turn[]; extra: object[][]; prompts: string[]; options?: Options; interrupt?: () => void; queue?: unknown; exitAfter?: string; models: Array<{ model: string | undefined; afterPrompts: number }> } = { turns: [], extra: [], prompts: [], models: [] };
+const script: { turns: Turn[]; extra: object[][]; prompts: string[]; options?: Options; interrupt?: () => void; stopTask?: (id: string) => void; queue?: unknown; exitAfter?: string; models: Array<{ model: string | undefined; afterPrompts: number }> } = { turns: [], extra: [], prompts: [], models: [] };
 
 vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => ({
   ...(await original<object>()),
@@ -28,6 +28,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => ({
       })(),
       {
         interrupt: async () => script.interrupt?.(),
+        stopTask: async (id: string) => script.stopTask?.(id),
         // Recorded with how many prompts Claude Code had read by then: a switch must come before the message it is for.
         setModel: async (model?: string) => void script.models.push({ model, afterPrompts: script.prompts.length }),
       },
@@ -135,6 +136,35 @@ describe('live runs', () => {
     const out = await createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge }).run(runInput({ onFollowUps: (s) => void offers.push(s) }));
     expect(out).toBe('hi');
     expect(offers).toEqual([]);
+  });
+
+  it('a background command is stopped alone, and a stop the run’s end overtakes is no error', async () => {
+    const shells = (...ids: string[]) => ({ type: 'system', subtype: 'background_tasks_changed', tasks: ids.map((task_id) => ({ task_id, task_type: 'local_bash', description: task_id })) });
+    const start = (id: string) => ({ type: 'system', subtype: 'task_started', task_id: id, tool_use_id: `call-${id}`, description: id, is_backgrounded: true });
+    let killed: (m: object) => void = () => undefined;
+    const kill = new Promise<object>((resolve) => (killed = resolve));
+    const asked: string[] = [];
+    script.stopTask = (id) => {
+      asked.push(id);
+      // Claude Code says how the first one ended; the second one's news never comes: the run ends first.
+      if (id === 'server') killed({ type: 'system', subtype: 'task_updated', task_id: id, patch: { status: 'killed' } });
+    };
+    script.turns = [() => [start('server'), start('tests'), shells('server', 'tests'), text('started'), result('started'), kill, shells('tests')]];
+    let steer: Steer | undefined;
+    let kept = false;
+    const stop = new AbortController();
+    const input = runInput({ signal: stop.signal, onSteer: (s) => void (steer = s ?? steer), onFollowUps: (s) => void (kept = Boolean(s)) });
+    const done = createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge }).run(input).catch(() => undefined);
+    await vi.waitFor(() => expect(kept).toBe(true));
+    expect(await steer!.stopBackground!('call-server')).toBe(true);
+    expect(kept).toBe(true);
+    const late = steer!.stopBackground!('call-tests');
+    stop.abort();
+    expect(await late).toBe(false);
+    await done;
+    expect(await steer!.stopBackground!('call-tests')).toBe(false);
+    expect(asked).toEqual(['server', 'tests']);
+    script.stopTask = undefined;
   });
 
   it('stays open while background agents work, takes follow-ups, and ends when they finish', async () => {

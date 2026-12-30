@@ -49,7 +49,7 @@ function setup(firstRun: (input: AgentRunInput) => void | Promise<void>) {
     refreshUsage: async () => undefined,
     workspaces: { place: (channel: string) => (channel === CHAT ? { cwd: '/p/chat1', additionalDirectories: [], autoEdit: true, onSession: () => undefined } : undefined), ensureLoaded: () => undefined, inChannel: () => undefined, agentIn: () => undefined, refreshWorkspace: async () => undefined, manager: { list: [] } } as never,
   });
-  const ask = (requestId: string, prompt: string) => h.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt, viaAgent: false, channel: CHAT, urgent: false, plan: false });
+  const ask = (requestId: string, prompt: string, urgent = false) => h.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt, viaAgent: false, channel: CHAT, urgent, plan: false });
   return { h, store, prompts, ask };
 }
 
@@ -122,10 +122,11 @@ describe('stopping one background command by hand', () => {
 
   it('tells the agent in its next turn that you stopped it, once, while the run goes on', async () => {
     let end: () => void = () => undefined;
+    const steered: string[] = [];
     const t = setup(async (input) => {
       input.onEvent('sub', JSON.stringify({ id: 'call-t1', phase: 'start', title: 'Dev server', kind: 'background', canStop: true }));
       const running = new Set(['call-t1']);
-      input.onSteer?.(Object.assign(() => false, { stopBackground: async (id: string) => running.delete(id) }));
+      input.onSteer?.(Object.assign((f: { prompt: string }) => steered.push(f.prompt) > 0, { status: () => ({ between: false, lastEventAt: Date.now() }), cancel: async () => true, stopBackground: async (id: string) => running.delete(id) }));
       await new Promise<void>((resolve) => (end = resolve));
       input.onSteer?.(undefined);
     });
@@ -135,6 +136,10 @@ describe('stopping one background command by hand', () => {
     expect(await t.h.stopBackground(CHAT, 'call-t1')).toEqual({ stopped: false });
     expect(await t.h.stopBackground('ws:other', 'call-t1')).toEqual({ stopped: false });
     expect(t.h.runningIn(CHAT)).toBe(true);
+    // Told with a message you take back before the agent reads it: it goes with the next one instead.
+    await t.ask('r1b', 'never mind', true);
+    expect(steered[0]).toContain(stoppedByHandText('Dev server'));
+    expect(await t.h.cancelSteer('r1b')).toMatchObject({ cancelled: true });
     end();
     await t.h.idle(CHAT);
     expect(await t.h.stopBackground(CHAT, 'call-t1')).toEqual({ stopped: false });

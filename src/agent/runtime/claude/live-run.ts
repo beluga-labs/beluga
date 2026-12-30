@@ -144,11 +144,16 @@ export class BackgroundStops {
     const end = new Promise<boolean>((resolve) => this.stopping.set(row, resolve));
     const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('the agent didn’t answer')), INTERRUPT_TIMEOUT_MS)));
     try {
-      return await Promise.race([this.stopTask(task).then(() => end), late]);
+      return await Promise.race([end, late, this.stopTask(task).then(() => end)]);
     } finally {
       clearTimeout(timer);
       this.stopping.delete(row);
     }
+  }
+
+  /** The run is over: what still ran ended with it, so nothing is left to stop. */
+  close(): void {
+    for (const end of this.stopping.values()) end(false);
   }
 
   /** The rows' news, as they come from the run. */
