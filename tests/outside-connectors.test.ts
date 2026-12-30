@@ -6,7 +6,8 @@ import type { OutsideView } from '../src/core/outside/model.js';
 import { CODE_MS, OwnerCodes } from '../src/core/outside/owner-code.js';
 import { HERE, OutsideService, type OutsideServiceDeps } from '../src/core/outside/service.js';
 import { TelegramConnector } from '../src/core/outside/telegram.js';
-import { callsNobody, inPieces, isMarkedId, isWhales, saidToWhale, signed, whaleMeant } from '../src/core/outside/words.js';
+import { callsNobody, inPieces, saidToWhale, signed, whaleMeant } from '../src/core/outside/words.js';
+import { isWhalePost } from '../src/shared/outside.js';
 import type { OutsideAsk } from '../src/core/sentinel/outside.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
@@ -62,10 +63,10 @@ describe('the words of a message and of an answer', () => {
   });
 
   it('never takes a whale’s own answer for a message', () => {
-    expect(isWhales(signed('/whale Bob go on', 'Pearl', 'kayra', '12'))).toBe(true);
+    expect(isWhalePost(signed('/whale Bob go on', 'Pearl', 'kayra', '12'))).toBe(true);
     // Linear may drop what nobody sees.
-    expect(isWhales(signed('/whale Bob go on', 'Pearl', 'kayra'))).toBe(true);
-    expect(isWhales('/whale Bob go on')).toBe(false);
+    expect(isWhalePost(signed('/whale Bob go on', 'Pearl', 'kayra'))).toBe(true);
+    expect(isWhalePost('/whale Bob go on')).toBe(false);
   });
 
   it('finds the whale by its name or one word of it, else goes on with the last one', () => {
@@ -143,7 +144,7 @@ describe('GitHub', () => {
     expect(posts).toHaveLength(1);
     const body = posts[0]!.at(-1)!;
     expect(body).toContain('Wobbly Pearl');
-    expect(isWhales(body)).toBe(true);
+    expect(isWhalePost(body)).toBe(true);
     expect(body).not.toMatch(/@(?!\u200b)/);
   });
 
@@ -185,7 +186,7 @@ describe('Linear', () => {
     await until(() => posts.length === 2);
     s.service.stop();
     expect(heardIn(s.asked)).toEqual(['other: mia', 'owner: mine']);
-    expect(posts.every((p) => isMarkedId(p.id as string) && isWhales(p.body as string))).toBe(true);
+    expect(posts.every((p) => isWhalePost('', p.id as string) && isWhalePost(p.body as string))).toBe(true);
     expect(posts.map((p) => p.parentId).sort()).toEqual(['mia', 'mine']);
   });
 });

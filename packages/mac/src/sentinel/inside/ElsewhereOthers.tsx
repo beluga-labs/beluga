@@ -1,92 +1,75 @@
+import type { ReactNode } from 'react';
 import { CONNECTED_APPS, type ConnectedApp, type OutsideAppView, canGoOutside, howToAsk } from '@beluga/core/outside/model.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { readsPrivate } from '@beluga/core/sentinel/clone.js';
 import type { Sentinel } from '@beluga/core/sentinel/model.js';
-import { OUTSIDE_NAMES, type OutsideApp, type OutsideReach } from '@beluga/shared/outside.js';
+import { OUTSIDE_NAMES, type OutsideApp } from '@beluga/shared/outside.js';
 import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { Switch } from '../../dialogs/settings-controls.js';
 import { useApp, useBeluga } from '../../lib/beluga.js';
+import { openSettings } from '../../lib/native-routes.js';
 import { outsideStatus } from '../../lib/outside.js';
 import { useSentinelActions } from '../use-sentinel.js';
-import f from './inside.module.css';
 import s from './elsewhere-others.module.css';
 
 /**
  * Where it can be talked to outside Beluga, besides Slack: a row for each of GitHub, Linear, Discord
- * and Telegram (docs/outside.md), and whether others there may ask it. Every one starts off.
+ * and Telegram (docs/outside.md). Every one starts off. Whether others there may ask it is one switch
+ * for all apps, and not here.
  */
+export function ElsewhereOthers({ item }: { readonly item: Sentinel }) {
+  const view = useApp((st) => st.outside);
+  if (!canGoOutside(item)) return null;
+  return CONNECTED_APPS.map((app) => <OneApp key={app} item={item} app={app} view={view[app]} />);
+}
 
 /** Its reach with `app` on or off. The first one on: others may ask, unless it reads what is private. */
-export function reachWith(item: Sentinel, app: OutsideApp, on: boolean): OutsideReach {
-  const was = item.outside ?? { apps: [], others: !readsPrivate(item) };
-  const apps = was.apps.filter((x) => x !== app);
-  return { apps: on ? [...apps, app] : apps, others: was.others };
+function reachWith(item: Sentinel, app: OutsideApp, on: boolean): { apps: OutsideApp[]; others: boolean } {
+  const apps = (item.outside?.apps ?? []).filter((x) => x !== app);
+  return { apps: on ? [...apps, app] : apps, others: item.outside?.others ?? !readsPrivate(item) };
 }
 
-/** The section on its own: heading, the four apps, and who may ask. */
-export function ElsewhereOthers({ item }: { readonly item: Sentinel }) {
-  if (!canGoOutside(item)) return null;
-  return (
-    <section className={f.block} aria-label="Where else I answer">
-      <h3 className={f.title}>Where else I answer</h3>
-      <div>
-        <ElsewhereRows item={item} />
-        <OthersMayAsk item={item} />
-      </div>
-    </section>
-  );
-}
+const FIRST: Readonly<Record<ConnectedApp, string>> = {
+  github: 'I answer in comments on issues and pull requests. Connect GitHub first.',
+  linear: 'I answer in comments on issues. Connect Linear first.',
+  discord: 'I answer in your server, through a bot you make once.',
+  telegram: 'I answer in a chat or a group, through a bot you make once.',
+};
 
-/** The four rows, for a list that has more of them. */
-export function ElsewhereRows({ item }: { readonly item: Sentinel }) {
-  const view = useApp((st) => st.outside);
-  return CONNECTED_APPS.map((app) => <AppRow key={app} item={item} app={app} view={view[app]} />);
-}
-
-function AppRow({ item, app, view }: { readonly item: Sentinel; readonly app: ConnectedApp; readonly view: OutsideAppView }) {
+function OneApp({ item, app, view }: { readonly item: Sentinel; readonly app: ConnectedApp; readonly view: OutsideAppView }) {
   const a = useSentinelActions();
   const { ui } = useBeluga();
   const on = item.outside?.apps.includes(app) ?? false;
   const connected = view.link !== 'off';
   const status = outsideStatus(app, view);
-  // GitHub with no repository picked hears nothing, though all else is there.
-  const waits = on && connected && (status.tone !== 'ok' || (app === 'github' && !view.repos?.length));
-  const setUp = (): void => ui.patch({ settings: 'outside' });
+  const noRepo = app === 'github' && connected && !view.repos?.length;
+  const listens = status.tone === 'ok' && !noRepo;
+  const ask = howToAsk(app, botOf(item).name, view);
+  const says = !connected ? FIRST[app] : noRepo ? 'No repository is picked yet.' : !on ? `Let me answer there when you write “${ask}”.` : listens ? `Write “${ask}” and what you want to know.` : status.words;
+  const needsYou = connected && (noRepo || (on && !listens && view.link !== 'connecting' && view.link !== 'standby'));
   return (
-    <div className={s.row} role="group" aria-label={OUTSIDE_NAMES[app]}>
-      <Icon name={app} size={17} />
-      <span className={s.label}>
-        <span translate="no">{OUTSIDE_NAMES[app]}</span>
-        {on && !connected ? <small>Not connected on this computer</small> : waits ? <small>{app === 'github' && !view.repos?.length ? 'No repository is picked yet' : status.words}</small> : on ? <small translate="no" className={s.how}>{howToAsk(app, botOf(item).name, view)} …</small> : null}
-      </span>
-      {!connected ? (
-        <Button size="small" variant="quiet" onClick={setUp}>
-          Connect…
-        </Button>
-      ) : waits && status.tone !== 'ok' && view.link !== 'connecting' ? (
-        <Button size="small" variant="quiet" onClick={setUp}>
-          Open Settings
+    <AppRow mark={<Icon name={app} size={18} />} name={OUTSIDE_NAMES[app]} says={says} trouble={on && status.tone === 'error'}>
+      {!connected || needsYou ? (
+        <Button size="small" onClick={() => openSettings(ui, 'outside')}>
+          Set Up…
         </Button>
       ) : null}
-      {connected || on ? <Switch label={`Answer on ${OUTSIDE_NAMES[app]}`} on={on} onChange={(v) => void a.act(() => a.api.outside(item.id, { ...reachWith(item, app, v), apps: [...reachWith(item, app, v).apps] }))} /> : null}
-    </div>
+      {connected || on ? <Switch label={`${botOf(item).name} on ${OUTSIDE_NAMES[app]}`} on={on} onChange={(v) => void a.act(() => a.api.outside(item.id, reachWith(item, app, v)))} /> : null}
+    </AppRow>
   );
 }
 
-/** One switch for all the places it can be talked to: nothing while there are none. */
-export function OthersMayAsk({ item }: { readonly item: Sentinel }) {
-  const a = useSentinelActions();
-  const reach = item.outside;
-  if (!reach?.apps.length) return null;
+/** One app: its mark, how I am there, and what you can do about it. */
+function AppRow({ mark, name, says, trouble, children }: { readonly mark: ReactNode; readonly name: string; readonly says: ReactNode; readonly trouble?: boolean; readonly children?: ReactNode }) {
   return (
-    <div className={s.row} role="group" aria-label="Others may ask me">
-      <Icon name="people" size={17} />
-      <span className={s.label}>
-        Others there may ask me
-        <small>{!reach.others ? 'Only you can talk to me there' : readsPrivate(item) ? 'I read private things of yours, and I answer them from what I found' : 'I answer them from what I found, and do nothing for them'}</small>
-      </span>
-      <Switch label="Others there may ask me" on={reach.others} onChange={(others) => void a.act(() => a.api.outside(item.id, { apps: [...reach.apps], others }))} />
+    <div className={s.app} role="group" aria-label={name}>
+      <span className={s.mark}>{mark}</span>
+      <div className={s.words}>
+        <strong>{name}</strong>
+        <span role="status" data-trouble={trouble || undefined}>{says}</span>
+      </div>
+      <div className={s.control}>{children}</div>
     </div>
   );
 }

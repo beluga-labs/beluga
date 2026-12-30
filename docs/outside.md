@@ -2,7 +2,7 @@
 
 You can talk to a whale where the work is, and it answers there. What a message may do is one rule for every app: [Talked to from outside](sentinel-bots.md#talked-to-from-outside). This page is about the connectors in `src/core/outside/`: how they hear a message, how they prove who wrote it, and how they answer. Slack has its own bot ([Slack](slack.md)).
 
-Beluga has no server. Every connection starts on your computer. A connector runs only while you connected its app **and** at least one whale is let there (About › You and Me › Where else I answer). On GitHub, you also pick at least one repository.
+Beluga has no server. Every connection starts on your computer. A connector runs only while you connected its app **and** at least one whale is let there (About › You and Me › Where else I am). On GitHub, you also pick at least one repository.
 
 ## How each app works
 
@@ -34,7 +34,7 @@ The name comes first in the message: all of it, or one word of it ("pearl"). Wit
 
 ## Never to itself
 
-An answer on GitHub and Linear is posted from your account, so it would count as yours. Its first line says which whale wrote it. It also carries a mark: a hidden comment on GitHub, and the comment's own id on Linear. Every Beluga drops a comment with that mark, or with that first line, also a teammate's.
+An answer on GitHub and Linear is posted from your account, so it would count as yours. Its first line says which whale wrote it. It also carries a mark: a hidden comment on GitHub, and the comment's own id on Linear. Every Beluga drops a comment with that mark, or with that first line, also a teammate's. `isWhalePost(text, id)` in `src/shared/outside.ts` is the one place that knows both, for anything else that reads comments.
 
 ## What goes out
 

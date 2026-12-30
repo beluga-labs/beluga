@@ -17,7 +17,10 @@ export function seedDemoOutside(store: Store, session: object, service: OutsideS
         github: { me: { id: '1', name: 'alex' }, repos: [{ projectId: api.id, host: 'github.com', owner: 'acme', repo: 'bob-api' }] },
         telegram: { token: 'pretend', bot: { id: '1', name: 'acme_pod_bot' }, me: { id: '1', name: 'Alex' }, places: [] },
       });
-      if (sentinelOf(session)?.get(whale.id)) sentinelOf(session)?.setOutside(whale.id, { apps: ['github', 'telegram'], others: !readsPrivate(whale) });
+      const pod = sentinelOf(session);
+      const now = pod?.get(whale.id);
+      // With what it has by now (Slack).
+      if (now) pod?.setOutside(now.id, { apps: [...(now.outside?.apps ?? []), 'github', 'telegram'], others: now.outside?.others ?? !readsPrivate(now) });
     }, 500);
     timer.unref?.();
   });

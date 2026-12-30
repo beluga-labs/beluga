@@ -3,7 +3,8 @@ import { LINEAR_API } from '../board/sync/linear.js';
 import { MINUTE, isObj, startPolling, str, time } from '../sentinel/triggers/types.js';
 import { type Connector, type ConnectorDeps, OutsideError, type WebFetch, call } from './connector.js';
 import { WHALE_WORD } from './model.js';
-import { isMarkedId, isWhales, markedId, saidToWhale, signed } from './words.js';
+import { isWhalePost } from '../../shared/outside.js';
+import { markedId, saidToWhale, signed } from './words.js';
 
 /**
  * Linear, with your own API key (docs/outside.md): "/whale Pearl …" in a comment on an issue. The
@@ -135,7 +136,7 @@ export class LinearConnector implements Connector {
   }
 
   private take(c: Comment): void {
-    if (isMarkedId(c.id) || isWhales(c.body)) return;
+    if (isWhalePost(c.body, c.id)) return;
     const words = saidToWhale(c.body);
     const owner = c.user.id === this.deps.me.id;
     if (words === undefined || (!owner && !c.user.belongs)) return;

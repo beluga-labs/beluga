@@ -71,7 +71,7 @@ export function Inside({ item, save, close, onHood }: { item: Sentinel; save: (p
         ) : (
           <>
             <Tells item={item} save={save} />
-            <ElsewhereOthers item={item} />
+            <section className={s.block} aria-label="Where else I am"><ElsewhereOthers item={item} /></section>
             <section className={s.block} aria-label="How I am">
               <h3 className={s.title}>How I am</h3>
               <HowITalk bot={me} onPick={(manner) => save({ bot: { manner } })} />

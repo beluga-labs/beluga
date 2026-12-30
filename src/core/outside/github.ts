@@ -4,7 +4,8 @@ import { MINUTE, isObj, num, startPolling, str, time } from '../sentinel/trigger
 import { type Connector, type ConnectorDeps, type Heard, OutsideError } from './connector.js';
 import type { SavedRepo } from './files.js';
 import { WHALE_WORD } from './model.js';
-import { answerTo, isWhales, saidToWhale, signed } from './words.js';
+import { isWhalePost } from '../../shared/outside.js';
+import { answerTo, saidToWhale, signed } from './words.js';
 
 /**
  * GitHub, with the sign-in `gh` already has (docs/outside.md): "/whale Pearl …" in a comment on an
@@ -172,7 +173,7 @@ export class GitHubConnector implements Connector {
       if (list.length < PAGE) break;
     }
     for (const c of found) {
-      const to = isWhales(c.body) ? answerTo(c.body) : undefined;
+      const to = isWhalePost(c.body) ? answerTo(c.body) : undefined;
       if (to) this.answered.add(to);
     }
     if (this.stopped) return;
@@ -181,7 +182,7 @@ export class GitHubConnector implements Connector {
   }
 
   private async take(repo: SavedRepo, where: Where, c: Comment): Promise<void> {
-    if (isWhales(c.body) || this.answered.has(c.id) || c.created < this.deps.now() - OLDEST_MS) return;
+    if (isWhalePost(c.body) || this.answered.has(c.id) || c.created < this.deps.now() - OLDEST_MS) return;
     const words = saidToWhale(c.body);
     if (words === undefined) return;
     const owner = c.user.id === this.deps.me.id;

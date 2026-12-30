@@ -1,32 +1,42 @@
-/* Where else it answers (ElsewhereOthers.tsx): a row for each app, as What I think with has them. */
-.row {
+/* Where else it answers (ElsewhereOthers.tsx): plain rows on the page, a hairline between two apps. */
+.app {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  column-gap: 12px;
+  align-items: start;
+  padding: 10px 0;
+}
+.app + .app {
+  border-top: 0.5px solid var(--hairline);
+}
+.mark {
+  display: grid;
+  place-items: center;
+  height: 20px;
+}
+.words {
   display: flex;
-  align-items: center;
-  gap: 11px;
-  min-height: 44px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
-.row + .row {
-  border-top: 1px solid var(--hairline);
+.words strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 20px;
 }
-.row > svg {
-  flex: none;
+.words > span {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.words > span[data-trouble] {
   color: var(--text);
 }
-.label {
+.control {
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  font-size: 13px;
-  line-height: 1.35;
-}
-.label small {
-  color: var(--text-3);
-  font-size: 11.5px;
-}
-.how {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  user-select: text;
+  align-items: center;
+  gap: 10px;
 }

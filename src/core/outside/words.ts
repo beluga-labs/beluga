@@ -1,3 +1,4 @@
+import { WHALE_POST_ID, WHALE_POST_MARK } from '../../shared/outside.js';
 import { botOf } from '../sentinel/bot.js';
 import { callsIt } from '../sentinel/bot-names.js';
 import type { Sentinel } from '../sentinel/model.js';
@@ -90,25 +91,17 @@ export function inPieces(text: string, max: number): string[] {
   return left ? [...out, left] : out;
 }
 
-// ---- what says that a whale wrote it, where it is posted as its owner
-
-const HIDDEN = '<!-- beluga:whale';
+// ---- what says that a whale wrote it, where it is posted as its owner (shared/outside.ts, isWhalePost, knows it again)
 
 /** A comment posted as the owner: who really wrote it, in the first line, and a mark no reader sees. */
 export const signed = (text: string, whale: string | undefined, owner: string, hidden?: string): string =>
-  [`**${callsNobody(whale ?? 'Beluga')}** (${whale ? 'a whale' : 'the app'} that works for ${callsNobody(owner)}, not ${callsNobody(owner)} in person):`, '', callsNobody(text), ...(hidden === undefined ? [] : ['', `${HIDDEN} re=${hidden} -->`])].join('\n');
-
-/** Whether any Beluga's whale wrote this, also a teammate's. */
-export const isWhales = (body: string): boolean => body.includes(HIDDEN) || SIGNED.test(body);
-const SIGNED = /^\*{0,2}[^\n]{1,80}?\*{0,2} \((?:a whale|the app) that works for [^\n]{1,200}, not [^\n]{1,200} in person\):/;
+  [`**${callsNobody(whale ?? 'Beluga')}** (${whale ? 'a whale' : 'the app'} that works for ${callsNobody(owner)}, not ${callsNobody(owner)} in person):`, '', callsNobody(text), ...(hidden === undefined ? [] : ['', `${WHALE_POST_MARK} re=${hidden} -->`])].join('\n');
 
 /** The comment a whale's answer is to (none: it says no). */
-export const answerTo = (body: string): string | undefined => new RegExp(`${HIDDEN} re=([\\w-]{1,80}) -->`).exec(body)?.[1];
+export const answerTo = (body: string): string | undefined => new RegExp(`${WHALE_POST_MARK} re=([\\w-]{1,80}) -->`).exec(body)?.[1];
 
 /**
  * Linear drops what a reader can't see, so there the mark is in the comment's own id, which the one
  * who posts it may choose: a UUID that starts with these eight.
  */
-const ID_MARK = 'be109a5e';
-export const markedId = (uuid: string): string => `${ID_MARK}${uuid.slice(ID_MARK.length)}`;
-export const isMarkedId = (id: string): boolean => id.toLowerCase().startsWith(ID_MARK);
+export const markedId = (uuid: string): string => `${WHALE_POST_ID}${uuid.slice(WHALE_POST_ID.length)}`;

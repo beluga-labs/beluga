@@ -28,3 +28,15 @@ export interface OutsideMark {
 
 /** "Mia in #bugs on Slack". */
 export const outsideWords = (m: OutsideMark): string => `${m.who}${m.where ? ` in ${m.where}` : ''} on ${OUTSIDE_NAMES[m.app]}`;
+
+/** What a whale's answer carries where it is posted from its owner's account: no reader sees it. */
+export const WHALE_POST_MARK = '<!-- beluga:whale';
+/** The first eight of the comment's id, on Linear: it may drop what no reader sees. */
+export const WHALE_POST_ID = 'be109a5e';
+const SIGNED = /^\s*\*{0,2}[^\n]{1,80}?\*{0,2} \((?:a whale|the app) that works for [^\n]{1,200}, not [^\n]{1,200} in person\):/;
+
+/**
+ * Whether a whale wrote this comment on GitHub or Linear, though it is from a person's account: by its
+ * mark, its first line, or its id there. Also a teammate's. Nothing may start or answer because of it.
+ */
+export const isWhalePost = (text: string, id = ''): boolean => text.includes(WHALE_POST_MARK) || SIGNED.test(text) || id.toLowerCase().startsWith(WHALE_POST_ID);
