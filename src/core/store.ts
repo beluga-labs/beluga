@@ -1690,6 +1690,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'factories':
     case 'notice_add':
     case 'askers':
+    case 'agent_mutes':
     case 'away_threads':
     case 'notice_read':
     case 'notice_unread':
