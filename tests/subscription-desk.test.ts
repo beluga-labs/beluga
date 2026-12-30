@@ -16,7 +16,7 @@ function world() {
   const card: Array<{ agent: string; update: UsageUpdate }> = [];
   const ran: Array<{ what: string; runtime: string; env: Readonly<Record<string, string>> | undefined }> = [];
   const signedIn = new Map<string, boolean>();
-  const emails = new Map<string, string>();
+  const emails = new Map<string, string | undefined>();
   const gone: string[] = [];
   const made: string[] = [];
   let ok = true;
@@ -37,8 +37,9 @@ function world() {
     status: async (runtime, env) => {
       await whileAsked?.();
       const key = env?.().DIR ?? `${runtime}:main`;
-      const email = emails.get(key);
-      return { state: (signedIn.get(key) ?? true) ? 'ready' : 'signed_out', models: [], ...(email ? { email } : {}) };
+      const ready = signedIn.get(key) ?? true;
+      // One set to undefined didn't answer.
+      return { state: ready ? 'ready' : 'signed_out', models: [], ...(emails.has(key) && !emails.get(key) ? {} : { email: (ready && emails.get(key)) || null }) };
     },
     signIn: async (runtime, _id, env) => (ran.push({ what: 'sign in', runtime, env }), true),
     signOut: async (runtime, env) => {
@@ -213,6 +214,10 @@ describe('what is known of each', () => {
     w.emails.delete('codex:main');
     await w.desk.check();
     expect(emails()).toEqual(['z@example.com', undefined, undefined, 'd@example.com']);
+    // One that didn't answer (a busy computer) keeps the account last heard.
+    w.emails.set('claude:main', undefined);
+    await w.desk.check();
+    expect(emails()[0]).toBe('z@example.com');
     // A run that was refused as signed out.
     w.desk.ended('codex', codex, { kind: 'signed_out', detail: '' });
     expect(emails()[3]).toBeUndefined();

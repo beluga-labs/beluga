@@ -440,7 +440,7 @@ export class Subscriptions implements SubscriptionDesk {
         const ready = said.state === 'ready';
         // Its status doesn't say Claude's models: asked for once it's signed in (as the app starts they're asked of every one).
         relist ||= ready && runtime === 'claude' && this.kept[stateKey(runtime, id)]?.signedIn === false;
-        this.note(runtime, id, { signedIn: ready, email: ready ? said.email : undefined, ...(said.models.length ? { models: said.models } : {}) });
+        this.note(runtime, id, { signedIn: ready, ...(said.email === undefined ? {} : { email: said.email ?? undefined }), ...(said.models.length ? { models: said.models } : {}) });
         waiting ||= !ready;
       }
     }

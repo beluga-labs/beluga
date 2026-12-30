@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
 import { resetWords } from '@beluga/shared/run-failure.js';
 import { MAIN_SUBSCRIPTION, SUBSCRIPTION_NAME_MAX, SUBSCRIPTION_RUNTIMES, type SubscriptionRuntime } from '@beluga/shared/subscriptions.js';
@@ -8,7 +8,7 @@ import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Dot, IconButton } from '../components/ui.js';
 import { useApi, useApp, useMachine } from '../lib/beluga.js';
 import { thisComputer } from '../lib/os-words.js';
-import { type SubscriptionView, subscriptionViews, useSubscriptionCheck } from '../lib/subscriptions.js';
+import { type SubscriptionView, subscriptionViews } from '../lib/subscriptions.js';
 import { Group, Row } from './settings-controls.js';
 import s from './settings.module.css';
 
@@ -157,11 +157,17 @@ function Provider({ runtime }: { runtime: SubscriptionRuntime }) {
  * used is its own. The names and the emails stay on this computer.
  */
 export function SubscriptionsSettings() {
+  const api = useApi();
   const machine = useMachine();
   const runtimes = useApp((st) => st.runtimes);
   const prefs = useApp((st) => st.prefs.subscriptions);
   // Looked at again when you come back from signing in.
-  useSubscriptionCheck();
+  useEffect(() => {
+    const check = (): void => void api.subscriptions.check().catch(() => undefined);
+    check();
+    window.addEventListener('focus', check);
+    return () => window.removeEventListener('focus', check);
+  }, [api]);
   // Another computer's are managed there: not even their names come here.
   if (machine) return null;
   const shown = SUBSCRIPTION_RUNTIMES.filter((rt) => (prefs[rt]?.extra.length ?? 0) > 0 || runtimes.some((r) => r.id === rt && r.available !== false));

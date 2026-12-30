@@ -98,12 +98,13 @@ export async function claudeStatus(deps: { readonly bin?: string | null; readonl
   const its = deps.signInEnv?.();
   const env = onSubscription(undefined, its);
   const said = bin ? (await (deps.run ?? run)(bin, [...(its ? settingsArgs(its) : []), 'auth', 'status', '--json'], ...(env ? [env] : []))).stdout : '';
-  const email = readAccountEmail(said);
   let loggedIn = readAuthStatus(said);
+  // No answer (an older one, or a busy computer) says nothing of the account either.
+  const account = loggedIn === undefined ? {} : { email: readAccountEmail(said) ?? null };
   // An older binary without `auth status`, or not downloaded yet.
   // Another subscription's Keychain item is named after its folder: only Claude Code itself knows that one.
   loggedIn ??= its ? await signedInWithoutBinary({ env, keychain: async () => false }) : await (deps.signedIn ?? (() => signedInWithoutBinary()))();
-  return loggedIn ? { state: 'ready', models: [], ...(email ? { email } : {}) } : { state: 'signed_out', fix: its ? SUBSCRIPTION_SIGN_IN : CLAUDE_SIGN_IN, models: [] };
+  return loggedIn ? { state: 'ready', models: [], ...account } : { state: 'signed_out', fix: its ? SUBSCRIPTION_SIGN_IN : CLAUDE_SIGN_IN, models: [], ...account };
 }
 
 /** How to sign in, as a command for Terminal: Beluga's own Claude Code (it may not be on PATH), else `claude`. */

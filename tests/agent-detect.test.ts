@@ -20,15 +20,20 @@ describe('which account an agent is signed in to', () => {
 
   it('Claude says it with claude.ai, and not with a key', async () => {
     expect(await claude({ loggedIn: true, authMethod: 'claude.ai', email: 'maya@example.com' })).toMatchObject({ state: 'ready', email: 'maya@example.com' });
-    expect(await claude({ loggedIn: true, authMethod: 'api_key' })).toEqual({ state: 'ready', models: [] });
-    expect(await claude({ loggedIn: false, email: 'maya@example.com' })).not.toHaveProperty('email');
+    expect(await claude({ loggedIn: true, authMethod: 'api_key' })).toEqual({ state: 'ready', models: [], email: null });
+    expect(await claude({ loggedIn: false, email: 'maya@example.com' })).toMatchObject({ state: 'signed_out', email: null });
   });
 
   it('Codex says it with ChatGPT; it goes with a sign-out', async () => {
     const codex = new ScriptedCodex();
     expect(await codexStatus({ connect: codex.connect })).toMatchObject({ state: 'ready', email: 'kay@example.com' });
     codex.signedIn = false;
-    expect(await codexStatus({ connect: codex.connect })).not.toHaveProperty('email');
+    expect(await codexStatus({ connect: codex.connect })).toMatchObject({ state: 'signed_out', email: null });
+  });
+
+  it('one that didn’t answer says nothing of the account, rather than that there is none', async () => {
+    expect(await claudeStatus({ bin: '/claude', run: async () => ({ code: -1, stdout: '' }), signedIn: async () => true })).toEqual({ state: 'ready', models: [] });
+    expect(await codexStatus({ connect: async () => Promise.reject(new Error('it did not start')) })).not.toHaveProperty('email');
   });
 
   it('only your subscriptions ask for it: what every other reader of the statuses gets has none', async () => {
