@@ -8,7 +8,7 @@ import { Button, Dot, cx } from '../components/ui.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { thisComputer } from '../lib/os-words.js';
-import { needsMe, outsideStatus } from '../lib/outside.js';
+import { needsMe, outsideStatus, takeOpenAt } from '../lib/outside.js';
 import { openSheet } from '../lib/sheets.js';
 import { openExternal } from '../lib/system.js';
 import { Group, Switch } from './settings-controls.js';
@@ -32,7 +32,7 @@ const IS: Readonly<Record<ConnectedApp, string>> = {
 
 export function OutsideSettings() {
   const view = useApp((st) => st.outside);
-  const [open, setOpen] = useState<ConnectedApp | undefined>(undefined);
+  const [open, setOpen] = useState<ConnectedApp | undefined>(takeOpenAt);
   return (
     <>
       <p className={k.lead}>Ask a whale something where the work is, and it answers there. What you write goes into its chat, but it can’t wake a sleeping whale. Other people get an answer only from what the whale found, and only when you let them.</p>

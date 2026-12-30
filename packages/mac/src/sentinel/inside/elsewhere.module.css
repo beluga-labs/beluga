@@ -78,3 +78,72 @@
   padding-top: 12px;
   border-top: 0.5px solid var(--hairline);
 }
+
+/* What you write there, to copy by eye. */
+.words code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  font-family: inherit;
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  outline: none;
+  background: var(--bg-hover);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: default;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out);
+}
+.pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+.pill:active:not(:disabled) {
+  scale: 0.97;
+}
+.pill:disabled {
+  opacity: 0.5;
+}
+.pill:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.pill svg:last-child:not(:first-child) {
+  color: var(--text-3);
+}
+/* The apps it isn't in yet: one line of them, not a row each. */
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.more > span {
+  margin-right: 4px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.app + .more {
+  padding: 12px 0 8px;
+  border-top: 0.5px solid var(--hairline);
+}
+.ways:empty {
+  display: none;
+}
+.under:has(> .ways:only-child:empty) {
+  display: none;
+}

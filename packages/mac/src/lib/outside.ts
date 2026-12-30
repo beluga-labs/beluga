@@ -1,4 +1,6 @@
 import { type ConnectedApp, type OutsideAppView } from '@beluga/core/outside/model.js';
+import type { UiStore } from './beluga.js';
+import { openSettings } from './native-routes.js';
 
 /** How an app where whales answer is now, in words and with its dot (Settings › Connections › Whales, and About on a whale). */
 export interface OutsideStatus {
@@ -34,3 +36,16 @@ export function outsideStatus(app: ConnectedApp, v: OutsideAppView): OutsideStat
 
 /** A bot that doesn't know which account is yours answers nobody. */
 export const needsMe = (app: ConnectedApp, v: OutsideAppView): boolean => (app === 'discord' || app === 'telegram') && v.link !== 'off' && !v.me;
+
+let openAt: ConnectedApp | undefined;
+/** Settings › Connections › Whales with this app's part open. */
+export function openOutside(ui: UiStore, app: ConnectedApp): void {
+  openAt = app;
+  openSettings(ui, 'outside');
+}
+/** The app that page was opened for, once. */
+export function takeOpenAt(): ConnectedApp | undefined {
+  const app = openAt;
+  openAt = undefined;
+  return app;
+}

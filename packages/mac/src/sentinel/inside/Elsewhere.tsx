@@ -5,15 +5,18 @@ import type { Sentinel } from '@beluga/core/sentinel/model.js';
 import { whalesIn } from '@beluga/core/slack/model.js';
 import type { WhaleInSlack } from '@beluga/core/slack/whales/model.js';
 import { SlackMark } from '../../components/SlackMark.js';
-import { Button } from '../../components/ui.js';
-import { Select, Switch } from '../../dialogs/settings-controls.js';
+import { Icon } from '../../components/Icon.js';
+import { Switch } from '../../dialogs/settings-controls.js';
 import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { openSettings } from '../../lib/native-routes.js';
 import { openExternal } from '../../lib/system.js';
 import { useSentinelActions } from '../use-sentinel.js';
 import f from './inside.module.css';
-import { AppRow } from './AppRow.js';
-import { ElsewhereOthers } from './ElsewhereOthers.js';
+import { OUTSIDE_NAMES } from '@beluga/shared/outside.js';
+import { openOutside } from '../../lib/outside.js';
+import { PickMenu } from '../../tasks/PickMenu.js';
+import { AppRow, Pill } from './AppRow.js';
+import { APPS, OtherApp, hasRow } from './ElsewhereOthers.js';
 import s from './elsewhere.module.css';
 
 /**
@@ -22,15 +25,38 @@ import s from './elsewhere.module.css';
  */
 export function Elsewhere({ item }: { readonly item: Sentinel }) {
   const a = useSentinelActions();
+  const { ui } = useBeluga();
+  const slack = useApp((st) => st.slack.link !== 'off');
+  const view = useApp((st) => st.outside);
   // A friend's whale, and one that lives on a factory, is talked to in Beluga only.
-  if (item.friend || item.from || item.askedBy) return null;
+  if (item.friend || item.from || item.askedBy || item.team) return null;
   const { outside } = item;
+  const there = APPS.filter((app) => hasRow(item, app, view[app]));
+  const not = APPS.filter((app) => !there.includes(app));
+  const none = !slack && !there.length;
   return (
     <section className={f.block} aria-label="Where else I am">
       <h3 className={f.title}>Where else I am</h3>
       <div className={s.rows}>
-        <InSlack item={item} />
-        <ElsewhereOthers item={item} />
+        {slack ? <InSlack item={item} /> : null}
+        {there.map((app) => <OtherApp key={app} item={item} app={app} view={view[app]} />)}
+        {!slack || not.length ? (
+          <div className={s.more}>
+            <span>{none ? 'Only here so far. I can also be on' : 'I can also be on'}</span>
+            {slack ? null : (
+              <Pill onClick={() => openSettings(ui, 'slack')}>
+                <SlackMark size={14} />
+                Slack
+              </Pill>
+            )}
+            {not.map((app) => (
+              <Pill key={app} onClick={() => openOutside(ui, app)}>
+                <Icon name={app} size={14} />
+                {OUTSIDE_NAMES[app]}
+              </Pill>
+            ))}
+          </div>
+        ) : null}
       </div>
       {outside ? (
         <label className={s.sub}>
@@ -58,7 +84,6 @@ const URL_SAYS: Readonly<Partial<Record<WhaleInSlack['state'], string>>> = { app
 function InSlack({ item }: { readonly item: Sentinel }) {
   const api = useApi();
   const { client, ui } = useBeluga();
-  const connected = useApp((st) => st.slack.link !== 'off');
   const whales = useApp((st) => whalesIn(st.slack));
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState('');
@@ -75,24 +100,20 @@ function InSlack({ item }: { readonly item: Sentinel }) {
     void api.slack.removeWhale(item.id).catch((e: unknown) => toast(client, e instanceof Error ? e.message : String(e), 'error'));
   };
   const mark = <SlackMark size={18} />;
-  const setUp = (
-    <Button size="small" onClick={() => openSettings(ui, 'slack')}>
-      Set Up…
-    </Button>
-  );
-  if (!connected) {
-    return (
-      <AppRow mark={mark} name="Slack" says="I can have a name and face of my own there. Connect Slack first.">
-        {setUp}
-      </AppRow>
-    );
-  }
   const reports = <Reports item={item} />;
   if (!whales.ready && !there) {
     return (
-      <AppRow mark={mark} name="Slack" says={whales.by ? `${whales.by} has the key that makes Slack users for whales. I can still send my reports there as @Beluga.` : 'I can have a name and face of my own there. You set that up once.'} under={reports}>
-        {whales.by ? null : setUp}
-      </AppRow>
+      <AppRow
+        mark={mark}
+        name="Slack"
+        says={whales.by ? `${whales.by} has the key that gives whales a name there. My reports can go there as @Beluga.` : 'My reports can go there as @Beluga, or I get a name and face of my own.'}
+        under={
+          <div className={s.ways}>
+            {reports}
+            {whales.by ? null : <Pill onClick={() => openSettings(ui, 'slack')}>Give Me a Name There</Pill>}
+          </div>
+        }
+      />
     );
   }
   if (there?.state === 'unsure' || there?.state === 'left') {
@@ -104,16 +125,17 @@ function InSlack({ item }: { readonly item: Sentinel }) {
         says={SAYS[there.state](there)}
         under={
           <div className={s.ways}>
-            <Button size="small" icon="external" onClick={() => void openExternal(there.url!)}>
+            <Pill onClick={() => void openExternal(there.url!)}>
               {URL_SAYS[there.state]}
-            </Button>
-            <Button size="small" variant="quiet" onClick={leave}>
+              <Icon name="external" size={11} />
+            </Pill>
+            <Pill onClick={leave}>
               {there.state === 'left' ? 'It’s Deleted' : 'Leave It'}
-            </Button>
+            </Pill>
             {there.state === 'unsure' ? (
-              <Button size="small" variant="quiet" disabled={busy} onClick={() => void join()}>
+              <Pill disabled={busy} onClick={() => void join()}>
                 Try Again
-              </Button>
+              </Pill>
             ) : null}
           </div>
         }
@@ -130,28 +152,24 @@ function InSlack({ item }: { readonly item: Sentinel }) {
       trouble={trouble}
       says={busy ? 'Slack is making my user…' : there ? SAYS[there.state](there) : refused || `I join your workspace as @${botOf(item).name}, with my own face.`}
       under={
-        <>
+        <div className={s.ways}>
           {there?.state === 'approval' && there.url ? (
-            <div className={s.ways}>
-              <Button size="small" icon="external" onClick={() => void openExternal(there.url!)}>
-                {URL_SAYS.approval}
-              </Button>
-            </div>
+            <Pill onClick={() => void openExternal(there.url!)}>
+              {URL_SAYS.approval}
+              <Icon name="external" size={11} />
+            </Pill>
           ) : there?.state === 'adding' && there.problem && !busy ? (
-            <div className={s.ways}>
-              <Button size="small" onClick={() => void join()}>
-                Try Now
-              </Button>
-            </div>
+            <Pill onClick={() => void join()}>
+              Try Now
+            </Pill>
           ) : there?.state === 'on' && there.dm ? (
-            <div className={s.ways}>
-              <Button size="small" icon="external" onClick={() => void openExternal(there.dm!)}>
-                Write to Me There
-              </Button>
-            </div>
+            <Pill onClick={() => void openExternal(there.dm!)}>
+              Write to Me There
+              <Icon name="external" size={11} />
+            </Pill>
           ) : null}
           {there?.state === 'on' || item.outside?.apps.includes('slack') ? reports : null}
-        </>
+        </div>
       }
     >
       <Switch on={on} onChange={(v) => (busy ? undefined : v ? void join() : leave())} label={`${botOf(item).name} in Slack`} />
@@ -176,12 +194,11 @@ function Reports({ item }: { readonly item: Sentinel }) {
     void a.act(() => api.slack.setWhaleReports(item.id, channel ? { id: channel.id, name: channel.name } : null));
   };
   return (
-    <div className={s.sub}>
-      <span>
-        Send my reports to
-        {all.length ? null : <small>Invite me or @Beluga to a channel, and it shows here.</small>}
-      </span>
-      <Select size="small" label="Send my reports to" value={to?.id ?? ''} options={[{ value: '', label: 'No channel' }, ...all.map((c) => ({ value: c.id, label: c.private ? c.name : `#${c.name}` }))]} onChange={pick} />
-    </div>
+    <PickMenu<string> label="Send my reports to" chosen={[to?.id ?? '']} choices={[{ value: '', label: all.length ? 'No Channel' : 'No channel yet: invite me or @Beluga to one' }, ...all.map((c) => ({ value: c.id, label: c.private ? c.name : `#${c.name}` }))]} onPick={pick}>
+      <Pill>
+        {to ? `Reports Go to #${to.name}` : 'Send My Reports…'}
+        <Icon name="chevronDown" size={10} />
+      </Pill>
+    </PickMenu>
   );
 }

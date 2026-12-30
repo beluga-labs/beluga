@@ -79,11 +79,3 @@ export const canGoOutside = (s: Pick<Sentinel, 'friend' | 'askedBy' | 'team' | '
 
 /** What starts a message to a whale where there is no bot to mention. An @ would call whoever has that name. */
 export const WHALE_WORD = '/whale';
-
-/** How to talk to it there, in words to copy. */
-export function howToAsk(app: ConnectedApp, name: string, view: OutsideAppView): string {
-  if (app === 'github' || app === 'linear') return `${WHALE_WORD} ${name}`;
-  // In a group, Telegram hands a bot the commands that carry its name.
-  if (app === 'telegram') return `${WHALE_WORD}@${view.as ?? 'your_bot'} ${name}`;
-  return `@${view.as ?? 'your bot'} ${name}`;
-}
