@@ -614,6 +614,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'board.syncDisconnect': 'owner',
   'board.syncNow': 'owner',
   'board.syncAuto': 'owner',
+  'board.syncPeople': 'owner',
   // ---- sentinel
   'sentinel.create': 'all',
   'sentinel.update': 'owner',

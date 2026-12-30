@@ -1,5 +1,5 @@
 import type { IssueStatus, Priority } from '../model.js';
-import { type FetchLike, type IssueFields, type Provider, type RemoteIssue, type RemoteTeam, SyncError } from './provider.js';
+import { type FetchLike, type IssueFields, type Provider, type RemoteIssue, type RemotePerson, type RemoteTeam, SyncError } from './provider.js';
 
 /**
  * Linear, through its GraphQL API and a personal API key (lin_api_…). The key goes in the
@@ -138,6 +138,13 @@ export class LinearProvider implements Provider {
     };
     const teams = data.teams.nodes.map((t) => ({ id: t.id, key: t.key, name: t.name }));
     return { ...(data.organization?.name ? { workspace: data.organization.name } : {}), teams };
+  }
+
+  async people(teamId: string): Promise<readonly RemotePerson[]> {
+    const data = (await this.call('People', `query People($id: String!) { team(id: $id) { members(first: 250) { nodes { id name displayName active app isMe } } } }`, { id: teamId })) as {
+      team: { members: { nodes: Array<{ id: string; name?: string; displayName?: string; active: boolean; app: boolean; isMe: boolean }> } };
+    };
+    return data.team.members.nodes.filter((u) => u.active && !u.app && !u.isMe).map((u) => ({ id: u.id, name: u.name || u.displayName || 'Someone' }));
   }
 
   async changed(teamId: string, since: number | undefined): Promise<readonly RemoteIssue[]> {

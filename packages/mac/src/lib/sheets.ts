@@ -51,7 +51,7 @@ export type NativeSheet =
   /** A new label in a project's set (a name, an icon, a color), put on a task too when it's opened from one; and its own labels, to remove. */
   | { readonly kind: 'new_label'; readonly projectId: string; readonly issueId?: string }
   /** Sync a project's tasks with Linear: connect a key and a team, or see how it syncs. */
-  | { readonly kind: 'task_sync'; readonly projectId: string }
+  | { readonly kind: 'task_sync'; readonly projectId: string; /** Opens on who to invite from the tracker. */ readonly people?: true }
   /** About This Project: what Claude reads when it writes a task there, shared with teammates (BLG-298). */
   | { readonly kind: 'project_context'; readonly projectId: string }
   | { readonly kind: 'task_pipeline'; readonly boardId: string }

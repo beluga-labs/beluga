@@ -643,6 +643,8 @@ export const PHONE: Record<Method, Side> = {
   'board.syncConnect': 'mac',
   'board.syncDisconnect': 'mac',
   'board.syncAuto': 'mac',
+  // Part of the sync sheet.
+  'board.syncPeople': 'mac',
   // Sync Now is a tap that fits anywhere, but the phone shows no sync status yet.
   'board.syncNow': 'mac',
   'board.archive': 'mac',

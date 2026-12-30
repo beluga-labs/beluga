@@ -618,6 +618,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'board.syncDisconnect': 'drive',
   'board.syncNow': 'drive',
   'board.syncAuto': 'drive',
+  'board.syncPeople': 'drive',
   // ---- sentinel
   'sentinel.create': 'drive',
   'sentinel.update': 'drive',

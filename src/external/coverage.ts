@@ -605,6 +605,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'board.syncDisconnect': 'covered',
   'board.syncNow': 'covered',
   'board.syncAuto': 'covered',
+  'board.syncPeople': 'covered',
   'sentinel.create': 'covered',
   'sentinel.update': 'covered',
   'sentinel.remove': 'covered',
