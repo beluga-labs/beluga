@@ -15,6 +15,8 @@ import type { CreatureTint, Species, Wears } from '../../shared/creature.js';
 import type { RunsWith } from '../../shared/factory.js';
 import type { CoverView } from './cover.js';
 import type { OwnPlaces } from '../../shared/whale-places.js';
+import { cronDaily, cronSentence } from './cron.js';
+import { type CalendarTrigger, type LinearTrigger, type MailTrigger, accountSentence } from './triggers/kinds.js';
 
 /**
  * Sentinel (docs/sentinel.md): watchers that run on a schedule, by hand, or when something
@@ -24,10 +26,10 @@ import type { OwnPlaces } from '../../shared/whale-places.js';
 
 // ---------------------------------------------------------------- triggers
 
-export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic', 'computer'] as const;
+export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic', 'computer', 'linear', 'mail', 'calendar'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
-export const SCHEDULE_EVERY = ['minutes', 'hours', 'day', 'other-day', 'week', 'month'] as const;
+export const SCHEDULE_EVERY = ['minutes', 'hours', 'day', 'other-day', 'week', 'month', 'cron'] as const;
 export type ScheduleEvery = (typeof SCHEDULE_EVERY)[number];
 export const SCHEDULE_HOURS = [1, 2, 3, 6, 12] as const;
 export type ScheduleHours = (typeof SCHEDULE_HOURS)[number];
@@ -49,6 +51,8 @@ export interface ScheduleTrigger {
   readonly days?: readonly number[];
   /** For `month`: 1…28. */
   readonly day?: number;
+  /** For `cron`: five fields, in local time ("30 9 * * 1-5"; cron.ts). `at` isn't used. */
+  readonly cron?: string;
   /** A slot that passed while the Mac slept or Beluga was closed: run once when it's back, or skip it. */
   readonly missed: 'catch-up' | 'skip';
 }
@@ -74,7 +78,7 @@ export interface AfterTrigger {
 }
 
 export const BELUGA_EVENTS = ['task-done', 'pr-opened', 'pr-merged', 'milestone-passed', 'claude-finished', 'friend-asks'] as const;
-export const GITHUB_EVENTS = ['issue-opened', 'issue-labelled', 'pr-opened', 'workflow-failed', 'deployment-failed'] as const;
+export const GITHUB_EVENTS = ['issue-opened', 'issue-labelled', 'pr-opened', 'workflow-failed', 'deployment-failed', 'commented', 'mentioned', 'reviewed', 'pushed', 'pr-labelled', 'checks-finished', 'pr-conflict', 'pr-merged', 'security-alert'] as const;
 export const STRIPE_EVENTS = ['payment-failed', 'subscription-started', 'subscription-ended', 'dispute-opened', 'refund'] as const;
 export const SENTRY_EVENTS = ['new-issue', 'regression', 'spike'] as const;
 
@@ -89,9 +93,21 @@ export interface BelugaTrigger {
 export interface GitHubTrigger {
   readonly kind: 'github';
   readonly what: (typeof GITHUB_EVENTS)[number];
+  /** For the label events: only this one. */
   readonly label?: string;
   readonly minutes?: number;
+  /** For `pushed`: the branch (none: the repository's default). */
+  readonly branch?: string;
+  /** For `checks-finished`: only when they passed, or failed (none: both). */
+  readonly result?: 'passed' | 'failed';
+  /** Leave out what the account gh is signed in with did itself. Unset: as skipsOwn says for the event. */
+  readonly skipOwn?: boolean;
 }
+/** The GitHub events somebody does, so what you did yourself can be left out. */
+export const GITHUB_BY_SOMEONE: ReadonlySet<GitHubTrigger['what']> = new Set(['issue-opened', 'issue-labelled', 'pr-opened', 'commented', 'mentioned', 'reviewed', 'pushed', 'pr-labelled', 'pr-merged']);
+const OWN_LEFT_OUT: ReadonlySet<GitHubTrigger['what']> = new Set(['commented', 'mentioned', 'reviewed']);
+/** Whether your own account's are left out: a whale writes as you, so for comments, mentions and reviews they are unless you say otherwise. */
+export const skipsOwn = (t: Pick<GitHubTrigger, 'what' | 'skipOwn'>): boolean => GITHUB_BY_SOMEONE.has(t.what) && (t.skipOwn ?? OWN_LEFT_OUT.has(t.what));
 
 /** Phase 3: the project's Stripe connection (Earnings). */
 export interface StripeTrigger {
@@ -157,7 +173,8 @@ export const FILE_KINDS: ReadonlyArray<{ readonly match: string; readonly label:
   { match: '*.zip, *.dmg, *.pkg, *.gz, *.7z', label: 'Archives and installers', one: 'an archive' },
 ];
 
-export type Trigger = ComputerTrigger | ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger | PlasticTrigger;
+export type Trigger = ComputerTrigger | ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger | PlasticTrigger | LinearTrigger | MailTrigger | CalendarTrigger;
+export type { CalendarTrigger, LinearTrigger, MailTrigger } from './triggers/kinds.js';
 
 // ---------------------------------------------------------------- steps
 
@@ -1340,6 +1357,9 @@ export const TRIGGER_INFO: Readonly<Record<TriggerKind, { readonly label: string
   webhook: { label: 'When something posts to its URL', phase: 3 },
   plastic: { label: 'When someone checks in on Plastic', phase: 3 },
   computer: { label: `When something happens on ${THE_COMPUTER}`, phase: 3 },
+  linear: { label: 'When something happens in Linear', phase: 3 },
+  mail: { label: 'When new mail comes in', phase: 3 },
+  calendar: { label: 'Before an event in your calendar', phase: 3 },
 }, (v) => ({ label: v, phase: 3 }));
 
 export const STEP_INFO: Readonly<Record<StepKind, { readonly label: string; readonly hint: string; readonly needs: Access; readonly phase: 1 | 2 | 3 | 5 }>> = knownOr({
@@ -1433,7 +1453,7 @@ const triggerTarget = (t: Trigger): string => {
     case 'beluga':
       return stable({ k: t.kind, what: t.what, projectId: t.projectId });
     case 'github':
-      return stable({ k: t.kind, what: t.what, label: t.label });
+      return stable({ k: t.kind, what: t.what, label: t.label, branch: t.branch?.trim() || undefined });
     case 'stripe':
       return stable({ k: t.kind, what: t.what });
     case 'uptime':
@@ -1446,6 +1466,13 @@ const triggerTarget = (t: Trigger): string => {
       return stable({ k: t.kind, branch: t.branch?.trim() || undefined });
     case 'computer':
       return stable({ k: t.kind, what: t.what, folder: t.folder?.trim() || undefined, app: t.app?.trim().toLowerCase() || undefined });
+    case 'linear':
+      return stable({ k: t.kind, what: t.what, team: t.team, state: t.state });
+    // Where a password or an address goes is part of it: another server would be handed the secret.
+    case 'mail':
+      return stable({ k: t.kind, provider: t.provider, user: t.user, password: t.password, host: t.host, port: t.port, folder: t.folder, from: t.from, subject: t.subject });
+    case 'calendar':
+      return stable({ k: t.kind, url: t.url, match: t.match });
   }
 };
 
@@ -1578,6 +1605,13 @@ const WORDS: Readonly<Record<string, string>> = {
   'issue-labelled': 'an issue gets a label',
   'workflow-failed': 'a workflow fails',
   'deployment-failed': 'a deployment fails',
+  commented: 'someone comments on an issue or a pull request',
+  mentioned: 'someone mentions you',
+  reviewed: 'someone reviews a pull request',
+  'pr-labelled': 'a pull request gets a label',
+  'checks-finished': 'a pull request’s checks finish',
+  'pr-conflict': 'a pull request gets a merge conflict',
+  'security-alert': 'a new security alert comes up',
   'payment-failed': 'a payment fails',
   'subscription-started': 'a subscription starts',
   'subscription-ended': 'a subscription ends',
@@ -1616,6 +1650,8 @@ export function scheduleSentence(trigger: Trigger, nameOf: (id: string) => strin
         }
         case 'month':
           return `Every month on the ${ordinal(trigger.day ?? 1)} at ${at}`;
+        case 'cron':
+          return cronSentence(trigger.cron);
       }
       return at;
     }
@@ -1631,7 +1667,7 @@ export function scheduleSentence(trigger: Trigger, nameOf: (id: string) => strin
     case 'beluga':
       return `When ${WORDS[trigger.what] ?? trigger.what}`;
     case 'github':
-      return trigger.what === 'issue-labelled' && trigger.label ? `When an issue gets the label “${trigger.label}” on GitHub` : `When ${WORDS[trigger.what] ?? trigger.what} on GitHub`;
+      return githubSentence(trigger);
     case 'stripe':
       return `When ${WORDS[trigger.what] ?? trigger.what} in Stripe`;
     case 'uptime':
@@ -1644,7 +1680,18 @@ export function scheduleSentence(trigger: Trigger, nameOf: (id: string) => strin
       return `When someone checks in to ${trigger.branch?.trim() ? `Plastic ${trigger.branch.trim()}` : 'the project’s Plastic branch'}`;
     case 'computer':
       return computerSentence(trigger);
+    case 'linear':
+    case 'mail':
+    case 'calendar':
+      return accountSentence(trigger);
   }
+}
+
+function githubSentence(t: GitHubTrigger): string {
+  if ((t.what === 'issue-labelled' || t.what === 'pr-labelled') && t.label) return `When ${t.what === 'pr-labelled' ? 'a pull request' : 'an issue'} gets the label “${t.label}” on GitHub`;
+  if (t.what === 'pushed') return `When someone pushes to ${t.branch?.trim() || 'the default branch'} on GitHub`;
+  if (t.what === 'checks-finished' && t.result) return `When a pull request’s checks ${t.result === 'passed' ? 'pass' : 'fail'} on GitHub`;
+  return `When ${WORDS[t.what] ?? t.what} on GitHub`;
 }
 
 /** "When a PDF lands in Downloads" for a computer event. */
@@ -1684,8 +1731,8 @@ const FREQUENT_AGENT_RUNS = 24;
  */
 export function frequentAgentNote(s: Pick<Sentinel, 'trigger' | 'steps' | 'limits'>): string | undefined {
   const t = s.trigger;
-  if (t.kind !== 'schedule' || t.every !== 'minutes' || !s.steps.some((st) => st.kind === 'claude')) return undefined;
-  const slots = Math.floor((24 * 60) / scheduleMinutes(t));
+  if (t.kind !== 'schedule' || (t.every !== 'minutes' && t.every !== 'cron') || !s.steps.some((st) => st.kind === 'claude')) return undefined;
+  const slots = t.every === 'cron' ? Math.round(cronDaily(t.cron)) : Math.floor((24 * 60) / scheduleMinutes(t));
   const runs = s.limits.perDay ? Math.min(s.limits.perDay, slots) : slots;
   if (runs < FREQUENT_AGENT_RUNS) return undefined;
   const capped = s.limits.perDay && s.limits.perDay < slots;

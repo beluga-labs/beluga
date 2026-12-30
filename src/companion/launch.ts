@@ -233,7 +233,7 @@ export function dhtFromEnv(env: NodeJS.ProcessEnv = process.env): { dht?: { boot
 }
 
 /** The sentinels one of your computers runs for all: a schedule, or an event from outside (a Beluga event is each computer's own; a webhook's address is one computer's). */
-const ONE_RUNNER: ReadonlySet<string> = new Set(['schedule', 'once', 'github', 'stripe', 'uptime', 'sentry', 'plastic']);
+const ONE_RUNNER: ReadonlySet<string> = new Set(['schedule', 'once', 'github', 'stripe', 'uptime', 'sentry', 'plastic', 'linear', 'mail', 'calendar']);
 
 /** How often this computer says again what it has, to your other computers (only when it changed). */
 const OWN_SAY_MS = 15_000;

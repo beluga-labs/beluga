@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { coverAgent, ownFactory } from '../core/sentinel/cover.js';
 import type { Session } from '../core/session.js';
+import { foundHere } from '../core/sentinel/launch.js';
 import type { NoticeEvent } from '../core/notify.js';
 import type { ModelChoice, Sentinel } from '../core/sentinel/model.js';
 import { Sentinels, type SentinelsDeps } from '../core/sentinel/sentinels.js';
@@ -123,7 +124,7 @@ export function startPlaces({ session, store, sentinels, call, here, computers }
     coverView: () => store.getState().sentinel.cover,
     facts: (s) => {
       const project = store.getState().projects.find((p) => p.id === s.projectId);
-      return { pick: port.pick(s.id) ?? defaultPick(store, s), has: Object.keys(port.env(s.projectId, s.id)), own: port.ownVars(s.id), plastic: (id) => plasticIn(store, id), ...(project ? { project: { name: project.name } } : {}) };
+      return { pick: port.pick(s.id) ?? defaultPick(store, s), has: Object.keys(foundHere(session, port.env(s.projectId, s.id), s.projectId)), own: port.ownVars(s.id), plastic: (id) => plasticIn(store, id), ...(project ? { project: { name: project.name } } : {}) };
     },
     servers: () => {
       const now = Date.now();

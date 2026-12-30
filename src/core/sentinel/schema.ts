@@ -9,6 +9,8 @@ import { ACCESS, BELUGA_EVENTS, INITIATIVES, LEARNED_AT_MOST, LEARNED_MAX, THINK
 import { CREATURE_TINTS, SPECIES, WEARS, lookOf } from '../../shared/creature.js';
 import { BOT_NAME_MAX } from './bot.js';
 import { MANNERS } from './personality.js';
+import { CRON_MAX, cronProblem } from './cron.js';
+import { LINEAR_EVENTS, MAIL_PROVIDERS, SECRET_NAME } from './triggers/kinds.js';
 import { PLACES_MAX, PlaceId } from '../../shared/whale-places.js';
 
 /**
@@ -28,7 +30,11 @@ export const ScheduleTriggerSchema = z.object({
   minutes: z.union([z.literal(1), z.literal(5), z.literal(10), z.literal(15), z.literal(30)]).optional(),
   days: z.array(z.number().int().min(0).max(6)).max(7).optional(),
   day: z.number().int().min(1).max(28).optional(),
+  cron: z.string().max(CRON_MAX).optional(),
   missed: z.enum(['catch-up', 'skip']).default('catch-up'),
+}).superRefine((t, ctx) => {
+  const problem = t.every === 'cron' ? cronProblem(t.cron) : undefined;
+  if (problem) ctx.addIssue({ code: 'custom', path: ['cron'], message: problem });
 });
 
 /** One time, at a moment: an ISO date and time with its offset. A moment in the past is refused where it's set (futureOnce). */
@@ -55,6 +61,25 @@ export const ComputerTriggerSchema = z.object({
   freeGb: z.number().min(1).max(10_000).optional(),
 });
 
+export const GitHubTriggerSchema = z.object({ kind: z.literal('github'), what: z.enum(GITHUB_EVENTS), label: text(64).optional(), minutes: z.number().int().min(1).max(60).optional(), branch: text(250).optional(), result: z.enum(['passed', 'failed']).optional(), skipOwn: z.boolean().optional() });
+
+export const LinearTriggerSchema = z.object({ kind: z.literal('linear'), what: z.enum(LINEAR_EVENTS), team: text(40).optional(), state: text(80).optional() });
+
+/** A secret is only named here. Empty: it may be filled in later (the page says to). */
+const secret = z.string().regex(new RegExp(`${SECRET_NAME.source}|^$`), 'Name a variable, like $MAIL_PASSWORD: never write the secret itself here');
+export const MailTriggerSchema = z.object({
+  kind: z.literal('mail'),
+  provider: z.enum(MAIL_PROVIDERS),
+  user: text(200),
+  password: secret,
+  host: z.string().regex(/^[A-Za-z0-9.-]{0,253}$/, 'A server like imap.example.com').optional(),
+  port: z.number().int().min(1).max(65_535).optional(),
+  folder: text(200).optional(),
+  from: text(200).optional(),
+  subject: text(200).optional(),
+});
+export const CalendarTriggerSchema = z.object({ kind: z.literal('calendar'), url: secret, before: z.number().int().min(0).max(1440).optional(), allDay: z.boolean().optional(), match: text(200).optional() });
+
 export const TriggerSchema = z.discriminatedUnion('kind', [
   ScheduleTriggerSchema,
   OnceTriggerSchema,
@@ -62,7 +87,7 @@ export const TriggerSchema = z.discriminatedUnion('kind', [
   // Its sentinel may be picked later (empty: a run says to pick one).
   z.object({ kind: z.literal('after'), sentinelId: z.string().max(80), on: z.enum(['success', 'failure', 'always']).default('failure') }),
   z.object({ kind: z.literal('beluga'), what: z.enum(BELUGA_EVENTS), projectId: id.optional() }),
-  z.object({ kind: z.literal('github'), what: z.enum(GITHUB_EVENTS), label: text(64).optional(), minutes: z.number().int().min(1).max(60).optional() }),
+  GitHubTriggerSchema,
   z.object({ kind: z.literal('stripe'), what: z.enum(STRIPE_EVENTS) }),
   z.object({ kind: z.literal('uptime'), url: z.string().url().max(2000), minutes: z.union([z.literal(1), z.literal(5), z.literal(15)]), expect: z.number().int().min(100).max(599).optional() }),
   // Its organization and project may be filled in later (empty: the page says to).
@@ -70,6 +95,9 @@ export const TriggerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('webhook'), signature: z.enum(['github', 'stripe']).optional() }),
   z.object({ kind: z.literal('plastic'), branch: text(200).optional(), minutes: z.number().int().min(1).max(60).optional(), skipOwn: z.boolean().optional() }),
   ComputerTriggerSchema,
+  LinearTriggerSchema,
+  MailTriggerSchema,
+  CalendarTriggerSchema,
 ]);
 
 const stepId = z.string().min(1).max(40).optional();

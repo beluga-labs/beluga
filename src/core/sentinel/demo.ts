@@ -41,21 +41,32 @@ export function demoGitHub(): SentinelGitHub {
   };
 }
 
-/** The demo's event sources: GitHub, Stripe and Sentry have nothing new, every site answers, the tunnel is pretend. No network. */
+/** What the demo's gh says: the account, the default branch, and lists with nothing in them. */
+function demoGh(args: readonly string[]): string {
+  if (args.includes('graphql')) return '{"data":{"repository":{"pullRequests":{"nodes":[]}}}}';
+  const path = args.at(-1) ?? '';
+  if (path === 'user') return '{"login":"demo"}';
+  if (/^repos\/[^/]+\/[^/]+$/.test(path)) return '{"default_branch":"main"}';
+  return path.includes('/actions/runs') ? '{"total_count":0,"workflow_runs":[]}' : '[]';
+}
+
+/** The demo's event sources: GitHub, Stripe, Linear, mail, the calendar and Sentry have nothing new, every site answers, the tunnel is pretend. No network. */
 export function demoTriggers(store: Store): Omit<TriggerDeps, 'store' | 'selfId'> {
   const fetch: FetchLike = async (url) => {
-    const body = url.includes('sentry.io') ? '[]' : url.includes('api.stripe.com') ? '{"object":"list","data":[],"has_more":false}' : 'ok';
+    const body = url.includes('sentry.io') ? '[]' : url.includes('api.stripe.com') ? '{"object":"list","data":[],"has_more":false}' : url.endsWith('.ics') ? 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//demo//EN\r\nEND:VCALENDAR\r\n' : 'ok';
     return { status: 200, ok: true, text: async () => body };
   };
   return {
-    gh: async (args) => (args.some((a) => a.includes('/actions/runs')) ? '{"total_count":0,"workflow_runs":[]}' : '[]'),
+    gh: async (args) => demoGh(args),
     repoOf: async (id) => {
       const p = store.getState().projects.find((x) => x.id === id);
       return p ? demoRepo(p.name) : undefined;
     },
     fetch,
     stripeKey: () => 'sk_test_demo',
-    env: () => ({ SENTRY_TOKEN: 'demo' }),
+    linear: async () => ({ viewer: { id: 'you' }, notifications: { nodes: [] }, issues: { nodes: [] } }),
+    openMail: async () => ({ validity: '1', next: 1, heads: async () => [], text: async () => '', close: async () => undefined }),
+    env: () => ({ SENTRY_TOKEN: 'demo', LINEAR_API_KEY: 'demo', MAIL_PASSWORD: 'demo', CALENDAR_URL: 'https://calendar.example.com/demo.ics' }),
     tunnel: async () => ({ url: 'https://quiet-harbor-demo.trycloudflare.com', close: () => undefined }),
     warmupMs: 5_000,
   };
