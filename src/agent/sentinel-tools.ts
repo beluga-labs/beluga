@@ -4,6 +4,7 @@ import { TOOL_DRAFT_SHAPE, TOOL_PATCH_SHAPE } from '../core/sentinel/tool-draft.
 import { SOURCE_KINDS } from '../shared/view-spec.js';
 import type { SentinelTools } from './types.js';
 import { DECIDE_SHAPE, MOMENT_SHAPE, THOUGHT_MAX } from '../core/sentinel/mind.js';
+import { CLOSE_SHAPE, NOTE_SHAPE } from '../core/sentinel/ends.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -12,7 +13,7 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
  * turn on or delete one (deleting asks you), and inside a sentinel's run, stop it when there's nothing to do.
  */
 
-export const SENTINEL_TOOL_NAMES = ['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_conclude', 'sentinel_think_again', 'sentinel_place_check', 'sentinel_place_fix', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_update', 'sentinel_pause', 'sentinel_resume', 'sentinel_remove', 'sentinel_variables', 'sentinel_runs', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`);
+export const SENTINEL_TOOL_NAMES = ['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_conclude', 'sentinel_think_again', 'sentinel_loose_end', 'sentinel_loose_end_close', 'sentinel_place_check', 'sentinel_place_fix', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_update', 'sentinel_pause', 'sentinel_resume', 'sentinel_remove', 'sentinel_variables', 'sentinel_runs', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`);
 
 const ref = z.string().min(1).max(80).describe('The whale’s id (from sentinel_list) or its name');
 
@@ -81,6 +82,17 @@ export function createSentinelToolDefs(sentinel: SentinelTools) {
             MOMENT_SHAPE,
             (a) => guarded(() => later(a)),
           ),
+        ]
+      : []),
+    ...(sentinel.looseEnd && sentinel.closeEnd
+      ? [
+          tool(
+            'sentinel_loose_end',
+            'Keep a loose end, as this whale: one thing you found that the user should act on or that is not settled, with what they can tap to have it done. Look into it first, as far as you may. The same key again updates it. It stays until it is settled, so nothing you found is forgotten, and you never tell it twice as new.',
+            NOTE_SHAPE,
+            (a) => guarded(() => sentinel.looseEnd!(a)),
+          ),
+          tool('sentinel_loose_end_close', 'Close one of your loose ends because you looked just now and it is settled. Say what you looked at. When you can’t tell, leave it open.', CLOSE_SHAPE, (a) => guarded(() => sentinel.closeEnd!(a.id, a.proof))),
         ]
       : []),
     ...(sentinel.placeCheck && sentinel.placeFix

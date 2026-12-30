@@ -518,3 +518,47 @@
     padding-bottom: 6px;
   }
 }
+
+/* ---------- what it carries, and one that is out of reach ---------- */
+
+.tow {
+  position: absolute;
+  left: -4px;
+  bottom: -13px;
+  width: 24px;
+  height: 24px;
+}
+.tow path {
+  fill: none;
+  stroke: var(--coat-line);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.tow rect {
+  fill: color-mix(in srgb, var(--coat) 46%, var(--card));
+  stroke: var(--coat-line);
+  stroke-width: 1.6;
+}
+.tow b {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  left: 0;
+  font-size: 10px;
+  font-weight: 660;
+  line-height: 13px;
+  text-align: center;
+  color: var(--text);
+}
+/* Far off, in the mist: small and pale, its words still plain to read. */
+.far .small {
+  opacity: 0.42;
+  scale: 0.72;
+}
+.far > .shallow {
+  opacity: 0.4;
+}
+.far .words {
+  font-size: 13.5px;
+  color: var(--text-2);
+}

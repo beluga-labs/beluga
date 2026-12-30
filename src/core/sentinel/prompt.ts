@@ -84,6 +84,8 @@ export interface RunBriefInput {
   readonly reports: boolean;
   /** The names of the variables the sentinel holds itself. */
   readonly variables?: readonly string[];
+  /** Its loose ends, and how it keeps them (ends.ts). */
+  readonly ends?: readonly string[];
   /** Its own folder, and what is in it (none: in memory, or a friend's). */
   readonly files?: { readonly folder: string; readonly list: readonly WhaleFile[] };
 }
@@ -100,6 +102,7 @@ export function sentinelRunPrompt(input: RunBriefInput): string {
     `What it does: ${s.steps.map((st) => `${st.name} (${stepSentence(st)})`).join(' → ')}.`,
     'Nobody is watching this conversation while it runs: don’t ask the user questions here, decide and say what you decided.',
     ...botRunLines(s, input.variables),
+    ...(input.ends ?? []),
     ...(input.trigger.late ? lateLines(input.trigger.late, input.now ?? Date.now(), input.tz) : []),
     '<sentinel_trigger>',
     fence(input.trigger.summary),
@@ -351,7 +354,7 @@ export function sentinelAskBrief(s: Sentinel, items: readonly Sentinel[], recipe
 /** Sentinels one per line, for sentinel_list. */
 export function describeSentinels(items: readonly Sentinel[], extra: (s: Sentinel) => string): string {
   if (!items.length) return 'No whales yet.';
-  return items.map((s) => `${s.name} · called ${botOf(s).name} · ${scheduleSentence(s.trigger)} · ${s.paused ? (s.pausedWhy ?? 'paused') : 'watching'} · ${ACCESS_INFO[s.access].label}${extra(s)} · \`sentinel:${s.id}\``).join('\n');
+  return items.map((s) => `${s.name} · called ${botOf(s).name} · ${scheduleSentence(s.trigger)} · ${s.paused ? (s.pausedWhy ?? 'paused') : 'on'} · ${ACCESS_INFO[s.access].label}${extra(s)} · \`sentinel:${s.id}\``).join('\n');
 }
 
 /** How sentinels work, in Claude's words: triggers, steps and their fields, templates, access, recipes. */

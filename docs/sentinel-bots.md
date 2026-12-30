@@ -133,6 +133,42 @@ It waits when your plan's five-hour window is 80% used, while it runs, and while
 
 A thought changes no sentinel, itself neither, and no dashboard. With **Tell you** and **Ask you what to do** it only looks. With **Get going** it has the sentinel's own access.
 
+### Loose ends
+
+What a whale finds and nobody settled yet is a **loose end** (`ends.ts`). It is kept until it is closed, so a whale never tells you a thing once and forgets it, and never tells it twice as new.
+
+- **One finding is one record.** The whale's agent gives it a key that stays the same (`sentinel_loose_end`). The same key, or an open one that says the same, updates the record.
+- **It comes with the homework done.** The agent looks into it first, as far as its access allows. Then it gives two to four buttons that say exactly what it would do (“Lock the Table”). Point at one to read the plan.
+- **In a report** each finding has its buttons under the words about it: the agent puts `finding:<key>` alone on a line there. One it forgot to place comes at the end.
+- **A tap** asks the whale's agent in its chat, as your word. What the run wrote is quoted as material, and the agent is held to the words on the button. While it works, the loose end says so. When the turn ends with nothing settled and no work linked, the buttons come back.
+- **•••** has Done, Not Important and Remind Me. What you closed stays closed, unless the agent says what is really different now.
+- **It looks again by itself.** Each run and thought sees the open ones. One that thinks also gets a thought for those whose time has come, within the pace you set. It closes one only with what it looked at (`sentinel_loose_end_close`).
+
+They show on the pod page, in the chat, in Details, on a dashboard (the **Loose ends** tile, first on a new one) and on the phone. An urgent one is in Needs You there too.
+
+Not yet: a whale that lives on a factory, one a friend shares with you, and a run on a factory that covers for this computer keep none. Their findings are in the report only.
+
+### The pod thinks together
+
+- **What belongs together** is one group: when a whale says so (`related`), when two whales found much the same about one project, or when the lead says so. The lead (`pod-agent.ts`) is one question to your agent with no tools. It is asked only when the open ones of two or more whales changed, at most every six hours, and only with less than 60% of the five-hour window used.
+- **When you come back** after three hours, the pod page starts with at most three facts: settled without you, new, and what waits for you.
+- **More trust.** After five fixes of one sort that you tapped and that worked, a whale with Work access asks if it may do that sort alone. It then goes no further than its access. Details › What I may do takes it back.
+
+### Offers
+
+The pod page offers a few whales because of what you do (`offers.ts`). **Nothing notifies you of them.** They are there when you come.
+
+- Beluga counts on this computer: what you asked your agents often in two weeks, and pull requests open for more than five days. This uses no agent.
+- Once a week at most, your own agent looks once (`offersLook`). That is only when all of this is known and true: the weekly window resets within 36 hours and is at most 65% used, the five-hour window is at most 50% used, no agent of yours works, and the computer is on mains power. When usage or the reset isn't known, it doesn't look.
+- The page says what was looked at, when, and how much. The switch is Settings › Agent › **Look for whales that would help you**. What it reads: [Privacy](privacy.md).
+- Not Now is remembered. Two of them end that kind.
+
+**The one invitation** (`bot/Invite.tsx`). Somebody who never had a whale, has used Beluga for a while and has an offer waiting gets one visit: “Want to see what your pod could do for you?” It is written down before it shows, on all your computers, so it comes once whatever you do with it.
+
+### Last heard
+
+A whale whose next look is 45 minutes past isn't watching (`last-heard.ts`). Its card has it far off in the mist, with when it was last heard and why. The header, the sidebar, `sentinel_list` and the phone say so too, and no “next” time shows.
+
 ### What it thinks with
 
 A whale has an agent, a model and a thinking effort for each of three things (`minds.ts`, `Bot.minds`; About › **What I think with**):
@@ -296,7 +332,7 @@ A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts
 - **Whales** is the pod (`bot/Pod.tsx`): each one as itself, on a row that fills the page's width, so nothing is left empty (`rows.ts` gives each row two, three or four, and the ones with more to show more room). A card shows the picture of what it keeps before any words (`glance.ts`: a line, a ring, days, or how its runs went), one short line, and its next button. Who waits for you is first, with the answer right there. The sleeping ones are last.
 - **The next one** is always a card among them. Its back shows in the water, and it looks up when you come near. A click opens **New Whale**.
 - **A sentinel** opens on its chat: a slim top with its water, its face, its number and what you do there, then what it told you. The newest report is open under a headline; those before it are a line each, a click away.
-- **Details**, beside the chat, opens **About** (`inside/`): the sentinel tells you about itself. What it does as a short story, how the last weeks were (a bubble a day), what is on its mind, when it checks with you (its work as a line of real things, and you standing where it hands over: Look, Work, Ship), how it reaches you (a small desk: the corner, a notification, your phone, its voice, each a switch where you would see it), what it knows about you and what it remembers. It doesn't ask for a project: a sentinel works in all of them. **Where I live** shows its places, with it in one of them; a click on another moves it there. It shows only with more than one place, and nothing says “This Mac” of one that lives here. One that lives elsewhere has the place's name on its card, its page and its row, and says when that place can't be reached.
+- **Details**, beside the chat, opens **About** (`inside/`) on **Now**: it swims from its last look to its next, as far along as the time is, with each loose end on a line behind it (`Swim.tsx`), and the loose ends under that. **Was I useful?**: looks, found, settled and left alone, counted from what is kept, as bubbles, with a bubble for each day. **What I may do**: Watch, Suggest, Prepare or Handle It, which set the access and the initiative together (`leash.ts`); a mix that fits none says Custom and stays as it is. Two more tabs hold the rest, **My Job** and **You and Me**: What it does as a short story, how the last weeks were (a bubble a day), what is on its mind, when it checks with you (its work as a line of real things, and you standing where it hands over: Look, Work, Ship), how it reaches you (a small desk: the corner, a notification, your phone, its voice, each a switch where you would see it), what it knows about you and what it remembers. It doesn't ask for a project: a sentinel works in all of them. **Where I live** shows its places, with it in one of them; a click on another moves it there. It shows only with more than one place, and nothing says “This Mac” of one that lives here. One that lives elsewhere has the place's name on its card, its page and its row, and says when that place can't be reached.
 - **Under the Hood**, at its foot, has Steps, Runs, Memory and Limits, each with a small picture of what is in it (`HoodParts.tsx`). Everything the old page had is there.
 - **The sidebar** says what each one that waits for you asks, and has the answers of one of them open (`SideNeeds.tsx`). Under it each one is its name alone, with Running or when it runs next; its job, or the step it is at, is in the hint.
 - **The chat with everyone** (`bot/PodChat.tsx`) is the **Chat** tab beside Dashboards and Whales. The chat button on All Whales in the sidebar opens it, and so does ⌘K › Go to Pod Chat. The message box floats on a sea, and all of them swim by in it (`bot/Swimmers.tsx`), twelve at most, the awake ones first. One leaps now and then. One that waits for your answer has a question mark over it. Point at one to hold it and see who it is; click it to talk to it alone. While your agent looks something up they swim faster. They only swim the way they look, and only transforms move. Nothing moves in a window you do not look at, and with Reduce Motion they float side by side.

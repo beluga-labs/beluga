@@ -246,6 +246,9 @@ export const PhoneCalls = {
   'sentinel.pause': entry('sentinel.pause', done),
   'sentinel.answer': entry('sentinel.answer', done),
   'sentinel.putBack': entry('sentinel.putBack', done),
+  'sentinel.endTap': entry('sentinel.endTap', done),
+  'sentinel.endSettle': entry('sentinel.endSettle', done),
+  'sentinel.endLater': entry('sentinel.endLater', done),
   // 1.84: a whale shared with a friend: their offer, their change that waits, a variable they ask for (by name).
   'sentinel.shareAnswer': entry('sentinel.shareAnswer', z.object({ sentinelId: z.string().optional() })),
   'sentinel.shareUse': entry('sentinel.shareUse', done),

@@ -1,0 +1,88 @@
+/* How far it goes (MayDo.tsx): four stops along a line, it at the one it has, the way there in its colour. */
+.road {
+  --at: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding-top: 50px;
+}
+.road[data-at='suggest'] {
+  --at: 1;
+}
+.road[data-at='prepare'] {
+  --at: 2;
+}
+.road[data-at='handle'] {
+  --at: 3;
+}
+.road::before,
+.road::after {
+  content: '';
+  position: absolute;
+  top: 68px;
+  left: 12.5%;
+  height: 3px;
+  border-radius: 2px;
+}
+.road::before {
+  right: 12.5%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--text) 26%, transparent) 1.5px, transparent 1.7px) 0 50% / 9px 3px;
+}
+.road::after {
+  width: calc(var(--at) * 25%);
+  background: var(--coat);
+  transition: width 0.7s cubic-bezier(0.34, 1.1, 0.5, 1);
+}
+.it {
+  position: absolute;
+  top: 2px;
+  left: calc(12.5% + var(--at) * 25% - 31px);
+  pointer-events: none;
+  transition: left 0.8s cubic-bezier(0.34, 1.15, 0.5, 1);
+}
+.stop {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-3);
+  cursor: default;
+}
+.stop i {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 16%, transparent);
+  transition: scale 0.3s var(--ease-spring);
+}
+.stop[data-mine] {
+  color: var(--text);
+}
+.stop[data-mine] i {
+  background: var(--coat);
+  box-shadow: inset 0 0 0 1.5px var(--coat-line);
+  color: var(--coat-ink);
+}
+.stop[aria-checked='true'] {
+  font-weight: 620;
+}
+.stop:hover i {
+  scale: 1.07;
+}
+.stop:focus-visible i {
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+:root[data-motion='reduce'] :is(.it, .road::after) {
+  transition: none;
+}

@@ -87,6 +87,8 @@ const POD_TOOLS: Readonly<Record<string, readonly [done: string, doing: string]>
   sentinel_tell_user: ['Wrote to you', 'Writing to you'],
   sentinel_ask_user: ['Left you a question', 'Leaving you a question'],
   sentinel_conclude: ['Finished thinking', 'Finishing its thinking'],
+  sentinel_loose_end: ['Wrote down a loose end', 'Writing down a loose end'],
+  sentinel_loose_end_close: ['Settled a loose end', 'Settling a loose end'],
   sentinel_think_again: ['Set a time to look again', 'Setting a time to look again'],
 };
 

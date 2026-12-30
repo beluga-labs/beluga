@@ -522,6 +522,8 @@ export interface Prefs {
   readonly chatLimit: number;
   /** Your agents may start child threads (core/threads): off means your runs have no thread tools. */
   readonly agentThreads: boolean;
+  /** Near the end of a week with room left, your agent may look once for whales to offer on the pod page (core/sentinel/offers.ts). */
+  readonly podLooks: boolean;
   /** A chat that needs to change files moves itself into a worktree: 'auto' at once, 'ask' asks you first (core/move-question.ts). */
   readonly moveToWorktree: 'auto' | 'ask';
   /** Where new worktrees' work goes when no pick comes with one and their project has none (shared/when-done.ts). */
@@ -1083,6 +1085,7 @@ export const DEFAULT_PREFS: Prefs = {
   heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,
   agentThreads: true,
+  podLooks: true,
   moveToWorktree: 'auto',
   whenDone: WHEN_DONE_DEFAULT,
   threadLimits: THREAD_LIMITS_DEFAULT,
@@ -1814,6 +1817,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'sentinel_thinking':
     case 'sentinel_cover':
     case 'sentinel_lacks':
+    case 'sentinel_pod':
     case 'sentinel_off':
       return { ...state, ...reduceSentinel(state, action) };
     case 'plans_init':

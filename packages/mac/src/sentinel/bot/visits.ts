@@ -1,5 +1,6 @@
 import type { AppState } from '@beluga/core/store.js';
 import { botChannel, botOf } from '@beluga/core/sentinel/bot.js';
+import { withoutMarks } from '@beluga/core/sentinel/ends.js';
 import { type Sentinel, firstLine } from '@beluga/core/sentinel/model.js';
 
 /**
@@ -73,5 +74,5 @@ export function nextVisit(st: Seen, been: ReadonlySet<string>, since: number, no
   if (!news) return undefined;
   const { item, said } = news;
   const { runId, metric, thought } = said.bot ?? {};
-  return { key: said.id, sentinelId: item.id, text: firstLine(said.text, WORDS), at: said.ts, ...(runId ? { runId } : {}), ...(metric ? { metric } : {}), ...(thought ? { thought } : {}) };
+  return { key: said.id, sentinelId: item.id, text: firstLine(withoutMarks(said.text), WORDS), at: said.ts, ...(runId ? { runId } : {}), ...(metric ? { metric } : {}), ...(thought ? { thought } : {}) };
 }

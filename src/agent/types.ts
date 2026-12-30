@@ -319,6 +319,9 @@ export interface SentinelTools {
   decide?(decision: import('../core/sentinel/mind.js').Decision): string;
   /** For a sentinel that thinks by itself, in its run or its chat: a moment to think again. */
   later?(moment: import('../core/sentinel/mind.js').MomentInput): string;
+  /** For a whale that keeps loose ends (core/sentinel/ends.ts), in its run, its thought or its chat: note one, close one. */
+  looseEnd?(note: import('../core/sentinel/ends.js').EndNote): string;
+  closeEnd?(ref: string, proof: string): string;
   /** On a factory only: what is wrong there with its owner's things, and the safe fixes (core/sentinel/place-care.ts). */
   placeCheck?(): Promise<string>;
   placeFix?(): Promise<string>;

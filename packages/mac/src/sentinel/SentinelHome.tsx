@@ -21,6 +21,8 @@ import { RunStrip } from './RunStrip.js';
 import { coatStyle } from './bot/Creature.js';
 import { Moved } from './bot/Moved.js';
 import { FactoryCare } from '../factory/page/care.js';
+import { PodOffers } from './ends/Offers.js';
+import { Together, sawPod } from './ends/Together.js';
 import { PodNeeds } from './friend/FriendNeeds.js';
 import { Offers } from './friend/Offers.js';
 import { Pod } from './bot/Pod.js';
@@ -203,8 +205,11 @@ function Lived({ state, query }: { state: SentinelState; query: string }) {
   const waits = new Set(needsOf(state).map((n) => n.sentinel.id));
   const here = query ? state.items : state.items.filter((x) => !hidden.includes(x.id) || waits.has(x.id));
   const shown = filterSentinels(here, { show: 'all', query, alsoBy: nameIn });
+  // While you are here you see it: you are away from when you leave.
+  useEffect(() => sawPod, []);
   return (
     <>
+      {query ? null : <Together state={state} now={now} />}
       {query ? null : <CoverAsk />}
       {query ? null : <Offers />}
       {query ? null : <FactoryCare />}
@@ -217,6 +222,7 @@ function Lived({ state, query }: { state: SentinelState; query: string }) {
           <Pod items={shown} state={state} now={now} next={!query} />
         )}
       </section>
+      {query ? null : <PodOffers />}
       {query ? null : <RunStrip state={state} now={now} a={a} />}
       {query ? null : <SharedByTeam />}
       {query ? null : (

@@ -14,6 +14,7 @@ import { agentLabel } from '../../shared/agent-label.js';
 import { defaultAgentOf } from '../../protocol.js';
 import { networkOf, watchNetwork } from '../network.js';
 import { SentinelSync } from './account-sync.js';
+import { podSources } from './pod-sources.js';
 import { LacksHere } from './can-run-here.js';
 import { FileMirror, NumberMirror, RunMirror } from './mirror.js';
 import { computerName } from '../computer-name.js';
@@ -91,6 +92,7 @@ export function launchSentinel(host: SentinelHost): () => void {
     // A script step's gh works on origin's repository (a fork's own, not the original), as Beluga does.
     envFor: (cwd) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd) }),
     ready: modelHere(store),
+    ...(host.demo || onAFactory ? {} : { podSources: podSources(session) }),
     ...(onAFactory ? onFactory(session, store) : {}),
     notify: (e) => session.notifier.notify(e),
     // The demo's pull requests open, pass and merge without GitHub.
@@ -300,12 +302,14 @@ function keepInStep(session: Session, sentinels: Sentinels, store: SentinelSync)
     // Ours go to your other computers at once; one taken from them is compared again with the rest.
     account?.changed(store.name, c.remote ? undefined : c.ids);
   });
+  const pod = sentinels.pod.ledger;
+  const offPod = sentinels.onPod((keys) => account?.changed(pod.name, keys));
   const offWatch = watchNetwork(session, (service) => {
     offStore?.();
     offStore = undefined;
     account = service?.mesh.account;
     if (service) {
-      const offs = [store, runs, ...made].map((x) => service.mesh.account.add(x));
+      const offs = [store, runs, ...made, pod].map((x) => service.mesh.account.add(x));
       offStore = () => offs.forEach((off) => off());
     }
   });
@@ -315,6 +319,7 @@ function keepInStep(session: Session, sentinels: Sentinels, store: SentinelSync)
     offRuns();
     offAdopted();
     offGone();
+    offPod();
     offWatch();
     offStore?.();
     offChange();

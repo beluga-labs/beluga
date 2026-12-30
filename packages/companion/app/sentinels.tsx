@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AskEveryone, DashboardChips } from '../components/Dashboard';
+import { Ends } from '../components/Ends';
 import { NeedsStack } from '../components/Needs';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { nextText, SENTINEL_SEEN, SentinelsList } from '../components/Sentinels';
@@ -22,6 +23,8 @@ export default function Sentinels() {
   const pod = useView<SentinelsView>(on ? 'sentinels' : undefined)?.data.sentinels ?? [];
   const needs = useAllNeeds(useView<HomeView>('home')?.data.needsYou).filter((n) => n.topic?.startsWith('sentinel:') || n.topic?.startsWith('conv:sentinel-chat:'));
   const awake = pod.filter((s) => !s.paused);
+  // Those that wait for you first; one that is worked on needs nothing.
+  const open = pod.flatMap((s) => s.ends ?? []).filter((e) => e.state === 'waiting' && !needs.some((n) => n.id === `sentinel-end:${e.id}`));
   const next = awake.flatMap((s) => (s.nextAt ? [s.nextAt] : [])).sort((a, b) => a - b)[0];
   useFocusEffect(
     useCallback(() => {
@@ -40,6 +43,12 @@ export default function Sentinels() {
                 Needs you
               </T>
               <NeedsStack items={needs} />
+            </View>
+          ) : null}
+          {open.length ? (
+            <View style={{ gap: 10, paddingHorizontal: 16 }}>
+              <T v="heading">Loose ends</T>
+              <Ends ends={open.slice(0, 5)} />
             </View>
           ) : null}
           <AskEveryone />

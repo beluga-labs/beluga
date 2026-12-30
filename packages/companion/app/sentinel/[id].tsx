@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ends } from '../../components/Ends';
 import { NeedsStack } from '../../components/Needs';
 import { GraphCard } from '../../components/render/Graph';
 import { parseGraph } from '../../lib/render';
@@ -211,6 +212,12 @@ export default function SentinelPage() {
               </View>
             ) : null}
 
+            {s.ends?.length ? (
+              <View style={{ paddingHorizontal: 16, gap: 10 }}>
+                <T v="heading">Loose ends</T>
+                <Ends ends={s.ends} />
+              </View>
+            ) : null}
             {s.tiles?.length ? (
               <View style={{ gap: 10, marginTop: 4 }}>
                 <T v="heading" style={{ paddingHorizontal: 20 }}>

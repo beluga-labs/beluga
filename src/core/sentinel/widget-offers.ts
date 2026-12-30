@@ -23,6 +23,7 @@ const SHAPES: Readonly<Record<TileKind, readonly WidgetShape[]>> = {
   rank: [shape('wide', 'Wide', 2, 2), shape('large', 'Large', 3, 2)],
   days: [shape('wide', 'Wide', 2, 2), shape('large', 'Large', 3, 2), shape('full', 'Full width', 6, 2)],
   status: [shape('small', 'Small', 2, 1), shape('wide', 'Wide', 3, 1), shape('large', 'Large', 3, 2), shape('full', 'Full width', 6, 2)],
+  open: [shape('wide', 'Wide', 3, 2), shape('full', 'Full width', 6, 1), shape('large', 'Large', 6, 2)],
   says: [shape('small', 'Small', 2, 1), shape('wide', 'Wide', 3, 1), shape('large', 'Large', 3, 2)],
   next: [shape('small', 'Small', 2, 1), shape('large', 'Large', 2, 2)],
   series: [shape('wide', 'Wide', 3, 1), shape('large', 'Large', 3, 2), shape('full', 'Full width', 6, 1)],
@@ -87,7 +88,7 @@ export function offersOf(state: Pick<SentinelState, 'metrics'>, s: Pick<Sentinel
     ...(alike ? [offer('all', 'All of them over time', { kind: 'series', chart: 'line', metrics: numbers.slice(0, 4).map(ref), title: 'Over time' })] : []),
     ...kept.filter((m) => m.kind === 'series').map((m) => offer(`s:${m.name}`, m.label, { kind: 'series', chart: 'bar', metric: ref(m) })),
     ...kept.filter((m) => m.kind === 'rows').flatMap((m) => [offer(`t:${m.name}`, m.label, { kind: 'table', metric: ref(m) }), offer(`w:${m.name}`, `${m.label}, by share`, { kind: 'share', metric: ref(m), title: `${m.label}, by share` }), offer(`r:${m.name}`, `${m.label}, ranked`, { kind: 'rank', metric: ref(m), title: `${m.label}, ranked` })]),
-    ...(s.steps.length ? [offer('says', 'What it says', { kind: 'says', sentinelId: s.id }), offer('days', 'Its days', { kind: 'days', sentinelId: s.id }), offer('status', 'How its runs went', { kind: 'status', sentinelId: s.id })] : []),
+    ...(s.steps.length ? [offer('says', 'What it says', { kind: 'says', sentinelId: s.id }), offer('days', 'Its days', { kind: 'days', sentinelId: s.id }), offer('status', 'How its runs went', { kind: 'status', sentinelId: s.id }), offer('open', 'Its loose ends', { kind: 'open', sentinelId: s.id })] : []),
   ].slice(0, MOST).concat(raw);
 }
 

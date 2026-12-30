@@ -1,3 +1,4 @@
+import { shownEnds } from './ends.js';
 import { type Compare, formatMetric } from './metrics.js';
 import type { CreatureTint } from '../../shared/creature.js';
 import type { MetricSeries, OutputFormat, SentinelState, StepOutput, StepKind } from './model.js';
@@ -16,7 +17,7 @@ import { knownOr } from '../../shared/known-or.js';
  * goal (a number on its way to one you set) · share and rank (parts of a whole, largest first) · days (a
  * calendar) · status (how each one's runs went) · says (a sentinel and its last words) · next (what runs next).
  */
-export const TILE_KINDS = ['number', 'goal', 'series', 'share', 'rank', 'days', 'table', 'status', 'says', 'next', 'output', 'text', 'divider'] as const;
+export const TILE_KINDS = ['number', 'goal', 'series', 'share', 'rank', 'days', 'table', 'status', 'open', 'says', 'next', 'output', 'text', 'divider'] as const;
 export type TileKind = (typeof TILE_KINDS)[number];
 /** What a series tile was called before BLG-246 (read as `series`). */
 export const LEGACY_TILE_KINDS: Readonly<Record<string, TileKind>> = { chart: 'series' };
@@ -126,7 +127,7 @@ export const MAX_DASHBOARDS = 30;
 export const MAX_TILES = 60;
 
 /** The width a new tile of a kind gets. */
-export const DEFAULT_WIDTH: Readonly<Record<TileKind, TileWidth>> = { number: 1, goal: 2, share: 2, rank: 2, days: 3, status: 3, says: 2, next: 2, series: 3, table: 3, output: 3, text: 2, divider: 6 };
+export const DEFAULT_WIDTH: Readonly<Record<TileKind, TileWidth>> = { number: 1, goal: 2, share: 2, rank: 2, days: 3, status: 3, open: 6, says: 2, next: 2, series: 3, table: 3, output: 3, text: 2, divider: 6 };
 
 export const TILE_INFO: Readonly<Record<TileKind, { readonly label: string; readonly hint: string }>> = knownOr({
   number: { label: 'A number', hint: 'Its value and its change against the last one, with a sparkline' },
@@ -135,6 +136,7 @@ export const TILE_INFO: Readonly<Record<TileKind, { readonly label: string; read
   rank: { label: 'A ranking', hint: 'The largest first, each with its bar' },
   days: { label: 'Days', hint: 'A calendar: each day as strong as its number' },
   status: { label: 'Status', hint: 'How the last runs of each went' },
+  open: { label: 'Loose ends', hint: 'What your whales found and nobody settled yet, with what you can tap' },
   says: { label: 'What it says', hint: 'A whale with its last words, and its question if it has one' },
   next: { label: 'Coming up', hint: 'Who runs next, and when' },
   series: { label: 'A series', hint: 'Numbers over time, or an array a whale kept, as lines, areas or bars' },
@@ -184,7 +186,7 @@ export function tileState(
   if (t.kind === 'divider') return 'ok';
   const ids = tileSentinels(t);
   // Everyone's: there is always something to show.
-  if (!ids.length) return t.kind === 'status' || t.kind === 'next' ? 'ok' : 'gone';
+  if (!ids.length) return t.kind === 'status' || t.kind === 'next' || t.kind === 'open' ? 'ok' : 'gone';
   const items = ids.map((id) => sentinels.find((s) => s.id === id));
   if (items.every((s) => !s)) return 'gone';
   // An output tile whose step was taken out of its sentinel.
@@ -457,7 +459,7 @@ export function autoTiles(metrics: readonly MetricInfo[], id: () => string): Til
 export function firstTiles(metrics: readonly MetricInfo[], id: () => string): Tile[] {
   const who = metrics[0]?.sentinelId;
   const wide = who ? 2 : 3;
-  return [{ id: id(), kind: 'status', width: wide }, ...(who ? [{ id: id(), kind: 'says', width: 2, sentinelId: who } satisfies Tile] : []), { id: id(), kind: 'next', width: wide }, ...autoTiles(metrics, id)].slice(0, MAX_TILES) as Tile[];
+  return [{ id: id(), kind: 'open', width: 6 }, { id: id(), kind: 'status', width: wide }, ...(who ? [{ id: id(), kind: 'says', width: 2, sentinelId: who } satisfies Tile] : []), { id: id(), kind: 'next', width: wide }, ...autoTiles(metrics, id)].slice(0, MAX_TILES) as Tile[];
 }
 
 /** What a dashboard says as Markdown (Copy as Markdown): each tile's words, numbers as a table. */
@@ -500,6 +502,7 @@ export function tileTitle(s: Pick<SentinelState, 'metrics' | 'items'>, t: Tile):
   if (t.title) return t.title;
   if (t.kind === 'divider') return '';
   if (t.kind === 'next') return 'Coming up';
+  if (t.kind === 'open') return 'Loose ends';
   if (t.kind === 'status' && !t.sentinelId) return 'How everyone is doing';
   if (t.kind === 'text' || t.kind === 'says' || t.kind === 'status' || (t.kind === 'days' && !t.metric)) return s.items.find((i) => i.id === t.sentinelId)?.name ?? 'A whale';
   if (t.kind === 'output' && t.step) {
@@ -598,7 +601,11 @@ export function tileDays(s: Pick<SentinelState, 'metrics' | 'runs'>, t: Pick<Til
 }
 
 /** A tile of parts, runs or words as lines, for a screen that draws none of it (the desktop, the phone, Markdown); none: another kind. */
-export function tileLines(s: Pick<SentinelState, 'metrics' | 'items' | 'runs' | 'nextAt' | 'chats'>, t: Tile, now: number): string[] | undefined {
+export function tileLines(s: Pick<SentinelState, 'metrics' | 'items' | 'runs' | 'nextAt' | 'chats' | 'pod'>, t: Tile, now: number): string[] | undefined {
+  if (t.kind === 'open') {
+    const open = shownEnds(s.pod?.ends, now, t.sentinelId);
+    return open.length ? open.slice(0, 8).map((e) => e.title) : ['Nothing is open'];
+  }
   if (t.kind === 'share' || t.kind === 'rank') {
     const parts = tileParts(s, t);
     const all = parts.reduce((n, p) => n + p.value, 0) || 1;

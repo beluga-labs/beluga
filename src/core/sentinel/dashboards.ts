@@ -230,6 +230,7 @@ export function tileOf(input: TileInput): Tile {
     case 'says':
       if (!t.sentinelId) throw new Error('It needs the whale that speaks');
       return { ...base, sentinelId: t.sentinelId };
+    case 'open':
     case 'status':
       return { ...base, ...(t.sentinelId ? { sentinelId: t.sentinelId } : {}) };
     case 'next':

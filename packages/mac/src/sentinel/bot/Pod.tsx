@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { botChannel, botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
 import { type Sentinel, type SentinelState, lastRunOf, scheduleSentence } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../../components/Icon.js';
+import { silentOf, silentWords } from '@beluga/core/sentinel/last-heard.js';
+import { togetherOf } from '@beluga/core/sentinel/pod-sense.js';
 import { ActionsContext } from '../../components/SpecMenu.js';
 import { IconButton, Tip, cx } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
@@ -18,6 +20,7 @@ import { fitting, sharesOf, useWidth } from './rows.js';
 import { useMood } from './use-mood.js';
 import { Settle, plainOf, useOwnWords, useWaiting } from './Waiting.js';
 import { Water } from './Water.js';
+import { useEnds } from '../ends/use-ends.js';
 import s from './pod.module.css';
 
 /** The least a card can be wide, and the room between two. */
@@ -37,10 +40,16 @@ export function Pod({ items, state, now, next }: { items: readonly Sentinel[]; s
     const soon = (x: Sentinel): number => state.nextAt[x.id] ?? Infinity;
     const calls = (x: Sentinel): boolean => needs.has(x.id);
     const asleep = items.filter((x) => !calls(x) && x.paused);
+    // Whose findings belong together swim side by side: each beside the first of its group. Out of reach, last.
+    const groups = togetherOf(state.pod?.ends, state.pod?.joined ?? [], Date.now());
+    const beside = (x: Sentinel): string => groups.find((g) => g.includes(x.id))?.[0] ?? x.id;
+    const far = (x: Sentinel): number => (silentOf(state, x, Date.now()) ? 1 : 0);
+    const swim = items.filter((x) => !calls(x) && !x.paused).sort((x, y) => far(x) - far(y) || soon(x) - soon(y));
+    const awake = [...new Set(swim.flatMap((x) => [x, ...swim.filter((y) => beside(y) === beside(x))]))];
     return {
       waiting: [...needs.values()].filter((n) => items.some((x) => x.id === n.sentinel.id)).map((need) => ({ item: need.sentinel, need })),
       // One or two that sleep lie down among the others; more have rows of their own.
-      awake: [...items.filter((x) => !calls(x) && !x.paused).sort((x, y) => soon(x) - soon(y)), ...(asleep.length <= FEW ? asleep : [])],
+      awake: [...awake, ...(asleep.length <= FEW ? asleep : [])],
       asleep: asleep.length <= FEW ? [] : asleep,
     };
   }, [items, state]);
@@ -166,15 +175,18 @@ function Awake({ item, state, now, share }: { item: Sentinel; state: SentinelSta
   const said = useOwnWords(item, last);
   const about = glanceOf(state, item, now);
   const thinking = state.thinking?.[item.id] !== undefined;
+  const silent = silentOf(state, item, now);
+  const ends = useEnds(item.id);
   const theirs = item.from?.edit === false;
   const counts = about?.kind === 'number' || (about?.kind === 'bars' && (about.kept || !said)) || about?.kind === 'steps';
   // A number says it all; else its last words, on a line or two.
   const words = isNewborn(item) ? 'What should I do for you?' : thinking ? 'Thinking…' : counts ? undefined : said ? splitSaid(plainOf(said.text)).main : last ? headlineOf(last) : undefined;
   return (
-    <Card item={item} state={state} share={share} className={s.awake}>
+    <Card item={item} state={state} share={share} className={cx(s.awake, silent && s.far)}>
       <span className={s.top}>
         <span className={s.small}>
-          <Creature bot={me} mood={mood} size={70} />
+          <Creature bot={me} mood={silent ? 'idle' : mood} size={70} still={Boolean(silent)} />
+          {ends.length && !silent ? <Tow n={ends.length} what={ends[0]!.title} /> : null}
           <Unread item={item} />
         </span>
         <span className={s.who}>
@@ -184,17 +196,28 @@ function Awake({ item, state, now, share }: { item: Sentinel; state: SentinelSta
         <PlaceTag item={item} />
       </span>
       <span className={s.shows}>
-        {counts ? <AtAGlance of={about} said={item.name} /> : <span className={s.words}>{words}</span>}
-        {isNewborn(item) || theirs || mood === 'working' ? null : item.paused ? (
+        {silent ? <span className={s.words}>{silentWords(silent, now)}</span> : counts ? <AtAGlance of={about} said={item.name} /> : <span className={s.words}>{words}</span>}
+        {isNewborn(item) || theirs || silent || mood === 'working' ? null : item.paused ? (
           <Wake item={item} />
         ) : (
           <Runs item={item} state={state} now={now} />
         )}
       </span>
-      {about?.kind === 'number' || about?.kind === 'bars' ? <Floor of={about} /> : <Water className={s.shallow} />}
+      {!silent && (about?.kind === 'number' || about?.kind === 'bars') ? <Floor of={about} /> : <Water className={s.shallow} />}
     </Card>
   );
 }
+
+/** What it still has open, on a line behind it: it carries that until it is settled. */
+const Tow = ({ n, what }: { n: number; what: string }) => (
+  <span className={s.tow} role="img" aria-label={n === 1 ? `Carries a loose end: ${what}` : `Carries ${n} loose ends`} title={n === 1 ? what : `${n} loose ends: ${what}, and more`}>
+    <svg viewBox="0 0 26 26" aria-hidden="true">
+      <path d="M13 0c-4 4 3 6 0 10" />
+      <rect x="4" y="10" width="18" height="14" rx="4" />
+    </svg>
+    {n > 1 ? <b>{n > 9 ? '9+' : n}</b> : null}
+  </span>
+);
 
 /** The next one, always there: only its back shows, and it looks up when you come near. A click is where it starts. */
 function Next({ items, share }: { items: readonly Sentinel[]; share: number }) {

@@ -10,9 +10,9 @@ export const Ctas = ({ children, label, slim }: { children: ReactNode; label?: s
   </div>
 );
 
-export function Cta({ main, tone, icon, disabled, onTap, children }: { main?: boolean; tone?: 'merge'; icon?: IconName; disabled?: boolean; onTap: () => void; children: ReactNode }) {
+export function Cta({ main, tone, icon, disabled, title, onTap, children }: { main?: boolean; /** What it does, in full, when you point at it. */ title?: string; tone?: 'merge'; icon?: IconName; disabled?: boolean; onTap: () => void; children: ReactNode }) {
   return (
-    <button type="button" className={cx(s.cta, main && s.main)} data-tone={tone} disabled={disabled} onClick={(e) => (e.stopPropagation(), onTap())}>
+    <button type="button" className={cx(s.cta, main && s.main)} data-tone={tone} title={title} disabled={disabled} onClick={(e) => (e.stopPropagation(), onTap())}>
       {icon ? <Icon name={icon} size={15} /> : null}
       <span>{children}</span>
     </button>

@@ -1,3 +1,4 @@
+import { silentOf } from '@beluga/core/sentinel/last-heard.js';
 import { useMemo } from 'react';
 import type { RunSummary, Sentinel } from '@beluga/core/sentinel/model.js';
 import { RUN_STATE_INFO } from '@beluga/core/sentinel/model.js';
@@ -62,7 +63,7 @@ export function SentinelSidebar() {
   const on = groups.filter((g) => !needs.has(g.sentinel.id) && !g.sentinel.paused);
   const paused = groups.filter((g) => !needs.has(g.sentinel.id) && g.sentinel.paused);
   const pausedOpen = folded.includes(PAUSED_OPEN);
-  const row = (g: (typeof groups)[number]): React.ReactNode => <SentinelGroup key={g.sentinel.id} sentinel={g.sentinel} runs={g.runs} next={nextAt[g.sentinel.id]} />;
+  const row = (g: (typeof groups)[number]): React.ReactNode => <SentinelGroup key={g.sentinel.id} sentinel={g.sentinel} runs={g.runs} next={silentOf(state, g.sentinel, Date.now()) ? undefined : nextAt[g.sentinel.id]} />;
   return (
     <>
       <DashboardRows />

@@ -54,6 +54,16 @@ export const SENTINEL_API = {
   'sentinel.putBack': { args: z.tuple([id]) },
   // A moment it set itself to think again, taken back: its id, the moment's.
   'sentinel.momentDrop': { args: z.tuple([id, id]) },
+  // A loose end (docs/sentinel-bots.md): you tapped one of its options, said what became of it, or put it off until then.
+  'sentinel.endTap': { args: z.tuple([id, z.string().min(1).max(40)]) },
+  'sentinel.endSettle': { args: z.tuple([id, z.enum(['done', 'ignored', 'open'])]) },
+  'sentinel.endLater': { args: z.tuple([id, z.number().int().min(0)]) },
+  // A sort of fix it may do without asking, taken back (or given).
+  'sentinel.endAlone': { args: z.tuple([id, z.string().min(1).max(40), z.boolean()]) },
+  // What the pod page offers: you took one (its whale is made apart), or Not Now.
+  'sentinel.offerAnswer': { args: z.tuple([id, z.boolean()]) },
+  // One comes by to invite you, once ever: written down before it shows → whether it may.
+  'sentinel.podInvited': { args: z.tuple([]) },
   // A chat's schedules (BLG-399): the sentinels whose chat step wakes it (its channel, or its ref) → ChatSchedule[].
   'sentinel.forChat': { args: z.tuple([z.string().min(1).max(400)]) },
   // Its whole index (the last 200 runs), newest first, without outputs.

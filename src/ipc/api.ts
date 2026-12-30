@@ -164,6 +164,7 @@ export const PrefsPatch = z
     heavyWork: HeavyWork,
     chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX),
     agentThreads: bool,
+    podLooks: bool,
     moveToWorktree: z.enum(['auto', 'ask']),
     whenDone: z.enum(WHEN_DONE_PICKS),
     threadLimits: ThreadLimitsSchema,

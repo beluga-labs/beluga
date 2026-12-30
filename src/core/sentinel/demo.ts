@@ -109,12 +109,46 @@ export function seedDemoSentinel(store: Store, sentinels: Sentinels, travel: (ms
     } finally {
       travel(0);
     }
+    seedEnds(sentinels, travel);
   };
   attempt(tries);
   return () => {
     clearTimeout(timer);
     for (const t of later) clearTimeout(t);
   };
+}
+
+/** What the demo's whales found and nobody settled yet, one they settled, and what the pod offers. */
+function seedEnds(sentinels: Sentinels, travel: (msAgo: number) => void): void {
+  const { pod } = sentinels;
+  const of = (name: string) => sentinels.list().find((s) => s.name === name);
+  const [brief, guard, web, nightly] = [of('Morning brief'), of('Uptime guard'), of('Watch the web'), of('Nightly tests')];
+  if (!brief || !guard || !web || !nightly) return;
+  const run = (id: string): string | undefined => [...sentinels.runsOf(id)].sort((a, b) => b.startedAt - a.startedAt)[0]?.id;
+  try {
+    travel(26 * HOUR);
+    pod.note(guard, { key: 'deploy-out-of-memory', title: 'The landing page runs out of memory on deploy', why: 'The 14:02 deploy took it down for 12 minutes. The image step loads every photo at once, so the next deploy will do it again.', found: 'The deploy’s log, 14:02', urgency: 'now', project: 'landing', sort: 'deploy-fix', options: [{ label: 'Fix the Image Step', plan: 'Start a worktree in landing, load the photos four at a time, and open a pull request for you to look at.' }, { label: 'Show Me the Log', plan: 'Put the part of the log that shows it in our chat. Nothing changes.' }] });
+    pod.note(brief, { key: 'webhook-review', title: 'bob waits for your review on the webhook retries', why: 'It has been open for three days, and two other tasks wait for it. I read it: the retries are right, one test is missing.', found: 'Pull request #54 in bob-api', urgency: 'soon', project: 'bob-api', options: [{ label: 'Draft the Review', plan: 'Write a review that approves the change and asks for the missing test, and show it to you here. Nothing is posted.' }, { label: 'Open It', plan: 'Open pull request #54 here.' }] }, run(brief.id));
+    pod.note(brief, { key: 'old-key', title: 'A deploy key nobody used since March', why: 'It can still write to bob-api. I found no script or workflow that names it.', found: 'The repository’s deploy keys', urgency: 'later', project: 'bob-api', options: [{ label: 'Check Who Made It', plan: 'Look in the repository’s log for who added the key, and tell you. Nothing changes.' }] });
+    travel(20 * HOUR);
+    const slow = 'landing-slower';
+    pod.note(web, { key: slow, title: 'The landing page got slower on phones', why: 'It takes 4.1 seconds to show, and took 2.3 last week. The new photos are the largest part.', found: 'The speed report from last night', urgency: 'soon', project: 'landing', options: [{ label: 'Make Photos Smaller', plan: 'Start a worktree in landing, save the photos in a smaller format, and open a pull request with both times.' }] });
+    travel(2 * HOUR);
+    pod.note(nightly, { key: 'login-test', title: 'The sign-in test failed at night', why: 'It needed a mail server.', urgency: 'later' });
+    pod.close(nightly, 'login-test', 'Ran it three times just now: it passes');
+    const [memory, slower] = ['deploy-out-of-memory', slow].map((key) => pod.ledger.ends().find((e) => e.key === key)!.id);
+    pod.ledger.setLead({ joined: [{ ids: [memory!, slower!], say: 'Both come from the large photos that went in last week' }], of: 'demo' });
+  } finally {
+    travel(0);
+  }
+  const at = Date.now();
+  pod.ledger.setOffers(
+    [
+      { id: 'offer-release', kind: 'releases', title: 'Write the release notes for you', because: 'You asked for a list of what changed before each of your last four releases', say: 'When I tag a release in bob-api, write the release notes from the merged pull requests and show them to me', at },
+      { id: 'offer-ci', kind: 'ci', title: 'Watch the checks for you', because: 'You asked about checks 9 times in the last two weeks', say: 'When the checks fail on GitHub, find out why and get a fix ready for me to look at', at },
+    ],
+    { at: at - 2 * DAY, projects: 4, words: 2_100, with: 'Claude' },
+  );
 }
 
 /** The day `daysAgo` before today at hh:mm. */
@@ -131,7 +165,7 @@ const BRIEFS: ReadonlyArray<readonly [string, string]> = [
   ['2 pull requests merged, 1 new issue', '- Refund webhooks are in\n- Issue #48: sign-in fails with a `+` in the email (a task for it is Ready)'],
   ['Quiet day: 1 commit, nothing waits on you', '- The landing hero got its new copy\n- No new issues'],
   ['Nightly tests failed again; a fix is in review', '- The checkout test times out on CI only: Fix what broke opened #52\n- 2 commits on main, both small'],
-  ['3 commits landed, 1 review waits on you, CI is green', '- bob asked for your review on the webhook retries `task:BOB-4`\n- Sign-in with a `+` in the email is fixed (#52)\n- Checkout refuses expired sessions `task:BOB-3`'],
+  ['3 commits landed, 1 review waits on you, CI is green', '- bob asked for your review on the webhook retries `task:BOB-4`\n\n`finding:webhook-review`\n\n- Sign-in with a `+` in the email is fixed (#52)\n- Checkout refuses expired sessions `task:BOB-3`'],
 ];
 
 /** What the Morning brief has in its own folder: a page and a table for you, its script and its notes. */
