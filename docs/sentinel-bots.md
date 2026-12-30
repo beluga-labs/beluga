@@ -368,9 +368,42 @@ When a sentinel has a question or news, water runs out in the corner of the wind
 - **Who it is** can be changed on the way, each with a click, and none has to be: its name in what it says, the animal with the arrows beside it, its colour, what it wears, its personality. **Someone Else** sends it under, and another one drops in. It puts on what suits the job you write, until you choose.
 - Under the words it says what it heard: when it starts, and the project you named (`bot/heard.ts`). Nobody is asked for a project.
 - With more than one place to live there is one more thing to pick: which one.
-- **Whales people have** gives ideas. Point at one and the box shows how it is said; a click writes it there for you to change.
+- **Whales people have** gives ideas, eight at a time (`src/shared/whale-ideas.ts`, the phone shows the same ones). Point at one and the box shows how it is said; a click writes it there for you to change. **More ideas** brings the next eight. When you have a project on GitHub or a Stripe connection, the ideas that use it come first, in turn with the ones for everybody. What needs something you don't have comes last.
+- **Bring one from another app…** makes a whale from a bot you have already (below).
 
 There are no recipes to choose from and nothing to build step by step. The ready ones (`recipes.ts`) are still what agents and ready dashboards start from, and every step can be changed under the hood.
+
+### Bring one from another app
+
+**New Whale › Bring one from another app…** (`BringWhaleSheet.tsx`, `core/sentinel/bring-over/`) takes a bot's folder. It offers the ones it finds at their usual place, and you can choose another. Nothing is made before you have seen all of it.
+
+| Folder | What is read |
+| --- | --- |
+| OpenClaw (`~/.openclaw`) | `workspace` and each `workspace-<agent>`: `AGENTS.md`, `HEARTBEAT.md`, `SOUL.md`, `IDENTITY.md`, `USER.md`, `TOOLS.md`, `MEMORY.md`, the newest 14 days in `memory/`, `skills/*/SKILL.md`. Schedules: `automations.json`, else the older `cron/jobs.json` |
+| Hermes Agent (`~/.hermes`) | The main one and each in `profiles/`: `SOUL.md`, `memories/`, `skills/**/SKILL.md` but not the ones that app brings itself, `cron/jobs.json` |
+| Any folder with Markdown instructions | The same files, in the folder or in the folders right under it |
+
+What becomes what:
+
+- **Name and personality.** The name in `IDENTITY.md` is its name. Its vibe picks one of the ready personalities when a word of it fits. The text itself goes along as part of its instructions.
+- **Instructions** go in its one step. What is too long for a step is in its folder, and the step says so.
+- **Memory** is `work/notes.md` in its own folder. **Skills** and notes about tools are texts in `work/from/`, only to read.
+- **Lines about you** (`USER.md`) are listed, and only those you tick become what it knows about you.
+- **Schedules** (`bring-over/schedule.ts`) are taken when a whale's schedule means exactly the same. Any other is listed as not taken, with its own words: two hours in one day, a day after the 28th, another time zone, one that a program starts. A time without a zone is read as this computer's: a zone set in that app's settings isn't known, as Beluga doesn't open them. A whale has one schedule, so a bot with three of them is three whales with the same instructions.
+
+OpenClaw keeps its schedules in a database that also holds sign-ins. Beluga never opens it. The sheet says how to have OpenClaw write them to `automations.json`.
+
+**How it is kept safe:**
+
+- Only files known by name are opened (`bring-over/folder.ts`). A `.env` file, a key, a sign-in, a session, a database, that app's settings, and anything `isSecretPath` names are never opened. The sheet lists them as left there.
+- No link is followed, not even one inside the folder.
+- A text is cut at 64 KB, a folder at 4 MB, 20 bots, 40 skills and 50 schedules.
+- What looks like a key is taken out of every text, and the sheet says how many.
+- Nothing of the folder is run. Its texts are another program's words: you read them in the sheet, and only what you saw is made. When a file changed since, Beluga makes nothing and shows it again.
+- Each whale starts asleep with Look access. Its first message lists what it needs: variables and connections that its texts name.
+- Only you, in the app, can do it. No agent, no phone and no member of a factory can.
+
+### Before it wakes
 
 Before it is turned on, a card over the message box shows the plan in three lines (**When**, **Does**, **Tells you**) with Try It Once and Turn On.
 

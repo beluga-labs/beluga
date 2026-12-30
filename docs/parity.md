@@ -912,6 +912,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.runs` | ✓ a sentinel's Details › About (a bubble a day; a click on one opens its runs) and Under the Hood › Runs (the dot strip, then the runs as rows); what each found is in its chat; the phone's sentinel page draws the same runs from its `sentinel:<id>` topic |
 | `sentinel.runGet` | ✓ a run's page (Every Detail, under How I Did It in its chat): the steps' outputs (Show output) and the report; What Happened in its chat, for the end of what a failed step printed; the phone opens a run's report |
 | `sentinel.ask` | not in the window anymore: you write in the sentinel's own chat, and its agent changes it (BLG-1790) · older phones and apps |
+| `sentinel.bringPlaces` | ✓ New Whale › Bring one from another app…: the folders found at their usual places. Not the phone's |
+| `sentinel.bringLook` | ✓ the same sheet, once a folder is picked: which bots are in it, what comes along, and what doesn't and why. Not the phone's |
+| `sentinel.bringMake` | ✓ the same sheet › Bring It Over: the ticked ones, each time it runs as a whale, asleep and with Look access. Not the phone's |
 | `sentinel.recipes` | ✓ behind the ready dashboards (New Dashboard…), and what the agent starts from; no list of its own |
 | `sentinel.decide` | ✓ Merge and Not Now on a run waiting for you (a run's page), and the phone's needs-you card |
 | `sentinel.setRunAtOnce` | ✓ the Sentinel list's ⋯ › Run at Once ▸ (1 to 6 at once) |

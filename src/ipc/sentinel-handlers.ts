@@ -3,6 +3,7 @@ import { documentMime } from '../core/sentinel/columns.js';
 import { busyChannels } from '../core/board/work.js';
 import { sentinelChatChannel } from '../core/sentinel/model.js';
 import { needWhales } from '../core/friend-share/whales.js';
+import { bringOver, look, usualPlaces } from '../core/sentinel/bring-over/make.js';
 import { needSentinel } from '../core/sentinel/registry.js';
 import { revealInFinder, systemOpen } from '../core/os-open.js';
 import { DOCUMENT_TO_PHONE } from '../companion/protocol.js';
@@ -39,6 +40,9 @@ const HERE = {
   'sentinel.update': (s, id, patch) => needSentinel(s).update(id, patch),
   'sentinel.remove': (s, id) => needSentinel(s).remove(id),
   'sentinel.runDelete': (s, id, what) => needSentinel(s).runDelete(id, what),
+  'sentinel.bringPlaces': () => usualPlaces(),
+  'sentinel.bringLook': (_s, dir) => look(dir),
+  'sentinel.bringMake': (s, dir, version, picks) => bringOver(needSentinel(s).bringPort(), dir, version, picks),
   'sentinel.duplicate': (s, id) => needSentinel(s).duplicate(id),
   // Run Now from the phone says so in the run's history ("You ran it from your phone").
   // One shared with a friend may run on the other person's computer: the answer says so, and the run comes here when it ends.
@@ -156,7 +160,7 @@ const HERE = {
 } satisfies SentinelHandlers;
 
 /** Those whose first argument isn't a sentinel or a run, the variables, and opening a file of its own (which brings it here): never sent to a factory. */
-const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.endTap', 'sentinel.endSettle', 'sentinel.endLater', 'sentinel.endAlone', 'sentinel.offerAnswer', 'sentinel.podInvited', 'sentinel.fileOpen', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.podEnvGet', 'sentinel.podEnvSet', 'sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.places', 'sentinel.setPlaces', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.endTap', 'sentinel.endSettle', 'sentinel.endLater', 'sentinel.endAlone', 'sentinel.offerAnswer', 'sentinel.podInvited', 'sentinel.fileOpen', 'sentinel.shareAnswer', 'sentinel.shareSend', 'sentinel.envGet', 'sentinel.envSet', 'sentinel.podEnvGet', 'sentinel.podEnvSet', 'sentinel.create', 'sentinel.bringPlaces', 'sentinel.bringLook', 'sentinel.bringMake', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.places', 'sentinel.setPlaces', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 
 /** A call about a sentinel that lives on a factory you're in goes there (core/sentinel/guests.ts); the rest is done here. */
 const orThere = <M extends SentinelMethod>(method: M, here: (s: Session, ...args: Args<M>) => unknown) =>

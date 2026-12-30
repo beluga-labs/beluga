@@ -77,6 +77,12 @@ export const SENTINEL_API = {
   'sentinel.runGet': { args: z.tuple([id]) },
   // Your Claude changes it from your words (the page's box; Describe it is create, then this) → { channel }.
   'sentinel.ask': { args: z.tuple([id, z.string().trim().min(1).max(8000)]) },
+  // A bot of another app as a whale (core/sentinel/bring-over): folders found at their usual places → BroughtPlace[].
+  'sentinel.bringPlaces': { args: z.tuple([]) },
+  // What is in a folder, before anything is made: what comes along, what doesn't and why → BroughtFolder.
+  'sentinel.bringLook': { args: z.tuple([z.string().min(1).max(4096)]) },
+  // Make the picked ones, asleep and with Look access, from what was seen (its `version`): each picked time is a whale → their ids.
+  'sentinel.bringMake': { args: z.tuple([z.string().min(1).max(4096), z.string().max(64), z.array(z.object({ id: z.string().max(400), times: z.array(z.string().max(80)).max(50), facts: z.array(z.string().max(400)).max(40) })).min(1).max(20)]) },
   'sentinel.recipes': { args: z.tuple([]) },
   // A run waiting for you (a merge): Merge (once GitHub merged it) or Not Now → the run.
   'sentinel.decide': { args: z.tuple([id, z.enum(['merge', 'skip'])]) },
