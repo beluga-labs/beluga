@@ -1,5 +1,5 @@
 import { type DomainState, type LogItem, busyChannels } from '../store.js';
-import type { Workspace } from '../../workspaces/types.js';
+import type { Project, Workspace } from '../../workspaces/types.js';
 import { parentIdOf } from './holder.js';
 
 /**
@@ -48,6 +48,25 @@ export function restoreIds(all: readonly Workspace[], id: string): string[] {
   const under = familyIds(all, id).reverse();
   const back = (x: string, by: string | undefined): boolean => by !== undefined && Boolean(byId.get(x)?.archived) && byId.get(x)!.archivedWith === by;
   return [...under.filter((x) => back(x, id) || back(x, top)), ...all.filter((w) => w.id !== id && !under.includes(w.id) && back(w.id, id)).map((w) => w.id)];
+}
+
+/**
+ * The scratch projects that a delete of `ids` leaves with nobody: the chat that made one (or worked in
+ * it) goes, and with it all that is in it. One that another chat made or works in stays, and so does
+ * one with a remote. A worktree deleted on its own takes none: its chat is still there.
+ */
+export function scratchGoing(projects: readonly Project[], ids: readonly string[]): Project[] {
+  const scratch = projects.filter((p) => p.scratch && !p.origin && !p.github);
+  if (!scratch.length) return [];
+  const all = projects.flatMap((p) => p.workspaces);
+  const here = new Set(all.map((w) => w.id));
+  const family = [...ids, ...ids.flatMap((id) => familyIds(all, id))];
+  const gone = new Set([...family, ...family.flatMap((id) => handmadeIn(all, id).map((w) => w.id))]);
+  return scratch.filter((p) => {
+    const inside = p.workspaces.filter((w) => w.kind !== 'main');
+    const chats = [p.scratch!.chat, ...inside.map(ownerIdOf)].filter((id) => id !== undefined);
+    return chats.some((id) => gone.has(id)) && chats.every((id) => gone.has(id) || !here.has(id)) && inside.every((w) => gone.has(w.id));
+  });
 }
 
 export interface ProjectFamily {

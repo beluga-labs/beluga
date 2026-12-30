@@ -271,7 +271,7 @@ export function BranchBand({ topic, branch, canMerge, onMerge, compact = false }
   const family = familyOf(asking);
   const children = branchChildren(store.supports('threads'), family);
   // What goes with the chat: a statement, as on the Mac.
-  const notice = children ? threadsNotice(asking!.id === 'archive' ? 'archive' : 'delete', family!) : undefined;
+  const notice = children || (asking?.id === 'delete' && family?.scratch?.length) ? threadsNotice(asking!.id === 'archive' ? 'archive' : 'delete', family!) : undefined;
   return (
     // No layout animation: on Android its snapshot drew as a black box, and a ghost of the old band under the chat.
     <Animated.View key={branch.kind} entering={FadeIn.duration(200)}>

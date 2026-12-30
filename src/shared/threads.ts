@@ -89,6 +89,8 @@ export interface FamilyTally {
   readonly count: number;
   readonly running: number;
   readonly worktrees?: number | undefined;
+  /** The names of the scratch projects that a delete moves to the Trash (threads/family.ts scratchGoing). */
+  readonly scratch?: readonly string[] | undefined;
 }
 
 /** What to call them: "thread", "worktrees", "threads and worktrees". */
@@ -102,12 +104,13 @@ export function familyWord({ count, worktrees }: Pick<FamilyTally, 'count' | 'wo
  * A statement, not a question: both screens use these words. `one`: one chat is picked.
  */
 export function threadsGo(action: 'archive' | 'delete', family: FamilyTally, one = true): readonly string[] {
-  if (!family.count) return [];
+  const scratch = action === 'delete' && family.scratch?.length ? [`${one ? 'Its' : 'Their'} scratch ${family.scratch.length === 1 ? 'project' : 'projects'} ${family.scratch.join(', ')} ${family.scratch.length === 1 ? 'goes' : 'go'} to the Trash too. To keep ${family.scratch.length === 1 ? 'it' : 'one'}, choose Keep This Project in its menu first.`] : [];
+  if (!family.count) return scratch;
   const it = one ? 'it' : 'them';
   const many = family.count > 1;
   const who = `${one ? 'Its' : 'Their'} ${many ? `${family.count} ${familyWord(family)} are` : `${familyWord(family)} is`}`;
   const working = family.running ? [`${family.running} ${family.running === 1 ? 'is' : 'are'} working now and will stop.`] : [];
-  if (action === 'delete') return [`${who} deleted with ${it}: folders, branches and conversations.`, ...working];
+  if (action === 'delete') return [`${who} deleted with ${it}: folders, branches and conversations.`, ...working, ...scratch];
   // Archive: one line for what goes and comes back, one for what stops. Short enough to read at a glance.
   const go = `${one ? 'Its' : 'Their'} ${many ? `${family.count} ${familyWord(family)} go` : `${familyWord(family)} goes`} with ${it}, and ${many ? 'come' : 'comes'} back with ${it}.`;
   return [go, ...working];

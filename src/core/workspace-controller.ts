@@ -43,7 +43,7 @@ import { runGh } from '../workspaces/pr.js';
 import { moveToTrash as moveFolderToTrash } from '../workspaces/trash.js';
 import { type ScratchSweepInput, insideFolder, makeScratchProject, scratchName, scratchSweep } from '../workspaces/scratch-projects.js';
 import type { ThreadRecord } from '../shared/threads.js';
-import { familyHolds, familyIds, handmadeIn, ownerIdOf, projectFamily, restoreIds } from './threads/family.js';
+import { familyHolds, familyIds, handmadeIn, ownerIdOf, projectFamily, restoreIds, scratchGoing } from './threads/family.js';
 import { type FamilyTally, familyWord, lossWords } from '../shared/threads.js';
 import { within } from '../workspaces/bounded-run.js';
 import { type EnvChange, envNotCopiedWords, scanEnvFiles } from '../workspaces/env.js';
@@ -2905,6 +2905,8 @@ export class WorkspaceController {
       this.deps.toast(`Work that goes with “${ws!.name}” was not named: ${untold.map(lossText).join(', ')}. Beluga deleted nothing. Archive the chat, or use Delete… in the app, which names this work first.`, 'warn');
       return false;
     }
+    // Read while the chat is still listed: nothing says whose they were once it went.
+    const scratch = can ? scratchGoing(this.deps.manager.list, [id]) : [];
     const gone = await this.removeOne(id, quiet);
     if (!gone) return false;
     let went: FamilyCount = { count: 0, worktrees: 0 };
@@ -2933,9 +2935,41 @@ export class WorkspaceController {
     // What was in there of a thread's is gone now too.
     if (ws?.kind === 'chat' && !ws.projectRoot) await this.deps.manager.clearChatFolder(ws.path);
     const kept = stayed.length ? `Kept ${stayed.join(', ')}: ${stayed.length === 1 ? 'it has work that was not named, or it could not go' : 'they have work that was not named, or they could not go'}.` : undefined;
-    if (!quiet) this.deps.toast(['Deleted.', familyText('deleted', went), ...gone.also, kept].filter(Boolean).join(' '), 'success');
-    else if (kept) this.deps.toast(kept, 'info');
+    const trashed = await this.trashScratch(scratch);
+    if (!quiet) this.deps.toast(['Deleted.', familyText('deleted', went), ...gone.also, trashed, kept].filter(Boolean).join(' '), 'success');
+    else if (kept || trashed) this.deps.toast([trashed, kept].filter(Boolean).join(' '), 'info');
     return true;
+  }
+
+  /**
+   * The scratch projects of a chat that just went: to the Trash, each looked at again now. One that
+   * got a worktree or a chat meanwhile, was talked in itself, is at work, has a remote or is not in
+   * Beluga's scratch folder stays. → what to say.
+   */
+  private async trashScratch(projects: readonly Project[]): Promise<string | undefined> {
+    if (!projects.length) return undefined;
+    await this.refresh();
+    const home = real(scratchHome());
+    const went: string[] = [];
+    const stayed: string[] = [];
+    for (const { id, root, name } of projects) {
+      const now = this.deps.manager.list.find((p) => p.id === id);
+      if (!now?.scratch) continue;
+      const busy = busyChannels(this.deps.store.getState().log);
+      const used = now.workspaces.some((w) => w.kind !== 'main' || busy.has(`${WS_PREFIX}${w.id}`) || this.answersIn(w.id).length > 0);
+      // No answer from git is no "no remote".
+      const remote = await tryGit(root, ['remote']);
+      if (used || remote === undefined || remote.trim() || !insideFolder(home, real(root)) || !(await this.removeProject(id, true, true))) {
+        // The Trash refused the folder after the project left the list: it is still a project.
+        if (existsSync(root) && !this.deps.manager.list.some((p) => p.id === id)) (this.deps.manager.addProject(root), await this.refresh());
+        stayed.push(name);
+        continue;
+      }
+      this.deps.manager.setScratch(root, undefined);
+      went.push(name);
+    }
+    const many = (names: readonly string[]): string => `scratch project${names.length === 1 ? '' : 's'} ${names.join(', ')}`;
+    return [went.length ? `Its ${many(went)} ${went.length === 1 ? 'is' : 'are'} in the Trash.` : '', stayed.length ? `Kept its ${many(stayed)}: still in use, it has a remote, or it could not go to the Trash.` : ''].filter(Boolean).join(' ') || undefined;
   }
 
   /** One workspace deleted, with what is in its own folder; its threads are the caller's. Undefined: it could not go (and a toast says why). */
@@ -3308,19 +3342,19 @@ export class WorkspaceController {
   /**
    * Delete Project: it leaves Beluga (its worktrees archived first, losslessly); with `trash`, its
    * folder goes to the Trash too. A chat of it with threads is archived with them, wherever they
-   * work (threads/family.ts). False: it couldn't (and says why).
+   * work (threads/family.ts). `quiet`: no toast of its own when it went. False: it couldn't (and says why).
    */
-  async removeProject(projectId: string, trash = false): Promise<boolean> {
+  async removeProject(projectId: string, trash = false, quiet = false): Promise<boolean> {
     // Its chats from Slack are asked about in themselves, unless the dialog did (the command line, an external agent).
     const chats = this.deps.manager.list.find((p) => p.id === projectId)?.workspaces.filter((w) => w.kind !== 'main' && !w.archived) ?? [];
     const asked = chats.flatMap((w) => this.endSummaries?.ask(w.id, 'archive') ?? []);
     if (asked.length) await Promise.all(asked);
     const project = this.deps.manager.list.find((p) => p.id === projectId);
-    if (!project?.root) return this.removeProjectNow(project, projectId, trash);
+    if (!project?.root) return this.removeProjectNow(project, projectId, trash, quiet);
     const key = real(project.root);
     const running = this.removing.get(key);
     if (running) return running;
-    const job = this.removeProjectNow(project, projectId, trash);
+    const job = this.removeProjectNow(project, projectId, trash, quiet);
     this.removing.set(key, job);
     try {
       return await job;
@@ -3329,7 +3363,7 @@ export class WorkspaceController {
     }
   }
 
-  private async removeProjectNow(project: Project | undefined, projectId: string, trash: boolean): Promise<boolean> {
+  private async removeProjectNow(project: Project | undefined, projectId: string, trash: boolean, quiet: boolean): Promise<boolean> {
     const family = projectFamily(this.deps.manager.list.flatMap((p) => p.workspaces), projectId);
     const tops = new Set(family.tops);
     // Stop what runs in its folders (shells, dev servers) and close their tabs first (an archive does its own).
@@ -3380,7 +3414,7 @@ export class WorkspaceController {
     const kept =
       (worktrees ? ` ${worktrees} worktree${worktrees === 1 ? '' : 's'} archived (nothing lost).` : '') +
       (away === 1 ? ' 1 thread in another project was archived with its chat.' : away ? ` ${away} threads in other projects were archived with their chats.` : '');
-    this.deps.toast(`Removed ${project?.name ?? 'the project'} from Beluga.${res.trashed ? ' Its folder is in the Trash.' : ''}${kept}`, 'success');
+    if (!quiet) this.deps.toast(`Removed ${project?.name ?? 'the project'} from Beluga.${res.trashed ? ' Its folder is in the Trash.' : ''}${kept}`, 'success');
     return true;
   }
 
@@ -3569,9 +3603,9 @@ export class WorkspaceController {
    * A scratch project for work that fits no project, set up with no questions: a git folder in
    * Beluga's scratch folder named from `words` (the task, or a model's name for it), on main, with a
    * .gitignore for what it builds, a README saying what it's for (`purpose`), one commit. Added and
-   * marked scratch: keep it later (keepProject), or it is archived when unused.
+   * marked scratch: keep it later (keepProject), or it goes when its `chat` is deleted, or when unused.
    */
-  async newScratchProject(purpose: string, words: string = purpose): Promise<Project | undefined> {
+  async newScratchProject(purpose: string, words: string = purpose, chat?: string): Promise<Project | undefined> {
     const parent = scratchHome();
     mkdirSync(parent, { recursive: true });
     // Two chats may pick the same free name at once: the one that finds it taken takes the next.
@@ -3592,7 +3626,7 @@ export class WorkspaceController {
       return this.deps.manager.loadAdded(dir);
     });
     if (!project) return undefined;
-    this.deps.manager.setScratch(real(dir), { purpose: purpose.slice(0, 500), at: Date.now() });
+    this.deps.manager.setScratch(real(dir), { purpose: purpose.slice(0, 500), at: Date.now(), ...(chat ? { chat } : {}) });
     this.publish();
     void this.refresh().catch(() => undefined);
     return this.deps.manager.list.find((p) => p.id === project.id);
@@ -3666,7 +3700,7 @@ export class WorkspaceController {
       const entry = this.deps.manager.scratchProjects.find((e) => e.root === root);
       if (!entry) continue;
       if (act === 'archive') {
-        this.deps.manager.setScratch(root, { ...(entry.purpose ? { purpose: entry.purpose } : {}), at: entry.at, archivedAt: now });
+        this.deps.manager.setScratch(root, { ...(entry.purpose ? { purpose: entry.purpose } : {}), ...(entry.chat ? { chat: entry.chat } : {}), at: entry.at, archivedAt: now });
         if (project) this.deps.manager.hideProject(project.id);
       } else if (act === 'delete') {
         // Archived first, so it's hidden: its folder goes to the Trash (never deleted outright).
