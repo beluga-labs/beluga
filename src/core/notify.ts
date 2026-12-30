@@ -317,7 +317,8 @@ function finishedTasks(next: DomainState, before: ReadonlyMap<string, AgentItem>
     const old = before.get(item.id);
     if (!old || old.subagents === item.subagents) continue;
     for (const task of item.subagents) {
-      if (task.kind !== 'background' || task.status === 'running') continue;
+      // One that was stopped didn't fail, and whoever stopped it knows.
+      if (task.kind !== 'background' || task.status === 'running' || task.stopped) continue;
       if (old.subagents.find((t) => t.id === task.id)?.status !== 'running') continue;
       const verb = task.status === 'done' ? 'finished' : 'failed';
       out.push({ kind: 'background', tag: 'task', title: `A background task ${verb} in ${placeName(next, item.channel)}`, body: firstLine(task.title), channel: item.channel });

@@ -61,6 +61,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'host.steerNow': 'drive',
   'host.cancelSteer': 'drive',
   'host.stopRun': 'drive',
+  'host.stopBackground': 'drive',
   'host.cancelQueued': 'drive',
   'host.reorderQueued': 'drive',
   // ---- inbox

@@ -292,6 +292,8 @@ export const API = {
   'host.cancelSteer': args(id),
   // Stop your Claude in one conversation: → { stopped, returned: your queued prompts, in order }.
   'host.stopRun': args(channel),
+  // Stop one background command the agent left running in a conversation (its row's id): the rest goes on → { stopped }.
+  'host.stopBackground': args(channel, id),
   // A person's Stop on one child thread, from the parent's panel.
   'threads.stop': args(id),
   // A person's Stop All Running on a chat's threads: its own turn goes on → { stopped: how many }.

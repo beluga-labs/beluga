@@ -1852,6 +1852,26 @@ export class AgentHost {
     return { cancelled: true, prompt: body.prompt };
   }
 
+  /**
+   * Stop one background command of the run in `channel` (its row's id): the other commands, the
+   * sub-agents and the conversation go on, and the agent hears in its next turn that you stopped it.
+   * `stopped` false: there was nothing to stop any more (it ended, or a click before this one stops it).
+   */
+  async stopBackground(channel: string, id: string): Promise<{ stopped: boolean }> {
+    const stop = this.lanes.get(channel)?.steer?.stopBackground;
+    if (!stop) return { stopped: false };
+    const title = this.store.getState().log.flatMap((l) => (l.type === 'agent' && l.channel === channel ? l.subagents : [])).find((x) => x.id === id)?.title;
+    const stopped = await stop(id);
+    if (stopped) this.tellNext(channel, stoppedByHandText(title ?? 'a background command'));
+    return { stopped };
+  }
+
+  /** What stopped in `channel` without its agent: told to it once, with the next message there. */
+  private tellNext(channel: string, said: string): void {
+    const before = this.shellsStoppedNote.get(channel);
+    this.shellsStoppedNote.set(channel, before ? `${before} ${said}` : said);
+  }
+
   private async pump(lane: Lane): Promise<void> {
     if (lane.pumping) return;
     lane.pumping = true;
@@ -2614,7 +2634,7 @@ export class AgentHost {
         const said = stoppedShellsText(shellsStopped);
         // Not an info line: those stay on the Mac, and this one is news on the phone too.
         this.store.dispatch({ type: 'system', channel: body.channel, level: 'warn', text: said });
-        this.shellsStoppedNote.set(body.channel, said);
+        this.tellNext(body.channel, said);
       }
       if (!lane.current) this.wakeIdle(body.channel);
       void this.deps.refreshUsage();
@@ -3297,6 +3317,11 @@ export function stoppedShellsText(jobs: readonly string[]): string {
   const what = jobs.map((j) => `"${j.replace(/\s+/g, ' ').slice(0, 80)}"`).join(', ');
   const one = jobs.length === 1;
   return `Beluga stopped ${one ? 'a background command' : `${jobs.length} background commands`} still running ${SHELL_LIMIT_MS / 60_000} minutes after the agent's last turn: ${what}. ${one ? 'Its result' : 'Their results'} will not come. Ask the agent to run ${one ? 'it' : 'them'} again in the foreground.`;
+}
+
+/** What the agent hears once you stopped one of its background commands by hand (see AgentHost.stopBackground). */
+export function stoppedByHandText(job: string): string {
+  return `The user stopped the background command "${job.replace(/\s+/g, ' ').slice(0, 80)}" by hand. It did not finish, and its result will not come.`;
 }
 
 /** A run's 'usage' event → the tokens it spent (input and output; cache reads are not new work). */

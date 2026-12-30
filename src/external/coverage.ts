@@ -29,6 +29,7 @@ const REASONS = {
     KEEP_OR_REMOVE: 'What Beluga’s own cleanup leaves alone, and which lost folders go for good, is the person’s pick, on the Worktrees page.',
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
     RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
+    STOP_BACKGROUND: 'Stopping one background command is the person’s pick, on its row in the chat: its agent is told that the person stopped it.',
     MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
     // The agent's policy keeps Plastic labels to Beluga (B22-98): a label marks a changeset for everyone on the repository.
     PLASTIC_LABEL: 'A Plastic label marks a changeset for everyone on the repository: the person’s own pick, in History › Label This Changeset….',
@@ -107,7 +108,7 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, MUTE, HOLD_UPDATES, KEEP_OR_REMOVE, PLASTIC_LABEL } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, STOP_BACKGROUND, MERGE_CHAT, MUTE, HOLD_UPDATES, KEEP_OR_REMOVE, PLASTIC_LABEL } = REASONS.approval;
 const { GRANTS, CHROME, CONNECTIONS, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_GIVE, FACTORY_MAILBOX, FACTORY_CHATS, FACTORY_START } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
@@ -157,6 +158,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'host.sendNext': 'covered',
   'host.steerNow': 'covered',
   'host.stopRun': 'covered',
+  'host.stopBackground': { refused: STOP_BACKGROUND },
   'host.cancelQueued': 'covered',
   'host.reorderQueued': 'covered',
   'inbox.read': 'gated',

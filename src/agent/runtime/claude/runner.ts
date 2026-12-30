@@ -23,7 +23,7 @@ import { compactEnv } from '../../../shared/context-usage.js';
 import { claudeShellSetup, heldEnvFile, zshCompatEnv } from './zsh-compat.js';
 import { progressCount } from '../../../shared/progress-count.js';
 import { resultText } from '../../../shared/steps.js';
-import { BackgroundAgents, type PromptContent, PromptQueue, TurnRouter, startedPrompt } from './live-run.js';
+import { BackgroundAgents, BackgroundStops, type PromptContent, PromptQueue, TurnRouter, startedPrompt } from './live-run.js';
 import { sideCalls } from '../../side-calls.js';
 import { claudeComplete } from './complete.js';
 import { askBtw } from './btw.js';
@@ -844,7 +844,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         turns.drop(uuid);
         return true;
       };
-      input.onSteer?.(Object.assign(steerIn, { status, interrupt, force, cancel }) satisfies Steer);
+      const stops = new BackgroundStops((task) => q.stopTask(task), (row) => subagents.taskOf(row));
+      const stopBackground = async (row: string): Promise<boolean> => !prompts.closed && !left && stops.stop(row);
+      input.onSteer?.(Object.assign(steerIn, { status, interrupt, force, cancel, stopBackground }) satisfies Steer);
 
       /** The model Claude Code says the session is on (the pick may be an alias, or its default). */
       let running = model;
@@ -935,7 +937,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             }
             report.observe(msg as ContextMessage);
             if (msg.type === 'system' && 'task_id' in msg) {
-              for (const e of subagents.task(msg as Parameters<SubAgentTracker['task']>[0])) input.onEvent('sub', JSON.stringify(e));
+              const news = subagents.task(msg as Parameters<SubAgentTracker['task']>[0]);
+              for (const e of news) input.onEvent('sub', JSON.stringify(e));
+              stops.observe(news);
             }
             const route = msg.type === 'assistant' && msg.parent_tool_use_id === null ? turns.current() : undefined;
             if (route) stepTo = route.onStep;

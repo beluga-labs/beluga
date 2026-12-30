@@ -208,5 +208,6 @@ function wrapSteer(steer: Steer, map: (f: FollowUp) => FollowUp): Steer {
     ...(steer.status ? { status: steer.status } : {}),
     ...(steer.interrupt ? { interrupt: (f: FollowUp, note: string) => steer.interrupt!(map(f), note) } : {}),
     ...(steer.force ? { force: (f: FollowUp, note: string) => steer.force!(map(f), note) } : {}),
+    ...(steer.stopBackground ? { stopBackground: steer.stopBackground } : {}),
   });
 }

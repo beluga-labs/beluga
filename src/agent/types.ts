@@ -664,6 +664,12 @@ export interface Steer {
    * already (or is reading it); rejects when the agent can't take messages back.
    */
   readonly cancel?: (followUp: FollowUp) => Promise<boolean>;
+  /**
+   * Stop one piece of background work (a SubAgentEvent's `id`, one that said `canStop`); the rest of
+   * the run goes on. Resolves false when there was nothing to stop: it ended by itself, or is being
+   * stopped already. Rejects when the agent couldn't stop it. Not there: this agent can't stop one alone.
+   */
+  readonly stopBackground?: (id: string) => Promise<boolean>;
 }
 
 export interface AgentPlace {
@@ -784,7 +790,11 @@ export interface SubAgentEvent {
   readonly step?: string;
   /** 'agent' for sub-agents, 'background' for background terminals/agents. */
   readonly kind?: 'agent' | 'background';
+  /** At its start: this one can be stopped alone (Steer.stopBackground with its `id`). */
+  readonly canStop?: boolean;
   readonly failed?: boolean;
+  /** It was stopped before it ended by itself (`failed` too, for a reader that doesn't know this). */
+  readonly stopped?: boolean;
 }
 
 /** Something that can run an agent turn and return its final answer. */
