@@ -552,7 +552,7 @@ function askIn(raw: BotAsk | undefined): BotAsk | undefined {
   if (!raw || typeof raw.id !== 'string' || typeof raw.text !== 'string' || typeof raw.at !== 'number' || !Array.isArray(raw.choices)) return undefined;
   const choices = raw.choices.filter((c) => typeof c === 'string' && c.trim());
   const does = Object.entries(raw.does ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string' && choices.includes(e[0]));
-  return choices.length ? { id: raw.id, text: raw.text, choices, at: raw.at, ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}), ...(raw.offer === 'tile' || raw.offer === 'mend' || raw.offer === 'reach' || (raw.offer === 'trust' && typeof raw.sort === 'string') ? { offer: raw.offer } : {}), ...(raw.tip ? { tip: true as const } : {}), ...(typeof raw.sort === 'string' ? { sort: raw.sort } : {}), ...(raw.quiet ? { quiet: true as const } : {}), ...(raw.does ? { does: Object.fromEntries(does) } : {}), ...(typeof raw.metric === 'string' ? { metric: raw.metric } : {}), ...(typeof raw.thought === 'string' ? { thought: raw.thought } : {}) } : undefined;
+  return choices.length ? { id: raw.id, text: raw.text, choices, at: raw.at, ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}), ...(raw.offer === 'tile' || raw.offer === 'mend' || raw.offer === 'reach' || (raw.offer === 'trust' && typeof raw.sort === 'string') ? { offer: raw.offer } : {}), ...(raw.tip ? { tip: true as const } : {}), ...(typeof raw.sort === 'string' ? { sort: raw.sort } : {}), ...(raw.does ? { does: Object.fromEntries(does) } : {}), ...(typeof raw.metric === 'string' ? { metric: raw.metric } : {}), ...(typeof raw.thought === 'string' ? { thought: raw.thought } : {}) } : undefined;
 }
 
 function readJson<T>(file: string, fallback: T): T {

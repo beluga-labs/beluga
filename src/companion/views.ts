@@ -1867,7 +1867,7 @@ function sentinelThoughts(prev: DomainState, state: DomainState): Array<{ title:
   // The last line known is gone (a chat was cleared): nothing here is surely new.
   if (seen !== undefined && from === 0) return [];
   return state.log.slice(from).flatMap((l) => {
-    if (l.type !== 'chat' || l.bot?.kind !== 'note' || !l.bot.thought || l.bot.quiet) return [];
+    if (l.type !== 'chat' || l.bot?.kind !== 'note' || !l.bot.thought) return [];
     const sn = sentinelOfBotChannel(state.sentinel.items, l.channel);
     if (!sn || (sn.notify !== 'phone' && sn.notify !== 'both')) return [];
     const topic = sentinelTopic(sn.id);

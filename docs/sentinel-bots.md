@@ -150,7 +150,6 @@ Not yet: a whale that lives on a factory, one a friend shares with you, and a ru
 
 ### The pod thinks together
 
-- **One budget** (`pod-sense.ts`). What whales tell or ask out of their own thoughts may interrupt you five times a day in all, 45 minutes apart. Past that it is only in the chat (`BotMark.quiet`), and nobody comes by. A failed run, an answer to you, a reminder you asked for and the end of a run you set to notify don't count.
 - **What belongs together** is one group: when a whale says so (`related`), when two whales found much the same about one project, or when the lead says so. The lead (`pod-agent.ts`) is one question to your agent with no tools. It is asked only when the open ones of two or more whales changed, at most every six hours, and only with less than 60% of the five-hour window used.
 - **When you come back** after three hours, the pod page starts with at most three facts: settled without you, new, and what waits for you.
 - **More trust.** After five fixes of one sort that you tapped and that worked, a whale with Work access asks if it may do that sort alone. It then goes no further than its access. Details › What I may do takes it back.

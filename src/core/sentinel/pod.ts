@@ -6,11 +6,10 @@ import { PodLedger } from './ledger.js';
 import type { Sentinel } from './model.js';
 import { type LookInput, type Signals, habitOffers, mayInvite, offersShown, whyNoLook } from './offers.js';
 import { type Digest, digestText, leadLook, offersLook } from './pod-agent.js';
-import { type PodView, type Spent, lately, mayInterrupt } from './pod-sense.js';
+import type { PodView } from './pod-sense.js';
 
 /**
- * What the whales share (docs/sentinel-bots.md): the loose ends each keeps, the one budget for
- * interrupting you, the lead that joins what belongs together, and what the pod page offers. The
+ * What the whales share (docs/sentinel-bots.md): the loose ends each keeps, the lead that joins what belongs together, and what the pod page offers. The
  * rules are in ends.ts, pod-sense.ts and offers.ts; the records in ledger.ts.
  */
 
@@ -52,7 +51,6 @@ const LOOK_AGAIN = 12 * HOUR;
 
 export class Pod {
   readonly ledger: PodLedger;
-  private spent: readonly Spent[] = [];
   private lastLead = 0;
   private lastSignals = 0;
   private lastTry = 0;
@@ -204,16 +202,6 @@ export class Pod {
   invited(): boolean {
     if (!this.view().invite) return false;
     this.ledger.set('invited');
-    return true;
-  }
-
-  // ---- one budget for all of them
-
-  /** A whale wants to interrupt you by itself. → whether it may; else it only says it in its chat. */
-  spend(urgent = false): boolean {
-    const now = this.deps.now();
-    if (!mayInterrupt(this.spent, now, urgent)) return false;
-    this.spent = [...lately(this.spent, now), { at: now, ...(urgent ? { urgent: true as const } : {}) }];
     return true;
   }
 

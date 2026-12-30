@@ -483,7 +483,6 @@ export class Sentinels {
       sources: deps.covers || deps.scope ? undefined : deps.podSources,
     });
     this.voice = new BotVoice({
-      ...(deps.covers || deps.scope ? {} : { spend: () => this.pod.spend() }),
       trusts: (id, sort) => this.pod.setAlone(id, sort, true),
       store: deps.store,
       chats: this.chats,

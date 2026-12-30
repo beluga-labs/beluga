@@ -71,8 +71,6 @@ export interface BotVoiceDeps {
   readonly think?: (s: Sentinel, about: string) => boolean;
   /** The same with nothing shown as said by you: it starts something itself. */
   readonly quietly?: (prompt: string, channel: string, requestId: string, itself: Sentinel) => string | undefined;
-  /** It wants to interrupt you by itself: whether the pod still may (pod.ts, one budget for all). None: it may. */
-  readonly spend?: () => boolean;
   /** You let it do a sort of fix without asking. */
   readonly trusts?: (sentinelId: string, sort: string) => void;
   /** How many of its messages you have not opened. */
@@ -135,11 +133,9 @@ export class BotVoice {
   thought(s: Sentinel, text: string, thought: string, key: string, before?: number, failedRun?: string): void {
     if (this.mute(s) && text) this.deps.kept?.(s, undefined, { at: this.deps.now(), tell: text.slice(0, REPORT_MAX), thought });
     if (this.mute(s) || !text) return;
-    // A failure is always told; the rest shares one budget with the whole pod.
-    const quiet = before === undefined && !failedRun && this.deps.spend?.() === false;
-    this.says(s, text.slice(0, REPORT_MAX), { kind: 'note', thought, thoughtId: key, ...(failedRun ? { runId: failedRun } : {}), ...(quiet ? { quiet: true as const } : {}) }, before);
+    this.says(s, text.slice(0, REPORT_MAX), { kind: 'note', thought, thoughtId: key, ...(failedRun ? { runId: failedRun } : {}) }, before);
     // One from while you were away comes with the others, in one line.
-    if (before !== undefined || quiet) return;
+    if (before !== undefined) return;
     // That it stopped is told however it tells you.
     if (failedRun ? s.notify !== 'off' || s.paused : s.notify === 'mac' || s.notify === 'both') this.deps.notify({ kind: failedRun ? 'problems' : 'done', tag: 'sentinel', title: botOf(s).name, body: firstLine(withoutMarks(text), 240), key, channel: botChannel(s.id) }, s);
   }
@@ -247,13 +243,11 @@ export class BotVoice {
     const choices = [...new Set(input.choices.map((c) => c.replace(/\s+/g, ' ').trim().slice(0, CHOICE_MAX)).filter(Boolean))].slice(0, CHOICES_MAX);
     if (choices.length < 2) throw new Error('Give two to four different answers to pick from');
     const text = input.text.trim().slice(0, ASK_MAX);
-    // Asked out of a thought of its own: one interruption like any other. What a run or your chat with it asks is told.
-    const quiet = input.thoughtId !== undefined && !input.runId && this.deps.spend?.() === false;
-    const ask: BotAsk = { id: short('ask'), text, choices, at: input.at ?? this.deps.now(), ...(input.runId ? { runId: input.runId } : {}), ...(input.offer ? { offer: input.offer } : {}), ...(input.tip ? { tip: true as const } : {}), ...(input.does ? { does: input.does } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}), ...(input.sort ? { sort: input.sort } : {}), ...(quiet ? { quiet: true as const } : {}) };
+    const ask: BotAsk = { id: short('ask'), text, choices, at: input.at ?? this.deps.now(), ...(input.runId ? { runId: input.runId } : {}), ...(input.offer ? { offer: input.offer } : {}), ...(input.tip ? { tip: true as const } : {}), ...(input.does ? { does: input.does } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}), ...(input.sort ? { sort: input.sort } : {}) };
     this.says(s, text, { kind: 'ask', askId: ask.id, ...(input.runId ? { runId: input.runId } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}), ...(input.thoughtId ? { thoughtId: input.thoughtId } : {}) }, ask.at);
     this.deps.chats.setAsk(s.id, ask);
     // What Beluga offers, and what it noticed itself, can wait for you to look; a question from an agent is told.
-    if (input.offer !== 'tile' && input.offer !== 'trust' && !input.does && !input.quiet && !quiet) this.deps.notify({ kind: 'needsYou', tag: 'question', title: `${botOf(s).name} asks`, body: firstLine(text, 240), key: ask.id, need: `sentinel-ask:${ask.id}`, channel: botChannel(s.id) }, s);
+    if (input.offer !== 'tile' && input.offer !== 'trust' && !input.does && !input.quiet) this.deps.notify({ kind: 'needsYou', tag: 'question', title: `${botOf(s).name} asks`, body: firstLine(text, 240), key: ask.id, need: `sentinel-ask:${ask.id}`, channel: botChannel(s.id) }, s);
     return ask;
   }
 
@@ -317,7 +311,7 @@ export class BotVoice {
     this.deps.chats.setAsk(sentinelId, undefined);
   }
 
-  /** You put a loose end off until now. You asked to hear of it, so no budget holds it back. */
+  /** You put a loose end off until now. It tells you now. */
   reminds(s: Sentinel, end: LooseEnd): void {
     const text = `You asked me to remind you: ${sentence(end.title)}`;
     this.says(s, text, { kind: 'note', endId: end.id });

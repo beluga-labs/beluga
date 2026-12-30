@@ -549,8 +549,6 @@ export interface BotAsk {
   readonly offer?: 'tile' | 'mend' | 'whale' | 'reach' | 'trust';
   /** For `trust`: the sort of fix. */
   readonly sort?: string;
-  /** The pod interrupted you enough for now (pod-sense.ts): it waits where you find it, and nobody comes by. */
-  readonly quiet?: true;
   /** One thing more it could do: turning a few down ends them. */
   readonly tip?: true;
   /** Something it noticed: what its agent is asked, by the answer you tap; an answer that isn't here is only an answer. */
@@ -576,8 +574,6 @@ export interface BotMark {
   readonly made?: readonly RunMade[];
   /** It put itself right, and says so: this undoes it, while nothing else changed it. */
   readonly mended?: string;
-  /** Said here only: the pod interrupted you enough for now (pod-sense.ts). */
-  readonly quiet?: true;
   /** The loose end it reminds you of (ends.ts). */
   readonly endId?: string;
 }

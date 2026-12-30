@@ -5,10 +5,10 @@ import { silentOf } from '../src/core/sentinel/last-heard.js';
 import { levelOf } from '../src/core/sentinel/leash.js';
 import { PodLedger } from '../src/core/sentinel/ledger.js';
 import { LOOK, type LookInput, habitOffers, offersShown, whyNoLook } from '../src/core/sentinel/offers.js';
-import { BUDGET, type Spent, groupsOf, mayInterrupt } from '../src/core/sentinel/pod-sense.js';
+import { groupsOf } from '../src/core/sentinel/pod-sense.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
-/** Loose ends, one budget and the offers (docs/sentinel-bots.md, Loose ends). */
+/** Loose ends and the offers (docs/sentinel-bots.md, Loose ends). */
 
 const NOW = 1_700_000_000_000;
 const HOUR = 3_600_000;
@@ -83,15 +83,6 @@ describe('the same on all your computers', () => {
 });
 
 describe('one pod', () => {
-  it('interrupts within one budget, and what is urgent still gets through', () => {
-    let spent: Spent[] = [];
-    let told = 0;
-    for (let at = NOW; at < NOW + DAY; at += 10 * 60_000) if (mayInterrupt(spent, at)) (spent = [...spent, { at }], told++);
-    expect(told).toBe(BUDGET.perDay);
-    expect(mayInterrupt(spent, NOW + DAY - 1, true)).toBe(true);
-    expect(mayInterrupt([{ at: NOW }], NOW + 60_000)).toBe(false);
-  });
-
   it('joins what two of them found about one thing, and not what only looks alike elsewhere', () => {
     const mail = first({ project: 'vaas' });
     const db = first({ key: 'open-table', title: 'A table in vaas can be read by anyone', project: 'vaas' }, 'b', 'le2');

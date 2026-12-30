@@ -2,29 +2,12 @@ import { type LooseEnd, alike, byPress, isShown } from './ends.js';
 import type { Offer, OffersLook } from './offers.js';
 
 /**
- * What the pod makes of it together (docs/sentinel-bots.md, The pod thinks together): one budget for
- * what may interrupt you, which findings belong together, and what to say when you come back. Plain
+ * What the pod makes of it together (docs/sentinel-bots.md, The pod thinks together): which
+ * findings belong together, and what to say when you come back. Plain
  * rules; the lead (pod-agent.ts) only adds what takes reading. Pure and browser-safe.
  */
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-/** What all whales together may interrupt you with by themselves in a day, and the least time between two. */
-export const BUDGET = { perDay: 5, gap: 45 * 60_000, urgentPerDay: 3 } as const;
-
-/** What interrupted you lately. */
-export interface Spent {
-  readonly at: number;
-  readonly urgent?: boolean;
-}
-export const lately = (spent: readonly Spent[], now: number): Spent[] => spent.filter((x) => now - x.at < DAY && x.at <= now);
-/** Whether one more may interrupt now. What is urgent has a few of its own, so a chatty morning never hides a fire. */
-export function mayInterrupt(spent: readonly Spent[], now: number, urgent = false): boolean {
-  const day = lately(spent, now);
-  if (urgent && day.filter((x) => x.urgent).length < BUDGET.urgentPerDay) return true;
-  const usual = day.filter((x) => !x.urgent);
-  return usual.length < BUDGET.perDay && !usual.some((x) => now - x.at < BUDGET.gap);
-}
 
 /** Findings with one cause, as the lead or a whale said, or as their words say. */
 export interface Joined {
