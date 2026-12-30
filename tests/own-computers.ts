@@ -79,8 +79,11 @@ export async function beluga(name: string, asked?: AskedBy) {
 }
 type Beluga = Awaited<ReturnType<typeof beluga>>;
 
-/** A project with no remote on `at`, and a worktree of it with every kind of work in it. */
-export async function work(at: Beluga) {
+/** An address that no computer can clone, as a private repository is to one with no sign-in. */
+const PRIVATE = 'https://127.0.0.1:1/team/shop.git';
+
+/** A project with no remote on `at` (`remote`: a private one, that `at` may push to), and a worktree of it with every kind of work in it. */
+export async function work(at: Beluga, remote?: 'private') {
   Object.assign(process.env, at.env);
   const root = path.join(at.base, 'code', 'shop');
   mkdirSync(root, { recursive: true });
@@ -89,6 +92,13 @@ export async function work(at: Beluga) {
   writeFileSync(path.join(root, '.gitignore'), '.beluga/\nbuild/\n');
   git(root, 'add', '.');
   git(root, 'commit', '-q', '-m', 'start');
+  const pushed = path.join(at.base, 'origin.git');
+  if (remote) {
+    git(at.base, 'init', '-q', '--bare', pushed);
+    git(root, 'remote', 'add', 'origin', PRIVATE);
+    git(root, 'remote', 'set-url', '--push', 'origin', pushed);
+    git(root, 'push', '-q', 'origin', 'main');
+  }
   const project = (await at.c.addProject(root)).project!;
   const ws = await at.c.manager.createWorktree(project.id, 'fix cart');
   await at.c.refresh();
@@ -105,7 +115,7 @@ export async function work(at: Beluga) {
   writeFileSync(session, '{"type":"user"}\n');
   at.c.manager.rememberSession(ws.id, 'sess-1', 'claude', ws.path);
   await at.c.refresh();
-  return { root, id: ws.id, tip: git(ws.path, 'rev-parse', 'HEAD') };
+  return { root, pushed, id: ws.id, tip: git(ws.path, 'rev-parse', 'HEAD') };
 }
 
 /** Everything that was in the worktree is in the one worktree that is live on `at`. */
@@ -124,7 +134,8 @@ function whole(at: Beluga, tip: string): Workspace {
   return ws!;
 }
 
-const quick = { sleep: async () => undefined, pollMs: 1 };
+/** A real pause, however short: a clone there goes on while its run is asked about. */
+const quick = { sleep: () => new Promise<void>((r) => setTimeout(r, 5)), pollMs: 1 };
 const out = (mac: Beluga, there: Beluga, id: string) => continueThere({ local: mac.caller, remote: there.caller, workspaceId: id, fromName: 'MacBook', toName: 'the other', ...quick });
 const back = (mac: Beluga, there: Beluga, id: string) => continueHere({ local: mac.caller, remote: there.caller, workspaceId: id, thereName: 'the other', hereName: 'MacBook', ...quick });
 
@@ -148,6 +159,48 @@ export function moves(asked: AskedBy): void {
     await out(mac, there, again);
     whole(there, tip);
     expect(there.calls.filter((c) => c === 'workspaces.moveProjectLand')).toHaveLength(1);
+  });
+
+  it('of a repository that can’t be cloned there goes over the link with nothing pushed, and comes back to its project', async () => {
+    const mac = await beluga('mac');
+    const there = await beluga('there', asked);
+    const { root, pushed, id, tip } = await work(mac, 'private');
+    // Another project there with its name is never taken for it.
+    Object.assign(process.env, there.env);
+    const other = path.join(there.base, 'other', 'shop');
+    mkdirSync(other, { recursive: true });
+    git(other, 'init', '-q', '-b', 'main');
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'another shop');
+    await there.c.addProject(other);
+    const onOrigin = (): string => git(pushed, 'for-each-ref', '--format=%(refname) %(objectname)');
+    const before = onOrigin();
+
+    const made = await out(mac, there, id);
+    expect(whole(there, tip).id).toBe(made);
+    expect(mac.live()).toEqual([]);
+    const copy = there.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === made))!;
+    expect(realpathSync(copy.root)).not.toBe(other);
+    expect(onOrigin()).toBe(before);
+
+    // More is done there, on top of what went.
+    const at = there.all().find((w) => w.id === made)!.path;
+    git(at, 'commit', '-q', '--allow-empty', '-m', 'done there');
+    const next = git(at, 'rev-parse', 'HEAD');
+    const again = await back(mac, there, made);
+    expect(whole(mac, next).id).toBe(again);
+    expect(mac.store.getState().projects.filter((p) => p.root).map((p) => realpathSync(p.root))).toEqual([root]);
+
+    // main moved on origin meanwhile, and the branch is on it: the copy there has no origin to get that from.
+    const tree = mac.all().find((w) => w.id === again)!.path;
+    git(tree, 'commit', '-q', '--allow-empty', '-m', 'more');
+    git(root, 'update-ref', 'refs/remotes/origin/main', git(tree, 'rev-parse', 'HEAD'));
+    git(tree, 'commit', '-q', '--allow-empty', '-m', 'and more');
+    const last = git(tree, 'rev-parse', 'HEAD');
+    await out(mac, there, again);
+    whole(there, last);
+    expect(there.calls.filter((c) => c === 'workspaces.moveProjectLand')).toHaveLength(1);
+    expect(there.calls.filter((c) => c === 'machines.ready.start')).toHaveLength(1);
+    expect(onOrigin()).toBe(before);
   });
 
   it('whose answers are lost on the way goes over once, and is live in one place', async () => {

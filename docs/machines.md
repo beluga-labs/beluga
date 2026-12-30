@@ -451,8 +451,9 @@ archive it there.
 Beluga looks for the project there by its git address. A project that has the same name and another
 address is never used. If the project is not there, that computer clones it.
 
-A project with no git remote is sent from the computer where it is, when you start work of it there or
-move work of it there. It is the same on a factory.
+Beluga sends the project from the computer where it is in two cases: it has no git remote, or the other
+computer can't clone it (a private repository with no sign-in there, for example). This happens when you
+start work of it there or move work of it there. It is the same on a factory.
 
 - **What goes.** Its branches and tags, with their history. From a factory, only the branch that its
   main folder is on, and the branch of your work.
@@ -460,10 +461,12 @@ move work of it there. It is the same on a factory.
   `.env` files. The changes of a worktree that moves go with that worktree.
 - **Again.** Each computer knows the project by an id, so it is sent once, and work comes back to the
   project it started from. If a branch has other work there, that work is kept under a second name.
+- **Nothing is pushed.** The copy there has no git remote. The branch of your work goes over the link in
+  both directions, and Beluga pushes nothing for it. The agent there can't push or open a pull request.
 - **Size.** Up to 64 MB. A project with no commit, a shallow clone and a Plastic project can't be sent.
 
-Both computers need a Beluga that has this. If a computer has no access to the project's git remote, the
-move stops and says so.
+Both computers need a Beluga that has this. If the project can't be cloned and can't be sent, the move stops
+and says why. A plan that moves needs access to the git remote on the other computer.
 
 ### Mention a project
 

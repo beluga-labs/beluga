@@ -321,7 +321,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ready.say` | ✓ (no surface of its own) run_on_place: this computer tells the other whether its setup command is allowed here |
 | `machines.bring.next` | – asked of a factory by a member's computer: whether it needs the project their message tagged, when it can't clone it |
 | `machines.bring.put` | – sent to a factory by a member's computer: that project, a piece at a time; the size sent shows on the message's card |
-| `machines.bring.mine` | ✓ (no surface of its own) Continue On: finds a project with no git remote on the other side, by the id it goes by |
+| `machines.bring.mine` | ✓ (no surface of its own) Continue On: finds a project that was sent to the other side, by the id it goes by |
 | `machines.setup.start` | ✓ Settings › Devices › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |; a Linux computer's Desktop tab › Set Up Desktop (BLG-1534)
 | `machines.setup.status` | ✓ the same, each step under the computer's row as it goes (install, then each sign-in), with a sign-in's link and code |
 | `machines.setup.paste` | ✓ the same: Claude's sign-in › Paste the code › Send; the phone's Needs You › Send Code |
@@ -455,11 +455,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.continueInWorktree` | Work in a Project… › sheet: Task, Based on, Agent (BLG-506: one that can't resume the conversation starts fresh, handed it, and the sheet says so), Name: the chat gets a new worktree of that project and keeps its conversation. Mac: ⋯ › Work in a Project… › sheet: Project (the chat's own first), Task, Based on, Agent, Name (`project`) |
 | `workspaces.archive` | ✓ a worktree that did nothing (no commit or changeset of its own, nothing uncommitted or pending, no pull request or review) loses its branch too, in git and on the Plastic server; the archived row and its sheet say so, and that Restore makes it again (B2-58). The phone's Archive step and the MCP tool `archive_worktree` follow the same rule |
 | `workspaces.moveCheck` | ✓ a worktree's ⋯ › Continue On ▸ (a computer), and its Runs on chip with your next message, or a chat's place chip in its box: it waits for its agent's turn to end, and lists its threads, which go first |
-| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder, its agent's session, a chat's own files, its pictures and pastes, its steps) |
+| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link, as it always is for a project that was sent; changes not committed as a patch, its scratch folder, its agent's session, a chat's own files, its pictures and pastes, its steps) |
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
 | `workspaces.copyPack` | ✓ another member's chat or worktree on a factory: its ⋯ › Copy to This Mac (its conversation, branch, changes and files; the original stays as it is) |
-| `workspaces.moveProject` | ✓ a worktree's ⋯ › Continue On ▸, or Runs on for new work, when its project has no git remote and the other computer doesn't have it: it is sent from here |
+| `workspaces.moveProject` | ✓ a worktree's ⋯ › Continue On ▸, or Runs on for new work, when the other computer doesn't have its project and can't clone it (no git remote, or no access to it): it is sent from here |
 | `workspaces.moveProjectLand` | ✓ the same, on the computer or factory it goes to: it is added to the projects there |
 | `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one); its agent resumes its session, or gets the conversation replayed, and its threads are linked to it again. A Plastic task: its branch from the server; one with no branch (pending changes, Straight to P): its pending work from a shelve |
 | `workspaces.moveDone` | ✓ a worktree's ⋯ › Continue On ▸: the old one archived with its threads once the new one is there, and Kept when files of it could not go (Continued on … in its details) |

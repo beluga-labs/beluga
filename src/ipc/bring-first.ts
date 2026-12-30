@@ -8,7 +8,7 @@ import { landLocal } from '../machines/bring-local.js';
 import { BringReceiver } from '../machines/bring-receive.js';
 import { machinesOf } from '../machines/registry.js';
 import { cloneEnvOf, readyingOf } from '../machines/ready.js';
-import { MINE, type ProjectLand, senderOf } from '../machines/send-project.js';
+import { type ByAddress, MINE, type ProjectLand, senderOf } from '../machines/send-project.js';
 import type { BringProject } from '../shared/bring.js';
 import { dropStart, moveUntouched, startOf } from '../workspaces/chat-start.js';
 import { git } from '../workspaces/git.js';
@@ -38,6 +38,10 @@ export function landHere(s: Session, by: string): ProjectLand {
     },
   };
 }
+
+/** How a project with this git address is found here; none: it has no address. */
+export const byAddress = (s: Session, origin: string | undefined): ByAddress | undefined =>
+  origin ? { origin, here: (o) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).here(o) } : undefined;
 
 /**
  * A send whose words tag projects the sender's computer has: each is here before its agent starts.

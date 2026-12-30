@@ -87,7 +87,7 @@ export const MACHINE_API = {
   // On a factory: one piece of that project from the member's computer, or why it can't be sent → the same answer.
   'machines.bring.put': { args: z.tuple([z.string().uuid(), BringPiece]) },
   // The project here that was sent to a factory as this id (arg 2: its name there) → its id, or null.
-  'machines.bring.mine': { args: z.tuple([SentId, z.string().min(1).max(200)]) },
+  'machines.bring.mine': { args: z.tuple([SentId, z.string().min(1).max(200), z.string().min(1).max(500).optional()]) },
   // In the app or phone (BLG-1408): Set Up computer `id`: install what isn't there (gh, Claude Code; with { desktop }: only a desktop's packages, BLG-1534) and sign each in → the run, followed by the daemon.
   'machines.setup.start': { args: z.tuple([deviceId, z.object({ desktop: z.literal(true).optional() }).strict().optional()]) },
   // How Set Up on computer `id` is going: each step, and the link and code of a sign-in that waits on you (null: none).

@@ -7,7 +7,8 @@ import { MOVE_WAIT_MS, MoveAsk, type MoveCaller, type MovePlace, NoAnswer, sendO
  * branch and its conversation:
  *
  *   check → (its agent at work: its turn ends first) → its project there (Get Ready if missing) →
- *   its branch pushed (or bundled), its changes not committed and its scratch folder carried as they
+ *   its branch pushed (or bundled: all of it, never pushed, when the project there has no git remote
+ *   because it was sent, BLG-1905), its changes not committed and its scratch folder carried as they
  *   are (BLG-1413: nothing committed for you), its conversation packed → a worktree there on that
  *   branch with those changes, the conversation handed to its agent with your next message, the .env
  *   asked about as for any new one → the old one archived.
@@ -118,6 +119,18 @@ async function takeBack(to: MoveCaller, landed: readonly string[]): Promise<void
   for (const id of [...landed].reverse()) await to.call('workspaces.moveUndo', id).catch(() => undefined);
 }
 
+/** The project there is a copy that was sent (or the original of the one here): no git remote they share has its branch. */
+async function wasSent(to: MoveCaller, project: WorktreeCheck['project'], projectId: string, sleep?: (ms: number) => Promise<void>): Promise<boolean> {
+  const { origin, sent, name } = project;
+  // With no address here its branch is bundled whole as it is.
+  if (!origin || !sent) return false;
+  const known = await untilAnswered(() => to.call('machines.bring.mine', sent, name, origin), sleep).catch((err: unknown) => {
+    if (err instanceof NoAnswer) throw err;
+    return null; // An older Beluga there: it has only what it cloned.
+  });
+  return known === projectId;
+}
+
 /**
  * One conversation there, after the ones that go with it (BLG-1694: its threads, a chat's other
  * worktrees), so it lands with its links to them. `landed` gets every id made there. → its id there.
@@ -135,7 +148,12 @@ async function moveOne(input: ContinueOnInput, id: string, check: WorktreeCheck,
   if (!check.chat) say(`Finding ${check.project.name} on ${toPlace.name}…`);
   const projectId = check.chat ? CHATS : await input.projectThere(check.project, id);
   say(check.chat ? 'Sending its conversation…' : `Sending ${check.branch}${check.dirty.length && !input.commit ? ', its changes not committed' : ''} and its conversation…`);
-  const packed = (await from.call('workspaces.movePack', id, { ...(input.commit ? { commit: true } : {}), to: told(toPlace) })) as { token: string; chunks: number };
+  const how = { ...(input.commit ? { commit: true } : {}), to: told(toPlace) };
+  const pack = (opts: object): Promise<unknown> => from.call('workspaces.movePack', id, opts);
+  const packed = (await ((await wasSent(to, check.project, projectId, sleep))
+    ? // An older Beluga there doesn't know `whole`: a project of its own with no remote goes whole all the same.
+      pack({ ...how, whole: true }).catch((err: unknown) => (/^Bad arguments/.test(err instanceof Error ? err.message : String(err)) ? pack(how) : Promise.reject(err)))
+    : pack(how))) as { token: string; chunks: number };
   await sendOver(from, to, 'workspaces', packed, say, toPlace.name, sleep);
   say(check.chat ? `Making the chat on ${toPlace.name}…` : `Making the worktree on ${toPlace.name}…`);
   const { access, runsWith } = input.arrive ?? {};

@@ -54,10 +54,15 @@ export function sentIdOf(root: string, first: string): SentId {
   return { id: entry.id, root: entry.root };
 }
 
+/** The project here that `sent` is the id of: the original, never one that only looks like it. */
+export function originalOf<P extends { readonly root: string }>(projects: readonly P[], sent: SentId): P | undefined {
+  const at = sentHere().find((e) => e.id === sent.id)?.path;
+  return at ? projects.find((p) => p.root && real(p.root) === at) : undefined;
+}
+
 /** The project here that was sent as `sent`: by its id, else (sent from another computer of yours) the same name with the same first commit. */
 export async function projectSentAs<P extends { readonly name: string; readonly root: string }>(projects: readonly P[], sent: SentId, name: string): Promise<P | undefined> {
-  const at = sentHere().find((e) => e.id === sent.id)?.path;
-  const mine = at && projects.find((p) => p.root && real(p.root) === at);
+  const mine = originalOf(projects, sent);
   if (mine) return mine;
   for (const p of projects) if (p.root && p.name.toLowerCase() === name.toLowerCase() && (await rootCommit(p.root).catch(() => undefined)) === sent.root) return p;
   return undefined;

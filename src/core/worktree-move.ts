@@ -53,7 +53,7 @@ export interface WorktreeCheck {
   readonly dirty: readonly string[];
   /** Its agent is at work now: it moves once that turn ends. */
   readonly busy: boolean;
-  /** `sent`: it has no git address: the id its computers know it by (core/sent-projects.ts). */
+  /** `sent`: the id its computers know it by, with no git address or where it can't be cloned (core/sent-projects.ts). None: Plastic. */
   readonly project: { readonly name: string; readonly origin?: string; readonly sent?: SentId };
   /** A chat with no worktree (BLG-1616): only its conversation and scratch folder go, as a chat (no project needed there). */
   readonly chat?: true;
@@ -275,7 +275,7 @@ export class WorktreeMover {
    * Packed to go: its branch sent where the other side can fetch it, its conversation, its scratch
    * folder. Changes not committed go along as they are (BLG-1413), or are committed first with `commit`.
    */
-  async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string; readonly snapshot?: boolean; readonly noPush?: boolean }): Promise<{ readonly token: string; readonly chunks: number }> {
+  async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string; readonly snapshot?: boolean; readonly noPush?: boolean; readonly whole?: boolean }): Promise<{ readonly token: string; readonly chunks: number }> {
     const { talk, tree: ws } = this.need(id);
     // A snapshot (run_there) copies it as it is now, its agent still at work; nothing is committed for it.
     if (opts.snapshot && opts.commit) throw new Error('A copy to run a command on is never committed first');
@@ -299,8 +299,8 @@ export class WorktreeMover {
     const scratch = whole ?? packScratch(ws.path);
     // The worktree's project, never the chat's: a chat of no project is in Chats, which has no folder.
     const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === ws.id))?.root || ws.projectRoot;
-    // `noPush` (a copy to run a command on): its commits go over the link, never to origin.
-    const git = await sendBranches(root, [ws.branch!], plastic, { noPush: opts.noPush === true });
+    // `noPush` (a copy to run a command on): its commits go over the link, never to origin. `whole`: the project there has no origin.
+    const git = await sendBranches(root, [ws.branch!], plastic, { noPush: opts.noPush === true, whole: opts.whole === true });
     if (!git) throw new Error(`Its branch ${ws.branch} isn’t here`);
     const carries = Boolean(wip || scratch.files.length);
     const pkg: WorktreePackage = {
@@ -695,9 +695,9 @@ export class WorktreeMover {
     const root = p?.root ?? ws.projectRoot;
     // A Plastic project's identity stands where the origin does.
     const origin = ws.plasticTask ? await this.deps.controller.manager.remoteOf(ws.projectId) : (await tryGit(root, ['remote', 'get-url', 'origin']))?.trim();
-    const came = origin ? undefined : receivedAt(root);
-    // No address: the other computer knows it by the id it goes by, or gets it sent (machines/send-project.ts).
-    const first = origin || came || ws.plasticTask ? undefined : await rootCommit(root).catch(() => undefined);
+    const came = ws.plasticTask ? undefined : receivedAt(root);
+    // No address, or one the other computer can't clone: it knows it by the id it goes by, or gets it sent (machines/send-project.ts).
+    const first = came || ws.plasticTask ? undefined : await rootCommit(root).catch(() => undefined);
     const own = first && /^[0-9a-f]{40}$/.test(first) ? sentIdOf(root, first) : undefined;
     // The address is what its sender said and nobody checked: only they get it back, so it never steers another member's work.
     const by = currentAsker();
