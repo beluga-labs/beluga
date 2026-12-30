@@ -66,6 +66,8 @@ export const PHONE: Record<Method, Side> = {
   'host.steerNow': 'phone',
   'host.cancelSteer': 'phone',
   'host.stopRun': 'phone',
+  // The phone shows no background commands (views.ts leaves them out), so it has no row for this.
+  'host.stopBackground': 'mac',
   // Stop one child thread: like Stop, phone-sized.
   'threads.stop': 'phone',
   'threads.turn': 'mac',

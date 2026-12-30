@@ -74,6 +74,10 @@ export interface SubAgent {
   readonly kind?: 'agent' | 'background';
   /** When it started (missing on items saved before it was kept): where it sits among the steps. */
   readonly startedAt?: number;
+  /** Background work that can be stopped alone while it runs (host.stopBackground). */
+  readonly canStop?: boolean;
+  /** It was stopped before it ended by itself (its status is 'failed'). */
+  readonly stopped?: boolean;
 }
 
 /**
@@ -1389,7 +1393,7 @@ export const formatTokens = (n: number): string => (n >= 1000 ? `${Math.round(n 
 
 /** Apply one sub-agent event (JSON from the runner) to the list. */
 function applySub(list: readonly SubAgent[], json: string, ts: number): readonly SubAgent[] {
-  let e: { id?: string; phase?: string; title?: string; step?: string; kind?: 'agent' | 'background'; failed?: boolean };
+  let e: { id?: string; phase?: string; title?: string; step?: string; kind?: 'agent' | 'background'; canStop?: boolean; failed?: boolean; stopped?: boolean };
   try {
     e = JSON.parse(json) as typeof e;
   } catch {
@@ -1397,11 +1401,11 @@ function applySub(list: readonly SubAgent[], json: string, ts: number): readonly
   }
   if (!e.id) return list;
   const existing = list.find((s) => s.id === e.id);
-  if (e.phase === 'start' && !existing) return [...list, { id: e.id, title: e.title ?? 'sub-agent', steps: [], status: 'running', kind: e.kind ?? 'agent', startedAt: ts }];
+  if (e.phase === 'start' && !existing) return [...list, { id: e.id, title: e.title ?? 'sub-agent', steps: [], status: 'running', kind: e.kind ?? 'agent', startedAt: ts, ...(e.canStop ? { canStop: true } : {}) }];
   return list.map((s) => {
     if (s.id !== e.id) return s;
     if (e.phase === 'step' && e.step) return { ...s, steps: [...s.steps, e.step].slice(-MAX_STEPS) };
-    if (e.phase === 'done') return { ...s, status: e.failed ? 'failed' : 'done', steps: e.step ? [...s.steps, e.step].slice(-MAX_STEPS) : s.steps };
+    if (e.phase === 'done') return { ...s, status: e.failed ? 'failed' : 'done', ...(e.stopped ? { stopped: true } : {}), steps: e.step ? [...s.steps, e.step].slice(-MAX_STEPS) : s.steps };
     return s;
   });
 }

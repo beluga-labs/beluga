@@ -176,6 +176,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `host.steerNow` | ✓ Send now on a steered message the agent hasn't read yet · ⇧⌥↩ (stops its step, your message is next) |
 | `host.cancelSteer` | ✓ Cancel on a steered message the agent hasn't read yet (taken back, its words back in the box) |
 | `host.stopRun` | ■ Stop beside Queue/Steer · ⌘. · Conversation › Stop the Agent · Stop on a running answer |
+| `host.stopBackground` | ✓ Stop on the row of a background command that still runs, in the chat (only that command ends; the phone shows no background commands) |
 | `threads.stop` | Right panel › Threads › Stop on a running thread; on the phone, a chat's ••• › Threads › Stop |
 | `threads.stopAll` | Right panel › Threads › ••• › Stop All Running; on the phone, a chat's ••• › Threads › Stop all running |
 | `host.cancelQueued` | ✓ |

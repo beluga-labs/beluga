@@ -604,6 +604,20 @@ button.head:focus-visible {
   background: var(--bg-hover);
   color: var(--text);
 }
+.waitCancel:disabled {
+  opacity: 0.5;
+}
+/* Stop on a background command's row: at its right end, beside what the row says. */
+.sub:has(> .stopOne) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+.sub:has(> .stopOne) > .subBody,
+.sub:has(> .stopOne) > .subNow {
+  grid-column: 1 / -1;
+}
 .subNow {
   padding-left: 18px;
 }

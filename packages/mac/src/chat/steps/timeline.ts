@@ -11,8 +11,8 @@ export type Entry =
 /** Still going: never folded away, so what's happening stays in sight. */
 export const isLive = (e: Entry): boolean => (e.kind === 'sub' ? e.sub.status === 'running' : e.kind === 'step' ? e.step.status === 'running' : false);
 
-/** Failed: never folded away either, so an error always shows. */
-const isFailed = (e: Entry): boolean => e.kind === 'step' && e.step.status === 'error';
+/** Failed, or stopped by hand: never folded away either, so an error always shows, and a stopped command never reads as done. */
+const isCut = (e: Entry): boolean => (e.kind === 'step' ? e.step.status === 'error' : e.kind === 'sub' && Boolean(e.sub.stopped));
 
 /**
  * The steps with each sub-agent in the place it started: where its launching call is (launchedAt,
@@ -43,7 +43,7 @@ export const workIn = (entries: readonly Entry[]): number => entries.filter((e) 
 
 /**
  * Which finished rows fold into "N steps · 12s": all but the last `keep` of them, once that's
- * more than one row (folding a single row hides nothing). Live and failed rows always stay shown, in place;
+ * more than one row (folding a single row hides nothing). Live, failed and stopped rows always stay shown, in place;
  * finished sub-agents and background work always fold.
  *
  * What Claude said on the way (remarks) never counts toward `keep`. While it works (`working`),
@@ -53,7 +53,7 @@ export const workIn = (entries: readonly Entry[]): number => entries.filter((e) 
 export function foldOf(entries: readonly Entry[], keep: number, working = false): { older: Entry[]; shown: Entry[] } {
   const remarks = entries.filter((e) => e.kind === 'remark');
   const latest = working ? remarks.at(-1) : undefined;
-  const done = entries.filter((e) => e.kind !== 'remark' && !isLive(e) && !isFailed(e));
+  const done = entries.filter((e) => e.kind !== 'remark' && !isLive(e) && !isCut(e));
   // Finished sub-agents and background work fold at once: only what still runs stands out.
   const settled = done.filter((e) => e.kind === 'sub');
   const steps = done.filter((e) => e.kind !== 'sub');

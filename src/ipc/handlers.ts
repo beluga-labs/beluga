@@ -212,6 +212,7 @@ export const HANDLERS = {
   'host.steerNow': (s, requestId) => s.host.steerNow(requestId),
   'host.cancelSteer': (s, requestId) => s.host.cancelSteer(requestId),
   'host.stopRun': (s, channel) => stopChat(s, channel),
+  'host.stopBackground': (s, channel, row) => s.host.stopBackground(channel, row),
   'threads.stop': (s, id): ReturnType<Session['host']['stopRun']> => {
     // A thread on another place (BLG-1683): a person's Stop goes there.
     const away = threadsOf(s)?.away.find(id);

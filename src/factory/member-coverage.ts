@@ -58,6 +58,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'host.steerNow': 'owner',
   'host.cancelSteer': 'owner',
   'host.stopRun': 'owner',
+  'host.stopBackground': 'owner',
   // ---- threads
   'threads.stop': 'owner',
   'threads.turn': 'owner',
