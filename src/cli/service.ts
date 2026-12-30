@@ -23,7 +23,7 @@ export const execWith =
   (extra: Readonly<Record<string, string>>): Exec =>
   (cmd, args) =>
     new Promise((resolve) => {
-      execFile(cmd, [...args], { timeout: 30_000, env: { ...process.env, ...extra } }, (err, stdout, stderr) => {
+      execFile(cmd, [...args], { timeout: 30_000, windowsHide: true, env: { ...process.env, ...extra } }, (err, stdout, stderr) => {
         const code = err ? (typeof (err as NodeJS.ErrnoException).code === 'number' ? Number((err as NodeJS.ErrnoException).code) : (err as NodeJS.ErrnoException).code === 'ENOENT' ? 127 : 1) : 0;
         resolve({ code, out: `${stdout}${stderr}`.trim() });
       });
@@ -31,7 +31,7 @@ export const execWith =
 
 export const exec: Exec = (cmd, args) =>
   new Promise((resolve) => {
-    execFile(cmd, [...args], { timeout: 30_000 }, (err, stdout, stderr) => {
+    execFile(cmd, [...args], { timeout: 30_000, windowsHide: true }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as NodeJS.ErrnoException).code === 'number' ? Number((err as NodeJS.ErrnoException).code) : (err as NodeJS.ErrnoException).code === 'ENOENT' ? 127 : 1) : 0;
       resolve({ code, out: `${stdout}${stderr}`.trim() });
     });

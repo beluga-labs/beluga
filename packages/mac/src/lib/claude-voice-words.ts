@@ -13,6 +13,11 @@ export function claudeCant(status: ClaudeVoiceStatus | undefined, its: { readonl
   if (status.why === 'signed_out') return 'Claude Code isn’t signed in.';
   if (status.why === 'not_subscription') return 'Claude Code’s dictation needs a claude.ai sign-in, not an API key.';
   if (status.why === 'old') return 'This Claude Code is too old for dictation.';
+  if (status.why === 'question') return 'Claude Code asks something before it can listen. Run claude once in a terminal and answer it.';
+  if (status.why === 'not_ready') return 'Claude Code is still opening.';
+  if (status.why === 'microphone') return 'Claude Code isn’t allowed to use the microphone.';
+  if (status.why === 'no_sound') return 'Claude Code hears nothing from the microphone.';
+  if (status.why === 'connection') return 'Claude Code’s dictation couldn’t connect.';
   if (status.why === 'failed') return 'Claude Code couldn’t listen a moment ago.';
   return 'Claude Code can’t listen here.';
 }

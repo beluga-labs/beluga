@@ -39,7 +39,7 @@ fn pane_url(pane: &str) -> Result<&'static str, String> {
 }
 
 fn open_pane(pane: &str) -> Result<(), String> {
-    std::process::Command::new("/usr/bin/open")
+    crate::quiet::command("/usr/bin/open")
         .arg(pane_url(pane)?)
         .spawn()
         .map(|_| ())

@@ -6,7 +6,7 @@
 //! See docs/mac-rename.md.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// The bundle id before the rename, and the one after.
 const OLD_ID: &str = "sh.klaud.mac";
@@ -148,7 +148,7 @@ pub fn move_bundle(bundle: Option<&Path>, keep_env: &[&str]) -> bool {
         );
         return false;
     }
-    let _ = Command::new(LSREGISTER)
+    let _ = crate::quiet::command(LSREGISTER)
         .arg("-f")
         .arg(&target)
         .stdin(Stdio::null())
@@ -168,7 +168,7 @@ pub fn move_bundle(bundle: Option<&Path>, keep_env: &[&str]) -> bool {
         args.push("--args".into());
         args.extend(passed);
     }
-    match Command::new("/usr/bin/open")
+    match crate::quiet::command("/usr/bin/open")
         .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

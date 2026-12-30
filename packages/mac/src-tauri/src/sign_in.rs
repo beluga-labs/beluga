@@ -59,20 +59,16 @@ pub fn desktop_entry(exe: &str) -> String {
 
 #[cfg(windows)]
 mod os {
-    use std::os::windows::process::CommandExt;
     use std::path::Path;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     use super::{run_value, NAME};
 
     const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    /// reg.exe without a console window flashing up.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     fn reg(args: &[&str]) -> bool {
-        Command::new("reg")
+        crate::quiet::command("reg")
             .args(args)
-            .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -273,6 +269,6 @@ mod tests {
         assert!(!os::is_set(&key, NAME));
         // Taking out what isn't there is fine.
         os::set(&key, NAME, None).unwrap();
-        let _ = std::process::Command::new("reg").args(["delete", &key, "/f"]).output();
+        let _ = crate::quiet::command("reg").args(["delete", &key, "/f"]).output();
     }
 }

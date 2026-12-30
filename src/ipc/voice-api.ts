@@ -39,7 +39,7 @@ export const VOICE_API = {
   'voice.claudeStart': { args: z.tuple([z.enum(CLAUDE_VOICE_LANGUAGES)]) },
   // The words so far → { text, listening }. Asked a few times a second: when nobody asks, it stops listening.
   'voice.claudeWords': { args: z.tuple([z.string().max(40)]) },
-  // Stop → { text }: all the words ('' when it heard none).
+  // Stop → { text, why? }: all the words ('' when it gave none, and why: claude-voice.ts ClaudeVoiceTrouble).
   'voice.claudeStop': { args: z.tuple([z.string().max(40)]) },
   // Throw it away, also one still starting.
   'voice.claudeCancel': { args: z.tuple([]) },
