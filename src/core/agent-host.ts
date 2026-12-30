@@ -3332,7 +3332,7 @@ export class AgentHost {
 export function stoppedShellsText(jobs: readonly string[]): string {
   const what = jobs.map((j) => `"${j.replace(/\s+/g, ' ').slice(0, 80)}"`).join(', ');
   const one = jobs.length === 1;
-  return `Beluga stopped ${one ? 'a background command' : `${jobs.length} background commands`} still running ${SHELL_LIMIT_MS / 60_000} minutes after the agent's last turn: ${what}. ${one ? 'Its result' : 'Their results'} will not come. Ask the agent to run ${one ? 'it' : 'them'} again in the foreground.`;
+  return `Beluga stopped ${one ? 'a background command' : `${jobs.length} background commands`} still running ${SHELL_LIMIT_MS / 3_600_000} hours after the agent's last turn: ${what}. ${one ? 'Its result' : 'Their results'} will not come. Ask the agent to run ${one ? 'it' : 'them'} again in shorter parts.`;
 }
 
 /** What the agent hears once you stopped one of its background commands by hand (see AgentHost.stopBackground). */
