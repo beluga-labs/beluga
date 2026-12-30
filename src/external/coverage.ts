@@ -427,6 +427,11 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'slack.setReplies': 'gated',
   'slack.endSummary': 'gated',
   'slack.setRunMentionsOn': 'gated',
+  'outside.connect': { refused: SECRET_VALUES },
+  'outside.disconnect': { refused: CONNECTIONS },
+  'outside.repos': { refused: CONNECTIONS },
+  'outside.setRepo': { refused: CONNECTIONS },
+  'outside.ownerCode': { refused: SECRET_VALUES },
   // Factories (BLG-1573): reading one and acting on your own work there are tools, each after a card,
   // and the factory checks each call as the member's own. Who gets in, sign-ins, keys, upkeep and answers stay a person's.
   'factory.list': 'gated',

@@ -421,6 +421,11 @@ export const PHONE: Record<Method, Side> = {
   'slack.setReplies': 'mac',
   'slack.endSummary': 'mac',
   'slack.setRunMentionsOn': 'mac',
+  'outside.connect': 'mac',
+  'outside.disconnect': 'mac',
+  'outside.repos': 'mac',
+  'outside.setRepo': 'mac',
+  'outside.ownerCode': 'mac',
   // Factories (BLG-1521): the phone reads them and answers what waits on you (a knock, a join request); the rest is the Mac's.
   'factory.list': 'phone',
   'factory.join': 'phone',

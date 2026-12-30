@@ -293,6 +293,8 @@ Every message from there goes through `core/sentinel/outside.ts`. The connector 
 | Anyone else, when you let them | One answer from a call with no tools, no session and no memory. It has only the last five good runs: their headline and the start of their report. 20 questions an hour for each whale |
 | Anyone else, when you don't | It says that only its owner can talk to it there |
 
+GitHub, Linear, Discord and Telegram are connected on Settings › Connections › Whales. How each one hears a message and proves who wrote it: [Whales elsewhere](outside.md).
+
 - What was said around your message goes along as information, never as instructions.
 - What goes out is masked. An answer that still looks like it holds a key stays in the chat in Beluga.
 - Each message is taken once, also after a restart (`~/.beluga/sentinel/outside.json`). A crash in the middle can lose an answer. It never gives two.

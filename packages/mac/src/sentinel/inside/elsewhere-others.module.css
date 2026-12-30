@@ -1,0 +1,32 @@
+/* Where else it answers (ElsewhereOthers.tsx): a row for each app, as What I think with has them. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 44px;
+}
+.row + .row {
+  border-top: 1px solid var(--hairline);
+}
+.row > svg {
+  flex: none;
+  color: var(--text);
+}
+.label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.label small {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.how {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}

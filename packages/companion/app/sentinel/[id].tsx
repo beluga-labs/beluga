@@ -218,6 +218,17 @@ export default function SentinelPage() {
                 <Ends ends={s.ends} />
               </View>
             ) : null}
+            {s.outside ? (
+              <View style={{ paddingHorizontal: 20, gap: 8 }}>
+                <T v="eyebrow">Where you can talk to it</T>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {s.outside.places.map((p) => (
+                    <Pill key={p.name} label={p.on ? p.name : `${p.name}: not listening now`} tone={p.on ? 'sky' : 'plain'} />
+                  ))}
+                </View>
+                <T v="caption">{s.outside.others ? 'Others there may ask what it found.' : 'Only you can talk to it there.'}</T>
+              </View>
+            ) : null}
             {s.tiles?.length ? (
               <View style={{ gap: 10, marginTop: 4 }}>
                 <T v="heading" style={{ paddingHorizontal: 20 }}>

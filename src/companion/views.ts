@@ -1824,6 +1824,7 @@ export function sentinelPageView(state: DomainState, id: string, ctx?: ViewConte
       .filter((n) => n.topic === summary.topic)
       .slice(0, 10),
     ...(tiles.length ? { tiles } : {}),
+    ...(sn.outside?.apps.length ? { outside: { places: sn.outside.apps.map((app) => ({ name: OUTSIDE_NAMES[app], on: (app === 'slack' ? state.slack : state.outside[app]).link === 'listening' })), others: sn.outside.others } } : {}),
     // Its workflow, as the Mac's Steps › Graph draws it (step cards say what each does, never a key: headers by name only).
     ...(sn.steps.length ? { graph: clip(JSON.stringify(sentinelGraph(sn, { items: s.items, ...(lastRunOf(s, sn.id) ? { run: lastRunOf(s, sn.id)! } : {}), ...(s.dashboards ? { dashboards: s.dashboards } : {}) })), 200_000) } : {}),
   };

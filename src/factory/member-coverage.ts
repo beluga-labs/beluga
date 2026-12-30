@@ -408,6 +408,11 @@ export const MEMBER: Record<Method, MemberSide> = {
   'slack.setReplies': 'admin',
   'slack.endSummary': 'admin',
   'slack.setRunMentionsOn': 'refuse',
+  'outside.connect': 'refuse',
+  'outside.disconnect': 'refuse',
+  'outside.repos': 'refuse',
+  'outside.setRepo': 'refuse',
+  'outside.ownerCode': 'refuse',
   // ---- factory
   'factory.list': 'all',
   'factory.join': 'all',
