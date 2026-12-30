@@ -919,7 +919,7 @@ conversation, and it's the same chat.
   the phrase's WAV goes in parts (`clip`) to the soonest one, which sends the words back
   (`clip-text`). So someone with no model, or a slow or busy Mac, still gets notes.
   **The best model, one language** (BLG-738): each Mac also says which voice models it has, and a
-  phrase goes to the best one in the call for its language (TinyASR in English and Turkish; a computer with an
+  phrase goes to the best one in the call for its language (TinyASR in English, Turkish and Italian; a computer with an
   older Beluga may have Whisper or Parakeet; a lesser model only when the best is far behind), its own
   computer when that's among the best. A language that no computer in the call can write down is said on
   the Notes button and in the notes, in place of your words. Each Mac counts how many seconds of its phrases came out in which language and

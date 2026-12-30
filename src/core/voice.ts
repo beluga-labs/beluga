@@ -6,7 +6,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { VoiceMacView } from '../companion/protocol.js';
 import { languageName } from '../shared/language-name.js';
-import { type TinyAsrPin, TINYASR_FILES, VOICE_MODELS, voiceKnows } from '../shared/voice-models.js';
+import { type TinyAsrPin, TINYASR_FILES, TINYASR_KNOWS, TINYASR_LANGUAGES, VOICE_MODELS, voiceKnows } from '../shared/voice-models.js';
 import { belugaHome } from './home.js';
 import { DamagedModel, TinyAsr, type TinyAsrFiles } from './tinyasr.js';
 import { removeVoiceLeftovers, voiceLeftovers } from './voice-leftovers.js';
@@ -15,7 +15,7 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
 /**
  * This computer writes down what you said (BLG-140, BLG-144, BLG-1936): on the phone (it `put`s the WAV
  * and calls companion.transcribe), in the desktop app (voice.transcribe) or in a call. TinyASR does it, on the
- * processor, in English and Turkish (tinyasr.ts). The audio is deleted once it's written down, and goes
+ * processor, in English, Turkish and Italian (tinyasr.ts). The audio is deleted once it's written down, and goes
  * nowhere else. The model comes the first time it's asked for, into ~/.beluga/voice: each file to a part
  * file first, and only one with the right hash gets its name.
  */
@@ -24,7 +24,6 @@ const MODEL = VOICE_MODELS.tinyasr;
 const BYTES = MODEL.files.mac!.bytes;
 /** The model stays loaded this long after it last wrote something down. */
 const IDLE_MS = 3 * 60_000;
-const KNOWS = 'English and Turkish';
 
 /** What writes it down (a test stands in for it). */
 export type VoiceWriter = Pick<TinyAsr, 'load' | 'write' | 'close'>;
@@ -63,7 +62,7 @@ export class LocalVoice {
       const pin = this.pins.find((p) => p.for === what)!;
       return { path: path.join(this.folder(), pin.name), sha256: pin.sha256 };
     };
-    return { vad: of('speech'), lid: of('language'), languages: { en: of('en'), tr: of('tr') } };
+    return { vad: of('speech'), lid: of('language'), languages: Object.fromEntries(TINYASR_LANGUAGES.map((l) => [l, of(l)])) };
   }
 
   private async missing(): Promise<TinyAsrPin[]> {
@@ -148,7 +147,7 @@ export class LocalVoice {
    */
   async transcribe(audio: string, a: { readonly language: string; readonly hint?: string | undefined }): Promise<Transcript> {
     try {
-      if (!voiceKnows(MODEL.id, a.language)) return { text: '', ms: 0, missed: { why: `${MODEL.label} writes down ${KNOWS}, not ${languageName(a.language)}`, language: a.language } };
+      if (!voiceKnows(MODEL.id, a.language)) return { text: '', ms: 0, missed: { why: `${MODEL.label} writes down ${TINYASR_KNOWS}, not ${languageName(a.language)}`, language: a.language } };
       await this.mustBeHere();
       const run = this.queue.then(async () => {
         const t = Date.now();
@@ -161,7 +160,7 @@ export class LocalVoice {
       });
       this.queue = run.catch(() => {});
       const { said, ms } = await run;
-      if (said.missed === 'language') return { text: '', ms, missed: { why: `That sounds like ${languageName(said.language!)}, and ${MODEL.label} writes down ${KNOWS}`, language: said.language! } };
+      if (said.missed === 'language') return { text: '', ms, missed: { why: `That sounds like ${languageName(said.language!)}, and ${MODEL.label} writes down ${TINYASR_KNOWS}`, language: said.language! } };
       if (said.missed) return { text: '', ms, missed: { why: `${MODEL.label} heard you, but couldn’t make out the words` } };
       return { text: said.text, ...(said.language ? { language: said.language } : {}), ms };
     } catch (e) {

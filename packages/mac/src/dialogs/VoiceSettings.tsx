@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { VoiceMacView } from '@beluga/companion/protocol.js';
 import { claudeVoiceLanguage, triesClaude } from '@beluga/shared/claude-voice.js';
-import { VOICE_LANGUAGES, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
+import { TINYASR_KNOWS, VOICE_LANGUAGES, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
 import { ShortcutField } from '../components/ShortcutField.js';
 import { Button, Kbd } from '../components/ui.js';
 import { useApi } from '../lib/beluga.js';
@@ -66,12 +66,12 @@ export function VoiceSettings() {
           label="Model"
           detail={
             claudeWrites
-              ? `Claude Code writes it down: what you say goes to Anthropic, and doesn’t count toward your usage limits. ${localKnows ? `If it can’t, ${local} does it on ${thisComputer()}.` : `If it can’t, nothing else can: ${local} knows only English and Turkish.`}`
+              ? `Claude Code writes it down: what you say goes to Anthropic, and doesn’t count toward your usage limits. ${localKnows ? `If it can’t, ${local} does it on ${thisComputer()}.` : `If it can’t, nothing else can: ${local} knows only ${TINYASR_KNOWS}.`}`
               : !localKnows
-                ? `${prefs.voiceModel === 'tinyasr' ? '' : `${claudeCant(claude, its)} `}${local} knows only English and Turkish, so nothing can write down the language below now.`
+                ? `${prefs.voiceModel === 'tinyasr' ? '' : `${claudeCant(claude, its)} `}${local} knows only ${TINYASR_KNOWS}, so nothing can write down the language below now.`
                 : prefs.voiceModel === 'claude'
                   ? `${claudeCant(claude, its)} ${local} writes it down on ${thisComputer()} instead.`
-                  : `${local} writes it down on ${thisComputer()}, in English and Turkish. It works offline.`
+                  : `${local} writes it down on ${thisComputer()}, in ${TINYASR_KNOWS}. It works offline.`
           }
         >
           <Select
@@ -85,7 +85,7 @@ export function VoiceSettings() {
             ]}
           />
         </Row>
-        <Row label="Language" detail={claudeWrites ? `Claude writes down one language at a time: ${spoken} now.` : !localKnows ? 'Pick English, Turkish or Any, or have Claude write it down.' : prefs.voiceLanguage === 'auto' ? `${local} hears whether it’s English or Turkish.` : 'Only this one: a little more exact.'}>
+        <Row label="Language" detail={claudeWrites ? `Claude writes down one language at a time: ${spoken} now.` : !localKnows ? `Pick Any or one of ${local}’s languages, or have Claude write it down.` : prefs.voiceLanguage === 'auto' ? `${local} hears which of its languages you speak.` : 'Only this one: a little more exact.'}>
           <Select label="Language" value={prefs.voiceLanguage} onChange={(v) => setPrefs({ voiceLanguage: v })} options={VOICE_LANGUAGES.map((l) => ({ value: l.code, label: l.label }))} />
         </Row>
         {(models?.models ?? []).map((m) => (
@@ -94,7 +94,7 @@ export function VoiceSettings() {
             label={VOICE_MODELS[m.model].label}
             detail={
               m.ready
-                ? `On ${thisComputer()} · ${voiceSize(m.bytes)} · English and Turkish`
+                ? `On ${thisComputer()} · ${voiceSize(m.bytes)} · ${TINYASR_KNOWS}`
                 : m.progress !== undefined
                   ? `Getting it · ${Math.round(m.progress * 100)}% of ${voiceSize(m.bytes)}`
                   : (m.error ?? `${voiceSize(m.bytes)}, once. It comes by itself the first time it’s needed.`)

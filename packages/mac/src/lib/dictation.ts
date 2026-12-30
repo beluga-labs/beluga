@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { TranscriptView, VoiceMacView } from '@beluga/companion/protocol.js';
 import { claudeVoiceLanguage, triesClaude } from '@beluga/shared/claude-voice.js';
-import { VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
+import { TINYASR_KNOWS, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { claudeCant, type ClaudeVoiceStatus } from './claude-voice-words.js';
 import { copyText } from './copy.js';
@@ -20,7 +20,7 @@ import { microphoneSettings, thisComputer } from './os-words.js';
 /**
  * Speak instead of typing (BLG-145): the microphone beside Send, and the talk shortcut (Settings ›
  * Voice). The window records (getUserMedia, from the microphone picked there), and each pause cuts a phrase (BLG-160) that the daemon
- * writes down on this computer at once (voice.transcribe: TinyASR, in English and Turkish), in order, while you keep talking; so when you stop, the words are ready. They go
+ * writes down on this computer at once (voice.transcribe: TinyASR, in English, Turkish and Italian), in order, while you keep talking; so when you stop, the words are ready. They go
  * in at the cursor of the box you were in, to read over; or, with Send right away, they're sent.
  * The phrase you're still saying shows too, written down again as it grows (dictation-draft.ts).
  *
@@ -590,7 +590,7 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
       return listen();
     }
     const language = voicePrefs().voiceLanguage;
-    if (!voiceKnows(model, language)) return fail(claudes ? `Claude can’t listen now, and ${writerName(model)} on ${thisComputer()} writes down only English and Turkish.` : `${writerName(model)} writes down only English and Turkish. Pick Claude or another language in Settings › Voice.`);
+    if (!voiceKnows(model, language)) return fail(claudes ? `Claude can’t listen now, and ${writerName(model)} on ${thisComputer()} writes down only ${TINYASR_KNOWS}.` : `${writerName(model)} writes down only ${TINYASR_KNOWS}. Pick Claude or another language in Settings › Voice.`);
     if (claudes) void sayWhyNot(model);
     if (!(await modelReady(model))) return;
     // Loaded while you begin to speak.

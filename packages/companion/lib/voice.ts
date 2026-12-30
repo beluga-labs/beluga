@@ -23,7 +23,7 @@ import { store } from './store';
  * - **On this phone**: Whisper Base, Whisper Turbo or Parakeet (whisper.cpp through whisper.rn).
  *   The model comes once, the first time it's needed, into the app's documents.
  * - **On your computer**: each phrase goes there as a WAV (`put`, then companion.transcribe);
- *   TinyASR writes it down, in English or Turkish, and deletes it. With the Mac away (or too old, or still getting its model),
+ *   TinyASR writes it down, in English, Turkish or Italian, and deletes it. With the Mac away (or too old, or still getting its model),
  *   the phone writes the rest down itself and says so.
  */
 

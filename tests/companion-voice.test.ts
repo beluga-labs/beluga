@@ -11,7 +11,7 @@ import { coerceVoice, resolveVoice, type TinyAsrPin, VOICE_MODELS } from '../src
 /** The computer writes down what was said: the model's files, what it can't write down, and what came before TinyASR. */
 
 const content = (name: string): string => `the model ${name}`;
-const pins: TinyAsrPin[] = (['speech', 'language', 'en', 'tr'] as const).map((what) => ({
+const pins: TinyAsrPin[] = (['speech', 'language', 'en', 'tr', 'it'] as const).map((what) => ({
   name: `${what}.gz`,
   url: `https://models.test/${what}`,
   bytes: content(what).length,

@@ -6,7 +6,7 @@ import { Tip, cx } from '../components/ui.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import type { AudioDevices } from './engine.js';
 import { languageName } from '@beluga/shared/language-name.js';
-import { VOICE_MODELS, type VoiceModelId } from '@beluga/shared/voice-models.js';
+import { TINYASR_KNOWS, VOICE_MODELS, type VoiceModelId } from '@beluga/shared/voice-models.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { CallAvatar } from './CallAvatar.js';
 import { useCallEngine, useCallLive, useCallUnreachable, useConversationCall, useSecond } from './use-call.js';
@@ -159,10 +159,10 @@ function NotesButton({ call }: { call: CallView }) {
   const label =
     live.notes === 'none'
       ? live.scribing.language
-        ? `No computer in this call can write down ${languageName(live.scribing.language)}, so your words aren’t in the notes. TinyASR knows English and Turkish`
+        ? `No computer in this call can write down ${languageName(live.scribing.language)}, so your words aren’t in the notes. TinyASR knows ${TINYASR_KNOWS}`
         : 'Notes need a voice model on one of your computers in the call (Settings › Voice)'
       : on && live.scribing.unwritable
-        ? `No computer in this call can write down ${languageName(live.scribing.unwritable)}: what you say in it isn’t in the notes. TinyASR knows English and Turkish. Click to pause`
+        ? `No computer in this call can write down ${languageName(live.scribing.unwritable)}: what you say in it isn’t in the notes. TinyASR knows ${TINYASR_KNOWS}. Click to pause`
       : on
         ? `Your words go in the call’s notes, written down by the best voice model in the call: ${scribingWords(call, live.scribing)}. Click to pause`
         : 'Notes paused: what you say now stays out';

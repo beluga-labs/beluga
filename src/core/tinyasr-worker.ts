@@ -43,16 +43,17 @@ export type TinyAsrAnswer = { readonly id: number } & ({ readonly said: TinyAsrS
 
 const RATE = 16_000;
 /**
- * With this much speech (seconds), a share below `least` for all its languages together means another one.
- * Of 685 recordings in English and Turkish, this refuses one at 3 s and none at 2 s; ten other languages are all
- * refused by 3 s. With less speech, nothing says for sure that it's another.
+ * With this much speech (seconds), a share below `least` for all its languages together means another one. On clips
+ * of people reading, at 3 s that refuses 3 of 417 in its own languages, and 271 of 282 in Spanish, Portuguese,
+ * German and French. With less speech than the last, nothing says for sure that it's another.
  */
 const ANOTHER_LANGUAGE = [
-  { after: 3, least: 0.05 },
+  { after: 5, least: 0.15 },
+  { after: 3, least: 0.1 },
   { after: 2, least: 0.025 },
 ] as const;
 /** With less speech than this (seconds), the language is easy to mistake: the one expected is taken, unless another is this many times likelier. */
-const SHORT_S = 1.5;
+const SHORT_S = 2;
 const FAR_LIKELIER = 3;
 /** Fewer words than this for each second of speech: it lost some, so it's tried another way. */
 const WORDS_A_SECOND = 0.8;

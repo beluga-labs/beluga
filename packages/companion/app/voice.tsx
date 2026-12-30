@@ -14,7 +14,7 @@ import { store } from '../lib/store';
 import { color } from '../lib/theme';
 import { getPhoneModel, macWhisper, phoneGB, phoneLocale, phoneModelReady, removePhoneModel, setVoiceSetting, voiceChoice, voiceSetting } from '../lib/voice';
 import { claudeVoiceLanguage } from '../../../src/shared/claude-voice';
-import { computerModel, suggestVoice, VOICE_LANGUAGES, VOICE_MODEL_IDS, VOICE_MODELS, VOICE_PRESETS, type VoiceModelId, type VoicePresetId, type VoiceSetting, type VoiceWhere, voiceKnows, voiceSize } from '../../../src/shared/voice-models';
+import { computerModel, suggestVoice, TINYASR_KNOWS, VOICE_LANGUAGES, VOICE_MODEL_IDS, VOICE_MODELS, VOICE_PRESETS, type VoiceModelId, type VoicePresetId, type VoiceSetting, type VoiceWhere, voiceKnows, voiceSize } from '../../../src/shared/voice-models';
 
 /**
  * Settings › Voice (BLG-142): how the Ask sheet's microphone writes down what you say. Presets
@@ -183,7 +183,7 @@ export default function Voice() {
                       Icon={m.kind === 'parakeet' ? Zap : Gauge}
                       tone={knows ? (m.kind === 'parakeet' ? 'lavender' : 'peach') : 'plain'}
                       label={m.label}
-                      sub={!knows ? `Doesn’t know ${language}` : `${voiceSize(m.files[choice.where]!.bytes)} · ${m.languages === 'all' ? 'every language' : m.kind === 'tinyasr' ? 'English and Turkish' : 'English and 24 European languages'}`}
+                      sub={!knows ? `Doesn’t know ${language}` : `${voiceSize(m.files[choice.where]!.bytes)} · ${m.languages === 'all' ? 'every language' : m.kind === 'tinyasr' ? TINYASR_KNOWS : 'English and 24 European languages'}`}
                       right={choice.model === id && !choice.claude ? <Check color={color.primary} size={20} strokeWidth={2} /> : null}
                       onPress={knows ? () => save({ preset: 'custom', where: choice.where, model: id, language: set.language }) : undefined}
                       chevron={false}

@@ -1,6 +1,6 @@
 name: Voice model
 
-# The voice model (TinyASR, native/tinyasr) writes down English and Turkish in the app's own bundle: its
+# The voice model (TinyASR, native/tinyasr) writes down English, Turkish and Italian in the app's own bundle: its
 # daemon with its Node, on macOS, Windows and Linux. And the two .wasm files kept here are what their
 # source builds. Only for a PR that changes one of them, or how the app is bundled.
 on:

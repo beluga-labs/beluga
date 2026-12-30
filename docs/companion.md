@@ -398,7 +398,7 @@ through `companion.files.*` and `companion.terminals` / `termOpen` / `termClose`
   that phone's ref); the computer runs TinyASR on its processor (`src/core/voice.ts`, one model loaded
   for the phone and the desktop app; the engine is WebAssembly, `native/tinyasr`, in a thread of its own,
   `src/core/tinyasr-worker.ts`), deletes the recording and answers `{text, language?, ms}`. It writes down
-  English and Turkish: another language is an error in words, and the phone writes it down itself. Since 1.92 the
+  English, Turkish and Italian: another language is an error in words, and the phone writes it down itself. Since 1.92 the
   model is `tinyasr`. A phone from before asks for `whisper-turbo` or `parakeet`, is shown those two as here,
   and gets TinyASR's words. A newer phone asks an older computer for the models that one has. The model's files
   (`src/shared/voice-models.ts`: a fixed revision, each checked by its hash) come once, into `~/.beluga/voice`, the first time they're asked for; until one is here,
@@ -774,9 +774,9 @@ Advanced at the bottom. Learn it once and it works everywhere.
   **Settings › Voice** (BLG-142): Claude on your computer (BLG-1893: the words come while you speak, the
   sound goes to Anthropic; suggested when it can, and when it can't the computer's model writes down the same
   recording), and three more presets (Quick or Best on this phone: Whisper Base 57 MB,
-  Whisper Turbo 547 MB; TinyASR on your computer, in English and Turkish), the one Beluga
-  suggests marked and chosen until you pick another (your computer when it can and you speak English or
-  Turkish; else the phone: Turbo with 8 GB or more), the
+  Whisper Turbo 547 MB; TinyASR on your computer, in English, Turkish and Italian), the one Beluga
+  suggests marked and chosen until you pick another (your computer when it can and you speak one of
+  those; else the phone: Turbo with 8 GB or more), the
   language, and under Choose it yourself your own where and model and the models on the phone and
   the Mac. A phone model comes once, the first time it's needed. With the Mac away, too old or still
   getting its model, the phone writes the rest down itself and says so. The web build speaks

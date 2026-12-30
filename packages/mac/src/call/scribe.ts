@@ -25,7 +25,7 @@ import { repeat } from './repeat.js';
  * language is the model's guess, and its sound is kept; once it settles, every phrase is written
  * down in it, and the early ones that came out in another language are written down again. Each
  * phrase goes with its language, so the Mac writing it down uses the same one; and that Mac uses
- * TinyASR, which knows English and Turkish (an older Beluga in the call may have Whisper, which knows more).
+ * TinyASR, which knows English, Turkish and Italian (an older Beluga in the call may have Whisper, which knows more).
  *
  * What you said and nobody could write down is never left out without a word: the notes say where, and why.
  */

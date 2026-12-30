@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Does this computer write down speech? The voice model comes as it does for people (about 70 MB, checked
-// by its hash) into a temporary folder, and writes down one recording in English, one in Turkish and one
+// Does this computer write down speech? The voice model comes as it does for people (about 100 MB, checked
+// by its hash) into a temporary folder, and writes down one recording each in English, Turkish and Italian, and one
 // in German, which it must refuse. With the desktop app's own bundle, run it with the Node in it too:
 //   node scripts/check-voice.mjs [--daemon packages/mac/src-tauri/resources/daemon]
 // (--daemon: the folder with dist/ and native/; default: this repository, after npm run build)
@@ -37,7 +37,7 @@ try {
     if (m.error) throw new Error(m.error);
     await new Promise((r) => setTimeout(r, 500));
   }
-  for (const [name, words] of [['en', /political chatter/i], ['tr', /yangını/i]]) {
+  for (const [name, words] of [['en', /political chatter/i], ['tr', /yangını/i], ['it', /riuscite a domare il fuoco/i]]) {
     for (const language of [name, 'auto']) {
       const r = await write(name, language);
       say(words.test(r.text) && r.language === name, `${name} (told ${language}), ${r.ms} ms: ${r.text || r.missed?.why}`);

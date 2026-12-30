@@ -780,7 +780,7 @@ export class DemoTransport implements Transport {
       // ---- the computer writing down what you said (1.16)
       case 'companion.voice':
       case 'companion.voicePrepare':
-        return ok({ models: [{ model: 'tinyasr', bytes: 70_529_288, ready: true }] });
+        return ok({ models: [{ model: 'tinyasr', bytes: 102_731_129, ready: true }] });
       case 'companion.transcribe': {
         // The demo has no model: each phrase comes back as the next line of a plausible ask.
         const text = DEMO_SPOKEN[this.demoSpoken++ % DEMO_SPOKEN.length]!;

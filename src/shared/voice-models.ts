@@ -41,18 +41,21 @@ export interface TinyAsrPin extends VoiceFile {
 }
 
 /** What TinyASR writes down on the computer. It is told one of them: with 'auto' it hears which of these it is. */
-export const TINYASR_LANGUAGES = ['en', 'tr'] as const;
+export const TINYASR_LANGUAGES = ['en', 'tr', 'it'] as const;
+/** Them in words. */
+export const TINYASR_KNOWS = 'English, Turkish and Italian';
 export type TinyAsrLanguage = (typeof TINYASR_LANGUAGES)[number];
 
 /** Another revision: change it here with the sizes and hashes (its "Files" page shows them), and measure it again. */
 const TINYASR_REVISION = '0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239';
 const tinyAsrFile = (name: string, bytes: number, sha256: string, what: TinyAsrPin['for']): TinyAsrPin => ({ name, url: `${HF}/TelegramMessenger/TinyASR/resolve/${TINYASR_REVISION}/models/${name}`, bytes, sha256, for: what });
-/** No file is for English alone: of those with it, this one made the fewest mistakes. */
+/** No file is for English alone: of those with it, `en-ru-uk` made the fewest mistakes, so Italian's own file isn't used for it. */
 export const TINYASR_FILES: readonly TinyAsrPin[] = [
   tinyAsrFile('silero_vad.onnx.gz', 1_936_861, '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13', 'speech'),
   tinyAsrFile('tinylid.bin.gz', 3_877_996, '40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876', 'language'),
   tinyAsrFile('en-ru-uk.tzf.gz', 33_400_935, '5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53', 'en'),
   tinyAsrFile('tr-az.tzf.gz', 31_313_496, '8c24de3262e4615cb0734a32be7ebf9e48eaddf60d9a9bfd4f95d16bb0691a78', 'tr'),
+  tinyAsrFile('en-es-it-pt.tzf.gz', 32_201_841, '7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20', 'it'),
 ];
 
 export const VOICE_MODELS: Readonly<Record<VoiceModelId, VoiceModel>> = {
@@ -145,7 +148,7 @@ export const VOICE_PRESETS: readonly VoicePreset[] = [
   { id: 'claude', label: `Claude, on ${YOUR_COMPUTER}`, where: 'mac', model: 'tinyasr', sub: 'Live · goes to Anthropic' },
   { id: 'quick', label: 'Quick, on this phone', where: 'phone', model: 'whisper-base', sub: `Whisper Base · ${voiceSize(VOICE_MODELS['whisper-base'].files.phone!.bytes)}` },
   { id: 'best-phone', label: 'Best, on this phone', where: 'phone', model: 'whisper-turbo', sub: `Whisper Turbo · ${voiceSize(VOICE_MODELS['whisper-turbo'].files.phone!.bytes)}` },
-  { id: 'mac', label: `TinyASR, on ${YOUR_COMPUTER}`, where: 'mac', model: 'tinyasr', sub: 'English and Turkish · fast, less exact' },
+  { id: 'mac', label: `TinyASR, on ${YOUR_COMPUTER}`, where: 'mac', model: 'tinyasr', sub: `${TINYASR_KNOWS} · fast, less exact` },
 ];
 
 /** What Beluga knows when it suggests a preset. */
@@ -172,7 +175,7 @@ const likely = (language: string, locale: string | undefined): string => (langua
 
 /**
  * The suggestion: Claude on the computer when it can (as on the computer itself: the words come while
- * you speak). Else TinyASR there when you speak English or Turkish (nothing to download on the phone).
+ * you speak). Else TinyASR there when you speak a language it knows (nothing to download on the phone).
  * Else Whisper on the phone, which knows every language: Turbo with memory to spare, Base on others.
  */
 export function suggestVoice(s: VoiceSituation): VoicePresetId {
