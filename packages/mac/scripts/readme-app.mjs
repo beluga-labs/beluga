@@ -1,20 +1,17 @@
 // The README's screenshots of the app itself, in dark and light.
 //   node scripts/readme-app.mjs [name…]   → assets/mac/<name>-<dark|light>.png
 // Needs ffmpeg. Every take has a demo daemon and a vite of its own, in an empty home, so it starts in a
-// conversation nobody used yet. The moving pictures are readme-pictures.mjs and readme-scenes.mjs.
-import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+// conversation nobody used yet. The app at work is readme-clips.mjs.
+import { execFile } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright';
+import { app } from './own-app.mjs';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
 const out = path.join(repo, 'assets/mac');
 const tmp = path.join(repo, '.context/app');
-const mac = path.join(repo, 'packages/mac');
 const only = process.argv.slice(2);
 
 const run = promisify(execFile);
@@ -82,7 +79,7 @@ async function number(page) {
   }, spots);
 }
 
-/** Each takes the app to what it shows. → the part of the window to keep, when not all of it. */
+/** Each takes the app to what it shows. → another window, and what to keep of it, when it is not the app's own. */
 const SHOTS = {
   map: async (page) => {
     await openWorkspace(page, 'add-auth');
@@ -105,42 +102,26 @@ const SHOTS = {
     await page.waitForTimeout(1500);
     await number(page);
   },
-  whales: async (page) => {
-    await place(page, 'Pod');
-    await page.getByRole('tab', { name: 'Whales' }).click();
-    await page.waitForTimeout(2500);
-    return { x: 264, y: 106, width: 1012, height: 490 };
+  /** The card a friend sees, when your agent asks theirs. */
+  allow: async (page) => {
+    await side(page).getByRole('button', { name: 'Turn On' }).click();
+    const mia = side(page).getByRole('button', { name: /^mia, / });
+    await mia.waitFor({ timeout: 30_000 });
+    const popup = await page.context().newPage();
+    await popup.goto(new URL('/popup.html', page.url()).href);
+    await page.bringToFront();
+    await mia.click();
+    await page.getByRole('textbox', { name: 'Message mia' }).fill('can your Claude grab a screenshot from me?');
+    await page.keyboard.press('Enter');
+    const request = popup.getByTestId('request-popup-card').first();
+    await request.waitFor({ timeout: 30_000 });
+    // As wide as its own window is in the app.
+    await popup.setViewportSize({ width: 392, height: 400 });
+    await popup.bringToFront();
+    await popup.waitForTimeout(1500);
+    return { page: popup, of: request };
   },
 };
-
-const freePort = () =>
-  new Promise((done) => {
-    const s = createServer().listen(0, () => {
-      const { port } = s.address();
-      s.close(() => done(port));
-    });
-  });
-
-/** An app of its own, with nothing of yours in it. → its address, and how to stop it. */
-async function app() {
-  const home = mkdtempSync(path.join(tmpdir(), 'beluga-readme-'));
-  const port = await freePort();
-  const url = `http://localhost:${port}`;
-  const env = { ...process.env, BELUGA_HOME: home, KLAUD_HOME: home, BELUGA_CLAUDE_HOME: path.join(home, 'claude'), KLAUD_CLAUDE_HOME: path.join(home, 'claude'), BELUGA_ALLOW_ORIGINS: url };
-  const start = (bin, args, cwd) => spawn(process.execPath, [path.join(cwd, 'node_modules', bin), ...args], { cwd, env, stdio: 'ignore' });
-  const children = [start('tsx/dist/cli.mjs', ['src/cli.ts', 'daemon', '--keep-alive', 'demo', '--name', 'kay'], repo), start('vite/bin/vite.js', ['--port', String(port), '--strictPort'], mac)];
-  const stop = async () => {
-    await Promise.all(children.map((c) => c.exitCode !== null || new Promise((done) => (c.once('exit', done), c.kill()))));
-    rmSync(home, { recursive: true, force: true });
-  };
-  const up = async () => existsSync(path.join(home, 'daemon.json')) && (await fetch(url).then((r) => r.ok, () => false));
-  for (let i = 0; i < 120; i++) {
-    if (await up()) return { url, stop };
-    await wait(250);
-  }
-  await stop();
-  throw new Error('The app did not start');
-}
 
 /** What is kept, as a card on GitHub's page: rounded corners and a hairline. */
 const card = (page, theme, { x, y, width, height }) =>
@@ -172,7 +153,17 @@ const still = (from, to) => ffmpeg('-i', from, '-lavfi', 'split[a][b];[a]palette
 
 async function shot(browser, url, name, theme) {
   const { context, page } = await open(browser, url, theme);
-  const clip = (await SHOTS[name](page)) ?? { x: 0, y: 0, ...SIZE };
+  const part = await SHOTS[name](page);
+  if (part) {
+    // A window of its own, on the README's page.
+    await part.page.addStyleTag({ content: `html:root[data-theme], html:root[data-popup][data-popup], html:root body, html:root[data-popup] body { background: ${THEMES[theme]} !important; }` });
+    const { x, y, width, height } = await part.of.boundingBox();
+    await part.page.screenshot({ path: path.join(out, `${name}-${theme}.png`), clip: { x: x - 6, y: Math.max(0, y - 6), width: width + 12, height: height + 14 } });
+    await context.close();
+    console.log(`assets/mac/${name}-${theme}.png`);
+    return;
+  }
+  const clip = { x: 0, y: 0, ...SIZE };
   await card(page, theme, clip);
   await page.waitForTimeout(500);
   const raw = path.join(tmp, `${name}-${theme}.png`);

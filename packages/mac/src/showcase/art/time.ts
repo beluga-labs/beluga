@@ -1,16 +1,8 @@
 /** A picture is a function of `t`, which goes from 0 to 1 and starts over: what it is at 1 is what it is at 0. */
 export const TAU = Math.PI * 2;
 
-export const clamp = (x: number): number => Math.min(1, Math.max(0, x));
 export const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
-export const smooth = (x: number): number => x * x * (3 - 2 * x);
 
-/** From 0 to 1 while `t` goes from `a` to `b`. */
-export const between = (t: number, a: number, b: number): number => smooth(clamp((t - a) / (b - a)));
-/** There from `a` to `b`, coming and going in `fade`. */
-export const during = (t: number, a: number, b: number, fade = 0.025): number => between(t, a, a + fade) * (1 - between(t, b - fade, b));
-/** Lands a little past its place, then settles. */
-export const pop = (x: number): number => (x >= 1 ? 1 : 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2);
 /** Up and down `times` in one round. */
 export const sway = (t: number, times: number, shift = 0): number => Math.sin(TAU * (t * times + shift));
 

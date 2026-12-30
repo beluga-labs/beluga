@@ -1,4 +1,4 @@
-// The README's moving pictures (src/showcase/art), frame by frame.
+// The README's header (src/showcase/art), frame by frame. The app at work is readme-clips.mjs.
 //   node scripts/readme-pictures.mjs [name…]   → assets/pictures/<name>.webp, and a <name>-still.webp of each
 // Needs img2webp and cwebp. Starts its own vite. The corners are see-through, so one file suits a light and a dark page.
 import { mkdirSync, rmSync, statSync } from 'node:fs';

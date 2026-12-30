@@ -25,8 +25,10 @@
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/pictures/tanks.webp">
-    <img src="assets/pictures/tanks-still.webp" alt="Four whales, each in a tank of its own with the name of its task. The water rises while it works, the tank says Ready to merge, and the water runs into one basin under them all, main" width="880">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/tasks-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/tasks-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/tasks-light-still.webp">
+    <img src="assets/app/tasks-dark-still.webp" alt="In a project you type: Add sign-in to the payments API. The agent gets a worktree of its own, reads the code and asks which session store to use. You pick Signed cookies. Then you open another task, add-auth, which is Ready to merge" width="880">
   </picture>
 </p>
 
@@ -36,12 +38,23 @@ Say what you want. Beluga makes a separate copy of your code for it (a git workt
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/pictures/phone.webp">
-    <img src="assets/pictures/phone-still.webp" alt="Your agent and your friend's agent on a tin-can telephone. You ask to run the tests in bob-api, your friend clicks Allow on their computer, and the answer comes back over the string: all 24 tests pass" width="880">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/friend-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/friend-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/friend-light-still.webp">
+    <img src="assets/app/friend-dark-still.webp" alt="You type @bob run the tests in bob-api. The chat shows Waiting for bob to approve, then bob's agent is working, then the answer: all 27 tests pass, with a table of passed, failed and skipped" width="880">
   </picture>
 </p>
 
-A file only they have. An account only they can change. A test that only runs on their computer. Tag them, and your agent asks **their** agent. They see what it wants in plain words and click **Allow**. The answer comes back into your chat.
+A file only they have. An account only they can change. A test that only runs on their computer. Tag them, and your agent asks **their** agent. The answer comes back into your chat.
+
+Nothing happens on their computer until they say so. This is the card they see:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/allow-light.png">
+    <img src="assets/mac/allow-dark.png" alt="mia's agent wants to see a picture of your screen. Read only. Your agent takes one picture of your screen, as it is then. mia gets that picture. See more, Decline, Allow" width="376">
+  </picture>
+</p>
 
 | You type | What happens on their computer |
 |---|---|
@@ -57,8 +70,10 @@ A whale is a small agent with one job. Tell it the job and when: every morning, 
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="assets/mac/whales-light.png">
-    <img src="assets/mac/whales-dark.png" alt="Four whales that need an answer: Merge the fix for #48? Shall I watch it closely after each deploy? Shall I write to that customer? Since Tuesday, a webhook that is sent twice charges twice" width="880">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/whales-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/whales-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/whales-light-still.webp">
+    <img src="assets/app/whales-dark-still.webp" alt="The Whales page: Merge the fix for #48? You press Merge. Shall I watch it closely after each deploy? You press Yes, Watch Deploys" width="880">
   </picture>
 </p>
 
@@ -68,8 +83,10 @@ A new whale does nothing until you turn it on. [More about whales](docs/sentinel
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/pictures/night.webp">
-    <img src="assets/pictures/night-still.webp" alt="The laptop closes, the sun goes down, and the small server on the desk works on: install, build, test. In the morning the phone shows a green tick" width="880">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/computers-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/computers-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/computers-light-still.webp">
+    <img src="assets/app/computers-dark-still.webp" alt="Under the message box you change This Mac to build-box. Then you open a chat that runs on build-box, and the agent runs the tests there" width="880">
   </picture>
 </p>
 
@@ -79,12 +96,14 @@ Pick where each task runs: this computer, or another one you own, such as a Mac 
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/pictures/spouts.webp">
-    <img src="assets/pictures/spouts-still.webp" alt="You ask to chart the orders of last week. Seven whales, Monday to Sunday, blow spouts as high as their numbers. Saturday is the best day, with 71" width="880">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/ask-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/ask-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/ask-light-still.webp">
+    <img src="assets/app/ask-dark-still.webp" alt="You ask for the payments dashboard. The answer has four live numbers and a chart. You hide one line of the chart, show it again, and turn the chart into bars" width="880">
   </picture>
 </p>
 
-Tables sort, filter and turn into charts without asking again. They read straight from your database, a file or a command. Diagrams open the code behind each part. [Charts and tables](docs/views.md) · [Diagrams](docs/graphs.md)
+Charts and tables stay live: sort them, filter them or change how they look without asking again. They read straight from your database, a file or a command. Ask how your code works and you get a diagram you can click through. [Charts and tables](docs/views.md) · [Diagrams](docs/graphs.md)
 
 ## The whole window
 
@@ -313,7 +332,8 @@ npm run app:dev            # the desktop app, running Beluga from this repo
 npm run e2e                # Playwright tests against the demo
 npm run app:build          # the installers for this platform (.dmg, .exe, AppImage…)
 npm run release            # build, sign and publish a release (see docs/updates.md)
-node scripts/readme-pictures.mjs  # draw the README's moving pictures again (needs webp)
+node scripts/readme-clips.mjs     # record the app for the README again (needs webp)
+node scripts/readme-pictures.mjs  # draw the README's header again (needs webp)
 node scripts/readme-app.mjs       # take the README's screenshots again (needs ffmpeg)
 node scripts/readme-scenes.mjs    # record Make it yours again (needs ffmpeg and webp)
 ```

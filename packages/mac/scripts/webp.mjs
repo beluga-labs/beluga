@@ -13,3 +13,6 @@ const QUALITY = '80';
 export const moving = (frames, to) => run('img2webp', ['-loop', '0', '-kmin', '0', '-kmax', '1', '-lossy', '-q', QUALITY, '-m', '4', ...frames.flatMap(({ file, ms }) => ['-d', String(ms), file]), '-o', to], { maxBuffer: 1 << 26 });
 
 export const still = (from, to) => run('cwebp', ['-quiet', '-q', '84', from, '-o', to]);
+
+/** The same without any loss, for a picture of the app: flat, so it stays small, and what is kept from the frame before is exactly the same. */
+export const exact = (frames, to) => run('img2webp', ['-loop', '0', '-lossless', '-m', '4', ...frames.flatMap(({ file, ms }) => ['-d', String(ms), file]), '-o', to], { maxBuffer: 1 << 26 });
