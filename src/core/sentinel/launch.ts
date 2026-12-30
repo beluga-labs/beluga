@@ -98,6 +98,7 @@ export function launchSentinel(host: SentinelHost): () => void {
     // The demo's pull requests open, pass and merge without GitHub.
     github: host.demo ? demoGitHub() : github(session, store),
     chat: chat(session, store),
+    answer: async (system, prompt, signal) => (await session.answerChat({ system, prompt, images: [], signal })).text,
     folderRefusal,
     desktop: hasDesktop,
     stopChat: (channel) => {

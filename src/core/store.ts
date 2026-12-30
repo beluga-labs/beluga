@@ -1,3 +1,4 @@
+import type { OutsideMark } from '../shared/outside.js';
 import type { BriefView } from '../shared/request-brief.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { WHEN_DONE_DEFAULT, type WhenDonePick } from '../shared/when-done.js';
@@ -134,6 +135,8 @@ export type LogItem =
       readonly fromApp?: string;
       /** One of your sentinels wrote it in its own chat (docs/sentinel-bots.md): what it is about. */
       readonly bot?: BotMark;
+      /** Written to one of your whales outside Beluga (core/sentinel/outside.ts): where, and by whom. */
+      readonly outside?: OutsideMark;
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
@@ -947,7 +950,7 @@ export type Action =
   | { type: 'hosting'; hosting: Hosting }
   | { type: 'welcome'; self: PeerInfo }
   | { type: 'peers'; peers: readonly PeerInfo[] }
-  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy; bot?: BotMark }
+  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy; bot?: BotMark; outside?: OutsideMark }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
   | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
@@ -1501,6 +1504,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
           ...(action.dialogue ? { dialogue: action.dialogue } : {}),
           ...(action.fromApp ? { fromApp: action.fromApp.slice(0, 80) } : {}),
           ...(action.bot ? { bot: action.bot } : {}),
+          ...(action.outside ? { outside: action.outside } : {}),
         }),
       }, action.channel ?? 'room', action.byAgent || !isSelf(state, action.from)); // What you wrote yourself is never news to you.
     case 'chat_react': {

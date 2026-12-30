@@ -15,6 +15,7 @@ import type { CreatureTint, Species, Wears } from '../../shared/creature.js';
 import type { RunsWith } from '../../shared/factory.js';
 import type { CoverView } from './cover.js';
 import type { OwnPlaces } from '../../shared/whale-places.js';
+import type { OutsideReach } from '../../shared/outside.js';
 
 /**
  * Sentinel (docs/sentinel.md): watchers that run on a schedule, by hand, or when something
@@ -636,6 +637,8 @@ export interface Sentinel {
   readonly pausedWhy?: string;
   /** Where it runs, when that's not as your list says (places.ts); none: it follows the list. */
   readonly places?: OwnPlaces;
+  /** Where it can be talked to outside Beluga (outside.ts); none: nowhere. Only its owner sets it, on a screen. */
+  readonly outside?: OutsideReach;
   /** Failed runs in a row. */
   readonly failures: number;
   /** The schedule's last slot that ran or was skipped (or when it was turned on): the next one comes after it. */

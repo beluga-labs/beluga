@@ -22,7 +22,9 @@ import { type NamedChoice, choiceNamed, mindsOf, withNamed } from './minds.js';
 import type { ModelChoice } from './model.js';
 import type { AgentPlace } from '../../agent/types.js';
 import { SentinelChats } from './chat.js';
-import { runBehind, saidByYou, startOfTurn, wokenBy } from './run-behind.js';
+import { runBehind, saidByYou, saidOutside, startOfTurn, wokenBy } from './run-behind.js';
+import { Outside, type OutsideAsk, type OutsideDeps } from './outside.js';
+import { OUTSIDE_APPS, type OutsideReach } from '../../shared/outside.js';
 import type { SentinelMark } from '../../shared/sentinel-mark.js';
 import { callsIt } from './bot-names.js';
 import { BOT_NAME_MAX, botChannel, botChatId, botOf, forgottenRuns, autoRemember, dressed, newBot, sentinelOfBotChannel, withBots } from './bot.js';
@@ -193,6 +195,8 @@ export interface SentinelsDeps {
   /** How much of your plan is used now, in percent (none: unknown): thinking waits when it is nearly gone. */
   readonly planUsed?: (s: Sentinel) => number | undefined;
   readonly friends?: SentinelFriends;
+  /** One answer with no tools, for someone who asks a whale something outside Beluga and isn't its owner. */
+  readonly answer?: OutsideDeps['answer'];
   /** How often pending checks are looked at again (15 s). */
   readonly pollMs?: number;
   /** How long a merge waits for your Merge (24 hours). */
@@ -348,7 +352,12 @@ interface TurnWord {
   readonly by?: string;
 }
 
+/** The last good runs someone else may ask about, and how much of each one's report. */
+const FOUND_RUNS = 5;
+const FOUND_MAX = 3_000;
+
 export class Sentinels {
+  private readonly outside: Outside;
   private items: Sentinel[] = [];
   /** The index, oldest first. */
   private runs: RunSummary[] = [];
@@ -515,6 +524,21 @@ export class Sentinels {
       ...(deps.sharedIn ? { shared: deps.sharedIn.tapped } : {}),
       ...(deps.covers ? { kept: deps.covers.said } : {}),
       notify: (e, s) => deps.notify(e, s),
+    });
+    this.outside = new Outside({
+      now: this.now,
+      ...(deps.dir && !deps.covers ? { file: path.join(deps.dir, 'sentinel', 'outside.json') } : {}),
+      find: (id) => this.items.find((s) => s.id === id),
+      show: (s, a, text, request) => {
+        const { app, who, where, url, owner } = a;
+        const outside = { app, who, ...(where ? { where } : {}), ...(url ? { url } : {}), owner };
+        this.deps.store.dispatch({ type: 'chat', id: short('out'), from: this.deps.selfId(), text, ts: this.now(), byAgent: false, channel: this.chats.own(s.id), outside, ...(request ? { request } : {}), ...(owner ? {} : { by: { id: `outside:${app}:${who}`, name: who } }) });
+      },
+      says: (s, text) => this.voice.says(s, text, { kind: 'note' }),
+      ...(claude?.quietly ? { ask: (s: Sentinel, prompt: string, request: string) => claude.quietly!(prompt, botChannel(s.id), request, s) !== undefined, wait: (request: string) => claude.wait(request) } : {}),
+      ...(deps.answer ? { answer: deps.answer } : {}),
+      found: (s) => this.foundBy(s),
+      secrets: (s) => this.heldBy(s.id),
     });
     this.syncOutputs(undefined, false);
     this.runner = new SentinelRunner({
@@ -1672,11 +1696,37 @@ export class Sentinels {
       if (l.channel !== channel) return [];
       // What a run on a friend's computer said is that person's words, not its own.
       if (l.type === 'chat' && l.bot?.runId && theirs.has(l.bot.runId)) return [];
+      // Someone else, somewhere else: not the user's words, and nothing an agent goes by.
+      if (l.type === 'chat' && l.outside && !l.outside.owner) return [];
       const text = l.type === 'chat' ? l.text : l.type === 'agent' && l.status === 'done' ? l.text : '';
       return text?.trim() ? [`[${new Date(l.ts).toLocaleString()}] ${l.type === 'chat' && !l.byAgent ? 'The user' : 'You'}: ${firstLine(text, 300)}`] : [];
     });
     const unread = st.unread[channel] ?? 0;
     return [...said.slice(-most), ...(unread ? [`(The user has not opened your last ${unread}.)`] : [])].join('\n');
+  }
+
+  // ---- talked to from outside Beluga (outside.ts)
+
+  /** Where one can be talked to outside Beluga. Only a person sets it, on a screen: no agent, no run. */
+  setOutside(ref: string, reach: OutsideReach): Sentinel {
+    const was = this.need(ref);
+    if (was.friend) throw new Error(`${was.friend.name} shares it with you: only they can take it elsewhere`);
+    if (was.askedBy || was.team) throw new Error('A whale on a factory is talked to in Beluga only');
+    const { outside: _was, ...rest } = was;
+    const apps = OUTSIDE_APPS.filter((x) => reach.apps.includes(x));
+    const next: Sentinel = { ...rest, ...(apps.length ? { outside: { apps, others: reach.others } } : {}), updatedAt: this.now() };
+    this.replace(next);
+    return next;
+  }
+
+  /** Someone wrote to one outside Beluga → what to post there (none: nothing). The connector checked who wrote it. */
+  heardOutside = (ask: OutsideAsk): Promise<string | undefined> => this.outside.ask(ask);
+  tookOutside = (ask: Pick<OutsideAsk, 'app' | 'key'>): boolean => this.outside.has(ask.app, ask.key);
+
+  /** What one found in its last runs, for someone who isn't its owner. */
+  private foundBy(s: Sentinel): string {
+    const ended = this.runsOf(s.id).filter((r) => r.state === 'done' && !r.ranBy).slice(0, FOUND_RUNS);
+    return ended.map((r) => `## ${timeText(r.startedAt, this.tzOf(s.id))}: ${r.headline}\n${(this.folders.read(r.id, 'report.md') ?? '').slice(0, FOUND_MAX)}`.trim()).join('\n\n');
   }
 
   /** What a thought's agent has: everything to look with, and one decision. */
@@ -1705,6 +1755,7 @@ export class Sentinels {
     const led = news ?? behind ?? wokenBy(st, this.deps.selfId(), first);
     const by = led?.id ?? own?.id;
     const word = { mark: led ?? (own ? { id: own.id } : {}), ...(by ? { by } : {}) };
+    if (own && saidOutside(st, channel, first)) return { ...word, rights: RIGHTS.follows };
     if (own && this.chats.startedItself(own.id, first)) return { ...word, rights: RIGHTS.looks };
     return { ...word, rights: chat && !led && brings.length ? RIGHTS.follows : RIGHTS.unasked };
   }
@@ -2090,6 +2141,7 @@ export class Sentinels {
     this.queued.clear();
     this.file.flush();
     this.dashboards.flush();
+    this.outside.stop();
     this.chats.stop();
     this.pod.stop();
     for (const waiters of this.endWaiters.values()) for (const w of waiters) w();

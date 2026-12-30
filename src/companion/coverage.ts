@@ -1088,6 +1088,7 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.syncRuns': 'mac',
   'sentinel.syncMetric': 'mac',
   'sentinel.syncNow': 'mac',
+  'sentinel.outside': 'mac',
   'sentinel.setCover': 'mac',
   'sentinel.places': 'mac',
   'sentinel.setPlaces': 'mac',

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MAX_RUN_AT_ONCE } from '../core/sentinel/model.js';
-import { SentinelDraftSchema, SentinelPatchSchema } from '../core/sentinel/schema.js';
+import { OutsideReachSchema, SentinelDraftSchema, SentinelPatchSchema } from '../core/sentinel/schema.js';
 import { MAX_ENV_VALUE } from '../shared/env-vars.js';
 import { FactoryId, RunsWith } from '../shared/factory.js';
 import { PLACES_MAX, PlaceId } from '../shared/whale-places.js';
@@ -33,6 +33,8 @@ export const SENTINEL_API = {
   'sentinel.stop': { args: z.tuple([id]) },
   // Pause it, or turn it on (Turn On, Resume).
   'sentinel.pause': { args: z.tuple([id, z.boolean()]) },
+  // Where one can be talked to outside Beluga (docs/sentinel-bots.md), and whether others there may ask what it found.
+  'sentinel.outside': { args: z.tuple([id, OutsideReachSchema]) },
   // Move To another computer (BLG-807), as your app runs it (src/machines/move-sentinel.ts). Here: whether
   // it runs now, whether it's paused, its project → SentinelMoveCheck.
   'sentinel.moveCheck': { args: z.tuple([id]) },

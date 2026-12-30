@@ -45,6 +45,7 @@ const HERE = {
   'sentinel.run': (s, id) => needSentinel(s).start(id, fromPhone() ? 'phone' : 'you'),
   'sentinel.test': (s, id) => needSentinel(s).test(id, 'you'),
   'sentinel.stop': (s, runId) => needSentinel(s).stop(runId),
+  'sentinel.outside': (s, id, reach) => needSentinel(s).setOutside(id, reach),
   'sentinel.pause': (s, id, paused) => needSentinel(s).pause(id, paused),
   'sentinel.moveCheck': (s, id) => needSentinel(s).mover.check(id),
   'sentinel.movePack': (s, id) => needSentinel(s).mover.packOut(id),

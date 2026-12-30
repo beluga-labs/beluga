@@ -14,6 +14,7 @@ import { phoneModels } from '../shared/model-search.js';
 import { takenNames } from '../core/taken-names.js';
 import { placeTags } from '../shared/place-mentions.js';
 import { type Place, elsewhere } from '../shared/places.js';
+import { OUTSIDE_NAMES } from '../shared/outside.js';
 import { roomAgentTags } from '../shared/agent-tags.js';
 import { type Approval, type DomainState, type LogItem, type SubAgent, isRunning } from '../core/store.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
@@ -555,10 +556,10 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     const writer = writerOf(item, { selfId: me, member, othersChat: othersChat(state, item.channel, member) });
     const who = item.byAgent ? 'claude' : writer.mine ? 'you' : 'friend';
     const prose = who === 'claude' ? pictures(proseOf(item.bot ? withoutMarks(item.text) : item.text)) : proseOf(withStartersNamed(item.text));
-    const edit = who === 'you' && !steer && !item.via && !item.fromApp ? editOf(state, item.channel, item.text, prose) : undefined;
+    const edit = who === 'you' && !steer && !item.via && !item.fromApp && !item.outside ? editOf(state, item.channel, item.text, prose) : undefined;
     const reactions = reactableChannel(item.channel) ? chipsView(state, chatReactions(item), me) : undefined;
     const bot = item.bot ? sentinelOfBotChannel(state.sentinel.items, item.channel) : undefined;
-    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}), ...(item.bot?.thought ? { thought: clip(item.bot.thought, 300) } : {}), ...(item.bot?.mended && bot && bot.updatedAt <= item.ts ? { mended: clip(bot.id, 200) } : {}), ...(bot ? endsOf(state, bot, item) : {}) };
+    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : item.outside ? { via: clip(`${OUTSIDE_NAMES[item.outside.app]}${item.outside.where ? ` (${item.outside.where})` : ''}`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}), ...(item.bot?.thought ? { thought: clip(item.bot.thought, 300) } : {}), ...(item.bot?.mended && bot && bot.updatedAt <= item.ts ? { mended: clip(bot.id, 200) } : {}), ...(bot ? endsOf(state, bot, item) : {}) };
   }
   if (item.type === 'system') {
     // Earlier lines of a shared workspace's conversation ("bob: …") read as that person's turn.

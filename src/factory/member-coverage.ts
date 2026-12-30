@@ -673,6 +673,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'sentinel.syncRuns': 'all',
   'sentinel.syncMetric': 'all',
   'sentinel.syncNow': 'refuse',
+  'sentinel.outside': 'refuse',
   'sentinel.setCover': 'refuse',
   'sentinel.places': 'refuse',
   'sentinel.setPlaces': 'refuse',

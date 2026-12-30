@@ -10,6 +10,7 @@ import { CREATURE_TINTS, SPECIES, WEARS, lookOf } from '../../shared/creature.js
 import { BOT_NAME_MAX } from './bot.js';
 import { MANNERS } from './personality.js';
 import { PLACES_MAX, PlaceId } from '../../shared/whale-places.js';
+import { OUTSIDE_APPS } from '../../shared/outside.js';
 
 /**
  * Sentinels as zod checks: what the API takes (sentinel-api.ts), what sentinel.json holds, and
@@ -191,6 +192,8 @@ export const SentinelDraftSchema = z.object({
 const PlaceIds = z.array(PlaceId).min(1).max(PLACES_MAX);
 export const WhalePlacesSchema = z.object({ ids: PlaceIds, only: z.literal(true).optional() });
 
+export const OutsideReachSchema = z.object({ apps: z.array(z.enum(OUTSIDE_APPS)).max(OUTSIDE_APPS.length), others: z.boolean() });
+
 export const SentinelPatchSchema = SentinelDraftSchema.omit({ recipe: true }).partial().extend({ places: WhalePlacesSchema.nullable().optional(), learned: learned.optional(), base: z.number().optional(), accounts: z.literal('owner').optional() });
 
 /** A sentinel as saved in sentinel.json: checked (it's our own file), the rest kept as it is. */
@@ -216,6 +219,7 @@ export const SavedSentinelSchema = z
     notify: z.enum(NOTIFY_WHERE).default('mac'),
     // One this Beluga can't read follows your list.
     places: WhalePlacesSchema.optional().catch(undefined),
+    outside: OutsideReachSchema.optional().catch(undefined),
     paused: z.boolean().default(true),
     pausedWhy: z.string().optional(),
     failures: z.number().int().min(0).default(0),

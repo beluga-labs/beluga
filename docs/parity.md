@@ -940,6 +940,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.syncRuns` | the same: those runs, by id, with their reports |
 | `sentinel.syncMetric` | the same: a number's values since a time |
 | `sentinel.syncNow` | New Sentinel with Runs on a factory: its copy is taken at once, and its page opens |
+| `sentinel.outside` | ✓ About › How I reach you, on a whale: where it can be talked to outside Beluga, and whether others there may ask what it found |
 | `sentinel.setCover` | ✓ the question on top of the pod that asks once whether a factory you share may run your whales while your computers are off. The end of the Pod page sets it with the list (sentinel.setPlaces) |
 | `sentinel.places` | ✓ the end of the Pod page: Where my whales run, the list of places with how many whales can run at each, and Fix…: what the others lack, grouped by what fixes it. A whale’s own page shows its part under Where I live, and Move To says it before the move |
 | `sentinel.setPlaces` | ✓ the same list: drag a row, or its ••• › Move Up and Move Down (Alt and the arrow keys on a row), Add a Place, Remove |

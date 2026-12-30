@@ -657,6 +657,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.syncRuns': { refused: DEVICE_LINK },
   'sentinel.syncMetric': { refused: DEVICE_LINK },
   'sentinel.syncNow': { refused: DEVICE_LINK },
+  'sentinel.outside': { refused: DEVICE_LINK },
   'sentinel.setCover': { refused: DEVICE_LINK },
   'sentinel.places': { refused: DEVICE_LINK },
   'sentinel.setPlaces': { refused: DEVICE_LINK },

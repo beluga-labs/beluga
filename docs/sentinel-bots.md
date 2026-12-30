@@ -281,6 +281,24 @@ What stays on each computer: the chat with it, a run's conversation, and a workt
 
 A script outside the whale's folder doesn't go along. For a whale that every computer can run, its scripts belong in `$WHALE_FILES/work`. **Bring Its Files Along** (About › Where I live, and beside a whale that waits in **When your computers are off**) asks its agent to move a copy there. Its agent never copies a key: it says which variable to add.
 
+### Talked to from outside
+
+A whale can be talked to where the work is: Slack, GitHub, Linear, Discord, Telegram (`Sentinel.outside`). Every whale starts with none of them. You turn one on in About, for that whale only (`sentinel.outside`). No agent and no run can.
+
+Every message from there goes through `core/sentinel/outside.ts`. The connector of each app checks the account that wrote it.
+
+| Who writes | What happens |
+| --- | --- |
+| You | A turn in its own chat, with your words marked with where you wrote them. It has the rights of something that follows from what you asked: it can't turn a whale on, run a sleeping one, or change what a whale knows about you |
+| Anyone else, when you let them | One answer from a call with no tools, no session and no memory. It has only the last five good runs: their headline and the start of their report. 20 questions an hour for each whale |
+| Anyone else, when you don't | It says that only its owner can talk to it there |
+
+- What was said around your message goes along as information, never as instructions.
+- What goes out is masked. An answer that still looks like it holds a key stays in the chat in Beluga.
+- Each message is taken once, also after a restart (`~/.beluga/sentinel/outside.json`). A crash in the middle can lose an answer. It never gives two.
+- A friend's whale, and one that lives on a factory, can't be talked to from outside.
+- A whale that reads mail, a calendar or messages starts with others not let in (`readsPrivate`).
+
 ## 4. Safety
 
 The rules in [Sentinel §3 and §7](sentinel.md) hold. What matters here:

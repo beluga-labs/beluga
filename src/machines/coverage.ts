@@ -676,6 +676,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'sentinel.syncRuns': 'drive',
   'sentinel.syncMetric': 'drive',
   'sentinel.syncNow': 'drive',
+  'sentinel.outside': 'drive',
   'sentinel.setCover': 'drive',
   'sentinel.places': 'drive',
   'sentinel.setPlaces': 'drive',
