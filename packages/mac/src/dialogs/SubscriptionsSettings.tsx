@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
 import { resetWords } from '@beluga/shared/run-failure.js';
 import { MAIN_SUBSCRIPTION, SUBSCRIPTION_NAME_MAX, SUBSCRIPTION_RUNTIMES, type SubscriptionRuntime } from '@beluga/shared/subscriptions.js';
@@ -8,7 +8,7 @@ import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Dot, IconButton } from '../components/ui.js';
 import { useApi, useApp, useMachine } from '../lib/beluga.js';
 import { thisComputer } from '../lib/os-words.js';
-import { type SubscriptionView, subscriptionViews } from '../lib/subscriptions.js';
+import { type SubscriptionView, subscriptionViews, useSubscriptionCheck } from '../lib/subscriptions.js';
 import { Group, Row } from './settings-controls.js';
 import s from './settings.module.css';
 
@@ -29,24 +29,36 @@ function standing(sub: SubscriptionView, now: number): { tone: 'ok' | 'warn' | '
   return sub.state.signedIn ? { tone: 'ok', words: 'Signed in', detail } : { tone: 'muted', words: '', detail };
 }
 
-/** A name, typed where it goes. */
-function NameForm({ name, action, onSave, onCancel }: { name: string; action: string; onSave: (name: string) => void; onCancel: () => void }) {
+/** The account's email beside a name of yours that isn't it: the name alone could be another account's. */
+function detailOf(sub: SubscriptionView, detail: string): ReactNode {
+  const { email } = sub.state;
+  if (!email || !sub.given || sub.given.toLowerCase() === email.toLowerCase()) return detail || undefined;
+  return (
+    <>
+      <span translate="no">{email}</span>
+      {detail ? ` · ${detail}` : null}
+    </>
+  );
+}
+
+/** Your own name for one, typed where it goes; left empty, it goes by `unnamed`. */
+function NameForm({ name = '', unnamed, action, onSave, onCancel }: { name?: string | undefined; unnamed: string; action: string; onSave: (name: string | null) => void; onCancel: () => void }) {
   const [text, setText] = useState(name);
   const submit = (ev: FormEvent): void => {
     ev.preventDefault();
-    if (text.trim()) onSave(text.trim());
+    onSave(text.trim() || null);
   };
   return (
     <form className={s.endpointForm} onSubmit={submit}>
       <label className={s.endpointField}>
         <span>Name</span>
-        <input className={s.text} aria-label="Subscription name" value={text} maxLength={SUBSCRIPTION_NAME_MAX} placeholder="Work" onChange={(ev) => setText(ev.target.value)} autoFocus />
+        <input className={s.text} aria-label="Subscription name" value={text} maxLength={SUBSCRIPTION_NAME_MAX} placeholder={unnamed} onChange={(ev) => setText(ev.target.value)} autoFocus />
       </label>
       <div className={s.endpointBar}>
         <Button size="small" variant="quiet" onClick={onCancel}>
           Cancel
         </Button>
-        <Button size="small" variant="primary" type="submit" disabled={!text.trim()}>
+        <Button size="small" variant="primary" type="submit">
           {action}
         </Button>
       </div>
@@ -96,11 +108,11 @@ function Provider({ runtime }: { runtime: SubscriptionRuntime }) {
           </Button>
         </div>
       </div>
-      {doing?.kind === 'add' ? <NameForm name="" action="Add and Sign In" onCancel={() => setDoing(undefined)} onSave={(name) => run(api.subscriptions.add(runtime, name))} /> : null}
+      {doing?.kind === 'add' ? <NameForm unnamed="Your account’s email" action="Add and Sign In" onCancel={() => setDoing(undefined)} onSave={(name) => run(api.subscriptions.add(runtime, name))} /> : null}
       {several
         ? list.map((sub) => {
             const at = standing(sub, now);
-            if (doing?.kind === 'rename' && doing.sub.id === sub.id) return <NameForm key={sub.id} name={sub.name} action="Rename" onCancel={() => setDoing(undefined)} onSave={(name) => run(api.subscriptions.rename(runtime, sub.id, name))} />;
+            if (doing?.kind === 'rename' && doing.sub.id === sub.id) return <NameForm key={sub.id} name={sub.given} unnamed={sub.state.email ?? 'Your account’s email'} action="Rename" onCancel={() => setDoing(undefined)} onSave={(name) => run(api.subscriptions.rename(runtime, sub.id, name))} />;
             if (doing?.kind === 'remove' && doing.sub.id === sub.id)
               return (
                 <div key={sub.id} className={s.endpointForm} role="group" aria-label={`Remove ${sub.name}`}>
@@ -118,7 +130,7 @@ function Provider({ runtime }: { runtime: SubscriptionRuntime }) {
                 </div>
               );
             return (
-              <Row key={sub.id} name label={sub.name} detail={at.detail || undefined}>
+              <Row key={sub.id} name label={sub.name} detail={detailOf(sub, at.detail)}>
                 {sub.isDefault ? <span className={s.agentYours}>Default</span> : null}
                 <Dot tone={at.tone} />
                 {at.words}
@@ -141,20 +153,15 @@ function Provider({ runtime }: { runtime: SubscriptionRuntime }) {
 
 /**
  * Settings › Agent › Subscriptions: several sign-ins for one provider (a work Claude account beside
- * yours), and which one is the default. What each has used is its own. The names stay on this computer.
+ * yours), and which one is the default. Each is named after its account, unless you name it. What each has
+ * used is its own. The names and the emails stay on this computer.
  */
 export function SubscriptionsSettings() {
-  const api = useApi();
   const machine = useMachine();
   const runtimes = useApp((st) => st.runtimes);
   const prefs = useApp((st) => st.prefs.subscriptions);
   // Looked at again when you come back from signing in.
-  useEffect(() => {
-    const check = (): void => void api.subscriptions.check().catch(() => undefined);
-    check();
-    window.addEventListener('focus', check);
-    return () => window.removeEventListener('focus', check);
-  }, [api]);
+  useSubscriptionCheck();
   // Another computer's are managed there: not even their names come here.
   if (machine) return null;
   const shown = SUBSCRIPTION_RUNTIMES.filter((rt) => (prefs[rt]?.extra.length ?? 0) > 0 || runtimes.some((r) => r.id === rt && r.available !== false));

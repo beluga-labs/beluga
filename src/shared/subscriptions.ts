@@ -8,8 +8,10 @@ import type { RuntimeModel } from './agent-runtimes.js';
  * provider keeps it and Beluga never touches it. Each other one has a folder of its own
  * (agent/runtime/subscription-home.ts) that shares everything but the sign-in.
  *
- * One is the default per provider; a project can have its own, and a conversation can pick another. Names are private: they
- * stay in this computer's settings and on your own screens, never sent to friends, the phone or a log.
+ * One is the default per provider; a project can have its own, and a conversation can pick another. Each is
+ * named after the account signed in there (its email), unless you named it. Names and emails are private: they
+ * stay on this computer (names in its settings, emails in memory only) and on your own screens, never sent to
+ * friends, the phone or a log.
  * Browser-safe.
  */
 
@@ -35,7 +37,8 @@ export const SubscriptionId = z.union([z.literal(MAIN_SUBSCRIPTION), z.string().
 export const SubscriptionName = z.string().trim().min(1).max(SUBSCRIPTION_NAME_MAX);
 
 const ProjectId = z.string().min(1).max(200);
-const AddedSubscription = z.object({ id: z.string().regex(ADDED_ID), name: SubscriptionName });
+/** `name`: the one you gave it, if any. */
+const AddedSubscription = z.object({ id: z.string().regex(ADDED_ID), name: SubscriptionName.optional() });
 /** One entry written badly costs only itself: the others keep their folders and sign-ins. */
 const ProviderSubscriptions = z.object({
   /** The first one's name, when you gave it one. */
@@ -54,17 +57,28 @@ export type SubscriptionSettings = z.infer<typeof SubscriptionSettings>;
 
 export interface Subscription {
   readonly id: string;
+  /** What it's called: the name you gave it, else its account's email where that's known, else a plain one. */
   readonly name: string;
+  /** The name you gave it; unset: none. */
+  readonly given?: string;
   readonly isDefault: boolean;
 }
 
-/** A provider's subscriptions as Settings lists them: the first, then the others in the order you added them. */
-export function subscriptionsFor(all: SubscriptionSettings, runtime: string): Subscription[] {
+/**
+ * A provider's subscriptions as Settings lists them: the first, then the others in the order you added them.
+ * Only your own screens pass `states`: without them no account's email is in a name.
+ */
+export function subscriptionsFor(all: SubscriptionSettings, runtime: string, states: Readonly<Record<string, SubscriptionState>> = {}): Subscription[] {
   if (!hasSubscriptions(runtime)) return [];
   const own = all[runtime];
-  const list = [{ id: MAIN_SUBSCRIPTION, name: own?.mainName ?? MAIN_NAME }, ...(own?.extra ?? [])];
+  const list = [{ id: MAIN_SUBSCRIPTION, name: own?.mainName }, ...(own?.extra ?? [])];
   const def = list.some((s) => s.id === own?.default) ? own?.default : MAIN_SUBSCRIPTION;
-  return list.map((s) => ({ ...s, isDefault: s.id === def }));
+  return list.map(({ id, name: given }, i) => ({
+    id,
+    name: given ?? states[stateKey(runtime, id)]?.email ?? (i ? `Subscription ${i + 1}` : MAIN_NAME),
+    ...(given ? { given } : {}),
+    isDefault: id === def,
+  }));
 }
 
 /** The one a conversation runs on, and whose choice that is. */
@@ -105,11 +119,16 @@ export const projectSubscription = (all: SubscriptionSettings, runtime: string, 
 
 const change = (all: SubscriptionSettings, runtime: SubscriptionRuntime, patch: (own: ProviderSubscriptions) => ProviderSubscriptions): SubscriptionSettings => ({ ...all, [runtime]: patch(all[runtime] ?? { extra: [] }) });
 
-export const addSubscription = (all: SubscriptionSettings, runtime: SubscriptionRuntime, id: string, name: string): SubscriptionSettings =>
-  change(all, runtime, (own) => ({ ...own, extra: [...own.extra, { id, name: name.trim() }] }));
+export const addSubscription = (all: SubscriptionSettings, runtime: SubscriptionRuntime, id: string, name?: string): SubscriptionSettings =>
+  change(all, runtime, (own) => ({ ...own, extra: [...own.extra, { id, ...(name ? { name: name.trim() } : {}) }] }));
 
-export const renameSubscription = (all: SubscriptionSettings, runtime: SubscriptionRuntime, id: string, name: string): SubscriptionSettings =>
-  change(all, runtime, (own) => (id === MAIN_SUBSCRIPTION ? { ...own, mainName: name.trim() } : { ...own, extra: own.extra.map((s) => (s.id === id ? { ...s, name: name.trim() } : s)) }));
+/** Your own name for it (none: it goes by its account's email again). */
+export const renameSubscription = (all: SubscriptionSettings, runtime: SubscriptionRuntime, id: string, name?: string): SubscriptionSettings =>
+  change(all, runtime, ({ mainName, ...own }) => {
+    const given = name?.trim();
+    if (id === MAIN_SUBSCRIPTION) return { ...own, ...(given ? { mainName: given } : {}) };
+    return { ...own, ...(mainName ? { mainName } : {}), extra: own.extra.map((s) => (s.id === id ? { id, ...(given ? { name: given } : {}) } : s)) };
+  });
 
 export const setDefaultSubscription = (all: SubscriptionSettings, runtime: SubscriptionRuntime, id: string): SubscriptionSettings => change(all, runtime, (own) => ({ ...own, default: id }));
 
@@ -129,6 +148,8 @@ export function removeSubscription(all: SubscriptionSettings, runtime: Subscript
 export interface SubscriptionState {
   /** As its provider's CLI last said; unset: not asked yet. */
   readonly signedIn?: boolean;
+  /** The account it's signed in to, as its provider's CLI last said; unset: not signed in, or it has none (an API key). */
+  readonly email?: string | undefined;
   /** What its plan has used. */
   readonly usage?: Omit<ProviderUsage, 'agent'>;
   /** A run was refused at its limit: until then, as it said. */

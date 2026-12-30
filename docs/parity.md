@@ -810,14 +810,14 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `chrome.access` | ✓ Settings › People & access › Your Chrome: the projects where your agent uses Chrome without asking (Always for <project> on its Chrome card writes one), and your last 100 answers on Chrome cards: who, what, project, Allowed / Always / Allowed (project) / Declined, when (Mac only) |
 | `chrome.revoke` | ✓ Settings › People & access › Your Chrome › Ask Again beside a project (Mac only) |
 | `chrome.clearLog` | ✓ Settings › People & access › Your Chrome › Clear Answers (Mac only) |
-| `subscriptions.add` | ✓ Settings › Agent › Subscriptions › Add Subscription, under Claude and under Codex: a name, then the provider's own sign-in in a terminal (Mac only) |
-| `subscriptions.rename` | ✓ a subscription's ⋯ › Rename (Mac only) |
+| `subscriptions.add` | ✓ Settings › Agent › Subscriptions › Add Subscription, under Claude and under Codex: a name if you want one (else it goes by its account's email), then the provider's own sign-in in a terminal (Mac only) |
+| `subscriptions.rename` | ✓ a subscription's ⋯ › Rename, emptied to go by its account's email again (Mac only) |
 | `subscriptions.signIn` | ✓ a subscription's ⋯ › Sign In Again (Mac only) |
 | `subscriptions.setDefault` | ✓ a subscription's ⋯ › Make Default: what conversations run on when neither they nor their project picked one (Mac only) |
 | `subscriptions.setProject` | ✓ a project's Settings › General › Claude subscription, Codex subscription, beside its agent, each shown with more than one of that provider: Your default, or one for this project's chats that picked none (Mac only) |
 | `subscriptions.remove` | ✓ a subscription's ⋯ › Remove, when nothing works with it: signed out here, its conversations go on with their project's default or yours and say so, and what was made in its folder is moved to `~/.beluga/subscriptions/kept/` (Mac only) |
 | `subscriptions.pick` | ✓ the composer's agent menu › Subscription (with more than one; its first choice follows the project's default or yours, and says which), and Switch Subscription on a run that stopped at its usage limit (Mac only) |
-| `subscriptions.check` | ✓ Settings › Agent › Subscriptions, as it opens and as you come back to the window (Mac only) |
+| `subscriptions.check` | ✓ Settings › Agent › Subscriptions, the Usage page, a project's Settings and a chat's agent menu, as each opens and as you come back to the window (Mac only) |
 | `telemetry.mark` | ✓ by itself: the onboarding's steps and its end, the ask shown (names only), at a level that sends |
 | `chats.snapshot` | ✓ the composer in a chat another person shares with you, at Send when the words name a chat of yours: “Share a copy of <title> with <person>?” › Share Copy adds a copy of its messages (no tool output, at most 200 messages and 48 KB, secrets redacted) to the message; Send Without It and Cancel send none (`src/core/chat-links/transcript.ts`) · Mac only |
 | `chats.knock` | ✓ a link to a friend's chat that isn't shared with you (one Beluga posts in Slack), or its chip in a message › Knock · the phone too |

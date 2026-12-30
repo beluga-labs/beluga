@@ -144,7 +144,7 @@ describe('Runs With on a factory', () => {
     const f = factory();
     const a = await f.signIns.addFor(A, 'claude', 'ada@acme.example');
     const b = await f.signIns.addFor(B, 'claude', 'bo@home.example');
-    f.store.dispatch({ type: 'subscription_state', states: { [`claude:${a}`]: { signedIn: true, usage: { plan: 'Max', updatedAt: T0 } }, [`claude:${b}`]: { signedIn: true, usage: { plan: 'Pro', updatedAt: T0 } } } });
+    f.store.dispatch({ type: 'subscription_state', states: { 'claude:main': { signedIn: true, email: 'admin@factory.example' }, [`claude:${a}`]: { signedIn: true, email: 'ada@acme.example', usage: { plan: 'Max', updatedAt: T0 } }, [`claude:${b}`]: { signedIn: true, email: 'bo@home.example', usage: { plan: 'Pro', updatedAt: T0 } } } });
     const st = f.store.getState();
     const forA = JSON.stringify(seenByMember({ subscriptions: st.prefs.subscriptions, subscriptionState: st.subscriptionState }, f.signIns.book(), A));
     const forB = JSON.stringify(seenByMember({ subscriptions: st.prefs.subscriptions, subscriptionState: st.subscriptionState }, f.signIns.book(), B));
@@ -153,6 +153,8 @@ describe('Runs With on a factory', () => {
     expect(forA).not.toContain(b);
     expect(forB).not.toContain('ada@acme.example');
     expect(forB).not.toContain(a);
+    // The factory's own account is an admin's: members see that it's signed in, never whose it is.
+    expect(forA + forB).not.toContain('admin@factory.example');
     // The book on disk holds owners only.
     expect(JSON.stringify(f.signIns.book())).not.toMatch(/acme|home\.example/);
   });

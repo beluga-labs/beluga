@@ -24,7 +24,7 @@ import { myModel, myRuntime, runtimeIn } from './my-agent.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import s from './picker.module.css';
 import { knownOr } from '@beluga/shared/known-or.js';
-import { type SubscriptionView, cantRun, subscriptionViews } from '../lib/subscriptions.js';
+import { type SubscriptionView, cantRun, subscriptionViews, useSubscriptionCheck } from '../lib/subscriptions.js';
 import { hasSubscriptions, projectSubscription, subscriptionIn } from '@beluga/shared/subscriptions.js';
 
 type Api = ReturnType<typeof useApi>;
@@ -332,6 +332,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
  */
 function SubscriptionPick({ channel, runtime }: { channel: string; runtime: string }) {
   const api = useApi();
+  useSubscriptionCheck();
   const prefs = useApp((st) => st.prefs);
   const states = useApp((st) => st.subscriptionState);
   const picked = useApp((st) => {

@@ -89,7 +89,8 @@ export interface SubscriptionsPart {
 
 /**
  * What one member's screens get of the factory's subscriptions: their own (names, state) and the
- * factory's own; another member's are left out altogether, names, plans, usage and models.
+ * factory's own, without its account's email (an admin's); another member's are left out altogether, names,
+ * plans, usage and models.
  */
 export function seenByMember(part: SubscriptionsPart, book: SignInBook, peer: string): SubscriptionsPart {
   const keep = (runtime: string, id: string): boolean => {
@@ -105,9 +106,10 @@ export function seenByMember(part: SubscriptionsPart, book: SignInBook, peer: st
       return [runtime, { ...own, extra, ...(projects ? { projects } : {}), default: def }];
     }),
   ) as SubscriptionSettings;
-  const subscriptionState = Object.fromEntries(Object.entries(part.subscriptionState).filter(([key]) => {
+  const subscriptionState = Object.fromEntries(Object.entries(part.subscriptionState).flatMap(([key, { email, ...known }]) => {
     const [runtime, id] = key.split(':') as [string, string];
-    return keep(runtime, id);
+    if (!keep(runtime, id)) return [];
+    return [[key, email && ownerOf(book, runtime, id).kind === 'member' ? { ...known, email } : known]];
   }));
   return { subscriptions, subscriptionState };
 }

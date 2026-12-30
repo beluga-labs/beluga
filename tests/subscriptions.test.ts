@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAIN_SUBSCRIPTION, type SubscriptionSettings, addSubscription, chosenSubscription, removeSubscription, setDefaultSubscription, stateKey } from '../src/shared/subscriptions.js';
+import { MAIN_SUBSCRIPTION, type SubscriptionSettings, addSubscription, chosenSubscription, removeSubscription, renameSubscription, setDefaultSubscription, stateKey, subscriptionsFor } from '../src/shared/subscriptions.js';
 import { Settings } from '../src/shared/settings-schema.js';
 
 const two = addSubscription(addSubscription({}, 'claude', 'sub-aaaaaaaa', 'Work'), 'claude', 'sub-bbbbbbbb', 'Client');
@@ -11,6 +11,19 @@ describe('subscriptions of one provider', () => {
     expect(chosenSubscription(s, 'claude', { picked: stateKey('claude', 'sub-bbbbbbbb') })).toEqual({ id: 'sub-bbbbbbbb', from: 'chat' });
     expect(chosenSubscription(s, 'claude', { picked: stateKey('claude', MAIN_SUBSCRIPTION) })).toEqual({ id: MAIN_SUBSCRIPTION, from: 'chat' });
     expect(chosenSubscription(removeSubscription(s, 'claude', 'sub-bbbbbbbb'), 'claude', { picked: stateKey('claude', 'sub-bbbbbbbb') })).toEqual({ id: 'sub-aaaaaaaa', from: 'default' });
+  });
+
+  it('is named after its account, unless you named it; with neither it still has a name', () => {
+    const [work, main] = ['sub-aaaaaaaa', MAIN_SUBSCRIPTION];
+    const known = { 'claude:main': { email: 'maya@example.com' }, [`claude:${work}`]: { email: 'maya@work.example' } };
+    const names = (s: SubscriptionSettings, states = {}): string[] => subscriptionsFor(s, 'claude', states).map((x) => x.name);
+    const unnamed = addSubscription({}, 'claude', work);
+    expect(names(unnamed, known)).toEqual(['maya@example.com', 'maya@work.example']);
+    expect(names(unnamed)).toEqual(['Main', 'Subscription 2']);
+    const named = renameSubscription(renameSubscription(unnamed, 'claude', main, 'Home'), 'claude', work, 'Client');
+    expect(names(named, known)).toEqual(['Home', 'Client']);
+    expect(names(renameSubscription(renameSubscription(named, 'claude', main), 'claude', work), known)).toEqual(['maya@example.com', 'maya@work.example']);
+    expect(Settings.parse({ subscriptions: unnamed }).subscriptions).toEqual(unnamed);
   });
 
   it('survives the settings file, and one written badly costs only itself', () => {
