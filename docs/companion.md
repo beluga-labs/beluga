@@ -394,14 +394,14 @@ through `companion.files.*` and `companion.terminals` / `termOpen` / `termClose`
   `host.cancelQueued` for the queue.
 - `companion.voice` / `voicePrepare(model)` / `transcribe {audio, model, language, prompt?}` (1.16,
   BLG-140): the Mac writes down what you said on the phone, one phrase at a time (BLG-160: the phone
-  cuts the recording at your pauses, `src/shared/voice-phrases.ts`, and sends each as it's cut, with
-  the words before it as Whisper's `prompt`). The phone `put`s a 16 kHz mono WAV (`audio/wav`, only
-  that phone's ref); the Mac runs Whisper Turbo or Parakeet v3 on its GPU (whisper.cpp through
-  `@fugood/whisper.node`, `src/core/voice.ts`, one model loaded for the phone and the Mac app; on
-  Linux and Windows `src/core/voice-engine.ts` runs it in a process of its own, on the graphics card
-  (its support is a download in Settings › Voice, `voice-gpu.ts`) or the processor, whichever is faster),
-  deletes the recording and answers `{text, language?, ms}`. Models (`src/shared/voice-models.ts`)
-  come once, into `~/.beluga/voice`, the first time they're asked for; until one is here,
+  cuts the recording at your pauses, `src/shared/voice-phrases.ts`, and sends each as it's cut). The phone `put`s a 16 kHz mono WAV (`audio/wav`, only
+  that phone's ref); the computer runs TinyASR on its processor (`src/core/voice.ts`, one model loaded
+  for the phone and the desktop app; the engine is WebAssembly, `native/tinyasr`, in a thread of its own,
+  `src/core/tinyasr-worker.ts`), deletes the recording and answers `{text, language?, ms}`. It writes down
+  English and Turkish: another language is an error in words, and the phone writes it down itself. Since 1.90 the
+  model is `tinyasr`. A phone from before asks for `whisper-turbo` or `parakeet`, is shown those two as here,
+  and gets TinyASR's words. A newer phone asks an older computer for the models that one has. The model's files
+  (`src/shared/voice-models.ts`: a fixed revision, each checked by its hash) come once, into `~/.beluga/voice`, the first time they're asked for; until one is here,
   `transcribe` starts it and says how far it is, and the phone writes it down itself.
 - `companion.dictateStart(language)` → `{id}`, `dictateHear(id, sound)` → `{text, listening}`,
   `dictateStop(id)` → `{text}`, `dictateCancel(id)` (1.87, BLG-1893): Claude Code's own dictation, on
@@ -773,10 +773,10 @@ Advanced at the bottom. Learn it once and it works everywhere.
   what you say while the model gets ready is kept and written down once it's there. Where and by which model is
   **Settings › Voice** (BLG-142): Claude on your computer (BLG-1893: the words come while you speak, the
   sound goes to Anthropic; suggested when it can, and when it can't the computer's model writes down the same
-  recording), and four more presets (Quick or Best on this phone: Whisper Base 57 MB,
-  Whisper Turbo 547 MB; Best or Fastest on your Mac: Whisper Turbo, Parakeet), the one Beluga
-  suggests marked and chosen until you pick another (your Mac when it can; Parakeet there only for
-  English, since it has no Turkish; without the Mac, Turbo on a phone with 8 GB or more), the
+  recording), and three more presets (Quick or Best on this phone: Whisper Base 57 MB,
+  Whisper Turbo 547 MB; TinyASR on your computer, in English and Turkish), the one Beluga
+  suggests marked and chosen until you pick another (your computer when it can and you speak English or
+  Turkish; else the phone: Turbo with 8 GB or more), the
   language, and under Choose it yourself your own where and model and the models on the phone and
   the Mac. A phone model comes once, the first time it's needed. With the Mac away, too old or still
   getting its model, the phone writes the rest down itself and says so. The web build speaks

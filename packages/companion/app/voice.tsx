@@ -12,9 +12,9 @@ import { calls } from '../lib/link/calls';
 import type { VoiceMacView } from '../lib/link/protocol';
 import { store } from '../lib/store';
 import { color } from '../lib/theme';
-import { getPhoneModel, phoneGB, phoneLocale, phoneModelReady, removePhoneModel, setVoiceSetting, voiceChoice, voiceSetting } from '../lib/voice';
+import { getPhoneModel, macWhisper, phoneGB, phoneLocale, phoneModelReady, removePhoneModel, setVoiceSetting, voiceChoice, voiceSetting } from '../lib/voice';
 import { claudeVoiceLanguage } from '../../../src/shared/claude-voice';
-import { suggestVoice, VOICE_LANGUAGES, VOICE_MODEL_IDS, VOICE_MODELS, VOICE_PRESETS, type VoiceModelId, type VoicePresetId, type VoiceSetting, type VoiceWhere, voiceKnows, voiceSize } from '../../../src/shared/voice-models';
+import { computerModel, suggestVoice, VOICE_LANGUAGES, VOICE_MODEL_IDS, VOICE_MODELS, VOICE_PRESETS, type VoiceModelId, type VoicePresetId, type VoiceSetting, type VoiceWhere, voiceKnows, voiceSize } from '../../../src/shared/voice-models';
 
 /**
  * Settings › Voice (BLG-142): how the Ask sheet's microphone writes down what you say. Presets
@@ -27,7 +27,6 @@ const PRESET_LOOK: Record<VoicePresetId, { Icon: typeof Zap; tone: Tone }> = {
   quick: { Icon: Smartphone, tone: 'mint' },
   'best-phone': { Icon: Gauge, tone: 'peach' },
   mac: { Icon: Laptop, tone: 'sky' },
-  'mac-fast': { Icon: Zap, tone: 'lavender' },
 };
 
 /** Why Claude can't write it down there (src/agent/claude-voice.ts). */
@@ -57,7 +56,7 @@ export default function Voice() {
   const claudeNew = useSupports('claudeVoice');
   const claudeWhy = !claudeNew ? `Needs Beluga on ${w.your} to be updated` : mac?.claude?.available === false ? (CLAUDE_CANT[mac.claude.why ?? ''] ?? `Claude Code can’t listen on ${w.your} now`) : undefined;
   const claudeLanguage = claudeVoiceLanguage(set.language, phoneLocale());
-  const suggested = suggestVoice({ macVoice, macClaude: claudeNew && !claudeWhy, locale: phoneLocale(), phoneGB: phoneGB(), language: set.language });
+  const suggested = suggestVoice({ macVoice, macWhisper: macWhisper(), macClaude: claudeNew && !claudeWhy, locale: phoneLocale(), phoneGB: phoneGB(), language: set.language });
   const choice = voiceChoice(set);
   const save = (next: VoiceSetting) => {
     haptic.tap();
@@ -65,7 +64,7 @@ export default function Voice() {
     setVoiceSetting(next);
     // A Mac model starts coming now, so the first time you speak it's there.
     const c = voiceChoice(next);
-    if (c.where === 'mac' && !c.claude && macVoice && link.phase === 'open') void store.call<VoiceMacView>(calls.voicePrepare(c.model), { queue: false }).then(setMac, () => {});
+    if (c.where === 'mac' && !c.claude && macVoice && link.phase === 'open') void store.call<VoiceMacView>(calls.voicePrepare(computerModel(c.language, macWhisper())), { queue: false }).then(setMac, () => {});
   };
 
   // The Mac's models, and how far one coming is (every 2 s while one comes).
@@ -118,7 +117,7 @@ export default function Voice() {
             {VOICE_PRESETS.map((p, i) => {
               const claude = p.id === 'claude';
               const off = p.where === 'mac' && !macVoice;
-              const knows = claude ? Boolean(claudeLanguage) : voiceKnows(p.model, set.language);
+              const knows = claude ? Boolean(claudeLanguage) : (p.where === 'mac' && macWhisper()) || voiceKnows(p.model, set.language);
               const on = selected === p.id;
               return (
                 <Row
@@ -127,7 +126,7 @@ export default function Voice() {
                   Icon={PRESET_LOOK[p.id].Icon}
                   tone={off ? 'plain' : PRESET_LOOK[p.id].tone}
                   label={p.label}
-                  sub={off ? `Needs Beluga on ${w.your} to be updated` : claude && claudeWhy ? claudeWhy : !knows ? `Doesn’t know ${language}: Whisper writes it instead` : p.sub}
+                  sub={off ? `Needs Beluga on ${w.your} to be updated` : claude && claudeWhy ? claudeWhy : !knows ? `Doesn’t know ${language}: Whisper writes it on this phone` : p.sub}
                   right={
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       {p.id === suggested ? <Pill label="Suggested" tone="mint" /> : null}
@@ -162,7 +161,7 @@ export default function Voice() {
               </T>
               <Segments<VoiceWhere>
                 value={choice.where}
-                onChange={(where) => save({ preset: 'custom', where, model: VOICE_MODELS[choice.model].files[where] ? choice.model : 'whisper-turbo', language: set.language })}
+                onChange={(where) => save({ preset: 'custom', where, model: where === 'mac' ? 'tinyasr' : VOICE_MODELS[choice.model].files.phone ? choice.model : 'whisper-turbo', language: set.language })}
                 options={[
                   { key: 'phone', label: 'This phone', Icon: Smartphone },
                   ...(macVoice ? [{ key: 'mac' as const, label: w.Your, Icon: Laptop }] : []),
@@ -184,7 +183,7 @@ export default function Voice() {
                       Icon={m.kind === 'parakeet' ? Zap : Gauge}
                       tone={knows ? (m.kind === 'parakeet' ? 'lavender' : 'peach') : 'plain'}
                       label={m.label}
-                      sub={!knows ? `Doesn’t know ${language}` : `${voiceSize(m.files[choice.where]!.bytes)} · ${m.languages === 'all' ? 'every language' : 'English and 24 European languages'}`}
+                      sub={!knows ? `Doesn’t know ${language}` : `${voiceSize(m.files[choice.where]!.bytes)} · ${m.languages === 'all' ? 'every language' : m.kind === 'tinyasr' ? 'English and Turkish' : 'English and 24 European languages'}`}
                       right={choice.model === id && !choice.claude ? <Check color={color.primary} size={20} strokeWidth={2} /> : null}
                       onPress={knows ? () => save({ preset: 'custom', where: choice.where, model: id, language: set.language }) : undefined}
                       chevron={false}

@@ -122,7 +122,7 @@ function Action({ a, open, onOpen, onChange, onRemove }: ActionProps) {
           <div className={s.line}>
             <span>You speak</span>
             <Select label="You speak" value={a.language} onChange={(language) => onChange({ language })} options={[{ value: '', label: 'As set above' }, ...VOICE_LANGUAGES.map((l) => ({ value: l.code, label: l.code === 'auto' ? 'Any language' : l.label }))]} />
-            {a.language === 'auto' ? <small>{`Whisper Turbo writes it down on ${thisComputer()}`}</small> : null}
+            {a.language === 'auto' ? <small>{`TinyASR writes it down on ${thisComputer()}: English or Turkish`}</small> : null}
           </div>
           <TryIt a={a} />
           <div className={s.editorFoot}>

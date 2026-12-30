@@ -27,7 +27,7 @@ describe('who writes it down', () => {
   it('stays on the computer when you picked its model, another microphone, or a language Claude doesn’t know', () => {
     const its = { model: 'suggested', mic: '', language: 'auto', locale: 'tr-TR' };
     expect(triesClaude(its)).toBe(true);
-    expect(triesClaude({ ...its, model: 'whisper-turbo' })).toBe(false);
+    expect(triesClaude({ ...its, model: 'tinyasr' })).toBe(false);
     expect(triesClaude({ ...its, mic: 'usb' })).toBe(false);
     expect(triesClaude({ ...its, model: 'claude', language: 'zh' })).toBe(false);
     expect([claudeVoiceLanguage('auto', 'tr-TR'), claudeVoiceLanguage('auto', 'zh-CN'), claudeVoiceLanguage('de', 'tr-TR')]).toEqual(['tr', 'en', 'de']);
