@@ -47,7 +47,7 @@ const PROGRAMS: Readonly<Record<string, readonly string[]>> = {
 /** git subcommands that only read (some only in a listing form, checked below). */
 const GIT_READ = new Set([
   'status', 'log', 'diff', 'show', 'blame', 'grep', 'shortlog', 'describe', 'rev-parse', 'rev-list', 'ls-files', 'ls-tree', 'ls-remote',
-  'cat-file', 'merge-base', 'name-rev', 'for-each-ref', 'show-ref', 'count-objects', 'check-ignore', 'whatchanged', 'version', 'help',
+  'cat-file', 'merge-base', 'name-rev', 'for-each-ref', 'show-ref', 'count-objects', 'check-ignore', 'check-attr', 'whatchanged', 'version', 'help',
   'branch', 'tag', 'remote', 'config', 'stash', 'worktree', 'reflog',
 ]);
 

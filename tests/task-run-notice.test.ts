@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type AppState, Store, initialState } from '../src/core/store.js';
+import { NOTICE_ID, goesOnLine } from '../src/shared/joined-turns.js';
 import { cleanTaskRunMark, oldTaskRunNotice, taskRunSaid } from '../src/shared/task-run-notice.js';
 import { composeState, queueIn } from '../src/ui/compose.js';
 import type { UiState } from '../src/ui/keymap.js';
@@ -34,11 +35,15 @@ describe('task-run notices (BLG-1258)', () => {
     store.dispatch({ type: 'agent_event', owner: ME, requester: ME, requestId: 'busy', event: 'started', text: '', ts: 1, channel: 'ws:a' });
     store.dispatch({ type: 'system', id: 'task-run-r1', ts: 2, channel: 'ws:a', text: 'BLG-1 finished its run', taskRun: { key: 'BLG-1', outcome: 'done', said: 'Done: tests pass.\nDetails here.' } });
     store.dispatch({ ...at('r1', 3), text: '[Beluga: an automatic notice about a task this chat started. Beluga wrote it, not your user.]' });
+    // The chat got a worktree: Beluga hands it the task.
+    store.dispatch({ type: 'system', id: `${NOTICE_ID}r2`, ts: 3, channel: 'ws:a', text: goesOnLine('app', 'Fix it') });
+    store.dispatch({ ...at('r2', 3), text: 'Fix it' });
     store.dispatch({ ...at('mine', 4), text: 'my own words' });
     const state = store.getState();
     // Nothing of it is a person's line; its turn is marked Beluga's.
     expect(state.log.filter((l) => l.type === 'chat')).toEqual([]);
     expect(state.log.find((l) => l.type === 'agent' && l.requestId === 'r1')).toMatchObject({ fromBeluga: true });
+    expect(state.log.find((l) => l.type === 'agent' && l.requestId === 'r2')).toMatchObject({ fromBeluga: true });
     expect(state.log.find((l) => l.type === 'agent' && l.requestId === 'mine')).not.toHaveProperty('fromBeluga');
     // The queue above the box (and its count) has only what you wrote.
     expect(queueIn(state, 'ws:a', ME).map((q) => q.requestId)).toEqual(['mine']);
@@ -50,6 +55,6 @@ describe('task-run notices (BLG-1258)', () => {
     store.dispatch({ type: 'task_run_dismiss', channel: 'ws:a', id: 'mine' });
     const after = store.getState().log;
     expect(after.some((l) => l.id === 'task-run-r1')).toBe(false);
-    expect(after.filter((l) => l.type === 'agent').map((l) => (l as { requestId: string }).requestId)).toEqual(['busy', 'r1', 'mine']);
+    expect(after.filter((l) => l.type === 'agent').map((l) => (l as { requestId: string }).requestId)).toEqual(['busy', 'r1', 'r2', 'mine']);
   });
 });

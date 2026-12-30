@@ -72,9 +72,11 @@ interface AgentEntry {
 
 interface SessionEntry {
   readonly id: string;
-  readonly file: string;
-  readonly dir: string;
-  readonly tracker: TranscriptTracker;
+  /** Its transcript: the one written last, when it worked in more than one folder (a chat that moved to a worktree). */
+  file: string;
+  tracker: TranscriptTracker;
+  /** Every project folder it has a transcript in: its agents' files stay where they started. */
+  readonly dirs: Set<string>;
   readonly agents: Map<string, AgentEntry>;
   /** When a screen last asked for its steps (kept watched a while after it goes quiet). */
   viewedAt: number;
@@ -359,6 +361,7 @@ export class ClaudeCodeWatcher {
     const now = this.now;
     const activeMs = this.opts.activeMs ?? ACTIVE_MS;
     const own = this.ownSessions();
+    const waitedOn = this.waitedOn();
     // Old transcripts are read again only in folders that changed, when fs.watch saw them written, or once a sweep.
     const sweep = now - this.sweptAt >= (this.opts.sweepMs ?? SWEEP_MS);
     if (sweep) this.sweptAt = now;
@@ -378,20 +381,32 @@ export class ClaudeCodeWatcher {
         const file = path.join(dir, name);
         listed.add(file);
         const known = this.sessions.get(id);
-        const viewed = Boolean(known && now - known.viewedAt <= VIEWED_MS);
+        // Kept however quiet: a screen shows it, or Beluga's run waits on a command of its.
+        const kept = Boolean(known && (now - known.viewedAt <= VIEWED_MS || [...known.tracker.bg.keys()].some((t) => waitedOn.has(t))));
         let mtime = this.mtimes.get(file);
         if (mtime === undefined || now - mtime <= AGENT_LOOKBACK_MS || changed || sweep || known || hints.has(file)) {
           mtime = await mtimeAsync(file);
           this.mtimes.set(file, mtime);
         }
-        if (now - mtime > AGENT_LOOKBACK_MS && !viewed) return;
+        if (now - mtime > AGENT_LOOKBACK_MS && !kept) return;
         const agentsDir = path.join(dir, id, 'subagents');
         dirs.add(agentsDir);
         const recent = now - mtime <= activeMs || (await this.agentsWrittenSince(agentsDir, now - activeMs));
-        if (!recent && !viewed) return;
+        if (!recent && !kept) return;
         found.add(id);
-        if (!known) this.sessions.set(id, { id, file, dir, tracker: new TranscriptTracker(file), agents: new Map(), viewedAt: 0, own: own.has(id) });
-        else if (!known.own && own.has(id)) known.own = true;
+        if (!known) {
+          this.sessions.set(id, { id, file, dirs: new Set([dir]), tracker: new TranscriptTracker(file), agents: new Map(), viewedAt: 0, own: own.has(id) });
+          return;
+        }
+        if (!known.own && own.has(id)) known.own = true;
+        known.dirs.add(dir);
+        if (file === known.file || mtime <= (await mtimeAsync(known.file))) return;
+        // It moved: its transcript was copied here and goes on here. Read before it's shown, so an agent already reported isn't again.
+        const tracker = new TranscriptTracker(file);
+        await tracker.fetch();
+        tracker.update();
+        known.file = file;
+        known.tracker = tracker;
       });
     }
     if (this.stopped) return;
@@ -433,20 +448,22 @@ export class ClaudeCodeWatcher {
   private async scanAgents(s: SessionEntry): Promise<void> {
     const now = this.now;
     const activeMs = this.opts.activeMs ?? ACTIVE_MS;
-    const dir = path.join(s.dir, s.id, 'subagents');
     const seen = new Set<string>();
-    for (const name of (await this.listings.list(dir)).names) {
-      const id = AGENT_FILE.exec(name)?.[1];
-      if (!id) continue;
-      const file = path.join(dir, name);
-      const known = s.agents.get(id);
-      const mtime = await mtimeAsync(file);
-      const viewed = known?.viewedAt !== undefined && now - known.viewedAt <= VIEWED_MS;
-      if (now - mtime > activeMs && known?.last !== 'running' && !viewed) continue;
-      seen.add(id);
-      const metaFile = path.join(dir, `agent-${id}.meta.json`);
-      if (!known) s.agents.set(id, { id, file, metaFile, meta: readMeta(metaFile) });
-      else if (!known.meta.description) known.meta = readMeta(metaFile);
+    for (const folder of s.dirs) {
+      const dir = path.join(folder, s.id, 'subagents');
+      for (const name of (await this.listings.list(dir)).names) {
+        const id = AGENT_FILE.exec(name)?.[1];
+        if (!id) continue;
+        const file = path.join(dir, name);
+        const known = s.agents.get(id);
+        const mtime = await mtimeAsync(file);
+        const viewed = known?.viewedAt !== undefined && now - known.viewedAt <= VIEWED_MS;
+        if (now - mtime > activeMs && known?.last !== 'running' && !viewed) continue;
+        seen.add(id);
+        const metaFile = path.join(dir, `agent-${id}.meta.json`);
+        if (!known) s.agents.set(id, { id, file, metaFile, meta: readMeta(metaFile) });
+        else if (!known.meta.description) known.meta = readMeta(metaFile);
+      }
     }
     for (const id of [...s.agents.keys()]) if (!seen.has(id)) s.agents.delete(id);
   }
@@ -563,6 +580,7 @@ export class ClaudeCodeWatcher {
     const activeMs = this.opts.activeMs ?? ACTIVE_MS;
     const idleMs = this.opts.idleMs ?? IDLE_MS;
     const projects = this.opts.store.getState().projects;
+    const waitedOn = this.waitedOn();
     const out: CcSession[] = [];
     for (const s of this.sessions.values()) {
       const t = s.tracker;
@@ -581,7 +599,7 @@ export class ClaudeCodeWatcher {
       if (!t.count && !t.title && !shown.length) continue;
       const lastAt = t.lastAt;
       const quiet = now - lastAt > activeMs && !shown.some((a) => a.status === 'running') && now - s.viewedAt > VIEWED_MS;
-      const tasks = this.tasksIn(s, shown, now, idleMs, activeMs);
+      const tasks = this.tasksIn(s, shown, waitedOn, now, idleMs, activeMs);
       if (quiet && !tasks.some((x) => x.status === 'running')) continue;
       const cwd = t.cwd ?? '';
       const team = this.teamOf(s, shown);
@@ -606,13 +624,18 @@ export class ClaudeCodeWatcher {
     return out.sort((a, b) => live(b) - live(a) || b.lastAt - a.lastAt).slice(0, MAX_SESSIONS);
   }
 
+  /** The calls whose background work Beluga's own runs still wait on: a card's rows are done once its run ends. */
+  private waitedOn(): ReadonlySet<string> {
+    return new Set(this.opts.store.getState().log.flatMap((l) => (l.type === 'agent' ? l.subagents.filter((x) => x.status === 'running').map((x) => x.id) : [])));
+  }
+
   /** The background commands a session and its agents started: running ones, and those that ended lately. */
-  private tasksIn(s: SessionEntry, shown: readonly CcAgent[], now: number, idleMs: number, activeMs: number): CcTask[] {
+  private tasksIn(s: SessionEntry, shown: readonly CcAgent[], waitedOn: ReadonlySet<string>, now: number, idleMs: number, activeMs: number): CcTask[] {
     const agents = shown.flatMap((x) => {
       const t = s.agents.get(x.id)?.tracker;
-      return t ? tasksOf(t, x.id, now, idleMs) : [];
+      return t ? tasksOf(t, x.id, waitedOn, now, idleMs) : [];
     });
-    const all = [...tasksOf(s.tracker, undefined, now, idleMs), ...agents];
+    const all = [...tasksOf(s.tracker, undefined, waitedOn, now, idleMs), ...agents];
     return all.filter((x) => x.status === 'running' || now - (x.endedAt ?? x.startedAt) <= activeMs).sort(byLiveThenLatest).slice(0, MAX_TASKS);
   }
 
@@ -680,7 +703,8 @@ export class ClaudeCodeWatcher {
         const agentFile = path.join(dir, name, 'subagents', `agent-${agentId}.jsonl`);
         if (!mtimeOf(agentFile)) continue;
         const file = path.join(dir, `${id}.jsonl`);
-        const s: SessionEntry = this.sessions.get(id) ?? { id, file, dir, tracker: new TranscriptTracker(file), agents: new Map(), viewedAt: this.now, own: own.has(id) };
+        const s: SessionEntry = this.sessions.get(id) ?? { id, file, dirs: new Set(), tracker: new TranscriptTracker(file), agents: new Map(), viewedAt: this.now, own: own.has(id) };
+        s.dirs.add(dir);
         s.viewedAt = this.now;
         this.sessions.set(id, s);
         s.agents.set(agentId, { id: agentId, file: agentFile, metaFile: path.join(dir, name, 'subagents', `agent-${agentId}.meta.json`), meta: readMeta(path.join(dir, name, 'subagents', `agent-${agentId}.meta.json`)), viewedAt: this.now });

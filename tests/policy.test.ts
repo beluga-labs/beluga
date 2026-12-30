@@ -362,6 +362,8 @@ describe('decideTool', () => {
     const cleanCtx = { cwd: clean, roots: [clean], autoEdit: false };
     expect(decideTool('Grep', { pattern: 'TODO', path: clean }, cleanCtx)).toBe('allow');
     expect(confineSearch('Grep', { pattern: 'TODO', path: clean }, cleanCtx)).toBeUndefined();
+    // The text to find is no file name, whatever it looks like (on Windows `\b…` and `//…` are full paths).
+    for (const pattern of ['\\.env', '\\b(level|depth)s?\\b', '//|ALBEDO']) expect(decideTool('Grep', { pattern, path: clean }, cleanCtx), pattern).toBe('allow');
   });
 
   it("asks about a directory search that would only open your own .env, and does not refuse it", () => {
