@@ -180,6 +180,11 @@ export class TaskSync {
     for (const id of Object.keys(this.data.projects)) this.publish(id);
   }
 
+  /** A Linear key a board syncs with, for the whales that answer there (core/outside); it stays on this computer. */
+  anyLinearKey(): string | undefined {
+    return Object.values(this.data.projects).find((e) => e.provider === 'linear')?.key;
+  }
+
   private now(): number {
     return this.deps.now?.() ?? Date.now();
   }
@@ -224,6 +229,12 @@ export class TaskSync {
       ...(e.error ? { error: e.error } : {}),
     };
     this.deps.store.dispatch({ type: 'board_sync', projectId, sync });
+  }
+
+  /** The Linear key a project syncs with (for its whales' Linear trigger); none: it syncs with something else, or not. It never goes to a screen. */
+  linearKey(projectId: string): string | undefined {
+    const e = this.data.projects[projectId];
+    return e?.provider === 'linear' ? e.key : undefined;
   }
 
   // ------------------------------------------------------------------ connecting

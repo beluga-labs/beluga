@@ -236,47 +236,51 @@ export class LinearProvider implements Provider {
     return meta;
   }
 
-  /** One GraphQL call, retried when Linear is busy or down (1s, 2s, 4s). */
-  private async call(operationName: string, query: string, variables: Record<string, unknown> = {}): Promise<unknown> {
-    const doFetch = this.opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
-    const sleep = this.opts.sleep ?? sleepMs;
-    const retries = this.opts.maxRetries ?? DEFAULTS.maxRetries;
-    for (let attempt = 0; ; attempt++) {
-      let res: Awaited<ReturnType<FetchLike>>;
-      try {
-        res = await doFetch(this.opts.base ?? LINEAR_API, {
-          method: 'POST',
-          headers: { authorization: this.key, 'content-type': 'application/json' },
-          body: JSON.stringify({ operationName, query, variables }),
-          signal: AbortSignal.timeout(this.opts.timeoutMs ?? DEFAULTS.timeoutMs),
-        });
-      } catch {
-        if (attempt < retries) {
-          await sleep(1000 * 2 ** attempt);
-          continue;
-        }
-        throw new SyncError('offline', 'Couldn’t reach Linear. Beluga tries again in a minute.');
-      }
-      let body: { data?: unknown; errors?: Array<{ extensions?: { type?: string; code?: string } }> } | undefined;
-      try {
-        body = (await res.json()) as typeof body;
-      } catch {
-        body = undefined;
-      }
-      const kinds = (body?.errors ?? []).map((e) => `${e.extensions?.type ?? ''} ${e.extensions?.code ?? ''}`.toLowerCase());
-      const limited = res.status === 429 || kinds.some((k) => k.includes('ratelimited'));
-      if ((limited || res.status >= 500) && attempt < retries) {
-        const after = Number(res.headers.get('retry-after'));
-        await sleep(Number.isFinite(after) && after > 0 ? Math.min(after, 60) * 1000 : 1000 * 2 ** attempt);
+  private call(operationName: string, query: string, variables: Record<string, unknown> = {}): Promise<unknown> {
+    return linearCall(this.key, operationName, query, variables, this.opts);
+  }
+}
+
+/** One GraphQL call, retried when Linear is busy or down (1s, 2s, 4s). */
+export async function linearCall(key: string, operationName: string, query: string, variables: Record<string, unknown> = {}, opts: LinearOptions = {}): Promise<unknown> {
+  const doFetch = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
+  const sleep = opts.sleep ?? sleepMs;
+  const retries = opts.maxRetries ?? DEFAULTS.maxRetries;
+  for (let attempt = 0; ; attempt++) {
+    let res: Awaited<ReturnType<FetchLike>>;
+    try {
+      res = await doFetch(opts.base ?? LINEAR_API, {
+        method: 'POST',
+        headers: { authorization: key, 'content-type': 'application/json' },
+        body: JSON.stringify({ operationName, query, variables }),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULTS.timeoutMs),
+      });
+    } catch {
+      if (attempt < retries) {
+        await sleep(1000 * 2 ** attempt);
         continue;
       }
-      if (res.status === 401 || res.status === 403 || kinds.some((k) => k.includes('authentication') || k.includes('forbidden'))) {
-        throw new SyncError('auth', 'Linear doesn’t accept this key (it was revoked, or copied only in part). Connect a new one.');
-      }
-      if (limited) throw new SyncError('rate_limited', 'Linear asked Beluga to slow down. It tries again later.');
-      if (res.status >= 500) throw new SyncError('remote', 'Linear had a problem answering. Beluga tries again later.');
-      if (body?.errors?.length || !body?.data) throw new SyncError('remote', 'Linear turned the request down.');
-      return body.data;
+      throw new SyncError('offline', 'Couldn’t reach Linear. Beluga tries again in a minute.');
     }
+    let body: { data?: unknown; errors?: Array<{ extensions?: { type?: string; code?: string } }> } | undefined;
+    try {
+      body = (await res.json()) as typeof body;
+    } catch {
+      body = undefined;
+    }
+    const kinds = (body?.errors ?? []).map((e) => `${e.extensions?.type ?? ''} ${e.extensions?.code ?? ''}`.toLowerCase());
+    const limited = res.status === 429 || kinds.some((k) => k.includes('ratelimited'));
+    if ((limited || res.status >= 500) && attempt < retries) {
+      const after = Number(res.headers.get('retry-after'));
+      await sleep(Number.isFinite(after) && after > 0 ? Math.min(after, 60) * 1000 : 1000 * 2 ** attempt);
+      continue;
+    }
+    if (res.status === 401 || res.status === 403 || kinds.some((k) => k.includes('authentication') || k.includes('forbidden'))) {
+      throw new SyncError('auth', 'Linear doesn’t accept this key (it was revoked, or copied only in part). Connect a new one.');
+    }
+    if (limited) throw new SyncError('rate_limited', 'Linear asked Beluga to slow down. It tries again later.');
+    if (res.status >= 500) throw new SyncError('remote', 'Linear had a problem answering. Beluga tries again later.');
+    if (body?.errors?.length || !body?.data) throw new SyncError('remote', 'Linear turned the request down.');
+    return body.data;
   }
 }
