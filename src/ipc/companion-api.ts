@@ -165,7 +165,7 @@ export const COMPANION_API = {
   // VoiceMacView; get it now (it comes in the background) → VoiceMacView; the words in a WAV the
   // phone `put` (16 kHz mono; deleted once written down) → TranscriptView. A model that isn't here
   // yet starts coming, and the call says how far it is. `model` and `prompt` are what a phone from before
-  // TinyASR sends (1.90): it writes down for any of them.
+  // TinyASR sends (1.92): it writes down for any of them.
   'companion.voice': { args: z.tuple([]) },
   'companion.voicePrepare': { args: z.tuple([VoiceModelId]) },
   'companion.transcribe': { args: z.tuple([z.object({ audio: UploadRef, model: VoiceModelId, language: z.string().regex(/^(auto|[a-z]{2,3})$/), prompt: z.string().max(400).optional() }).strict()]) },

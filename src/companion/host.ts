@@ -97,7 +97,7 @@ export const COMPANION_MIN = { major: COMPANION_PROTO.major, minor: 0 } as const
 const MAX_IN_BYTES = 8 * 1024 * 1024;
 const HELLO_TIMEOUT_MS = 10_000;
 const MAX_TOPICS = 16;
-/** The computer's voice models a phone knew before 1.90. */
+/** The computer's voice models a phone knew before 1.92. */
 const OLDER_MODELS = ['whisper-turbo', 'parakeet'] as const;
 const beforeTinyAsr = (phone: { readonly major: number; readonly minor: number } | undefined): boolean => phone !== undefined && phone.major === COMPANION_PROTO.major && phone.minor < SINCE.tinyasr;
 /** The models as this phone knows them. One from before TinyASR can't show it: it sees the two it asks for, which TinyASR stands in for. */

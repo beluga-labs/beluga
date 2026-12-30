@@ -92,8 +92,8 @@ describe('the computer writes it down', () => {
 describe('a phone from before TinyASR', () => {
   it('sees the models it knows, as ready as TinyASR is; a newer one sees TinyASR', () => {
     const models = [{ model: 'tinyasr' as const, bytes: 7, ready: true }];
-    expect(voiceModelsFor(models, { major: 1, minor: 89 })).toEqual([{ model: 'whisper-turbo', bytes: 7, ready: true }, { model: 'parakeet', bytes: 7, ready: true }]);
-    expect(voiceModelsFor(models, { major: 1, minor: 90 })).toEqual(models);
+    expect(voiceModelsFor(models, { major: 1, minor: 91 })).toEqual([{ model: 'whisper-turbo', bytes: 7, ready: true }, { model: 'parakeet', bytes: 7, ready: true }]);
+    expect(voiceModelsFor(models, { major: 1, minor: 92 })).toEqual(models);
   });
 
   it('what ran on the computer is TinyASR there, and a language it doesn’t know stays on the phone', () => {

@@ -45,7 +45,7 @@ export const phoneGB = (): number | undefined => (Device.totalMemory ? Device.to
 export const voiceChoice = (set: VoiceSetting = voiceSetting()): VoiceChoice => resolveVoice(set, { macVoice: store.supports('voice'), macWhisper: macWhisper(), macClaude: store.supports('claudeVoice'), locale: phoneLocale(), phoneGB: phoneGB() });
 /** The phone's own language: what Claude is told when none is picked. */
 export const phoneLocale = (): string => Intl.DateTimeFormat().resolvedOptions().locale;
-/** A computer from before TinyASR (1.90). */
+/** A computer from before TinyASR (1.92). */
 export const macWhisper = (): boolean => store.supports('voice') && !store.supports('tinyasr');
 const macOpen = (): boolean => store.supports('voice') && store.getState().phase === 'open';
 

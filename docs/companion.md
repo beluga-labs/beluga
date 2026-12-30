@@ -398,7 +398,7 @@ through `companion.files.*` and `companion.terminals` / `termOpen` / `termClose`
   that phone's ref); the computer runs TinyASR on its processor (`src/core/voice.ts`, one model loaded
   for the phone and the desktop app; the engine is WebAssembly, `native/tinyasr`, in a thread of its own,
   `src/core/tinyasr-worker.ts`), deletes the recording and answers `{text, language?, ms}`. It writes down
-  English and Turkish: another language is an error in words, and the phone writes it down itself. Since 1.90 the
+  English and Turkish: another language is an error in words, and the phone writes it down itself. Since 1.92 the
   model is `tinyasr`. A phone from before asks for `whisper-turbo` or `parakeet`, is shown those two as here,
   and gets TinyASR's words. A newer phone asks an older computer for the models that one has. The model's files
   (`src/shared/voice-models.ts`: a fixed revision, each checked by its hash) come once, into `~/.beluga/voice`, the first time they're asked for; until one is here,
