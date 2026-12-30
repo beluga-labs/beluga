@@ -151,7 +151,7 @@ export class BackgroundStops {
     }
   }
 
-  /** The run is over: what still ran ended with it, so nothing is left to stop. */
+  /** The run is over: nothing says any more how one ends, so none is waited for. */
   close(): void {
     for (const end of this.stopping.values()) end(false);
   }
