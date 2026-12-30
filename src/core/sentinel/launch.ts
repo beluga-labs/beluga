@@ -28,6 +28,10 @@ import { openNgrokAt, openTunnel } from '../../net/tunnel.js';
 import { postFromOutside } from '../../net/public-post.js';
 import { demoGitHub, demoServices, demoTriggers, seedDemoSentinel } from './demo.js';
 import type { FetchLike, TriggerDeps, WebhookTunnel } from './triggers/types.js';
+import { LINEAR_VARIABLE } from './triggers/kinds.js';
+import { belugaEnv } from '../beluga-env.js';
+import { linearCall } from '../board/sync/linear.js';
+import { syncOf } from '../board/sync/sync.js';
 import { attachSentinel, detachSentinel } from './registry.js';
 import type { PrLook, PrPlace, SentinelChat, SentinelClaude, SentinelFriends, SentinelGitHub, SentinelPlaces, SentinelWake } from './runner.js';
 import { wakeRefusal } from './wake.js';
@@ -144,7 +148,7 @@ export function launchSentinel(host: SentinelHost): () => void {
   const settings = host.demo ? undefined : new SentinelSync(sentinels.syncPort(), belugaHome());
   const ranHere = (id: string): boolean => port.runsOf(id).some((r) => r.state === 'done' && !r.on && !r.ranBy);
   settings?.noteBefore(ranHere);
-  if (settings && !onAFactory) lacksHere = new LacksHere({ env: (s) => port.env(s.projectId, s.id), came: (s) => settings.cameHere(s.id) && !ranHere(s.id) });
+  if (settings && !onAFactory) lacksHere = new LacksHere({ env: (s) => foundHere(session, port.env(s.projectId, s.id), s.projectId), came: (s) => settings.cameHere(s.id) && !ranHere(s.id) });
   const stopLacks = lacksHere ? showLacks(store, sentinels, lacksHere) : () => undefined;
   // Whales shared with friends: yours that a friend has too, and theirs you accepted. A factory's are its members', never a friend's.
   const stopWhales = onAFactory ? () => undefined : launchWhales({ session, store, sentinels, demo: host.demo });
@@ -374,6 +378,10 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
       const root = rootOf(id);
       return root ? loadStripeFile().projects[root]?.key : undefined;
     },
+    linearKey: (id) => boardLinearKey(session, id),
+    linear: (key, name, query, variables) => linearCall(key, name, query, variables, { ...(belugaEnv('LINEAR_API') ? { base: belugaEnv('LINEAR_API')! } : {}), maxRetries: 1 }),
+    // Loaded when a whale first reads mail: most people have none.
+    openMail: async (login) => (await import('./triggers/imap.js')).openMail(login),
     env: (id) => commandEnv(rootOf(id)),
     address: webhookAddresses(session),
     computer: computerProbe,
@@ -382,6 +390,18 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
     warmupMs: 20_000,
   };
 }
+
+/** The Linear key a project's board syncs with (none: it doesn't, or the board isn't up). */
+function boardLinearKey(session: Session, projectId: string | undefined): string | undefined {
+  try {
+    return projectId ? syncOf(session).linearKey(projectId) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The variables a whale finds here, by name, with the one its Linear trigger doesn't need while the board has the key. */
+export const foundHere = (session: Session, env: Readonly<Record<string, string>>, projectId: string | undefined): Readonly<Record<string, string>> => (env[LINEAR_VARIABLE] === undefined && boardLinearKey(session, projectId) ? { ...env, [LINEAR_VARIABLE]: '' } : env);
 
 /** A folder a sentinel may not watch: one that keeps secrets, or Beluga's own. */
 function folderRefusal(folder: string): string | undefined {

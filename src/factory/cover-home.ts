@@ -334,7 +334,7 @@ export class CoverHome {
       if (!put.length && !this.kept.took.length && !this.kept.tookLeft.length) break;
       // It has them from the moment they go out.
       this.keep({ known: [...new Set([...this.kept.known, ...put.map((x) => x.sentinel.id)])] });
-      heard = await this.say(id, 'here', items, put);
+      heard = await this.give(id, items, put);
       // Given, and still asked for: the factory doesn't take it as it is. Not again until it changes.
       for (const x of put) if (heard.want.includes(x.sentinel.id)) this.refused.set(x.sentinel.id, x.stamp);
       await this.take(id, heard);
@@ -348,6 +348,23 @@ export class CoverHome {
     const there = heard.back.map((b) => b.id).filter((x) => this.kept.known.includes(x));
     this.keep({ known: [...new Set([...there, ...(heard.why ? [] : items.map((x) => x.sentinel.id).filter((x) => !wanted.has(x)))])] });
     this.deps.port.heldChanged();
+  }
+
+  /** Copies on their way. A factory with an older Beluga refuses a whole message for one whale it can't read (a trigger it doesn't know): then each goes alone, and that one stays here. */
+  private async give(id: string, items: readonly CoverItemOf[], put: readonly CoverItemOf[]): Promise<CoverHeardOf> {
+    try {
+      return await this.say(id, 'here', items, put);
+    } catch (err) {
+      if (!put.length || !UNREADABLE.test(err instanceof Error ? err.message : String(err))) throw err;
+    }
+    if (put.length === 1) {
+      this.refused.set(put[0]!.sentinel.id, put[0]!.stamp);
+      this.deps.log?.(`sentinel cover: ${put[0]!.sentinel.id} stays: the factory's Beluga can't read it yet`);
+      return this.say(id, 'here', items);
+    }
+    let heard: CoverHeardOf | undefined;
+    for (const x of put) heard = await this.give(id, items, [x]);
+    return heard!;
   }
 
   /** The copies it wants, as many as one message holds. */
@@ -820,6 +837,9 @@ export class CoverHome {
     if (this.deps.file) writeJson(this.deps.file, next);
   }
 }
+
+/** How a Beluga answers a message it can't read (ipc/api.ts parseArgs). */
+const UNREADABLE = /^Bad arguments for sentinel\.coverSay/;
 
 /** The variables a script reads in its code, by name. */
 function namedInCode(s: Sentinel): readonly string[] {

@@ -4,6 +4,8 @@ import { BOT_NAME_MAX, botOf } from './bot.js';
 import { BELUGA_OWN, HOME_PATH, LOCAL_FILE, LOCAL_HOST } from './cover.js';
 import { mendOf } from './mend.js';
 import { ACCESS, ACCESS_INFO, type MeasureStep, STEP_INFO, type Sentinel, type Step, type Trigger, scheduleMinutes, scheduleSentence } from './model.js';
+import { cronDaily } from './cron.js';
+import { triggerVariables } from './triggers/kinds.js';
 import { MANNERS } from './personality.js';
 import { LimitsSchema, StepInputSchema, TriggerSchema } from './schema.js';
 
@@ -157,6 +159,8 @@ function timesADay(t: Extract<Trigger, { kind: 'schedule' }>): number {
       return new Set(t.days?.length ? t.days : [1]).size / 7;
     case 'month':
       return 1 / 30;
+    case 'cron':
+      return cronDaily(t.cron);
     default:
       return 1;
   }
@@ -280,6 +284,15 @@ export function onlyAtHome(d: WhaleDef): string | undefined {
       return 'uses the Stripe connection there';
     case 'plastic':
       return 'watches a Plastic project there';
+    case 'linear':
+      return 'uses the Linear key there';
+    case 'mail':
+      return 'reads its owner’s mail';
+    case 'calendar':
+      return 'reads its owner’s calendar';
+    case 'github':
+      if (d.trigger.what === 'mentioned') return 'looks for its owner’s name on GitHub';
+      break;
     default:
   }
   if (LOCAL_HOST.test(JSON.stringify(d.trigger))) return 'watches something that runs on that computer';
@@ -350,7 +363,7 @@ export function whaleNeeds(d: WhaleDef): WhaleNeeds {
   const named = d.steps.flatMap((st) => [...runsIn(st).matchAll(NAMED)].map((m) => m[1]!));
   const inCode = [...text.matchAll(IN_CODE)].map((m) => m.slice(1).find(Boolean)!);
   const envs = d.steps.flatMap((st) => { const env = st.kind === 'measure' ? (st.source as { readonly env?: unknown } | undefined)?.env : undefined; return typeof env === 'string' && /^[A-Z][A-Z0-9_]*$/.test(env) ? [env] : []; });
-  const variables = [...new Set([...named, ...inCode, ...envs, ...(d.trigger.kind === 'sentry' ? ['SENTRY_TOKEN'] : [])])].filter((n) => !GIVEN.test(n) && !ALWAYS.has(n) && !sets.has(n)).sort().slice(0, VARIABLES_MOST);
+  const variables = [...new Set([...named, ...inCode, ...envs, ...(d.trigger.kind === 'sentry' ? ['SENTRY_TOKEN'] : triggerVariables(d.trigger))])].filter((n) => !GIVEN.test(n) && !ALWAYS.has(n) && !sets.has(n)).sort().slice(0, VARIABLES_MOST);
   const either = [...text.matchAll(EITHER)].map((m) => [...m[0].matchAll(IN_CODE)].map((x) => x[1]!));
   const code = text.replace(COMMENTS, '');
   const calls = PROGRAMS.filter((p) => callsIt(p).test(code));

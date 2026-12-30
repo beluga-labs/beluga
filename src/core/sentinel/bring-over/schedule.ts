@@ -1,3 +1,4 @@
+import { cronProblem } from '../cron.js';
 import { SCHEDULE_HOURS, SCHEDULE_MINUTES, type ScheduleHours, type ScheduleMinutes, type ScheduleTrigger, type Trigger } from '../model.js';
 
 /**
@@ -32,8 +33,15 @@ function daysOf(field: string): number[] | undefined {
   return [...new Set(out)].sort((a, b) => a - b);
 }
 
-/** A cron expression of five fields, or of six with the seconds at zero. */
+/** A cron expression of five fields, or of six with the seconds at zero: as one of the plain schedules when it is one, else as itself. */
 export function cronTrigger(expr: string): Trigger | undefined {
+  const all = expr.trim().split(/\s+/);
+  const cron = (all.length === 6 && all[0] === '0' ? all.slice(1) : all).map((f) => (f === '?' ? '*' : f)).join(' ');
+  return plainTrigger(expr) ?? (cronProblem(cron) ? undefined : every({ every: 'cron', at: '00:00', cron }));
+}
+
+/** The plain schedule a cron expression is, if it is one. */
+function plainTrigger(expr: string): Trigger | undefined {
   const all = expr.trim().split(/\s+/);
   const fields = all.length === 6 && all[0] === '0' ? all.slice(1) : all;
   if (fields.length !== 5) return undefined;

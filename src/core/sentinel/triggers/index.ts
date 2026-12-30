@@ -1,7 +1,10 @@
 import type { Sentinel, Trigger, WebhookState } from '../model.js';
 import { startBeluga } from './beluga.js';
 import { startComputer } from './computer.js';
+import { startCalendar } from './calendar.js';
 import { startGitHub } from './github.js';
+import { startLinear } from './linear.js';
+import { startMail } from './mail.js';
 import { startPlastic } from './plastic.js';
 import { startSentry } from './sentry.js';
 import { startStripe } from './stripe.js';
@@ -17,7 +20,7 @@ import { type HookOf, WebhookHub } from './webhook.js';
  * and all of them stopped with the daemon.
  */
 
-export const EVENT_KINDS: ReadonlySet<Trigger['kind']> = new Set(['beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic', 'computer']);
+export const EVENT_KINDS: ReadonlySet<Trigger['kind']> = new Set(['beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic', 'computer', 'linear', 'mail', 'calendar']);
 export const isEventTrigger = (t: Trigger): boolean => EVENT_KINDS.has(t.kind);
 
 export interface TriggersHost {
@@ -162,6 +165,12 @@ export class Triggers {
           return startPlastic(t, ctx, deps);
         case 'computer':
           return startComputer(t, ctx, deps);
+        case 'linear':
+          return startLinear(t, ctx, deps);
+        case 'mail':
+          return startMail(t, ctx, deps);
+        case 'calendar':
+          return startCalendar(t, ctx, deps);
         case 'webhook':
           this.webhooks.add(id);
           return this.hookStop(id, t.signature === 'github' ? this.startMissed(s, live) : undefined);

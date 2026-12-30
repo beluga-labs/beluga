@@ -92,6 +92,7 @@ describe('schedules', () => {
     [{ kind: 'cron', expr: '30 */6 * * *' }, { every: 'hours', hours: 6, at: '00:30' }],
     [{ kind: 'cron', expr: '5 9 * * MON,wed,7' }, { every: 'week', at: '09:05', days: [0, 1, 3] }],
     [{ kind: 'cron', expr: '0 8 1 * *' }, { every: 'month', at: '08:00', day: 1 }],
+    [{ kind: 'cron', expr: '0 9,17 ? * *' }, { every: 'cron', cron: '0 9,17 * * *' }],
     [{ kind: 'every', everyMs: 7_200_000 }, { every: 'hours', hours: 2 }],
     [{ kind: 'interval', minutes: 30 }, { every: 'minutes', minutes: 30 }],
     ['every 2h', { every: 'hours', hours: 2 }],
@@ -101,11 +102,8 @@ describe('schedules', () => {
   });
 
   it.each([
-    [{ kind: 'cron', expr: '0 9,17 * * *' }],
-    [{ kind: 'cron', expr: '*/7 * * * *' }],
-    [{ kind: 'cron', expr: '0 8 31 * *' }],
-    // Either day counts in a cron with both, which a whale can't say.
-    [{ kind: 'cron', expr: '0 8 1 * 1' }],
+    // It never comes.
+    [{ kind: 'cron', expr: '0 8 31 2 *' }],
     [{ kind: 'cron', expr: '0 9 * * *', tz: 'America/New_York' }],
     [{ kind: 'every', everyMs: 86_400_000 }],
     [{ kind: 'at', at: '2026-01-01T09:00:00Z' }],

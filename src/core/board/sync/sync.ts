@@ -214,6 +214,12 @@ export class TaskSync {
     this.deps.store.dispatch({ type: 'board_sync', projectId, sync });
   }
 
+  /** The Linear key a project syncs with (for its whales' Linear trigger); none: it syncs with something else, or not. It never goes to a screen. */
+  linearKey(projectId: string): string | undefined {
+    const e = this.data.projects[projectId];
+    return e?.provider === 'linear' ? e.key : undefined;
+  }
+
   // ------------------------------------------------------------------ connecting
 
   /** Check a key: the tracker's workspace and its teams, to pick one. */

@@ -3,6 +3,7 @@ import type { Store } from '../../store.js';
 import type { Sentinel } from '../model.js';
 import type { AddressChoice, AddressWays } from '../webhook-ways.js';
 import type { ComputerProbe } from './computer.js';
+import type { OpenMail } from './mail.js';
 
 /**
  * Event triggers (docs/sentinel.md §1, phase 3): what each kind needs, what it tells its sentinel,
@@ -57,6 +58,12 @@ export interface TriggerDeps {
   readonly stripeKey?: (projectId: string) => string | undefined;
   /** Your variables (Settings › Environment) for a project, or yours with none; `sentinelId`: with that sentinel's own over them. */
   readonly env?: (projectId: string | undefined, sentinelId?: string) => Record<string, string>;
+  /** A project's Linear key, when its board syncs with Linear (~/.beluga/sync.json), or none. */
+  readonly linearKey?: (projectId: string) => string | undefined;
+  /** One call to Linear with a key (board/sync/linear.ts linearCall). */
+  readonly linear?: (key: string, name: string, query: string, variables: Record<string, unknown>) => Promise<unknown>;
+  /** A mail folder, opened to read only (imap.ts). */
+  readonly openMail?: OpenMail;
   /** What this computer says of itself (its apps, power, disk, folders): computer-probe.ts. */
   readonly computer?: ComputerProbe;
   /** Why a folder can't be watched (it holds secrets, or it is Beluga's own), in words. */

@@ -126,6 +126,9 @@ export function whyStays(s: Sentinel, ctx: Omit<CoverContext, 'items'>): string 
     case 'uptime':
       if (LOCAL_HOST.test(s.trigger.url)) return `It watches something that runs on ${mine}`;
       break;
+    case 'github':
+      if (s.trigger.what === 'mentioned') return `It looks for your name on GitHub, as you are signed in on ${mine}`;
+      break;
     default:
   }
   if (s.askedBy || s.from || s.team || s.friend) return 'It is not one of your own here';
