@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { mediaTypeOf, smallAttachmentsDir } from '../core/attachments.js';
+import { MAX_PIXELS } from '../image/decode.js';
 import { smallPicture } from '../image/small-picture.js';
 import type { SmallPicture } from '../image/small-picture-make.js';
 
@@ -48,6 +49,9 @@ interface ReadPicture {
 export const smallerRead: HookCallback = async (hook) => {
   if (hook.hook_event_name !== 'PostToolUse' || hook.tool_name !== 'Read' || !isReadPicture(hook.tool_response)) return {};
   const { file } = hook.tool_response;
+  const { originalWidth = 0, originalHeight = 0 } = file.dimensions ?? {};
+  // Claude Code has made it smaller already, but the limit is on the file.
+  if (originalWidth * originalHeight > MAX_PIXELS) return {};
   const small = await smallPicture(Buffer.from(file.base64, 'base64'));
   if (!small) return {};
   const original = originalSize(file.dimensions, small);
