@@ -1714,6 +1714,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'disk':
     case 'archiving':
     case 'pr':
+    case 'chat_prs':
     case 'setup':
     case 'search':
     case 'terminal':

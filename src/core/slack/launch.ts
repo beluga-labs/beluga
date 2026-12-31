@@ -105,6 +105,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     file: host.demo ? null : slackFile(belugaHome()),
     net,
     projects,
+    origins: () => Object.fromEntries(store.getState().projects.filter(isRealProject).flatMap((p) => (p.origin ? [[p.name, p.origin]] : []))),
     start: async (project, brief, ask, msg, where) => {
       const ctl = session.workspaces;
       const p = store.getState().projects.find((x) => x.name === project && isRealProject(x));

@@ -34,9 +34,11 @@ bots).
 the ask is likely about, best first (`likely.ts`):
 
 1. A project the ask names (`fix the login in beluga`, `[beluga]`, or `ratel sdk` for `ratel-sdk`).
-2. The channel's project, then the default project. Set them in **Settings › Connections › Slack › Where
+2. The project whose GitHub repository the ask links to (a pull request, an issue or the repository
+   itself), then the one the thread links to. The link must be to that exact repository.
+3. The channel's project, then the default project. Set them in **Settings › Connections › Slack › Where
    mentions go**.
-3. Projects whose name's words are in the ask or the thread (`sdk` → `ratel-sdk`). A word that is
+4. Projects whose name's words are in the ask or the thread (`sdk` → `ratel-sdk`). A word that is
    in many names (`ratel` in all the Ratel projects) counts for less.
 
 The chat then decides:
@@ -44,6 +46,9 @@ The chat then decides:
 - **Beluga work** ("make a task for this", "pause my whales", "what's running?"): it does it
   with Beluga's tools.
 - **A question about code**: it reads the project and answers.
+- **An existing pull request** to review or merge: it does it in the chat, with no worktree. The chat
+  then shows the project, the pull request with its live checks and, once merged, the pipeline on
+  the merge commit (`src/core/chat-prs.ts`).
 - **Code to change**: it picks the project and starts a worktree there (a thread of the chat).
   When the project isn't clear, or a few fit, it asks you first, with the likely projects as
   choices.
@@ -52,7 +57,7 @@ The bot's reply in Slack names the likeliest project ("On it for Mia, on Mia's M
 `ratel-sdk`"). That project also picks the computer.
 
 When Beluga can't make a chat (a computer without the Beluga app), the mention starts a worktree in
-the first project of steps 1 and 2 (or your only project). With none, the bot asks which project in
+the first project of steps 1 to 3 (or your only project). With none, the bot asks which project in
 the thread.
 
 ## Where mentions run: your computer or the factory

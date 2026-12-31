@@ -58,6 +58,7 @@ import { type Excerpt, readExcerpt } from '../workspaces/excerpt.js';
 import { openCode } from '../workspaces/open-code.js';
 import type { WorkspaceController } from './workspace-controller.js';
 import type { Intent } from './intents.js';
+import { ChatPrs, type ChatPrsDeps } from './chat-prs.js';
 import { actingVia } from './acting-agent.js';
 import { currentAsker } from './client-context.js';
 import { type TrustLevel, externalRequester, trustOf } from './trust.js';
@@ -118,6 +119,8 @@ export interface WorkbenchDeps {
   readonly hasProgram?: (name: string) => boolean;
   /** Start a program, detached (injected in tests: the Linux terminal Sign In starts). */
   readonly startProgram?: (command: OsCommand) => void;
+  /** Looking up the pull requests chats work on (injected in tests). */
+  readonly chatPrs?: Pick<ChatPrsDeps, 'look' | 'numberOfRun'>;
   /** Look for a pull request (injected in tests). */
   readonly findPr?: (dir: string, branch: string) => Promise<PullRequest | undefined>;
   /** A repository's recent PRs by branch, in one call (injected in tests; without it, with an injected findPr, PRs are looked up one by one). */
@@ -447,6 +450,7 @@ export class Workbench {
    * them (Settings › Environment) the ones still running are marked for a restart.
    */
   private readonly started = new Map<string, { place: EnvPlace; env: string }>();
+  private chatPrsLook?: ChatPrs;
   private prsSeeded = false;
   /** Worktrees you asked Claude to open a PR for: their PR appearing is worth a notification. */
   private readonly prAsked = new Set<string>();
@@ -492,6 +496,18 @@ export class Workbench {
 
   constructor(private readonly deps: WorkbenchDeps) {
     this.setupRuns = new SetupRuns({ get: (id) => deps.store.getState().setup[id], set: (id, run) => this.setSetup(id, run) });
+  }
+
+  /** The existing pull requests your chats work on (BLG-1964). */
+  private get chatPrs(): ChatPrs {
+    return (this.chatPrsLook ??= new ChatPrs({
+      store: this.deps.store,
+      manager: this.manager,
+      // Merged, but GitHub hasn't said the merge commit yet: the pipeline runs on it, so it is asked again.
+      cadence: (pr, now) => (pr?.state === 'MERGED' && !pr.mergeCommit ? PR_FAST_MS : prCadence(pr, undefined, now)),
+      now: () => this.now(),
+      ...this.deps.chatPrs,
+    }));
   }
 
   private get manager(): WorkspaceManager {
@@ -1566,6 +1582,7 @@ export class Workbench {
     // Without gh (missing, or not known yet): only cnb.cool's and Azure DevOps's pull requests, through the host's API.
     const cnbOnly = this.deps.store.getState().gh !== true;
     if (cnbOnly && !this.manager.list.some((p) => prsWithoutGh(p))) return;
+    if (!cnbOnly && reason !== 'push') void this.chatPrs.tick(reason === 'focus');
     if (!this.prsSeeded || this.polling) {
       // Another tick comes in a few seconds; focus and push are asked once, so they wait their turn.
       if (reason !== 'tick' && !this.pollQueue.some((q) => q.reason === reason && q.id === id)) this.pollQueue.push({ reason, ...(id ? { id } : {}) });
