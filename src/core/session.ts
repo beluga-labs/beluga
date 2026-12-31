@@ -1,5 +1,6 @@
 import { namingFor } from '../shared/naming.js';
 import { configureHeavyWork } from '../workspaces/heavy-work.js';
+import { configureSmallPictures } from '../image/small-picture.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { type Bringing, keepProjects, needsProjects, takeProjects } from './bring.js';
 import { isYourHand, takeYourHand } from './by-hand.js';
@@ -486,6 +487,7 @@ export class Session {
     this.powerSaver ??= new PowerSaver({ store: this.store });
     // Tests and builds your agents start take turns on this computer (workspaces/heavy-work.ts).
     configureHeavyWork(this.store.getState().prefs.heavyWork);
+    configureSmallPictures(this.store.getState().prefs.smallPictures);
     this.usageTimer = setInterval(() => void this.refreshUsage(), USAGE_REFRESH_MS);
     this.usageTimer.unref();
     this.workbench?.start();
@@ -1855,6 +1857,7 @@ export class Session {
     // Live previews turned off (Settings › Advanced › Experimental): every one is let go at once.
     if ('startMode' in prefs) resetDraftMode(this.store);
     if ('heavyWork' in prefs) configureHeavyWork(this.store.getState().prefs.heavyWork);
+    if ('smallPictures' in prefs) configureSmallPictures(this.store.getState().prefs.smallPictures ?? true);
     if ('experiments' in prefs && !experimentOn(this.store.getState().prefs.experiments, 'previews')) void closePreviews();
     // Your default agent rides on your peer card: friends see the change at once, no reconnect.
     if ('defaultAgent' in prefs || 'projectAgents' in prefs) {

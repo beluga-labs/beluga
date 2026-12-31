@@ -1,0 +1,101 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import jpeg from 'jpeg-js';
+import { GifWriter } from 'omggif';
+import { PNG } from 'pngjs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { pictureFileFor, pictureFor, smallerRead } from '../src/agent/pictures.js';
+import { attachmentsDir, smallAttachmentsDir } from '../src/core/attachments.js';
+import { MAX_PIXELS } from '../src/image/decode.js';
+import { sizeInHead } from '../src/image/size.js';
+import { configureSmallPictures, smallPicture } from '../src/image/small-picture.js';
+import { makeSmall } from '../src/image/small-picture-make.js';
+
+type Rgba = readonly [number, number, number, number];
+
+/** Noise in PNG is big, so a smaller WebP is always worth it. The left third is `left`. */
+function picture(width: number, height: number, left: Rgba): { width: number; height: number; data: Buffer } {
+  const data = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const n = (x * 7919 + y * 104_729) % 61;
+      data.set(x < width / 3 ? left : [n, n, 200, 255], (y * width + x) * 4);
+    }
+  return { width, height, data };
+}
+
+function png(width: number, height: number, left: Rgba): Buffer {
+  const p = picture(width, height, left);
+  return PNG.sync.write(Object.assign(new PNG({ width, height }), { data: p.data }));
+}
+
+/** A JPEG that says how it is turned, as a phone's does. */
+function turnedJpeg(orientation: number): Buffer {
+  const plain = jpeg.encode(picture(1800, 1200, [255, 0, 0, 255]), 95).data;
+  const tiff = Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0]);
+  const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
+  return Buffer.concat([plain.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, body.length + 2]), body, plain.subarray(2)]);
+}
+
+async function pixels(webp: Uint8Array): Promise<(x: number, y: number) => number[]> {
+  const { createRequire } = await import('node:module');
+  const { default: decode, init } = await import('@jsquash/webp/decode.js');
+  const wasm = readFileSync(createRequire(import.meta.url).resolve('@jsquash/webp/codec/dec/webp_dec.wasm'));
+  await (init as (m: WebAssembly.Module) => Promise<unknown>)(new WebAssembly.Module(new Uint8Array(wasm)));
+  const img = await decode(new Uint8Array(webp).buffer as ArrayBuffer);
+  return (x, y) => [...img.data.subarray((y * img.width + x) * 4, (y * img.width + x) * 4 + 4)];
+}
+
+afterEach(() => configureSmallPictures(true));
+
+describe('smaller pictures for agents', () => {
+  it('fits the long side, keeps what is see-through, and turns a phone photo upright', async () => {
+    const small = (await makeSmall(png(2000, 1000, [0, 0, 0, 0])))!;
+    expect(sizeInHead(Buffer.from(small.bytes))).toEqual({ w: 1568, h: 784 });
+    expect((await pixels(small.bytes))(100, 400)[3]).toBe(0);
+
+    // Orientation 6: shown a quarter turn clockwise, so what is on the left ends up on top.
+    const photo = (await makeSmall(turnedJpeg(6)))!;
+    expect([photo.width, photo.height, photo.from]).toEqual([1045, 1568, { width: 1200, height: 1800 }]);
+    const [r, , b] = (await pixels(photo.bytes))(500, 100);
+    expect(r! > 200 && b! < 60).toBe(true);
+  });
+
+  it('leaves alone what it should not or cannot make smaller', async () => {
+    const good = png(2000, 1000, [255, 0, 0, 255]);
+    const huge = Buffer.from(good);
+    huge.writeUInt32BE(MAX_PIXELS, 16);
+    const gif = Buffer.alloc(40_000);
+    const g = new GifWriter(gif, 64, 64, { palette: [0, 0xffffff], loop: 0 });
+    for (const c of [0, 1]) g.addFrame(0, 0, 64, 64, Array<number>(64 * 64).fill(c));
+    // An animated PNG has this chunk before its pixels.
+    const apng = Buffer.concat([good.subarray(0, 33), Buffer.from([0, 0, 0, 8]), Buffer.from('acTL'), Buffer.alloc(12), good.subarray(33)]);
+    const tiny = (await makeSmall(good))!.bytes;
+    for (const bytes of [huge, gif.subarray(0, g.end()), apng, good.subarray(0, 500), Buffer.from('hello'), tiny]) expect(await smallPicture(bytes)).toBeUndefined();
+    configureSmallPictures(false);
+    expect(await smallPicture(good)).toBeUndefined();
+  });
+
+  it('gives an agent a smaller copy of an attached picture and never touches the file', async () => {
+    const bytes = png(2000, 1000, [255, 0, 0, 255]);
+    mkdirSync(attachmentsDir(), { recursive: true });
+    const file = path.join(attachmentsDir(), 'a.png');
+    writeFileSync(file, bytes);
+    const copy = await pictureFileFor(file);
+    expect(path.dirname(copy)).toBe(smallAttachmentsDir());
+    expect(readFileSync(copy)).toEqual((await pictureFor(file)).data);
+    expect(readFileSync(file)).toEqual(bytes);
+    // A run on a local model.
+    expect(await pictureFor(file, true)).toEqual({ data: bytes, mediaType: 'image/png' });
+    expect(await pictureFileFor(file, true)).toBe(file);
+  });
+
+  it('tells Claude how the picture it reads maps to the original, not to what Claude Code already shrank', async () => {
+    const read = (tool_response: unknown) => smallerRead({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_response } as never, undefined, { signal: new AbortController().signal });
+    const file = { base64: png(2000, 1250, [255, 0, 0, 255]).toString('base64'), type: 'image/png', originalSize: 9, dimensions: { originalWidth: 2880, originalHeight: 1800, displayWidth: 2000, displayHeight: 1250 } };
+    const out = (await read({ type: 'image', file })) as { hookSpecificOutput: { additionalContext: string; updatedToolOutput: { file: typeof file } } };
+    expect(out.hookSpecificOutput.updatedToolOutput.file).toMatchObject({ type: 'image/webp', originalSize: 9, dimensions: { originalWidth: 2880, originalHeight: 1800, displayWidth: 1568, displayHeight: 980 } });
+    expect(Number(/by ([\d.]+)/.exec(out.hookSpecificOutput.additionalContext)![1])).toBeCloseTo(2880 / 1568, 3);
+    expect(await read({ type: 'text', file: { content: 'hi' } })).toEqual({});
+  });
+});

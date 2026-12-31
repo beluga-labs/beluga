@@ -1,0 +1,117 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import encodeWebp, { init } from '@jsquash/webp/encode.js';
+import { GifReader } from 'omggif';
+import { type Bitmap, resize } from './bitmap.js';
+import { decodeImage, detectFormat } from './decode.js';
+
+/** Longest side of the picture an agent gets, in pixels. */
+export const SMALL_SIDE = 1568;
+const QUALITY = 80;
+/** A result bigger than this share of the original isn't worth the change. */
+const WORTH_IT = 0.8;
+
+export interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface SmallPicture extends Size {
+  /** WebP. */
+  readonly bytes: Uint8Array;
+  /** The size of the picture it was made from, the way up it is shown. */
+  readonly from: Size;
+}
+
+/**
+ * A PNG, JPEG or still GIF as a WebP of at most SMALL_SIDE, upright. Undefined when it stays as it is:
+ * animated, another format, or not worth it. Throws when it can't be read.
+ */
+export async function makeSmall(bytes: Uint8Array): Promise<SmallPicture | undefined> {
+  const format = detectFormat(bytes);
+  if (!format || format === 'svg' || isAnimated(bytes, format)) return undefined;
+  const full = decodeImage(bytes, '', Infinity);
+  const turn = format === 'jpeg' ? exifOrientation(bytes) : 1;
+  const small = orient(shrink(full, SMALL_SIDE), turn);
+  const webp = await encode(small);
+  if (webp.length > bytes.length * WORTH_IT) return undefined;
+  const from = turn >= 5 ? { width: full.height, height: full.width } : { width: full.width, height: full.height };
+  return { bytes: webp, width: small.width, height: small.height, from };
+}
+
+function isAnimated(bytes: Uint8Array, format: 'png' | 'jpeg' | 'gif'): boolean {
+  if (format === 'gif') return new GifReader(Buffer.from(bytes)).numFrames() > 1;
+  if (format === 'jpeg') return false;
+  // An animated PNG says so in a chunk (acTL) before its first pixels.
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 8; at + 8 <= b.length; at += 12 + b.readUInt32BE(at)) {
+    const kind = b.toString('latin1', at + 4, at + 8);
+    if (kind === 'acTL') return true;
+    if (kind === 'IDAT') return false;
+  }
+  return false;
+}
+
+/** `src` at most `side` on its longest side, never larger. */
+function shrink(src: Bitmap, side: number): Bitmap {
+  const scale = side / Math.max(src.width, src.height);
+  return scale < 1 ? resize(src, Math.round(src.width * scale), Math.round(src.height * scale)) : src;
+}
+
+/** A JPEG's EXIF orientation (1 to 8), 1 when it doesn't say. */
+function exifOrientation(bytes: Uint8Array): number {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 2; at + 4 <= b.length && b[at] === 0xff && b[at + 1] !== 0xda; at += 2 + b.readUInt16BE(at + 2)) {
+    if (b[at + 1] !== 0xe1 || b.toString('latin1', at + 4, at + 10) !== 'Exif\0\0') continue;
+    return tiffOrientation(b.subarray(at + 10, at + 2 + b.readUInt16BE(at + 2)));
+  }
+  return 1;
+}
+
+function tiffOrientation(t: Buffer): number {
+  if (t.length < 14) return 1;
+  const little = t.toString('latin1', 0, 2) === 'II';
+  const u16 = (at: number): number => (little ? t.readUInt16LE(at) : t.readUInt16BE(at));
+  const first = little ? t.readUInt32LE(4) : t.readUInt32BE(4);
+  if (first + 2 > t.length) return 1;
+  const count = u16(first);
+  for (let i = 0, at = first + 2; i < count && at + 12 <= t.length; i++, at += 12) {
+    if (u16(at) !== 0x0112) continue;
+    const said = u16(at + 8);
+    return said >= 1 && said <= 8 ? said : 1;
+  }
+  return 1;
+}
+
+/** `src` turned and flipped the way EXIF orientation `how` says it is shown. */
+function orient(src: Bitmap, how: number): Bitmap {
+  if (how === 1) return src;
+  const { width: sw, height: sh } = src;
+  const [w, h] = how >= 5 ? [sh, sw] : [sw, sh];
+  const from = new Uint32Array(src.data.buffer, src.data.byteOffset, sw * sh);
+  const to = new Uint32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const [a, b] = how >= 5 ? [y, x] : [x, y];
+      const sx = how === 2 || how === 3 || how === 7 || how === 8 ? sw - 1 - a : a;
+      const sy = how === 3 || how === 4 || how === 6 || how === 7 ? sh - 1 - b : b;
+      to[y * w + x] = from[sy * sw + sx]!;
+    }
+  }
+  return { width: w, height: h, data: new Uint8Array(to.buffer) };
+}
+
+let ready: Promise<unknown> | undefined;
+
+async function encode(bmp: Bitmap): Promise<Uint8Array> {
+  await (ready ??= init(encoderModule(), undefined));
+  const data = new Uint8ClampedArray(bmp.data.buffer as ArrayBuffer, bmp.data.byteOffset, bmp.data.byteLength);
+  return new Uint8Array(await encodeWebp({ data, width: bmp.width, height: bmp.height, colorSpace: 'srgb' } as Parameters<typeof encodeWebp>[0], { quality: QUALITY }));
+}
+
+/** The encoder from the disk: Node's fetch, which the package uses, doesn't read files. It takes the SIMD build where that runs, as `init` does. */
+function encoderModule(): WebAssembly.Module {
+  const wasm = (name: string): Buffer => readFileSync(createRequire(import.meta.url).resolve(`@jsquash/webp/codec/enc/${name}`));
+  const simd = wasm('webp_enc_simd.wasm');
+  return new WebAssembly.Module(new Uint8Array(WebAssembly.validate(new Uint8Array(simd)) ? simd : wasm('webp_enc.wasm')));
+}

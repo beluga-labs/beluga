@@ -97,6 +97,8 @@ export interface AgentRunInput {
    * not a project's: Claude Code signs in with them, and they are never held back for its shell (sign-in-env.ts).
    */
   readonly signsInFromEnv?: boolean;
+  /** Pictures go to the model as they are, never as a smaller WebP: a local model's server may not read WebP, and nothing goes over the internet. */
+  readonly picturesAsIs?: boolean;
   /**
    * The endpoint a local-model run goes to, given whole (a factory's local runner: factory/local-run.ts)
    * rather than named by a model value of this computer's own endpoints. Unset: the model value says.

@@ -247,6 +247,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Workers each', 'Custom: workers each run uses.', 'heavy workers threads cores'],
     ['Now', 'What is running and waiting right now.', 'heavy tests builds running waiting queue status'],
   ]),
+  ...rows('limits', 'Pictures', [['Smaller pictures for agents', 'Agents get pictures as a smaller WebP.', 'image screenshot webp resize shrink compress network upload tokens']]),
   ...rows('limits', 'Open chats', [['Chats kept at once', 'How many chats Your Pod keeps as tabs.', 'chat limit tabs whale pod sentinel']]),
   ...rows('limits', THREAD_LIMITS_GROUP, [
     ['Levels of threads', 'How deep a chat’s threads go.', 'thread depth child sub-agent limit'],

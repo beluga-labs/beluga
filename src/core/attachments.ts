@@ -22,6 +22,8 @@ export const MAX_ATTACHMENT_BYTES = Math.floor(3.7 * 1024 * 1024);
 export const attachmentsDir = (): string => path.join(belugaHome(), 'attachments');
 /** Copies of images sent to the room, the only ones friends can fetch. */
 export const roomAttachmentsDir = (): string => path.join(attachmentsDir(), 'room');
+/** Smaller copies for an agent that takes a picture as a file (agent/pictures.ts). */
+export const smallAttachmentsDir = (): string => path.join(attachmentsDir(), 'small');
 
 export interface Attachment {
   readonly n: number;

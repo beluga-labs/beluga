@@ -155,6 +155,7 @@ export const PrefsPatch = z
     uncountedChecks: z.record(z.string().min(1).max(80), z.array(z.string().max(UNCOUNTED_CHECK_MAX)).max(UNCOUNTED_CHECKS_MAX)),
     contextMeter: bool,
     autoCompact: bool,
+    smallPictures: bool,
     autoCompactAt: z.number().int().min(AUTO_COMPACT_MIN).max(AUTO_COMPACT_MAX),
     autoContinue: bool,
     outsideEdits: z.enum(['ask', 'never']),

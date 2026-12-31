@@ -2,6 +2,7 @@ import path from 'node:path';
 import { linkedImages } from '../../../core/attachments.js';
 import { type RunEnd, RunFailedError, classifyRun } from '../../../shared/run-failure.js';
 import { fallbackFor } from '../../../shared/runtime-fallbacks.js';
+import { pictureFileFor } from '../../pictures.js';
 import { buildPrompt } from '../../prompt.js';
 import { isYourRun } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
@@ -188,8 +189,9 @@ export const RUN_FEATURES_OFF = { 'features.multi_agent': false } as const;
 export const runFeatures = (yourTools: boolean): Record<string, boolean> => ({ 'features.multi_agent': yourTools });
 
 /** A prompt as Codex's input: the text, and images it links (Codex reads them from disk). */
-export function codexInput(text: string, prompt: string, skill?: MappedPrompt['skill']): UserInput[] {
-  return [{ type: 'text', text, text_elements: [] }, ...linkedImages(prompt).map((file) => ({ type: 'localImage' as const, path: file })), ...(skill ? [{ type: 'skill' as const, ...skill }] : [])];
+export async function codexInput(text: string, prompt: string, skill?: MappedPrompt['skill'], asIs = false): Promise<UserInput[]> {
+  const files = await Promise.all(linkedImages(prompt).map((file) => pictureFileFor(file, asIs)));
+  return [{ type: 'text', text, text_elements: [] }, ...files.map((file) => ({ type: 'localImage' as const, path: file })), ...(skill ? [{ type: 'skill' as const, ...skill }] : [])];
 }
 
 /** Friendly rows for the model picker from Codex's own list. */
@@ -494,13 +496,14 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
 
         /** One turn: its answer's text, how it ended. */
         const runTurn = async (sink: TurnSink, text: string, prompt: string, skill?: MappedPrompt['skill']): Promise<{ text: string; turn: Turn }> => {
+          const asked = await codexInput(text, prompt, skill, input.picturesAsIs);
           events.beginTurn(sink);
           const done = deferred<Turn>();
           const turnNow: NonNullable<typeof active> = { done };
           active = turnNow;
           try {
             // No sandboxPolicy here: a turn's would replace the thread's profile (and its .env denials).
-            const res = await rpc().request<{ turn: Turn }>('turn/start', { threadId, input: codexInput(text, prompt, skill), approvalPolicy: approval, ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
+            const res = await rpc().request<{ turn: Turn }>('turn/start', { threadId, input: asked, approvalPolicy: approval, ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
             turnNow.id ??= res.turn.id;
             const early = ended.get(res.turn.id);
             if (early) done.resolve(early);
@@ -546,6 +549,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
         const pending: FollowUp[] = [];
         /** Steers Codex hasn't answered yet: one it turns down still gets a turn of its own. */
         const inflight = new Set<Promise<unknown>>();
+        let steered: Promise<unknown> = Promise.resolve();
         let interrupting: string | undefined;
         /** The chat got its worktree (AgentRunInput.turnOver): end the turn as a normal end, with that line. */
         let over = false;
@@ -571,8 +575,11 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           if (closed || !turn?.id) return false;
           // Steered into a turn already running: its model holds; the switch is for the next turn.
           void switchTo(followUp.model).catch(() => undefined);
-          const sent = rpc()
-            .request('turn/steer', { threadId, input: codexInput(buildPrompt(followUp), followUp.prompt), expectedTurnId: turn.id })
+          // One with a picture takes a moment to make: those after it wait, so they arrive in order.
+          const made = Promise.all([codexInput(buildPrompt(followUp), followUp.prompt, undefined, input.picturesAsIs), steered]).then(([its]) => its);
+          steered = made.catch(() => undefined);
+          const sent = made
+            .then((its) => rpc().request('turn/steer', { threadId, input: its, expectedTurnId: turn.id }))
             .then(
               () => followUp.onFolded?.(),
               // The turn ended first: the message gets a turn of its own.

@@ -511,6 +511,8 @@ export interface Prefs {
   readonly contextMeter: boolean;
   /** Compact a conversation on its own when its context passes `autoCompactAt` percent. */
   readonly autoCompact: boolean;
+  /** Agents get pictures as a smaller WebP (image/small-picture.ts). */
+  readonly smallPictures: boolean;
   readonly autoCompactAt: number;
   /** After your usage limit resets, the agent that stopped on it continues: off everywhere, in some chats, or this session (shared/auto-continue.ts). */
   readonly autoContinue: boolean;
@@ -1086,6 +1088,7 @@ export const DEFAULT_PREFS: Prefs = {
   nameChats: true,
   contextMeter: true,
   autoCompact: false,
+  smallPictures: true,
   autoCompactAt: AUTO_COMPACT_DEFAULT,
   autoContinue: true,
   outsideEdits: 'ask',
