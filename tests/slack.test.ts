@@ -4,7 +4,7 @@ import { type SlackAction } from '../src/core/slack/model.js';
 import { pickComputer } from '../src/core/slack/pick.js';
 import type { FriendFrame } from '../src/core/slack/protocol.js';
 import { LINK } from '../src/core/slack/roster.js';
-import { SLACK_ANSWER_MAX, SlackTurns, answerOf, endReply } from '../src/core/slack/report.js';
+import { SLACK_ANSWER_MAX, SlackTurns, answerOf, endReply, withPrs } from '../src/core/slack/report.js';
 import type { LogItem } from '../src/core/store.js';
 import { type SlackNet, SlackService, parseConnectLink } from '../src/core/slack/service.js';
 import type { SocketLike } from '../src/core/slack/socket.js';
@@ -216,6 +216,8 @@ describe('a mention through a fake Slack', () => {
     await flush();
     expect(started).toHaveLength(1);
     expect(started[0]!.project).toBe('api');
+    // The screens hear of the chat at once: their Archive and Delete dialogs ask about its summary.
+    expect(actions.filter((a) => a.type === 'slack').pop()).toMatchObject({ slack: { ends: ['ws:w1'] } });
     expect(started[0]!.brief).toContain('Mia asked you in Slack (#bugs): fix the login in api');
     expect(started[0]!.brief).toContain('Sentry: Login error spike');
     expect(started[0]!.brief).toContain('select * from sessions');
@@ -294,5 +296,11 @@ describe('the reply when a run ends', () => {
     const long = endReply('done', `${'word '.repeat(300)}`, 'beluga://c');
     expect(long.length).toBeLessThan(SLACK_ANSWER_MAX + 80);
     expect(long.endsWith('<beluga://c|Open in Beluga> for the rest.')).toBe(true);
+    // A short limit ends at a sentence, and the pull request stays linked, once.
+    const short = endReply('done', 'The login works again. It kept an old token after a restart.', 'beluga://c', undefined, 40);
+    expect(short).toBe('The login works again.\n\n<beluga://c|Open in Beluga> for the rest.');
+    const pr = { number: 4, url: 'https://github.com/a/b/pull/4' };
+    expect(withPrs('Done, see https://github.com/a/b/pull/41', [pr])).toContain('<https://github.com/a/b/pull/4|PR #4>');
+    expect(withPrs('Done: <https://github.com/a/b/pull/4|#4>.', [pr])).toBe('Done: <https://github.com/a/b/pull/4|#4>.');
   });
 });

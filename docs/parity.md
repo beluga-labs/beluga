@@ -741,7 +741,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.pause` | Mac only: Settings › Connections › Slack › Connected › Mentions (on, paused for an hour, until tomorrow, or until you turn it back on) |
 | `slack.channels` | Mac only: Settings › Connections › Slack › Where mentions go lists the channels Beluga is in |
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
-| `slack.endSummary` | Mac only: the switch **Send a summary to #channel** in every Merge, Archive and Delete dialog of a chat started from Slack. Ordered from a chat, the same question is a card there (and on the phone) |
+| `slack.endSummary` | Mac only: after you confirm a Merge, Archive or Delete of a chat started from Slack, a second dialog, **Send a summary to #channel?**: Send, Don’t Send, or Cancel. Ordered from a chat, the same question is a card there (and on the phone) |
 | `slack.setRunMentionsOn` | Where a Slack mention of you runs: your computers, a factory, or ask each time. Not built yet (BLG-1521) |
 | `slack.setupWhales` | Mac only: Settings › Connections › Slack › Whales in Slack › Set Up (the team app's User OAuth Token, checked with Slack; it stays in ~/.beluga/slack-whales.json) |
 | `slack.forgetWhalesKey` | Mac only: Settings › Connections › Slack › Whales in Slack › The key › Forget |
