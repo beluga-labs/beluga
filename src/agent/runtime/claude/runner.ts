@@ -445,13 +445,15 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const ownVars = { ...process.env, ...input.env };
       const mounts = own && !input.lean;
       const yourServers = mounts ? ownerMcpServers(cwd, ownVars) : {};
-      /** One of them may still say how to use it in this chat (discovery-cache.ts). Not after a compaction: the next turn connects. */
-      let hearing = true;
-      const hear = (chat: string, seen: Parameters<HeardServers['saw']>[3]): void => {
-        if (hearing) hearing = heard.saw(chat, resuming, yourServers, seen);
+      // Whether this turn connects to them first, and what the chat has of them then (discovery-cache.ts). After a compaction the next turn connects.
+      const connects = heard.mustConnect(resuming, yourServers);
+      let serverStarting = false;
+      let compacted = false;
+      const hear = (chat: string, seen: Parameters<HeardServers['saw']>[4]): void => {
+        if (!compacted) serverStarting = heard.saw(chat, resuming, yourServers, connects, seen);
       };
       // A member's turn on a factory, on the factory's own account: not its connectors too.
-      const launchEnv = withDiscoveryCache(accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv, { fresh: heard.mustConnect(resuming, yourServers) });
+      const launchEnv = withDiscoveryCache(accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv, { fresh: connects });
       const signIn = signedInWith(launchEnv ?? process.env);
       /** Default, by name: a resumed session given no model stays on its last one, whatever the picker says. */
       const byDefault = (): string => defaultModel({ env: launchEnv ?? process.env, settings: own, subscribed: Boolean(signInEnv) });
@@ -583,7 +585,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (hookInput.hook_event_name !== 'PostCompact') return {};
                   report.summary(hookInput.compact_summary);
                   heard.compacted(hookInput.session_id);
-                  hearing = false;
+                  compacted = true;
                   return {};
                 },
               ],
@@ -966,7 +968,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             if (msg.type === 'user' && Array.isArray(msg.message.content)) for (const block of msg.message.content) if (block.type === 'tool_result') passed.drop(block.tool_use_id);
             if (msg.type === 'user' && msg.parent_tool_use_id === null) {
               const chat = sessionId;
-              if (hearing && chat) void q.mcpServerStatus().then((seen) => hear(chat, seen)).catch(() => undefined);
+              // One that failed a call may be gone, and its instructions with it.
+              const failed = Array.isArray(msg.message.content) && msg.message.content.some((b) => b.type === 'tool_result' && b.is_error);
+              if (chat && (serverStarting || failed)) void q.mcpServerStatus().then((seen) => hear(chat, seen)).catch(() => undefined);
               for (const e of subagents.user(msg.message.content as never)) input.onEvent('sub', JSON.stringify(e));
               // A command's output that says how far it got (a test run polled in the background): its card shows "137/215".
               const count = progressCount(toolOutput(msg.message.content));

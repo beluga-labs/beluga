@@ -34,34 +34,42 @@ type Servers = Readonly<Record<string, McpServerConfig>>;
 type Seen = Pick<McpServerStatus, 'name' | 'status'>;
 
 /**
- * Which of your web servers each chat heard from. A server says how to use it (its instructions) only when Claude
- * Code connects, never from the cache, and the chat's history has it from then on, until it is compacted. So a turn
- * connects when its chat didn't hear from one of them yet: a new chat, a server you added since, one that was down.
+ * Which of your web servers' instructions (how to use it) each chat has. A server gives them only when Claude Code
+ * connects, never from the cache. The chat's history keeps them until it is compacted, or until a turn without the
+ * server, when Claude Code tells the model they no longer apply. So a turn connects when its chat lacks those of one.
  */
 export class HeardServers {
   private readonly chats = new Map<string, ReadonlySet<string>>();
-  /** Down, or waiting for your sign-in, when last tried: Claude Code has no list of theirs, and tries them on each turn anyway. */
+  /** Didn't connect when last tried: Claude Code has no list of theirs, and tries them on each turn anyway. */
   private readonly unreachable = new Set<string>();
 
-  /** `chat`: the session a turn goes on from. One not known here (Beluga started since, or it was made elsewhere) didn't hear from any. */
+  /** `chat`: the session a turn goes on from. One not known here (Beluga started since, or it was made elsewhere) has none. */
   mustConnect(chat: string | undefined, servers: Servers): boolean {
-    const heard = chat === undefined ? undefined : this.chats.get(chat);
-    return !heard || webKeys(servers).some(([, key]) => !heard.has(key) && !this.unreachable.has(key));
+    const has = chat === undefined ? undefined : this.chats.get(chat);
+    return !has || webKeys(servers).some(([, key]) => !has.has(key) && !this.unreachable.has(key));
   }
 
-  /** How the servers are before a request to the model. `from`: the session it goes on from (another one, for a fork). → whether one is still starting. */
-  saw(chat: string, from: string | undefined, servers: Servers, seen: readonly Seen[]): boolean {
-    const heard = new Set([...(this.chats.get(chat) ?? []), ...((from !== undefined && this.chats.get(from)) || [])]);
-    const keys = webKeys(servers);
-    for (const [name, key] of keys) {
+  /**
+   * How a turn's servers are before a request to the model. `from`: the session it goes on from (another one, for a
+   * fork). `connects`: what mustConnect said for this turn. → whether one is still starting.
+   */
+  saw(chat: string, from: string | undefined, servers: Servers, connects: boolean, seen: readonly Seen[]): boolean {
+    const had = this.chats.get(chat) ?? (from === undefined ? undefined : this.chats.get(from));
+    const has = new Set<string>();
+    let starting = false;
+    for (const [name, key] of webKeys(servers)) {
       const status = seen.find((s) => s.name === name)?.status;
       if (status === 'connected') {
-        heard.add(key);
+        has.add(key);
         this.unreachable.delete(key);
-      } else if (status === 'failed' || status === 'needs-auth') this.unreachable.add(key);
+      } else if (status === 'pending') {
+        // A cached one, whose instructions the chat has, or one that is still starting.
+        if (had?.has(key)) has.add(key);
+        else starting ||= !this.unreachable.has(key);
+      } else if (connects || !had?.has(key)) this.unreachable.add(key);
     }
-    this.chats.set(chat, heard);
-    return keys.some(([, key]) => !heard.has(key) && !this.unreachable.has(key));
+    this.chats.set(chat, has);
+    return starting;
   }
 
   compacted(chat: string): void {
@@ -71,5 +79,5 @@ export class HeardServers {
 
 /** Each web server by its name and settings: another address under the same name is another server. */
 function webKeys(servers: Servers): Array<readonly [name: string, key: string]> {
-  return Object.entries(servers).flatMap(([name, config]) => (config.type === 'http' || config.type === 'sse' ? [[name, createHash('sha256').update(JSON.stringify([name, config])).digest('hex')] as const] : []));
+  return Object.entries(servers).flatMap(([name, config]) => ('url' in config ? [[name, createHash('sha256').update(JSON.stringify([name, config])).digest('hex')] as const] : []));
 }
