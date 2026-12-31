@@ -385,7 +385,7 @@ function useOverflows(ref: React.RefObject<HTMLElement | null>, text: string | u
 }
 
 function useOpens(): (channel: string) => boolean {
-  const places = useApp((st) => ({ projects: st.projects, shared: st.shared, network: st.network, plans: st.plans, board: st.board, prefs: st.prefs }), sameFields);
+  const places = useApp((st) => ({ projects: st.projects, shared: st.shared, network: st.network, plans: st.plans, board: st.board, prefs: st.prefs, plugins: st.plugins }), sameFields);
   return useMemo(() => (channel: string) => Boolean(macNoticeTarget(places, channel)), [places]);
 }
 
