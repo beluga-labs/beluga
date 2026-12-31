@@ -65,7 +65,7 @@ export class Transcripts {
 
   constructor(private readonly blockBytes = 4 * 1024 * 1024) {}
 
-  /** After the last compaction of a session of `cwd`. Undefined: no transcript to read. */
+  /** After the last compaction of a session of `cwd`. Undefined: no transcript to read, or it was cut meanwhile. */
   async toldIn(configDir: string, cwd: string, session: string): Promise<Told | undefined> {
     for (const dir of new Set(pathVariants(cwd).map(encodeProjectDir))) {
       const told = await this.told(path.join(configDir, 'projects', dir, `${session}.jsonl`)).catch(() => undefined);
@@ -115,9 +115,7 @@ async function markedLines(file: FileHandle, start: number, size: number, blockB
   /** A marked line whose end is in a later block. */
   let unended: { from: number; to: number } | undefined;
   for (let at = start; at < size; ) {
-    const { bytesRead } = await file.read(block, 0, Math.min(block.length, size - at), at);
-    if (!bytesRead) break;
-    const bytes = block.subarray(0, bytesRead);
+    const bytes = await filled(file, block.subarray(0, Math.min(block.length, size - at)), at);
     let from = 0;
     if (unended) {
       // From where it starts: the overlap can hold the end of the line before it.
@@ -128,8 +126,13 @@ async function markedLines(file: FileHandle, start: number, size: number, blockB
       }
       from = newline < 0 ? bytes.length : newline + 1;
     }
+    // Where each mark is next: kept, so many marked lines don't search the rest of the block again for the other one.
+    const next = MARKS.map((mark) => bytes.indexOf(mark, from));
     while (from < bytes.length) {
-      const hits = MARKS.map((mark) => bytes.indexOf(mark, from)).filter((hit) => hit >= 0);
+      MARKS.forEach((mark, i) => {
+        if (next[i]! >= 0 && next[i]! < from) next[i] = bytes.indexOf(mark, from);
+      });
+      const hits = next.filter((hit) => hit >= 0);
       if (!hits.length) break;
       const hit = Math.min(...hits);
       const before = bytes.lastIndexOf(NEWLINE, hit);
@@ -144,15 +147,18 @@ async function markedLines(file: FileHandle, start: number, size: number, blockB
     }
     const last = bytes.lastIndexOf(NEWLINE);
     if (last >= 0) end = Math.max(end, at + last + 1);
-    at += at + bytesRead >= size ? bytesRead : bytesRead - OVERLAP;
+    at += at + bytes.length >= size ? bytes.length : bytes.length - OVERLAP;
   }
   return { lines, end };
 }
 
-async function bytesAt(file: FileHandle, from: number, to: number): Promise<Buffer> {
-  const bytes = Buffer.alloc(to - from);
-  const { bytesRead } = await file.read(bytes, 0, bytes.length, from);
-  return bytes.subarray(0, bytesRead);
+const bytesAt = (file: FileHandle, from: number, to: number): Promise<Buffer> => filled(file, Buffer.alloc(to - from), from);
+
+/** Fewer bytes than the file had: Claude Code cut it meanwhile, and what was read of it no longer holds. */
+async function filled(file: FileHandle, bytes: Buffer, at: number): Promise<Buffer> {
+  const { bytesRead } = await file.read(bytes, 0, bytes.length, at);
+  if (bytesRead < bytes.length) throw new Error('The transcript was cut while it was read.');
+  return bytes;
 }
 
 const copyOf = (told: Told): { has: Set<string>; ever: Set<string> } => ({ has: new Set(told.has), ever: new Set(told.ever) });

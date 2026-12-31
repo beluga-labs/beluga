@@ -46,7 +46,7 @@ import { ownerMcpServers } from './owner-mcp.js';
 import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
 import { throughGateway } from './served-servers.js';
-import { neverCached, withDiscoveryCache } from './discovery-cache.js';
+import { discoveryCacheOff, neverCached, withDiscoveryCache } from './discovery-cache.js';
 import { ServerInstructions, Transcripts, hasWebServer } from './server-instructions.js';
 import { claudeConfigDir } from './claude-sessions.js';
 import { PassedCalls } from '../../mcp-gateway.js';
@@ -449,7 +449,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const mounts = own && !input.lean;
       const yourServers = mounts ? ownerMcpServers(cwd, ownVars) : {};
       // Whether this turn connects to them first (server-instructions.ts), and how they were at its start, until the model answers.
-      const connects = instructions.mustConnect(resuming, resuming && hasWebServer(yourServers) ? await transcripts.toldIn((signedEnv ?? process.env).CLAUDE_CONFIG_DIR || claudeConfigDir(), cwd, resuming) : undefined, yourServers);
+      const connects = instructions.mustConnect(resuming, resuming && hasWebServer(yourServers) && !discoveryCacheOff(signedEnv) ? await transcripts.toldIn((signedEnv ?? process.env).CLAUDE_CONFIG_DIR || claudeConfigDir(), cwd, resuming) : undefined, yourServers);
       let begun = false;
       let atStart: Parameters<ServerInstructions['started']>[2] | undefined;
       // A member's turn on a factory, on the factory's own account: not its connectors too.

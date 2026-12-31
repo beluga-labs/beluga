@@ -1,7 +1,8 @@
-import { appendFileSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, truncateSync, writeFileSync } from 'node:fs';
+import { type FileHandle, open } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
 import { ServerInstructions, Transcripts } from '../src/agent/runtime/claude/server-instructions.js';
 
@@ -49,6 +50,18 @@ it('reads what the model was told from the transcript: given, taken back, compac
   renameSync(`${file}.new`, file);
   expect(await now()).toEqual(['maps']);
   expect(await transcripts.toldIn(home, cwd, 'gone')).toBeUndefined();
+  // Claude Code cuts it while it is read: that read says nothing, and ends.
+  writeFileSync(file, text({ picture: 'z'.repeat(900) }, delta(['docs'])));
+  const handle = await open(file, 'r');
+  const reads = vi.spyOn(Object.getPrototypeOf(handle) as FileHandle, 'read');
+  await handle.close();
+  reads.mockImplementationOnce(async (...args: unknown[]) => {
+    reads.mockRestore();
+    truncateSync(file, 100);
+    const again = await open(file, 'r');
+    return (again.read as (...a: unknown[]) => Promise<never>)(...args).finally(() => again.close());
+  });
+  expect(await new Transcripts(64).toldIn(home, cwd, 's')).toBeUndefined();
 });
 
 it('connects for a server whose instructions the chat lacks, unless it gives none or never answers', () => {

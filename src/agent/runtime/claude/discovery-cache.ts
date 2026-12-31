@@ -24,6 +24,11 @@ export function withDiscoveryCache(launchEnv: Readonly<Record<string, string>> |
   return { ...base, ...Object.fromEntries(Object.entries({ ...CACHE_ON, ...(fresh ? EXPIRED : {}) }).map(([name, on]) => [name, base[name] ?? env[name] ?? on])) } as Record<string, string>;
 }
 
+/** You turned it off in the environment: each turn connects by itself. One in your Claude Code settings only Claude Code sees. */
+export function discoveryCacheOff(launchEnv: Readonly<Record<string, string>> | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
+  return ['0', 'false', 'no', 'off'].includes((launchEnv?.MCP_DISCOVERY_CACHE ?? env.MCP_DISCOVERY_CACHE ?? '').trim().toLowerCase());
+}
+
 /** Servers that Beluga serves on this computer, for one run: their tools are that run's, and their address is new each time. */
 export function neverCached(servers: Readonly<Record<string, McpServerConfig>> = {}): Record<string, McpServerConfig> {
   return Object.fromEntries(Object.entries(servers).map(([name, config]) => [name, config.type === 'http' ? ({ ...config, discoveryCache: false } as McpServerConfig) : config]));
