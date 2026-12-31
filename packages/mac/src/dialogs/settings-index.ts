@@ -239,6 +239,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Chats it’s off in', 'Chats that wait for you to press Continue.', 'usage limit chats off resume continue'],
   ]),
   ...rows('limits', 'Working at once', [['Conversations your agent works in at once', 'Past it, a message waits its turn.', 'parallel concurrency limit queue simultaneous runs']]),
+  ...rows('limits', 'Slow internet', [['Low-bandwidth mode', 'One agent at a time and fewer GitHub checks.', 'slow internet connection network bandwidth offline retry']]),
   ...rows('limits', 'Tests and builds', [
     [takeTurnsLabel(), 'Tests, builds and type checks wait for a free turn: Auto, Gentle, Fast, Custom or Off.', 'heavy tests builds typecheck memory cpu workers swap slow parallel vitest'],
     ['At once', 'Custom: test or build runs at the same time.', 'heavy runs parallel limit'],

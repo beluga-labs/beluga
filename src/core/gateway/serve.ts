@@ -1,3 +1,4 @@
+import { type RunHold, inTurn } from '../low-bandwidth/run-slots.js';
 import { talkReadOnly } from '../../agent/dialogue-tools.js';
 import { buildOrchestrateAppend, vetChatRun } from '../../agent/orchestrate.js';
 import { type AgentRef, CLAUDE_AGENT } from '../../protocol.js';
@@ -106,6 +107,8 @@ export interface ServeContext {
   readonly nameOf: (peerId: string) => string;
   readonly put: (task: TaskView) => TaskView;
   readonly agent: () => AgentBackend | undefined;
+  /** A slot for a run here, waited for on a slow link (AgentHost.enterSlot). Undefined: stopped meanwhile. */
+  readonly slot?: (signal: AbortSignal) => Promise<RunHold | undefined>;
   /** Ask you; `task` links the card to the request it's about (the sheet and notifications find it). `once`: only Allow once / Decline (a secret). */
   readonly approve: (kind: 'request' | 'tool', title: string, detail: string, peer: string, task?: string, opts?: ApproveOpts) => Pending;
   /** Your agent sums up a request for you to decide on. Unset, or it can't: the card says so. */
@@ -695,6 +698,14 @@ export class TaskServer {
     const toolNames = [...(tools.screenshot ? ['screenshot'] : []), ...(tools.deviceInfo ? ['device_info'] : [])];
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
+    const hold = await ctx.slot?.(controller.signal);
+    // Stopped while it waited for its turn (what stopped it said so).
+    if (controller.signal.aborted || this.isOver(task.id)) {
+      hold?.release();
+      this.controllers.delete(task.id);
+      return;
+    }
+    const inSlot = <T>(work: () => T): T => (hold ? inTurn(hold, work) : work());
     this.update(task.id, { state: 'working', startedAt: ctx.now(), where }, picked?.note);
     let lastSent = 0;
     let held: string | undefined;
@@ -744,7 +755,7 @@ export class TaskServer {
       },
     });
     try {
-      const final = await agent.run({
+      const final = await inSlot(() => agent.run({
         prompt: taskPrompt(req, me, where, { tools: toolNames, folders, minutes: Math.round(limitMs / 60_000), worktree: Boolean(orchestrate && board?.tools), ...(allowed?.changes && !talking ? { asks: false } : {}), ...(allowed && !talking ? { scope: scopeNote(allowed, me, task.peerName) } : {}) }),
         requesterName: task.peerName,
         viaAgent: req.by === 'agent',
@@ -761,15 +772,15 @@ export class TaskServer {
         onFileTouched: () => undefined,
         // A talk (or cross-reference) dialogue's turn only looks, here too; then their limits as for any task.
         vetTool: (tool, input) => (talking ? talkReadOnly(tool, input) : looking ? heldToLooking(tool, input, inProject ? undefined : place.cwd) : undefined) ?? (allowed && trust !== 'full' ? this.neverOutside(tool, input, place.cwd, folders) : undefined) ?? vetChatRun(tool, input, Boolean(board?.tools), { clones: !inProject }) ?? this.vetTool(this.current(task), tool, input),
-        canUseTool: async (tool, input) => !(talking && !full) && this.authorizeTool(task, tool, input, full, place.cwd, [place.cwd, ...folders]),
+        canUseTool: async (tool, input) => !(talking && !full) && inSlot(() => this.authorizeTool(task, tool, input, full, place.cwd, [place.cwd, ...folders])),
         // What they answer would join a request you already allowed: one that changes things goes by its best judgment.
-        askUser: (question) => (allowed?.changes ? Promise.resolve(SKIP) : this.askRequester(task, question, controller.signal)),
+        askUser: (question) => (allowed?.changes ? Promise.resolve(SKIP) : hold ? hold.whileWaiting(() => this.askRequester(task, question, controller.signal)) : this.askRequester(task, question, controller.signal)),
         ...(toolNames.length ? { taskTools: tools } : {}),
         ...(started?.tools ?? {}),
         ...(orchestrate ? { orchestrateBrief: orchestrate } : {}),
         ...(board?.tools ? { board: board.tools, ...(board.brief ? { taskBrief: board.brief } : {}), ...(full ? {} : { boardAsks: 'writes' as const }) } : {}),
         ...runModel,
-      });
+      }));
       clearTimeout(timer);
       if (controller.signal.aborted || this.isOver(task.id)) return;
       if (started) return this.finish(this.current(task), 'done', final || '(done)');
@@ -795,6 +806,7 @@ export class TaskServer {
       const why = controller.signal.aborted ? 'Stopped' : errorText(err);
       this.finish(this.current(task), 'failed', why);
     } finally {
+      hold?.release();
       stopClock();
       this.controllers.delete(task.id);
       this.artifacts.delete(task.id);

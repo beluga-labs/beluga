@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { RunsWith } from '../shared/factory.js';
+import { LOW_BANDWIDTH } from '../shared/low-bandwidth.js';
 import { Bring } from '../shared/bring.js';
 import { PlaceMentions } from '../shared/place-mentions.js';
 import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
@@ -131,6 +132,9 @@ export const PrefsPatch = z
     hiddenWhales: z.array(z.string().max(80)).max(500),
     runOn: z.string().regex(RUN_ON),
     lowPower: z.enum(LOW_POWER),
+    lowBandwidth: z.enum(LOW_BANDWIDTH),
+    // null: no longer turned off for a time.
+    lowBandwidthOffUntil: z.number().int().min(0).nullable().optional(),
     selfApproval: z.enum(['never', 'ask']),
     notify: NotifySettings,
     // null: back to the default (JSON can't carry undefined, so "unset" travels as null).

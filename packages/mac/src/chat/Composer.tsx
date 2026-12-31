@@ -55,6 +55,7 @@ import { FactoryWatchStrip, useFactoryWatchOnly } from '../factory/item/WatchStr
 import { useFactoryHere, useFactoryLocalModel, useFactoryPicked, useOwnerReadWhy, useRunsWithHere } from '../factory/item/use-factory-item.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
+import { LowBandwidthBar } from './LowBandwidthBar.js';
 import { QueueTray } from './QueueTray.js';
 import { BtwCard, askBtw } from './BtwCard.js';
 import { expectClaude, launchFlight } from './flight.js';
@@ -1018,6 +1019,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       <FactoryAwayHere />
       <RunsThereStrip />
       {canBtw ? <BtwCard channel={channel} /> : null}
+      <LowBandwidthBar />
       <QueueTray queue={queue} selfName={state.self?.name ?? ''} onEdit={(prompt) => void editQueued(prompt)} />
       {keys.card}
       <div

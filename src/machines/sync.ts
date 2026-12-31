@@ -120,6 +120,9 @@ export const LOCAL_SETTINGS = [
   // Where new work starts is each device's own pick (BLG-1426): your Mac may send to the PC while the PC sends to the Mac.
   'runOn',
   'lowPower',
+  // This computer's own internet link.
+  'lowBandwidth',
+  'lowBandwidthOffUntil',
   // Whether a background fetch is welcome depends on this computer's git keys (#479: a vault that asks each time).
   'fetchEvery',
   'autoUpdateMain',

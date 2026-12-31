@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LOW_BANDWIDTH } from './low-bandwidth.js';
 import { AgentRef } from '../protocol.js';
 import { AUTO_COMPACT_DEFAULT, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN } from './context-usage.js';
 import { HEAVY_WORK_DEFAULT, HeavyWork } from './heavy-work.js';
@@ -164,6 +165,10 @@ export const Settings = z.object({
   hiddenWhales: z.array(z.string().max(80)).max(500).catch([]).default([]),
   /** Low Power mode: Beluga does less and shows less to save the battery (core/power-saver.ts). */
   lowPower: z.enum(LOW_POWER).default('off'),
+  /** Low-bandwidth mode: one agent at a time and fewer GitHub calls on a slow internet link (core/low-bandwidth). */
+  lowBandwidth: z.enum(LOW_BANDWIDTH).catch('auto').default('auto'),
+  /** It is turned off until then (epoch ms). */
+  lowBandwidthOffUntil: z.number().int().min(0).optional().catch(undefined),
   /** Whether your own Claude asks before shell commands and other risky actions. */
   selfApproval: z.enum(['never', 'ask']).default('never'),
   notify: NotifySettings.default(NotifySettings.parse({})),

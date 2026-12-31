@@ -289,7 +289,8 @@ export function fixGitStepPrompt(what: string, raw: string, retry: GitRetry): st
 
 export { shellId, setupId, runId, githubId, globalShellId, isGlobalShell, globalShellNumber, globalShellDir } from '../shared/terminal-keys.js';
 import { agentTermId, githubId, runId, setupId, shellId, isGlobalShell, globalShellNumber, cleanTerminalName } from '../shared/terminal-keys.js';
-import { pace, paced } from './power-saver.js';
+import { paced } from './power-saver.js';
+import { SAVING_SLOWER, pace, slowed } from '../shared/pace.js';
 
 /** How soon cmd ends when it couldn't find your editor (Windows). */
 const EDITOR_MISSING_MS = 3000;
@@ -1586,7 +1587,7 @@ export class Workbench {
         const every = ws.mergeWhenReady && prs[ws.id]?.state === 'OPEN' ? PR_FAST_MS : prCadence(prs[ws.id], this.pushedAt.get(ws.id), now, this.prAskedAt.get(ws.id));
         if (every === undefined) return false;
         // Low Power mode (BLG-621): looked at less often, unless you came back to the window or pushed.
-        return pushed || now - (this.prChecked.get(ws.id) ?? 0) >= (reason === 'focus' ? PR_FOCUS_FRESH_MS : pace(every, this.deps.store.getState().powerSaving));
+        return pushed || now - (this.prChecked.get(ws.id) ?? 0) >= (reason === 'focus' ? (this.deps.store.getState().lowBandwidth ? PR_FAST_MS * SAVING_SLOWER : PR_FOCUS_FRESH_MS) : pace(every, slowed(this.deps.store.getState())));
       });
       if (due.length) await this.lookUpPrs(due, false);
     } finally {

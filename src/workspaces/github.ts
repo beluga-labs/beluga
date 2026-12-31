@@ -1,3 +1,4 @@
+import { GhError, ghGate } from '../core/low-bandwidth/gh-gate.js';
 import { execFile } from '../core/proc.js';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
@@ -268,12 +269,12 @@ export interface GitHubInfo {
 /** Runs `gh` with arguments; resolves stdout, rejects with gh's message. */
 export type GhRunner = (args: readonly string[]) => Promise<string>;
 
-export const runGh: GhRunner = (args) =>
+export const runGh: GhRunner = (args) => ghGate.run(args, () =>
   new Promise((resolve, reject) => {
     execFile('gh', [...args], { windowsHide: true, timeout: 20_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }, (err, stdout, stderr) =>
-      err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
+      err ? reject(new GhError((stderr || err.message).trim(), err.killed === true)) : resolve(stdout),
     );
-  });
+  }));
 
 /** `gh api repos/{o}/{r}` → the repo's basics. */
 export function parseRepoJson(json: string): Omit<GitHubInfo, 'fetchedAt'> | undefined {

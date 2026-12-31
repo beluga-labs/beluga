@@ -1,3 +1,4 @@
+import { whileWaiting } from '../low-bandwidth/run-slots.js';
 import { randomUUID } from 'node:crypto';
 import type { ThreadStartInput, ThreadTools } from '../../agent/types.js';
 import type { AgentRef } from '../../protocol.js';
@@ -461,7 +462,8 @@ export class ThreadService {
     const seen = (n: ThreadNode): boolean => view?.sees(n.channel) !== false;
     this.settleStale();
     let waited: 'ended' | 'timeout' | undefined;
-    if (input.waitSec) waited = await this.waitFor(input.waitSec * 1000, () => (input.id ? this.waitOver(this.node(input.id)) : this.anyWaitOver(caller, seen)));
+    const { id, waitSec } = input;
+    if (waitSec) waited = await whileWaiting(() => this.waitFor(waitSec * 1000, () => (id ? this.waitOver(this.node(id)) : this.anyWaitOver(caller, seen))));
     const claimed = new Set<string>();
     // A wait hands the results it found to the caller, so they are not delivered again.
     // So does a read while a person's terminal holds the parent: the reader is the one that has them now.

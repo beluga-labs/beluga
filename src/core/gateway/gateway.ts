@@ -53,6 +53,7 @@ export interface GatewayDeps {
   /** Where scratch folders go when `dir` is null. */
   readonly scratch?: string;
   readonly agent: () => AgentBackend | undefined;
+  readonly slot?: ServeContext['slot'];
   /** Whether this Mac runs that agent now (a friend asked for one your card lists, BLG-503). Unset: only your default. */
   readonly runs?: (agent: AgentRef) => boolean;
   /** Ask you (today's approval cards, linked to the task they're about), with a way to take the question back. */
@@ -280,6 +281,7 @@ export class Gateway {
       nameOf: (id) => this.nameOf(id),
       put: (t) => this.put(t),
       agent: deps.agent,
+      ...(deps.slot ? { slot: deps.slot } : {}),
       approve: deps.approve,
       ...(deps.summarize ? { summarize: deps.summarize } : {}),
       access: { decide: (facts, trust) => this.rules.decide(facts, trust), capabilities: () => this.rules.capabilities() },

@@ -1,3 +1,4 @@
+import { pace } from '../../shared/pace.js';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Store } from '../store.js';
@@ -56,6 +57,12 @@ export class GitHubCi {
     return this.deps.now?.() ?? Date.now();
   }
 
+  /** What it read is kept longer while Beluga holds back; a slow link would else be asked at every look of a screen. */
+  private paced(ttl: number): number {
+    const state = this.deps.store.getState();
+    return state.lowBandwidth ? pace(Math.max(ttl, IDLE_TTL_MS), true) : ttl;
+  }
+
   private once<T>(key: string, job: () => Promise<T>): Promise<T> {
     const going = this.asking.get(key);
     if (going) return going as Promise<T>;
@@ -86,7 +93,7 @@ export class GitHubCi {
     const key = `${projectId}\0${query.workflow ?? ''}\0${query.branch ?? ''}`;
     const kept = this.lists.get(key);
     const ttl = kept?.list.kind === 'github' && kept.list.runs.some(isLive) ? LIVE_TTL_MS : IDLE_TTL_MS;
-    if (kept && !query.force && this.now() - kept.at < ttl) return kept.list;
+    if (kept && !query.force && this.now() - kept.at < this.paced(ttl)) return kept.list;
     if (!this.root(projectId)) return { kind: 'none' };
     const repo = await this.deps.repoOf(projectId);
     if (!repo) return { kind: 'none' };
@@ -114,7 +121,7 @@ export class GitHubCi {
     const key = `${projectId}\0${sha}`;
     const kept = this.deploys.get(key);
     const ttl = kept?.list.kind !== 'github' ? IDLE_TTL_MS : !kept.list.deploy ? LIVE_TTL_MS * 2 : deployLive(kept.list.deploy) ? LIVE_TTL_MS : DONE_TTL_MS;
-    if (kept && !force && this.now() - kept.at < ttl) return kept.list;
+    if (kept && !force && this.now() - kept.at < this.paced(ttl)) return kept.list;
     if (!this.root(projectId)) return { kind: 'none' };
     const repo = await this.deps.repoOf(projectId);
     if (!repo) return { kind: 'none' };
@@ -171,7 +178,7 @@ export class GitHubCi {
     const repo = await this.repo(projectId);
     const key = `${projectId}\0${id}`;
     const kept = this.runs.get(key);
-    if (kept && !force && this.now() - kept.at < (isLive(kept.run) ? LIVE_TTL_MS : DONE_TTL_MS)) return { repo, run: kept.run };
+    if (kept && !force && this.now() - kept.at < this.paced(isLive(kept.run) ? LIVE_TTL_MS : DONE_TTL_MS)) return { repo, run: kept.run };
     return this.once(`run\0${key}`, async () => {
       try {
         const [run, jobs] = await Promise.all([this.deps.source.run(repo, id), this.deps.source.jobs(repo, id)]);

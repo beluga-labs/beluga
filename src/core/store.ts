@@ -478,6 +478,9 @@ export interface Prefs {
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
   readonly lowPower: Settings['lowPower'];
+  /** Low-bandwidth mode (core/low-bandwidth), and until when it is turned off. */
+  readonly lowBandwidth: Settings['lowBandwidth'];
+  readonly lowBandwidthOffUntil?: number | undefined;
   /** 'never': your own Claude just works; 'ask': it asks before risky actions. */
   readonly selfApproval: 'never' | 'ask';
   readonly notify: NotifySettings;
@@ -894,6 +897,8 @@ export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, Net
   readonly prefs: Prefs;
   /** Saving power now: Low Power mode is on, always or on battery while on battery (core/power-saver.ts). */
   readonly powerSaving: boolean;
+  /** Low-bandwidth mode is on now: set to On, or the internet link was found slow (core/low-bandwidth). */
+  readonly lowBandwidth: boolean;
   /** Your Mac's chats, as tabs (BLG-102, core/assistant): which there are and the one open. */
   readonly assistant: AssistantChats;
   /** Each chat's category record, by channel (core/triage), for you only: it never leaves this computer. */
@@ -1000,6 +1005,7 @@ export type Action =
   | { type: 'transfer'; transfer: Transfer }
   | { type: 'prefs'; prefs: { readonly [K in keyof Prefs]?: Prefs[K] | null } }
   | { type: 'power_saving'; on: boolean }
+  | { type: 'low_bandwidth'; on: boolean }
   | { type: 'clear'; channel: string }
   | { type: 'context_reset'; channel: string }
   /** A conversation's side question (/btw) changed; none: it was closed. */
@@ -1073,6 +1079,7 @@ export const DEFAULT_PREFS: Prefs = {
   hiddenWhales: [],
   runOn: 'here',
   lowPower: 'off',
+  lowBandwidth: 'auto',
   selfApproval: 'never',
   notify: NotifySchema.parse({}),
   startMode: 'act',
@@ -1172,6 +1179,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     transfers: [],
     prefs: { ...DEFAULT_PREFS, ...prefs },
     powerSaving: (prefs.lowPower ?? DEFAULT_PREFS.lowPower) === 'always',
+    lowBandwidth: false,
     selfId: '',
     projectsLoaded: false,
     home: '',
@@ -1650,6 +1658,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'trust':
       if (!action.trusted && state.levels[action.peerId] !== 'trusted') return state;
       return reduceDomain(state, { type: 'trust_level', peerId: action.peerId, level: action.trusted ? (state.levels[action.peerId] === 'full' ? 'full' : 'trusted') : 'ask' });
+    case 'low_bandwidth':
+      return state.lowBandwidth === action.on ? state : { ...state, lowBandwidth: action.on };
     case 'power_saving':
       return state.powerSaving === action.on ? state : { ...state, powerSaving: action.on };
     case 'prefs': {

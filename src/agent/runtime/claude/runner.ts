@@ -741,7 +741,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         const offered = keptOpen;
         keptOpen = true;
         armLimit();
-        if (!offered) input.onFollowUps?.(send);
+        if (!offered) input.onFollowUps?.(send, background.agents);
       };
       /** The session this run is on, and whether its last turn ended well. */
       let sessionId: string | undefined;
@@ -920,7 +920,10 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               armLimit();
             }
             // Claude Code retrying the API (busy, a limit, no network): said on the working line, not a silent "Starting" (BLG-403).
-            if (msg.type === 'system' && msg.subtype === 'api_retry') input.onEvent('progress', retryWords(msg.error_status, msg.attempt, msg.max_retries, Boolean(msg.no_response)));
+            if (msg.type === 'system' && msg.subtype === 'api_retry') {
+              input.onEvent('progress', retryWords(msg.error_status, msg.attempt, msg.max_retries, Boolean(msg.no_response)));
+              if (msg.error_status === null) input.onConnectionRetry?.();
+            }
             if (msg.type === 'rate_limit_event') {
               const update = fromRateLimitEvent(msg.rate_limit_info);
               if (update) opts.bridge.reportUsage(update, CLAUDE_AGENT);

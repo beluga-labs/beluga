@@ -20,7 +20,7 @@ import { checkFailedPrompt, checkNudgePrompt, checkPrompt, taskStateWords, check
 import { hhmm } from '../../shared/clock.js';
 import { TaskWatchdog, limitHolds, limitResumesFor, stoppedByLimit, type RunInfo } from './watchdog.js';
 import { PLAN_LANDED_EVERY_MS, PLAN_PR_FAST_MS, PLAN_PR_FOCUS_FRESH_MS, planPrCadence } from './pr-cadence.js';
-import { pace } from '../power-saver.js';
+import { SAVING_SLOWER, pace, slowed } from '../../shared/pace.js';
 import { type ShipAction, planDoneIn, shipRepos } from './ship.js';
 
 /**
@@ -2019,9 +2019,9 @@ export class PlanPilot {
 
   private prDue(plan: Plan, reason: 'tick' | 'focus', now: number): boolean {
     const since = now - (this.prChecked.get(plan.id) ?? -Infinity);
-    if (reason === 'focus') return since >= PLAN_PR_FOCUS_FRESH_MS;
+    if (reason === 'focus') return since >= (this.deps.store.getState().lowBandwidth ? PLAN_PR_FAST_MS * SAVING_SLOWER : PLAN_PR_FOCUS_FRESH_MS);
     const every = planPrCadence(plan, this.prPushed.get(plan.id), now);
-    return every !== undefined && since >= pace(every, this.deps.store.getState().powerSaving);
+    return every !== undefined && since >= pace(every, slowed(this.deps.store.getState()));
   }
 
   /** Beluga pushed the plan's branch: its PR is looked at often for a while (GitHub catches up a little after). */

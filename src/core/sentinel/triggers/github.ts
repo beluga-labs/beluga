@@ -1,3 +1,4 @@
+import { pace } from '../../../shared/pace.js';
 import type { GhRunner, GitHubRepo } from '../../../workspaces/github.js';
 import { type GitHubTrigger, skipsOwn } from '../model.js';
 import { type Found, GitHubTrouble, OVERLAP_MS, type Seen, api, hostArgs, issueOf, list, login, repoPath, signedIn } from './github-api.js';
@@ -182,6 +183,6 @@ export function startGitHub(t: GitHubTrigger, ctx: TriggerContext<GitHubCursor>,
         throw err;
       }
     },
-    { everyMs: githubEvery(t), failing: 'GitHub didn’t answer' },
+    { get everyMs() { return pace(githubEvery(t), deps.store.getState().lowBandwidth); }, failing: 'GitHub didn’t answer' },
   );
 }

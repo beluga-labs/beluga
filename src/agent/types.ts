@@ -195,8 +195,11 @@ export interface AgentRunInput {
   /**
    * Called with a way to send more messages into this run once Claude has answered but its
    * background agents are still working (so they aren't cut off), and with undefined when that ends.
+   * `agents`: agents work in the background, not only commands.
    */
-  readonly onFollowUps?: (send: ((followUp: FollowUp) => boolean) | undefined) => void;
+  readonly onFollowUps?: (send: ((followUp: FollowUp) => boolean) | undefined, agents?: boolean) => void;
+  /** The agent's request to its model had no answer (a dropped connection, a timeout) and it sends it again, whole. Not called for an answer that says no (busy, a limit). */
+  readonly onConnectionRetry?: () => void;
   /**
    * Called when the run starts with a way to steer it: a message sent in while Claude works,
    * which Claude Code takes in at its next step (between tool calls) without stopping the turn,

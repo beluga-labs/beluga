@@ -1,3 +1,4 @@
+import { whileWaiting } from '../low-bandwidth/run-slots.js';
 import { randomUUID } from 'node:crypto';
 import { type ChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { READS_AFTER_STEP, STEERED_IN } from '../../shared/claude-notices.js';
@@ -597,9 +598,9 @@ export class ChatSendService {
     const gone = (): boolean => !message || message.source !== run.channel || (message.owner === this.deps.selfId() && run.view?.sees(message.target) === false);
     if (gone()) throw refused('not_found');
     const there = message?.factory;
-    if (there) return this.waitThere(run, messageId, there, timeoutSec);
+    if (there) return whileWaiting(() => this.waitThere(run, messageId, there, timeoutSec));
     const done = (): boolean => run.signal.aborted || isFinal(this.stateOf(messageId));
-    if (!done()) await this.until(done, Math.min(timeoutSec, MAX_WAIT_SEC) * 1000, run.signal);
+    if (!done()) await whileWaiting(() => this.until(done, Math.min(timeoutSec, MAX_WAIT_SEC) * 1000, run.signal));
     // They can lose sight of the chat during the wait.
     if (gone()) throw refused('not_found');
     const state = this.stateOf(messageId);

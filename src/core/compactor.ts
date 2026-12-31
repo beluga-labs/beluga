@@ -58,6 +58,11 @@ export class Compactor {
     this.tried.delete(channel);
   }
 
+  /** How many tokens the conversation has, as its last run here said. */
+  size(channel: string): number | undefined {
+    return (this.seen.get(channel) ?? this.deps.store.getState().context[channel])?.used || undefined;
+  }
+
   /** Is this conversation full enough that it should be compacted before anything else runs? */
   due(channel: string): boolean {
     const prefs = this.deps.store.getState().prefs;
