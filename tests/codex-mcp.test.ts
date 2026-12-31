@@ -73,6 +73,8 @@ describe('Codex MCP servers in Settings (BLG-518)', () => {
     expect(toCodexRow({ name: 'offline', httpOrigin: 'http://127.0.0.1:9', tools: {}, toolsError: 'MCP startup failed: x', authStatus: 'unknown' }, { url: 'http://127.0.0.1:9/mcp', enabled: true })).toMatchObject({ status: 'failed', canSignIn: false });
     expect(toCodexRow({ name: 'p', runtimeStatus: 'starting' }, undefined).status).toBe('pending');
     expect(toCodexRow({ name: 'q', runtimeStatus: 'authenticationRequired', httpOrigin: 'https://q' }, undefined)).toMatchObject({ status: 'needs-auth', canSignIn: true });
+    // Signed in there, it can be signed in to again; with a key of its own, or none, there is no sign-in.
+    expect((['oAuth', 'bearerToken', 'unsupported'] as const).map((authStatus) => toCodexRow({ name: 'w', httpOrigin: 'https://w', tools: {}, authStatus }, undefined).canSignInAgain)).toEqual([true, undefined, undefined]);
     expect(toCodexRow({ name: 'x', tools: {} }, { command: 'x' }, { project: '/work/app/.codex' })).toMatchObject({ from: 'project', where: 'app' });
     expect(
       shortMcpError(

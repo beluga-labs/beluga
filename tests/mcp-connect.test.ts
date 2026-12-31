@@ -53,7 +53,7 @@ describe('McpConnect', () => {
     const rows = await new McpConnect(f.open, { ...quick, env: {}, home: h.home }).list(['/room', h.project]);
     expect(f.opened[0]).toEqual({ cwd: '/room', names: expect.arrayContaining(['figma', 'plugin:vercel:vercel', 'linear']) });
     expect(rows).toEqual([
-      { name: 'figma', label: 'figma', from: 'user', status: 'connected', canSignIn: false },
+      { name: 'figma', label: 'figma', from: 'user', status: 'connected', canSignIn: false, canSignInAgain: true },
       { name: 'plugin:vercel:vercel', label: 'vercel', from: 'plugin', where: 'vercel', status: 'needs-auth', canSignIn: true },
       { name: 'linear', label: 'linear', from: 'project', where: 'ratel', status: 'failed', error: 'timed out', canSignIn: false },
       { name: 'claude.ai Gmail', label: 'Gmail', from: 'claude.ai', status: 'needs-auth', canSignIn: false },
@@ -91,6 +91,35 @@ describe('McpConnect', () => {
     expect(await mcp.signedIn('figma')).toBe(true);
     expect(f.closed()).toBe(1);
     expect(await mcp.signedIn('figma')).toBeUndefined();
+  });
+
+  // Claude Code drops its old token when the page opens, but its connection made with that token still says connected (2.1.358).
+  it('signs in again to a connected server: waits for the new sign-in, and one that never comes is no longer listed as connected', async () => {
+    const h = home();
+    const web = (status: McpServerStatus['status']) => [http('figma', status, { tools: status === 'connected' ? [{ name: 'get' }] : [] })];
+    const again = (back: boolean) => {
+      let status: McpServerStatus['status'] = 'connected';
+      const session: McpSession = {
+        mcpServerStatus: async () => web(status),
+        mcpAuthenticate: async () => ({ authUrl: 'https://figma.com/oauth', requiresUserAction: true }),
+        reconnectMcpServer: async () => {
+          status = 'needs-auth';
+          if (back) setTimeout(() => (status = 'connected'), 20);
+          throw new Error('Server status: needs-auth');
+        },
+        close: () => undefined,
+      };
+      return { mcp: new McpConnect(() => session, { ...quick, env: {}, home: h.home }), status: () => status };
+    };
+    const done = again(true);
+    expect(await done.mcp.list(['/room'])).toMatchObject([{ status: 'connected', canSignIn: false, canSignInAgain: true }]);
+    await done.mcp.signIn(['/room'], 'figma');
+    expect([await done.mcp.signedIn('figma'), done.status()]).toEqual([true, 'connected']);
+    const left = again(false);
+    await left.mcp.list(['/room']);
+    await left.mcp.signIn(['/room'], 'figma');
+    expect(await left.mcp.signedIn('figma')).toBe(false);
+    expect(await left.mcp.list(['/room'])).toMatchObject([{ status: 'needs-auth', canSignIn: true }]);
   });
 
   // Granola answers `initialize` without a token and refuses only tools/list: Claude Code calls it connected, with no tools and no error.

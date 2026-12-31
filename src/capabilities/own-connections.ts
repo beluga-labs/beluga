@@ -13,6 +13,7 @@ import type { SignIns } from './sign-ins.js';
  */
 
 type Runtime = McpServer['runtime'];
+const NO_AGENT = 'Your agent isn’t running here.';
 /** How an agent lists its servers and signs in to them (Settings, the chip, mcp_sign_in). */
 export type McpBackend = Pick<AgentBackend, 'mcpServers' | 'mcpSignIn' | 'mcpSignedIn' | 'mcpSigningIn'>;
 
@@ -66,12 +67,13 @@ export class OwnConnections {
     };
     return {
       mcpServers: async (projects, asked) => this.rows((await agent.mcpServers?.(projects, asked)) ?? [], runtimeIn(asked) ?? runtime),
-      mcpSignIn: async (projects, name, asked) => {
+      mcpSignIn: async (projects, name, asked, again) => {
+        if (again) return this.signInAgain(name, runtimeIn(asked) ?? runtime, async () => agent.mcpSignIn?.(projects, name, asked));
         const own = await this.signIn(name, runtimeIn(asked) ?? runtime);
         if (own && !('error' in own)) return own;
         // Some services only let apps in that they know, and the agent is one: its own sign-in still works.
         const theirs = await agent.mcpSignIn?.(projects, name, asked);
-        return theirs && !('error' in theirs) ? theirs : (own ?? theirs ?? { error: 'Your agent isn’t running here.' });
+        return theirs && !('error' in theirs) ? theirs : (own ?? theirs ?? { error: NO_AGENT });
       },
       mcpSignedIn: async (name, asked) => (await waiting(name)) ?? agent.mcpSignedIn?.(name, asked),
       mcpSigningIn: (name, asked) => this.isWaiting(name, runtimeIn(asked) ?? runtime) || Boolean(agent.mcpSigningIn?.(name, asked)),
@@ -104,6 +106,23 @@ export class OwnConnections {
     const res = await this.deps.signIns.start(server, this.deps.signIns.account(url)?.id);
     if ('url' in res) this.started.set(url, this.deps.signIns.done(url));
     return res;
+  }
+
+  /**
+   * With another account, where the sign-in is kept now: Beluga's in its own place, else the agent's.
+   * Only one of them: the agent's own would change nothing while Beluga's is used.
+   */
+  private async signInAgain(name: string, runtime: Runtime | undefined, theirs: () => Promise<McpSignIn | undefined>): Promise<McpSignIn> {
+    const server = this.connections && (await this.find(name, runtime));
+    const url = addressOf(server);
+    if (server && url !== undefined) {
+      if (this.deps.gateway().throughBeluga(server)?.account) return (await this.signIn(name, runtime)) ?? { error: `${server.label} can’t be signed in to from Beluga.` };
+      // Asked first: an agent may drop the sign-in it has before it knows that there is none to make.
+      const none = await this.deps.signIns.noSignIn(server);
+      if (none) return { error: none };
+      this.started.delete(url);
+    }
+    return (await theirs()) ?? { error: NO_AGENT };
   }
 
   private isWaiting(name: string, runtime: Runtime | undefined): boolean {
@@ -157,8 +176,8 @@ export class OwnConnections {
 
 /** The row with Beluga's connection in the place of the agent's own copy, as a run has it. */
 function withHealth(row: McpServerRow, server: McpServer, health: Health): McpServerRow {
-  const { error: _their, tools: _theirs, ...rest } = row;
-  if (health.is === 'ok') return { ...rest, status: 'connected', canSignIn: false, tools: health.tools, beluga: accountOf(server) };
+  const { error: _their, tools: _theirs, canSignInAgain: _again, ...rest } = row;
+  if (health.is === 'ok') return { ...rest, status: 'connected', canSignIn: false, canSignInAgain: server.account !== undefined, tools: health.tools, beluga: accountOf(server) };
   if (health.is === 'needs-auth') return { ...rest, status: 'needs-auth', canSignIn: true, beluga: accountOf(server) };
   return { ...row, beluga: { ...accountOf(server), resting: true } };
 }

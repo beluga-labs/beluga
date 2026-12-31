@@ -26,7 +26,7 @@ export const CLAUDE_CODE_HANDLERS = {
   'claudeCode.taskOutput': (s, sessionId, agentId, taskId) => claudeCodeOf(s).taskOutput(sessionId, agentId, taskId),
   'claudeCode.skills': (s, channel, draftDir) => listSkills(channel === 'draft' ? draftDir : s.workspaces?.inChannel(channel)?.path, claudeHome()),
   'claudeCode.mcpServers': async (s, runtime) => (await mcp(s)?.mcpServers?.(projectRoots(s), runtime)) ?? [],
-  'claudeCode.mcpSignIn': async (s, name, runtime) => (await mcp(s)?.mcpSignIn?.(projectRoots(s), name, runtime)) ?? { error: 'Your agent isn’t running here.' },
+  'claudeCode.mcpSignIn': async (s, name, runtime, again) => (await mcp(s)?.mcpSignIn?.(projectRoots(s), name, runtime, again)) ?? { error: 'Your agent isn’t running here.' },
   'claudeCode.mcpSignedIn': (s, name, runtime) => mcp(s)?.mcpSignedIn?.(name, runtime),
   'claudeCode.mcpSetEnabled': async (s, name, enabled, runtime) => (await s.backend?.mcpSetEnabled?.(projectRoots(s), name, enabled, runtime)) ?? { error: 'Your agent’s servers are turned on and off in its own settings.' },
 } satisfies ClaudeCodeHandlers;

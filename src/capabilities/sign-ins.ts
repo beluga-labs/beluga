@@ -118,6 +118,17 @@ export class SignIns {
     }
   }
 
+  /** Why there is no sign-in to make at this server now; undefined: it asks for one. */
+  async noSignIn(server: McpServer): Promise<string | undefined> {
+    const { reach } = server;
+    if (reach.kind !== 'http' && reach.kind !== 'sse') return `${server.label} isn’t a web server, so there is no sign-in.`;
+    try {
+      return (await this.asks(reach)) ? undefined : worksWithout(server);
+    } catch (err) {
+      return this.say(err, server);
+    }
+  }
+
   /** Waits for the sign-in started with start: true once signed in, false when it failed or gave up; undefined when none is waiting. */
   done(url: string): Promise<boolean | undefined> {
     return this.waiting.get(webAddress(url))?.done ?? Promise.resolve(undefined);
@@ -233,8 +244,8 @@ export class SignIns {
     if (over.signal.aborted) callback.close();
     over.signal.throwIfAborted();
     over.signal.addEventListener('abort', callback.close, { once: true });
-    const asked = await whatItAsks(reach, this.fetchWithin({ own: Object.keys(reach.headers) }, over.signal));
-    if (!asked) throw new Error(`${server.label} works without a sign-in, so there is nothing to sign in to.`);
+    const asked = await this.asks(reach, over.signal);
+    if (!asked) throw new Error(worksWithout(server));
     const scope = own.scopes?.join(' ') ?? asked.scope;
     const flow = new SignInFlow(callback.redirectUrl, state, { ...(own.clientId ? { clientId: own.clientId } : {}), ...(scope ? { scope } : {}) });
     const fetchFn = this.fetchWithin(FOR_SECRETS, over.signal);
@@ -267,17 +278,23 @@ export class SignIns {
     return { page, finish };
   }
 
+  private asks(reach: WebReach, signal?: AbortSignal): ReturnType<typeof whatItAsks> {
+    return whatItAsks(reach, this.fetchWithin({ own: Object.keys(reach.headers) }, signal));
+  }
+
   private keep(url: string, flow: SignInFlow, again: string | undefined): void {
     const { client, given, discovery } = flow;
     if (!client || !given || !discovery) throw new Error('The server gave no token.');
     // Who signed in is all that the OpenID token is for.
     const { id_token: who, ...tokens } = given;
+    const email = emailIn(who);
     this.file.edit((all) => {
       const old = all.find((a) => a.id === again && a.url === url);
       const account: Account = {
         id: old?.id ?? randomUUID(),
         url,
-        name: old?.name ?? freeName(emailIn(who) ?? 'Account', all.filter((a) => a.url === url).map((a) => a.name)),
+        // Signed in again, it may be someone else.
+        name: old && (!email || email === old.name) ? old.name : freeName(email ?? 'Account', all.filter((a) => a.url === url && a !== old).map((a) => a.name)),
         client: client as Account['client'],
         tokens,
         ...this.ends(tokens),
@@ -405,6 +422,7 @@ function freeName(name: string, taken: readonly string[]): string {
 }
 
 const secretsIn = (a: Account): string[] => [...(a.tokens ? tokenValues(a.tokens) : []), ...(a.client.client_secret ? [a.client.client_secret] : [])];
+const worksWithout = (server: McpServer): string => `${server.label} works without a sign-in, so there is nothing to sign in to.`;
 const needsYou = (): ServerError => new ServerError('needs-auth', 'It needs you to sign in.');
 const cut = (text: string): string => (text.length > ERROR_MAX ? `${text.slice(0, ERROR_MAX - 1)}…` : text);
 

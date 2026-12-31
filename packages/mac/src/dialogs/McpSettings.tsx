@@ -62,7 +62,10 @@ export function McpSettings() {
           const why = row.status === 'failed' && row.error ? `: ${row.error}` : '';
           const tools = row.tools !== undefined ? ` · ${row.tools} ${row.tools === 1 ? 'tool' : 'tools'}` : '';
           const through = mcpThrough(row);
+          // Claude Code drops the sign-in it has as soon as the page opens.
+          const drops = runtime === 'claude' && !row.beluga?.account;
           const menu: ActionItem[] = [
+            ...(row.canSignInAgain ? [{ label: 'Sign In Again…', icon: 'person' as const, ...(drops ? { hint: 'If you don’t finish, you’re signed out' } : {}), disabled: signingIn !== undefined, onSelect: () => void signInMcp(client, row, runtime, true) }] : []),
             ...(row.canShare ? [{ label: 'Sign In Through Beluga…', icon: 'plug' as const, hint: 'Once for all your agents and computers', disabled: signingIn !== undefined, onSelect: () => void signInMcp(client, row, runtime) }] : []),
             ...(row.beluga?.account ? [{ label: 'Sign Out', icon: 'power' as const, hint: 'In all your agents and on all your computers', onSelect: () => void signOutMcp(client, row, runtime) }] : []),
           ];

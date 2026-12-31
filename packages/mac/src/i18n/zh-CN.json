@@ -110,6 +110,8 @@
  "Use MCP Sign-Ins Through Beluga": "通过 Beluga 使用 MCP 登录",
  "A server you signed in to in Beluga works in all your agents. Off: each agent uses only its own sign-ins.": "在这里登录的服务器可在你的所有智能体中使用。关闭后：每个智能体只使用自己的登录。",
  "Sign In Through Beluga…": "通过 Beluga 登录…",
+ "Sign In Again…": "重新登录…",
+ "If you don’t finish, you’re signed out": "如果未完成登录，你将退出登录",
  "Once for all your agents and computers": "一次登录，所有智能体和电脑都能用",
  "In all your agents and on all your computers": "在你的所有智能体和所有电脑上",
  "Share MCP Sign-Ins": "共享 MCP 登录",

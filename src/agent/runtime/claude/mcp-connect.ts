@@ -32,6 +32,8 @@ export interface McpSession {
   mcpServerStatus(): Promise<McpServerStatus[]>;
   /** Claude Code's own sign-in: the page to open, while it waits on localhost for the browser to come back. */
   mcpAuthenticate?(serverName: string): Promise<{ authUrl?: string; requiresUserAction?: boolean } | undefined>;
+  /** Connects it anew, with the sign-in kept now. Throws when it doesn't connect. */
+  reconnectMcpServer?(serverName: string): Promise<void>;
   /** MCP Apps: a `ui://` resource of a connected server (Claude Code's mcp_read_resource_v1). */
   readMcpResource?(serverName: string, uri: string): Promise<AppReadResult>;
   /** MCP Apps: Query's control channel, for the `mcp_call` request the SDK has no method for yet. */
@@ -154,8 +156,10 @@ export class McpConnect {
         this.announce(name);
         return { connected: true };
       }
-      const done = this.waitConnected(session, name).then((connected) => {
+      const done = this.letGo(session, name).then(() => this.waitConnected(session, name)).then((connected) => {
         if (connected) this.announce(name);
+        // Claude Code dropped the sign-in it had when the page opened.
+        else this.forgetLists();
         return connected;
       }).finally(() => {
         session.close();
@@ -243,6 +247,8 @@ export class McpConnect {
 
   private announce(name: string): void {
     this.forgetLists();
+    // The apps' sessions are connected with the sign-in from before.
+    this.kept.closeAll();
     for (const listener of this.listeners) {
       try {
         listener(name);
@@ -287,6 +293,12 @@ export class McpConnect {
     }
   }
 
+  /** A server still connected with the sign-in from before would pass for the new one. Connected anew, it needs the new one. */
+  private async letGo(session: McpSession, name: string): Promise<void> {
+    const connected = (await this.settle(session, name).catch(() => [])).some((s) => s.name === name && s.status === 'connected');
+    if (connected) await session.reconnectMcpServer?.(name).catch(() => undefined);
+  }
+
   private async waitConnected(session: McpSession, name: string): Promise<boolean> {
     const until = Date.now() + (this.opts.signInMs ?? SIGN_IN_MS);
     // Connected without tools before you signed in: only its tools say that you have.
@@ -324,10 +336,14 @@ function withoutTools(st: McpServerStatus): boolean {
 
 const isWeb = (st: McpServerStatus): boolean => st.config !== undefined && 'type' in st.config && (st.config.type === 'http' || st.config.type === 'sse');
 
+/** Its settings bring a key of their own, so there is no sign-in. */
+const hasKey = ({ config }: OwnerMcpEntry): boolean => 'headers' in config && Object.keys(config.headers ?? {}).some((h) => h.toLowerCase() === 'authorization');
+
 function toRow(st: McpServerStatus, entry: OwnerMcpEntry | undefined): McpServerRow {
   const claudeAi = !entry && (st.scope === 'claudeai' || st.source === 'claudeai' || st.name.startsWith(CLAUDE_AI_PREFIX));
   const from: McpServerRow['from'] = entry?.from ?? (claudeAi ? 'claude.ai' : 'user');
   const where = entry?.from === 'plugin' ? entry.plugin : entry?.from === 'project' && entry.project ? path.basename(entry.project) : undefined;
+  const canSignIn = from !== 'claude.ai' && ((st.status === 'needs-auth' && isWeb(st)) || withoutTools(st));
   return {
     name: st.name,
     label: entry?.from === 'plugin' ? (st.name.split(':').slice(2).join(':') || st.name) : claudeAi ? st.name.replace(/^claude\.ai /, '') : st.name,
@@ -335,6 +351,7 @@ function toRow(st: McpServerStatus, entry: OwnerMcpEntry | undefined): McpServer
     ...(where ? { where } : {}),
     status: st.status,
     ...(st.error ? { error: st.error } : {}),
-    canSignIn: from !== 'claude.ai' && ((st.status === 'needs-auth' && isWeb(st)) || withoutTools(st)),
+    canSignIn,
+    ...(entry && st.status === 'connected' && !canSignIn && isWeb(st) && !hasKey(entry) ? { canSignInAgain: true } : {}),
   };
 }

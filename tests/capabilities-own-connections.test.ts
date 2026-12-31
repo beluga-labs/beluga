@@ -91,6 +91,40 @@ describe('your MCP servers with Beluga’s part in them', () => {
     expect(a.left).toEqual(['notes']);
   });
 
+  it('signs in again to one server: the old account stays until the new one is there, the others stay, and no agent takes over', async () => {
+    const other = await oauthFixture();
+    try {
+      const a = agents([at('notes', web.url), at('mail', other.url)], { claude: [row('notes', 'needs-auth'), row('mail', 'needs-auth')], codex: [] });
+      for (const name of ['notes', 'mail']) {
+        await fetch(((await a.mcp.mcpSignIn!([], name, 'claude')) as { url: string }).url);
+        await a.mcp.mcpSignedIn!(name, 'claude');
+      }
+      const accounts = async () => (await a.list()).map((r) => [r.status, r.canSignInAgain, r.beluga?.account?.name]);
+      const ann = ['connected', true, 'ann@example.com'];
+      expect(await accounts()).toEqual([ann, ann]);
+      web.user = 'bob@example.com';
+      const page = (await a.mcp.mcpSignIn!([], 'notes', 'claude', true)) as { url: string };
+      expect(await accounts()).toEqual([ann, ann]);
+      await fetch(page.url);
+      expect(await a.mcp.mcpSignedIn!('notes', 'claude')).toBe(true);
+      expect(await accounts()).toEqual([['connected', true, 'bob@example.com'], ann]);
+      const { account } = (await a.list())[0]!.beluga!;
+      expect(await a.own.connections!.call({ ...at('notes', web.url), account: account! }, 'whoami', {})).toMatchObject({ content: [{ text: 'bob@example.com' }] });
+      web.registers = false;
+      expect(await a.mcp.mcpSignIn!([], 'notes', 'claude', true)).toHaveProperty('error');
+      expect([a.left, await accounts()]).toEqual([[], [['connected', true, 'bob@example.com'], ann]]);
+    } finally {
+      await other.close();
+    }
+  });
+
+  it('signs in again where the agent keeps the sign-in, and starts nothing for a server that has none', async () => {
+    const a = agents([at('notes', web.url), at('works', open.url)], { claude: [row('notes', 'connected'), row('works', 'connected')], codex: [] });
+    expect(await a.mcp.mcpSignIn!([], 'notes', 'claude', true)).toEqual({ url: 'https://agent.example/notes' });
+    expect(await a.mcp.mcpSignIn!([], 'works', 'claude', true)).toEqual({ error: expect.stringContaining('works without a sign-in') });
+    expect(a.left).toEqual(['notes']);
+  });
+
   it('while Beluga can’t reach it, the row says that the agent goes on with its own copy', async () => {
     const a = agents([at('notes', web.url)], { claude: [row('notes', 'connected', { tools: 5 })], codex: [] });
     await fetch(((await a.mcp.mcpSignIn!([], 'notes', 'claude')) as { url: string }).url);

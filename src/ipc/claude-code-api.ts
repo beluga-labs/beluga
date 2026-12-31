@@ -37,8 +37,8 @@ export const CLAUDE_CODE_API = {
   'claudeCode.skills': { args: z.tuple([z.string().min(1).max(200), z.string().min(1).max(4096).optional()]) },
   // Your MCP servers (yours, your projects', your plugins', claude.ai's) and how each is now, for your agent or the runtime named → McpServerRow[].
   'claudeCode.mcpServers': { args: z.tuple([mcpRuntime]) },
-  // Start signing in to one (its agent's name for it) → McpSignIn: the page for your browser, or why not.
-  'claudeCode.mcpSignIn': { args: z.tuple([mcpName, mcpRuntime]) },
+  // Start signing in to one (its agent's name for it) → McpSignIn: the page for your browser, or why not. `true`: again, to a row with canSignInAgain.
+  'claudeCode.mcpSignIn': { args: z.tuple([mcpName, mcpRuntime, z.boolean().optional()]) },
   // Wait for that sign-in to finish → true once connected, false when it gave up, undefined when none is waiting.
   'claudeCode.mcpSignedIn': { args: z.tuple([mcpName, mcpRuntime]) },
   // Turn one on or off where its agent keeps it (Codex: ~/.codex/config.toml; a row with canTurnOff) → McpTurned.
