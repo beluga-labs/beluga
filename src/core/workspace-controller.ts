@@ -240,6 +240,7 @@ import { type TempFile, tempOutputs } from './claude-code/temp-outputs.js';
 import { isUnder } from '../shared/path-inside.js';
 import { goesOnLine, listedLine, makingLine, workingLine } from '../shared/joined-turns.js';
 import { listedProjectOf } from '../workspaces/listed-in.js';
+import { chatWorkFolder } from './plain-chat-files.js';
 import { randomUUID } from 'node:crypto';
 import { type HeldAsk, HeldAsks } from './held-asks.js';
 import type { BeforeStep, Preparing } from './before-run.js';
@@ -679,7 +680,10 @@ export class WorkspaceController {
           // People you invited into a workspace can browse its folder; nobody else can.
           const allowed = Object.keys(members[w.id] ?? {});
           if (w.archived) this.deps.shares.remove(name);
-          else this.deps.shares.upsert({ name, root: w.path, writable: false, private: true, allowed });
+          else {
+            const scratch = w.kind === 'chat' ? chatWorkFolder(projects, w) : undefined;
+            this.deps.shares.upsert({ name, root: w.path, writable: false, private: true, allowed, ...(scratch ? { scratch } : {}) });
+          }
         }
       }
       this.publish();
