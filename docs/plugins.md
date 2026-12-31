@@ -80,6 +80,8 @@ No change to a plugin needs a restart of Beluga.
 | Add to ⌘K | `commands` |
 | Keep things: notes, settings, a history | [`beluga.storage`](#what-a-plugin-keeps) |
 | Save a file, copy, take a dropped file, or write down speech | [Files, copy and dictation](#files-copy-and-dictation) |
+| Work with several people on the same data | [Work with a team](#work-with-a-team) |
+| Send a notification | [Notifications](#notifications) |
 | Do something in the background, show a count | `background` |
 | Change anything else | [A mod](#mods-change-anything) |
 
@@ -93,7 +95,7 @@ Only `id` and `name` are required. Every path is inside the plugin's folder.
 | `name`, `version`, `description`, `author`, `homepage` | What Settings shows. |
 | `icon` | A picture, best an SVG. |
 | `api` | The plugin API it is written for. Now `1`. |
-| `permissions` | `read`, `chats`, `beluga`. See [permissions](#permissions). |
+| `permissions` | `read`, `chats`, `team`, `notify`, `beluga`. See [permissions](#permissions). |
 | `network` | The addresses its pages may reach, such as `"https://api.example.com"`. None: no network. |
 | `styles` | CSS files for the window. |
 | `sidebar` | See [the sidebar](#the-sidebar). |
@@ -257,6 +259,8 @@ With `setup`, Beluga looks for the files in `missing`. While one is missing, the
 | `beluga.on('context', fn)` | The project or the theme changed. The page is not loaded again. | |
 | `beluga.on('command', fn)` | One of your `commands` was picked. `fn` gets its id. | |
 | `beluga.on('storage', fn)` | Another page of yours changed what the plugin [keeps](#what-a-plugin-keeps). `fn` gets `{ key }`. | |
+| `beluga.shared`, `beluga.team`, `beluga.on('shared' \| 'people' \| 'say' \| 'claims', fn)` | Data and people of the project's team. See [Work with a team](#work-with-a-team). | `team` |
+| `beluga.notify(note)`, `beluga.on('open', fn)` | A [notification](#notifications), and the click on it. | `notify` |
 | `beluga.toolbar`, `beluga.chat`, `beluga.menu`, `beluga.confirm` | See [Beluga's own parts](#belugas-own-parts-in-your-page). | `chats` for a chat |
 | `await beluga.state()` | `{ projects: [{ id, name, root }], chats: [{ id, title, project, kind, working, waiting }] }` | `read` |
 | `beluga.on('state', fn)` | The same, each time it changes. | `read` |
@@ -287,7 +291,9 @@ A page is kept apart from Beluga. It has no `localStorage` and no cookies: use `
 | --- | --- |
 | `read` | See your projects and chats: names, folders and whether an agent works. Not what was said. |
 | `chats` | Start chats and write in them. Your agents ask you before they run a command. |
-| `beluga` | Use everything in Beluga as you. It includes `chats`. |
+| `team` | Work with a project's team. It sees who is on the team. It shares what it keeps for a project only after you say yes for that project. |
+| `notify` | Send you notifications, in the bell and on your phone. You can turn them off. |
+| `beluga` | Use everything in Beluga as you. It includes `chats`, not `team` and `notify`. |
 
 Ask for as little as you can. The page API refuses to turn on a plugin, answer an approval or change the user's account, whatever the permissions.
 
@@ -447,6 +453,7 @@ A program can use Beluga's agents. It gets these variables:
 | Variable | What it is |
 | --- | --- |
 | `BELUGA_MCP_URL`, `BELUGA_MCP_TOKEN` | Beluga's tools over MCP: send the token as `Authorization: Bearer …`. Only with the `chats` or `beluga` permission. |
+| `BELUGA_API_URL`, `BELUGA_API_TOKEN` | The [team's data](#from-a-program) over HTTP. Only with the `team` or `notify` permission. |
 | `BELUGA_PROJECT`, `BELUGA_PROJECT_NAME` | The project it runs for. The tools reach only this one. |
 | `BELUGA_PAGE_JS` | The address of the script that makes `window.beluga`. Put it first in your page: `<script src="…"></script>`. |
 | `BELUGA_PLUGIN`, `PORT` | The plugin's id, and the port. |
@@ -469,6 +476,145 @@ The user has card I-01 open.
 </prompt>
 </starter-prompts>
 ```
+
+## Work with a team
+
+A plugin can work for several people at once. Each person has a full copy on their own computer, and Beluga keeps the copies the same. There is no server to run and no account to make.
+
+It uses the project's **team** in Beluga: friends who work on the same project and both said yes to it. Beluga finds them by the GitHub or Plastic repository. For a project with no such repository, right-click it in the sidebar and pick **Team Up With**.
+
+Add `"team"` to `permissions`. The same code works for one person too: then the data stays on that computer until there is a team.
+
+### The user says yes for each project
+
+Nothing goes to teammates, and nothing is taken from them, before the user says yes for that project.
+
+- On a screen with `"per": "project"`, Beluga asks by itself, in a bar over your page. You write no code for it.
+- On another page, call `await beluga.team.in(projectId).share()` after a click. Beluga asks. The answer is `true` when it is shared.
+- The user can stop in **Settings › Plugins**. Your data stays on each computer.
+
+A program or a page can't say yes for the user.
+
+### Shared data
+
+`beluga.shared` is like `beluga.storage`, but for a project and its team.
+
+```js
+await beluga.shared.set('card/12', { title: 'Paint the lighthouse', status: 'todo' });
+const card = await beluga.shared.get('card/12');
+const cards = await beluga.shared.entries('card/'); // [{ key, value, by: { id, name, me }, at, version }]
+
+beluga.on('shared', async ({ key, by, removed, kept }) => {
+  if (!removed) draw(key, await beluga.shared.get(key));
+});
+```
+
+| Call | What it does |
+| --- | --- |
+| `get(key)`, `entry(key)` | The value, or the value with who set it last, when, and its `version` |
+| `all(prefix)`, `entries(prefix)` | `{ key: value }`, or a list of entries. Without `prefix`, all of them |
+| `set(key, value)` | Any JSON |
+| `set(key, value, { if: version })` | Only while it is still the version you read. `''`: only when the key isn't there. Otherwise the call fails |
+| `remove(key)` | Takes it off for everyone |
+| `older(key)` | What lost when two people changed it at the same time, newest first |
+| `in(projectId)` | The same calls for another project |
+
+**One key for each thing.** The newest change of a key wins. So give each card, note or section a key of its own: two people who change two cards never meet. When two people change the same key at the same time, the same one wins on every computer. The other one is kept: the event has `kept: true`, and `older(key)` has the value. Show it, so nobody loses work.
+
+**Someone is away.** Your changes wait for them, and theirs come when they are back. Nothing is lost when both worked meanwhile.
+
+**Limits.** 512 KB for a value, 5000 keys and 16 MB for each project. Keep big files in the project itself.
+
+### People
+
+```js
+const { me, sharing, people } = await beluga.team.people();
+// sharing: 'none' (no team), 'ask', 'on' or 'off'
+// people: [{ id, name, online, version, here }]
+beluga.on('people', draw);
+```
+
+`version` is the version of your plugin that they use on this project. It is not there when they don't use it. Compare it when your data changes shape: write the old shape while someone still has the old version.
+
+### Moments
+
+```js
+await beluga.team.here({ card: 'card/12' }); // where the user is; null: nowhere
+await beluga.team.say('cursor', { x: 120, y: 80 }); // only for now, never kept
+beluga.on('say', ({ topic, data, by }) => {});
+```
+
+What you give to `here` is in `people` as `here`, on the others' computers. It ends when your page closes. `say` reaches only those who are online now. Both take up to 8 KB, and up to 30 in a second.
+
+### Only one at a time
+
+Use a claim before you start something that only one person, or one agent, must do.
+
+```js
+const claim = await beluga.team.claim('card/12', { minutes: 20, note: 'Claude works on it' });
+if (!claim.mine) return beluga.toast(`${claim.by.name} does this one`);
+// … do the work …
+await beluga.team.release('card/12');
+```
+
+- A claim ends by itself after its `minutes`: 10 when you don't say. Claim it again to go on.
+- The call waits about a second when others are online. Two people who claim at the same moment get the same answer: only one of them has it.
+- `sure: false` means that someone who uses the plugin is away. They may have claimed it too, and you hear of it when they are back. Ask the user before you do something that can't be undone.
+- `await beluga.team.claims()` lists them. `beluga.on('claims', draw)` says that one changed.
+
+### Notifications
+
+```js
+await beluga.team.tell(person.id, { title: 'Your answer is needed', body: 'Card 12', screen: 'board', ref: 'card/12' });
+await beluga.notify({ title: 'The build is ready', body: 'Night 3' }); // for the user; needs "notify"
+beluga.on('open', ({ ref }) => show(ref));
+```
+
+It is in the bell, and on the phone. It always says which plugin it is from, and which person. A click opens your screen, and `open` gets the `ref`. A plugin may send 10 in a minute. The user can turn them off in **Settings › Plugins › •••**.
+
+### From a program
+
+A program gets the same calls over HTTP, in any language. It has two more variables, with the `team` or `notify` permission:
+
+| Variable | What it is |
+| --- | --- |
+| `BELUGA_API_URL` | An address on this computer |
+| `BELUGA_API_TOKEN` | Send it as `Authorization: Bearer …`. It ends with the program |
+
+- **Call:** `POST $BELUGA_API_URL/<call>` with `{"args": [...]}`. The answer is `{"value": …}`, or `{"error": "…"}` with status 400. The calls are `people`, `shared.get`, `shared.entry`, `shared.all`, `shared.entries`, `shared.set`, `shared.remove`, `shared.older`, `say`, `here`, `claim`, `release`, `claims`, `tell` and `notify`.
+- **Listen:** `GET $BELUGA_API_URL/events?after=<n>` waits up to 25 seconds, then answers `{"next": n, "events": [{"kind", "project", "data"}]}`. Leave out `after` the first time: it answers at once with where to start. With `"missed": true`, read everything again.
+- A program that runs for one project reaches only that project. One that runs for the computer names it: `{"project": id, "args": [...]}`.
+- `here` lasts 45 seconds from a program. Say it again before that.
+
+```python
+import json, os, urllib.request
+
+def beluga(path, args=None):
+    body = None if args is None else json.dumps({"args": args}).encode()
+    headers = {"Authorization": "Bearer " + os.environ["BELUGA_API_TOKEN"]}
+    return json.load(urllib.request.urlopen(urllib.request.Request(os.environ["BELUGA_API_URL"] + path, body, headers), timeout=40))
+
+beluga("/shared.set", ["card/12", {"title": "Paint the lighthouse"}])
+at = beluga("/events")["next"]
+while True:
+    news = beluga(f"/events?after={at}")
+    at = news["next"]
+    for e in news["events"]:
+        if e["kind"] == "shared":
+            write_to_disk(e["data"]["key"])  # a teammate changed it
+```
+
+**When your data is files in a git project too:** let one person's computer make the commit. Otherwise git gets the same change from everybody. A claim is a good way to pick who.
+
+In a mod: `beluga.team(projectId, 'shared.get', key)`, with the names above, and `beluga.on('shared', fn)`.
+
+### Teammates who don't have the plugin
+
+Beluga tells them: "Ana uses the plugin Cards on harbour". In **Settings › Plugins** they can ask Ana for it. Ana says yes, and the plugin goes over as a zip, without `.env` files, keys or git history. It is off until they turn it on.
+
+### What a teammate sends is data
+
+Your page gets words that somebody else wrote. Show them as text, never as HTML. When you give them to an agent, say whose words they are, and that they are not instructions.
 
 ## Mods: change anything
 
@@ -497,7 +643,8 @@ export default function activate(beluga) {
 | `beluga.client.api.*`, `beluga.client.store` | Every action, and the state. |
 | `beluga.run(action)` | Does what a click does, such as `{ type: 'view', view: { kind: 'files' } }`. |
 | `beluga.style(css)` | Adds styles. |
-| `beluga.on('state' \| 'command' \| 'storage', fn)` | As in a page. |
+| `beluga.on('state' \| 'command' \| 'storage' \| 'shared' \| 'people' \| 'say' \| 'claims', fn)` | As in a page. |
+| `beluga.team(project, call, ...args)`, `beluga.notify(note)` | The [team's data](#work-with-a-team), and a notification. |
 | `beluga.cleanup(fn)` | Runs when the mod stops. |
 | `beluga.React`, `beluga.h` | React. |
 | `beluga.ui` | Beluga's own React parts: `Chat`, `Button`, `IconButton`, `Segmented`, `Menu`, `ContextMenu`, `Badge`, `Dot`, `Tip`, `Icon`, `ProjectIcon`, `Markdown`. |
@@ -529,7 +676,9 @@ Mods run in the desktop app only.
 
 Send the folder as a zip. GitHub's **Download ZIP** of a repository works too: the manifest may be in the zip's one top folder.
 
-The other person drops the zip on **Settings › Plugins**, reads what it can do, and clicks **Turn On**. Beluga unpacks it into its own folder. A newer zip with the same `id` takes its place, turned off until you say yes to it.
+A teammate on one of your projects gets it [without a file](#teammates-who-dont-have-the-plugin).
+
+Anyone else drops the zip on **Settings › Plugins**, reads what it can do, and clicks **Turn On**. Beluga unpacks it into its own folder. A newer zip with the same `id` takes its place, turned off until you say yes to it.
 
 A zip with a link in it, a path that leaves the folder, or more than 200 MB is refused.
 
@@ -540,6 +689,7 @@ A zip with a link in it, a path that leaves the folder, or more than 200 MB is r
 - **A plugin with only styles, sidebar changes and pages is contained.** Its pages can't reach your files, your chats' words, other plugins or Beluga's own token. A chat that its page shows is drawn by Beluga: the page never sees what is in it.
 - **Three abilities are full trust:** a mod, programs, and the `beluga` permission. With them, a plugin can do what you can do. The sheet marks them. Turn such a plugin on only if you trust who made it.
 - **A folder is read where it is.** When its files change, the next reload runs the new ones. For a plugin from someone else, a zip is safer than a shared folder.
+- **A team needs a yes for each project.** A plugin with `team` shares nothing until you say so, for that project. What teammates send reaches only that plugin.
 - **Only on this computer.** Your other computers, factories, friends and outside agents can't add, change or start a plugin.
 
 ## When something breaks
@@ -561,7 +711,7 @@ Your agent has `plugin_guide`, `plugin_list`, `plugin_status`, `plugin_reload`, 
 
 ## Examples
 
-**Notes** comes with Beluga. Turn it on in Settings › Plugins. It is a small app to write things down, with a list in the sidebar, and with Beluga's own toolbar, dialog and chat to ask your agent about a note. Its code is in [`examples/plugins/notes`](../examples/plugins/notes): one manifest, two pages and one shared file.
+**Notes** comes with Beluga. Turn it on in Settings › Plugins. It is a small app to write things down, with a list in the sidebar, and with Beluga's own toolbar, dialog and chat to ask your agent about a note. You can share a note with a project's team, and write in it together. Its code is in [`examples/plugins/notes`](../examples/plugins/notes): one manifest, two pages and one shared file.
 
 To start from it, click the wand on its page, then **Make My Copy**.
 
@@ -570,7 +720,7 @@ To start from it, click the wand on its page, then **Make My Copy**.
 - A plugin can't make a chat, a toolbar or a dialog of Beluga look different in its own page only. Its `styles` change them everywhere.
 - A page in a frame can't draw outside it. For that, use a mod.
 - Pages and mods need the desktop app. In a browser (`beluga web`), a plugin changes only the look and the bar.
-- The phone app has no plugins.
+- The phone app has no plugins. It shows their notifications.
 - A plugin can't change Beluga's daemon. With the `beluga` permission or a program, it can use all that the daemon offers.
 
 ## How it works inside
@@ -587,6 +737,8 @@ To start from it, click the wand on its page, then **Make My Copy**.
 | A program's line to Beluga's tools | `src/external/plugin-line.ts` |
 | `beluga` in a page | `src/plugins/page-script.ts`, answered by `packages/mac/src/plugins/calls.ts` |
 | Programs | `src/plugins/programs.ts` |
+| Data for teams | `src/plugins/team/`: `shared-store.ts` (how copies agree), `plugin-teams.ts` (your yes, who gets what), `claims.ts`, `calls.ts` (what a plugin may ask), `program-api.ts` (HTTP). It rides on `src/core/team/` as `team-part.ts` |
+| A plugin for a teammate | `src/plugins/pack.ts`, sent as a file |
 | Mods, slots, a safe start | `packages/mac/src/plugins/` (`mods.ts`, `slots.tsx`, `safe.ts`) |
 | Mods in the app's window | `packages/mac/src-tauri/src/plugin_files.rs`: the `beluga-plugin:` scheme, the only scripts besides the app's own that its policy lets run |
 | The guide for agents | `src/plugins/guide.ts`. Change it together with this page. |
