@@ -333,6 +333,8 @@ interface Waiting {
   resumes?: 'again' | 'on';
   /** You chose not to send it to this large chat on a slow link (see sizeWait): what comes after it goes. */
   notNow?: boolean;
+  /** Sent to wait for the run's end ("queue"): it never joins the open run it came behind. */
+  afterRun?: boolean;
 }
 
 /** On a factory (factory/runs-here.ts): whose message is next, or none's and whose run it goes on with → whose turn it is now. */
@@ -680,8 +682,12 @@ export class AgentHost {
     this.beforeRuns = new BeforeRuns({ emit: (requestId, event, text, channel) => this.emitAgent(requestId, this.selfId, event, text, channel), put: (requestId, record) => this.steps.put(runKey(requestId), record) });
     // Off again: what you held for the slow link goes.
     deps.store.onAction((a) => {
-      if (a.type !== 'low_bandwidth' || a.on) return;
+      if (a.type !== 'low_bandwidth') return;
       for (const lane of this.lanes.values()) {
+        // An open run has a slot while it works on the slow link, and none otherwise.
+        if (lane.followUps && !a.on) lane.hold?.release();
+        else if (lane.followUps && (lane.openTurns?.size || lane.agentsLeft)) lane.hold?.again();
+        if (a.on) continue;
         if (!lane.waiting.some((w) => w.notNow)) continue;
         lane.waiting = lane.waiting.map(({ notNow: _, ...w }) => w);
         void this.pump(lane);
@@ -1679,11 +1685,11 @@ export class AgentHost {
       this.emitAgent(body.requestId, from, 'denied', 'Too many requests waiting; try again when the current ones finish.', body.channel);
       return;
     }
-    lane.waiting.push({ from, body, ...(askTo ? { askTo } : {}) });
+    lane.waiting.push({ from, body, ...(askTo ? { askTo } : {}), ...(queueOnly && lane.followUps ? { afterRun: true } : {}) });
     // The prompt goes with it, so the queue can show (and you can edit) what's waiting.
     if (lane.current || lane.waiting.length > 1) this.emitAgent(body.requestId, from, 'queued', body.prompt, body.channel);
     void this.pump(lane);
-    if (!queueOnly) void this.lineUp(lane);
+    if (this.store.getState().lowBandwidth) void this.lineUp(lane);
   }
 
   /**
@@ -1748,7 +1754,7 @@ export class AgentHost {
     lane.liningUp = true;
     try {
       while (open()) {
-        const head = lane.held ? undefined : lane.waiting.find((w) => goesNow(w) && !w.compact && this.joinsOpenRun(lane, w.from, w.body));
+        const head = lane.held ? undefined : this.nextForOpenRun(lane);
         const sizing = this.sizeWait(lane, head);
         if (!head || sizing) this.leaveLine(lane);
         if (!head) break;
@@ -1772,6 +1778,11 @@ export class AgentHost {
     }
   }
 
+  /** The first message in line that may go into the open run. */
+  private nextForOpenRun(lane: Lane): Waiting | undefined {
+    return lane.waiting.find((w) => goesNow(w) && !w.compact && !w.afterRun && this.joinsOpenRun(lane, w.from, w.body));
+  }
+
   /** A turn starts in the open run: on a slow link it has a slot again. */
   private takeAgain(lane: Lane): void {
     if (this.store.getState().lowBandwidth) lane.hold?.again();
@@ -1785,11 +1796,14 @@ export class AgentHost {
   /** `cleared`: it waited its turn already (see lineUp). */
   private sendFollowUp(lane: Lane, from: string, body: BodyOf<'agent_request'>, cleared = false): boolean {
     if (!lane.followUps || !this.joinsOpenRun(lane, from, body)) return false;
+    // In line on a slow link: what came first goes first.
+    const inLine = this.store.getState().lowBandwidth && !cleared && !body.urgent;
+    if (inLine && (this.nextForOpenRun(lane)?.body.requestId ?? body.requestId) !== body.requestId) return false;
     // Claude went on working (a background job reported back): it isn't between turns, so the
     // message goes into the turn it's on, read at its next step, like a steer (urgent: see rush).
     const steer = lane.steer;
     if (steer?.status && !steer.status().between) return !body.urgent && this.steerIn(lane, { from, body }, steer);
-    if (this.store.getState().lowBandwidth && !cleared && !body.urgent) return false;
+    if (inLine) return false;
     const emit =(event: BodyOf<'agent_event'>['event'], text = ''): void => {
       if ((event === 'done' || event === 'error') && openTurns?.delete(body.requestId)) this.giveBack(lane);
       this.emitAgent(body.requestId, from, event, text, body.channel);
@@ -2022,7 +2036,7 @@ export class AgentHost {
         if (this.quitting) break;
         const head = auto || lane.held ? undefined : nextOf(lane);
         // Before the line may be empty: a question about a message that was taken out of it goes too.
-        const sizing = this.sizeWait(lane);
+        const sizing = this.sizeWait(lane, lane.held ? undefined : nextOf(lane));
         if (!auto && !head) break;
         // Whose message it is decides what it runs with (a factory's chat, BLG-1766): before the queue reads that.
         this.beginTurn(lane, head);
@@ -2105,7 +2119,7 @@ export class AgentHost {
    * answer for a sentinel, a plan or Autopilot. Start now goes past it; Not now keeps that message in line
    * until the mode ends.
    */
-  private sizeWait(lane: Lane, head = lane.held ? undefined : nextOf(lane)): boolean {
+  private sizeWait(lane: Lane, head: Waiting | undefined): boolean {
     const state = this.store.getState();
     if (!state.lowBandwidth) this.sizeAgreed.clear();
     const request = head?.body.requestId;
@@ -2789,11 +2803,11 @@ export class AgentHost {
           lane.followUps = send;
           lane.agentsLeft = agents;
           if (!send) return;
-          // On a slow link its background agents still use the link: it keeps its slot.
-          if (!agents || !this.store.getState().lowBandwidth) release();
+          // On a slow link a later message's turn and its background agents still use the link: it keeps its slot.
+          if (!this.store.getState().lowBandwidth || (!agents && !openTurns.size)) release();
           else this.takeAgain(lane);
-          // Agents started by a later turn: nothing new may go in.
-          if (agents && !opened) return;
+          // Offered again, as its agents started or ended: only the slot changes.
+          if (!opened) return;
           // Anything that queued up behind this run from the same person can go in now.
           lane.waiting = lane.waiting.filter((w) => w.notNow || !this.sendFollowUp(lane, w.from, w.body));
           void this.lineUp(lane);

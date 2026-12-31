@@ -214,6 +214,58 @@ describe('low-bandwidth mode: large chats', () => {
     await waitFor(() => card('third')?.status === 'done');
   });
 
+  it('in an open run, messages keep their order and one slot until the last one is answered', async () => {
+    const { runs, ask, card } = desk();
+    ask('first', 'ws:a');
+    await waitFor(() => runs.length === 1);
+    const said: string[] = [];
+    const turns: FollowUp[] = [];
+    let between = true;
+    const steer = Object.assign((f: FollowUp) => (said.push(f.prompt), true), { status: () => ({ between, lastEventAt: Date.now() }) });
+    runs[0]!.input.onSteer?.(steer);
+    const send = (f: FollowUp): boolean => (said.push(f.prompt), turns.push(f), true);
+    runs[0]!.input.onFollowUps?.(send, false);
+    ask('other', 'ws:b');
+    await waitFor(() => runs.length === 2);
+    ask('m1', 'ws:a');
+    await waitFor(() => card('m1')?.slotWait !== undefined);
+    // Its command ended and woke the agent: the next message still goes after the one in line.
+    between = false;
+    ask('m2', 'ws:a');
+    expect(said).toEqual([]);
+    between = true;
+    runs[1]!.end('ok');
+    await waitFor(() => said.length === 2);
+    expect(said.map((s) => s.includes('do m1'))).toEqual([true, false]);
+    ask('third', 'ws:c');
+    turns[0]!.onDone?.('ok');
+    runs[0]!.input.onFollowUps?.(send, false);
+    await waitFor(() => card('third')?.slotWait !== undefined);
+    expect(runs).toHaveLength(2);
+    turns[1]!.onDone?.('ok');
+    await waitFor(() => runs.length === 3);
+    runs[0]!.end('ok');
+    runs[2]!.end('ok');
+  });
+
+  it('with the mode off, a message sent to wait for the run never joins it', async () => {
+    const { host, runs, ask } = desk({ on: false });
+    ask('first', 'ws:a');
+    await waitFor(() => runs.length === 1);
+    const said: string[] = [];
+    const send = (f: FollowUp): boolean => (said.push(f.prompt), true);
+    runs[0]!.input.onFollowUps?.(send, true);
+    await (host as unknown as { acceptRequest(from: string, body: object, queueOnly: boolean): Promise<void> }).acceptRequest(ME, { kind: 'agent_request', requestId: 'later', prompt: 'do later', viaAgent: false, channel: 'ws:a', urgent: false, plan: false }, true);
+    ask('now', 'ws:a');
+    runs[0]!.input.onFollowUps?.(send, false);
+    await waitFor(() => said.length === 1);
+    expect(said[0]).toContain('do now');
+    runs[0]!.end('ok');
+    await waitFor(() => runs.length === 2);
+    expect(runs[1]!.input.prompt).toContain('do later');
+    runs[1]!.end('ok');
+  });
+
   it('a message that waits for an open run starts the next one when that run ends first', async () => {
     const { runs, ask, card } = desk();
     ask('first', 'ws:a');
