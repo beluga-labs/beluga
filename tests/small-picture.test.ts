@@ -46,6 +46,18 @@ function interlacedPng(width: number, height: number): Buffer {
   return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows, { level: 0 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
+/** A GIF of 8 × 8 whose only frame says another size. */
+function gifWithFrame(width: number, height: number): Buffer {
+  const out = Buffer.alloc(2000);
+  const g = new GifWriter(out, 8, 8, { palette: [0, 0xffffff] });
+  g.addFrame(0, 0, 8, 8, Array<number>(64).fill(1));
+  const gif = out.subarray(0, g.end());
+  const frame = gif.indexOf(Buffer.from([0x2c, 0, 0, 0, 0, 8, 0, 8, 0]));
+  gif.writeUInt16LE(width, frame + 5);
+  gif.writeUInt16LE(height, frame + 7);
+  return gif;
+}
+
 /** A JPEG that says how it is turned, as a phone's does. */
 function turnedJpeg(orientation: number): Buffer {
   const plain = jpeg.encode(picture(1800, 120, [255, 0, 0, 255]), 95).data;
@@ -89,8 +101,11 @@ describe('smaller pictures for agents', () => {
     const apng = Buffer.concat([good.subarray(0, 33), Buffer.from([0, 0, 0, 8]), Buffer.from('acTL'), Buffer.alloc(12), good.subarray(33)]);
     // The decoder unpacks an interlaced one with no limit: a small file can take gigabytes.
     const interlaced = interlacedPng(1700, 200);
+    // The last header counts for the decoder: a plain one in front must not hide it.
+    const hidden = Buffer.concat([good.subarray(0, 33), interlaced.subarray(8)]);
+    const hugeFrame = gifWithFrame(60_000, 60_000);
     const tiny = (await makeSmall(good))!.bytes;
-    for (const bytes of [huge, gif.subarray(0, g.end()), apng, good.subarray(0, 500), interlaced, Buffer.from('hello'), tiny]) expect(await smallPicture(bytes)).toBeUndefined();
+    for (const bytes of [huge, gif.subarray(0, g.end()), apng, good.subarray(0, 500), interlaced, hidden, hugeFrame, Buffer.from('hello'), tiny]) expect(await smallPicture(bytes)).toBeUndefined();
     configureSmallPictures(false);
     expect(await smallPicture(good)).toBeUndefined();
   });

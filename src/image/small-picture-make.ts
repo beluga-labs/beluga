@@ -3,14 +3,14 @@ import { createRequire } from 'node:module';
 import encodeWebp, { init } from '@jsquash/webp/encode.js';
 import { GifReader } from 'omggif';
 import { type Bitmap, resize } from './bitmap.js';
-import { decodeImage, detectFormat } from './decode.js';
+import { MAX_PIXELS, decodeImage, detectFormat } from './decode.js';
 
 /** Longest side of the picture an agent gets, in pixels. */
 export const SMALL_SIDE = 1568;
 const QUALITY = 80;
 /** A result bigger than this share of the original isn't worth the change. */
 const WORTH_IT = 0.8;
-/** Where a PNG says whether it is interlaced. */
+/** Where a PNG's first header says whether it is interlaced. */
 const INTERLACE_AT = 28;
 
 export interface Size {
@@ -31,9 +31,7 @@ export interface SmallPicture extends Size {
  */
 export async function makeSmall(bytes: Uint8Array): Promise<SmallPicture | undefined> {
   const format = detectFormat(bytes);
-  if (!format || format === 'svg' || isAnimated(bytes, format)) return undefined;
-  // pngjs unpacks an interlaced PNG with no limit: a small file can take gigabytes.
-  if (format === 'png' && bytes[INTERLACE_AT]) return undefined;
+  if (!format || format === 'svg' || (format === 'png' && !isPlainPng(bytes)) || (format === 'gif' && !isStillGif(bytes))) return undefined;
   const full = decodeImage(bytes, '', Infinity);
   const turn = format === 'jpeg' ? exifOrientation(bytes) : 1;
   const small = orient(shrink(full, SMALL_SIDE), turn);
@@ -43,17 +41,26 @@ export async function makeSmall(bytes: Uint8Array): Promise<SmallPicture | undef
   return { bytes: webp, width: small.width, height: small.height, from };
 }
 
-function isAnimated(bytes: Uint8Array, format: 'png' | 'jpeg' | 'gif'): boolean {
-  if (format === 'gif') return new GifReader(Buffer.from(bytes)).numFrames() > 1;
-  if (format === 'jpeg') return false;
-  // An animated PNG says so in a chunk (acTL) before its first pixels.
+/**
+ * Not animated, and safe to unpack: pngjs unpacks an interlaced PNG with no limit, so a small file can take
+ * gigabytes, and the last header (IHDR) of several counts for it. So every chunk is looked at, to the end.
+ */
+function isPlainPng(bytes: Uint8Array): boolean {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let headers = 0;
   for (let at = 8; at + 8 <= b.length; at += 12 + b.readUInt32BE(at)) {
     const kind = b.toString('latin1', at + 4, at + 8);
-    if (kind === 'acTL') return true;
-    if (kind === 'IDAT') return false;
+    if (kind === 'acTL' || (kind === 'IHDR' && ++headers > 1)) return false;
   }
-  return false;
+  return headers === 1 && b[INTERLACE_AT] === 0;
+}
+
+/** One frame, no larger than the limit: decode.ts checks the size of the screen, and a frame says its own. */
+function isStillGif(bytes: Uint8Array): boolean {
+  const gif = new GifReader(Buffer.from(bytes));
+  if (gif.numFrames() !== 1) return false;
+  const { width, height } = gif.frameInfo(0);
+  return width * height <= MAX_PIXELS;
 }
 
 /** `src` at most `side` on its longest side, never larger. */
