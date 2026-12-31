@@ -139,11 +139,11 @@ export class AgentInstalls {
         going.step('Getting ready to install it with npm');
         const npm = await (this.deps.npm ?? ((g) => npmHere(g, this.run, (dir) => this.keep(dir, g.signal))))(going);
         going.step('Installing it with npm');
-        // Never the system's own folder: that needs an administrator on macOS and Linux.
-        const local = path.join(os.homedir(), '.local');
-        const prefix = this.platform === 'win32' ? [] : ['--prefix', local];
-        if (prefix.length) addToOwnPath(path.join(local, 'bin'));
-        const how = codexCommand(npm, ['install', '-g', ...prefix, '--no-fund', '--no-audit', ...way.packages]);
+        // Your own folder, wherever npm's settings say: the system's needs an administrator, and Beluga looks in this one.
+        const windows = this.platform === 'win32';
+        const prefix = windows ? path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'), 'npm') : path.join(os.homedir(), '.local');
+        addToOwnPath(windows ? prefix : path.join(prefix, 'bin'));
+        const how = codexCommand(npm, ['install', '-g', '--prefix', prefix, '--no-fund', '--no-audit', ...way.packages]);
         return await this.run({ file: how.command, args: how.args, shell: how.shell }, opts);
       }
       if (way.kind === 'winget') {

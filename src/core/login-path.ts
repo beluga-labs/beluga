@@ -32,7 +32,7 @@ const BARE = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
 export function loginPath(shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash'), login = true): Promise<string | undefined> {
   return new Promise((resolve) => {
     // printenv, not "$PATH": fish keeps that as a list and prints it with spaces.
-    const child = spawn(shell, [login ? '-ilc' : '-ic', `printf ${MARK}; printenv PATH; printf ${MARK}`], { env: { ...process.env, PATH: BARE }, stdio: ['ignore', 'pipe', 'ignore'], detached: ownGroup() });
+    const child = spawn(shell, [login ? '-ilc' : '-ic', `printf ${MARK}; printenv PATH; printf ${MARK}`], { env: { ...process.env, PATH: BARE }, stdio: ['ignore', 'pipe', 'ignore'], detached: ownGroup(), windowsHide: true });
     let said = '';
     const over = (): void => {
       clearTimeout(timer);
