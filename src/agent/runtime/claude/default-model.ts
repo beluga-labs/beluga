@@ -13,8 +13,8 @@ import { AUTO_COMPACT_TOKENS_MIN } from '../../../shared/context-usage.js';
 
 /** Claude Code's word for the account's own default. */
 const ACCOUNT_DEFAULT = 'default';
-/** The models each of Claude Code's short names may run. */
-const ALIASES: Readonly<Record<string, RegExp>> = { [ACCOUNT_DEFAULT]: /./, opus: /opus/, sonnet: /sonnet/, haiku: /haiku/, fable: /fable/, opusplan: /opus|sonnet/ };
+/** The models each of Claude Code's short names may run; any other (Default, `best`) may run them all. */
+const ALIASES: Readonly<Record<string, RegExp>> = { opus: /opus/, sonnet: /sonnet/, haiku: /haiku/, fable: /fable/, opusplan: /opus|sonnet/ };
 /** An alias or id asking for the long context (`opus[1m]`). */
 const LONG_CONTEXT = /\[1m\]$/i;
 const SETTINGS_POLL_MS = 5000;
@@ -64,19 +64,16 @@ export function setupModel({ env = process.env, settings, subscribed }: DefaultM
 export function setupCompactWindow(model: string): number | undefined {
   const { autoCompactWindow, modelSettings } = yourSettings().windows ?? {};
   const forAll = compactWindow(autoCompactWindow);
-  const alias = ALIASES[model.replace(LONG_CONTEXT, '')];
+  const alias = /claude-/i.test(model) ? undefined : (ALIASES[model.replace(LONG_CONTEXT, '')] ?? /./);
   const named = Object.entries(modelSettings ?? {})
-    .filter(([name]) => (alias ? alias.test(name) : isModel(model, name)))
+    .filter(([name]) => (alias ? alias.test(name) : plainName(name) === plainName(model)))
     .flatMap(([, its]) => compactWindow(its?.autoCompactWindow) ?? []);
   const could = alias ? [...named, ...(forAll ? [forAll] : [])] : named;
   return could.length ? Math.min(...could) : forAll;
 }
 
-/** Is `model` the one `name` says, in any of its spellings (dated, `[1m]`, Bedrock)? Opus 5.6 is not Opus 5. */
-function isModel(model: string, name: string): boolean {
-  const at = model.indexOf(name);
-  return at >= 0 && !/^-\d{1,2}(?!\d)/.test(model.slice(at + name.length));
-}
+/** A full model name without its provider, date, version suffix or `[1m]`: `us.anthropic.claude-opus-4-5-20251101-v1:0` is `claude-opus-4-5`. */
+const plainName = (name: string): string => name.toLowerCase().replace(/^.*(?=claude-)/, '').replace(/(?:\[1m\]|@|-v\d|-\d{8}).*$/, '');
 
 /** A window as Claude Code takes it: at least 100k tokens, or `auto` (its own choice, so no limit of yours). */
 const compactWindow = (value: unknown): number | undefined => (value === 'auto' ? Infinity : typeof value === 'number' && value >= AUTO_COMPACT_TOKENS_MIN ? value : undefined);

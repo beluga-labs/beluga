@@ -133,6 +133,9 @@ describe('a friend or guest Claude launch', () => {
       [{ autoCompactWindow: 200_000, ...perModel(900_000, 'claude-opus-5') }, 'claude-opus-5-6', undefined],
       [{ autoCompactWindow: 200_000, ...perModel(900_000, 'claude-opus-4-5') }, 'us.anthropic.claude-opus-4-5-20251101-v1:0', '395000'],
       [perModel(200_000), 'opusplan', undefined],
+      [perModel(200_000), 'best', undefined],
+      [perModel(200_000, 'claude-opus-5-6[1m]'), 'claude-opus-5-6', undefined],
+      [perModel(200_000, 'claude-opus-5-6-20261001'), 'claude-opus-5-6', undefined],
     ] as const) {
       settings(said);
       expect(await windowFor({ ownerMcp: true, ...(model ? { model } : {}) }), JSON.stringify([said, model])).toBe(window);
