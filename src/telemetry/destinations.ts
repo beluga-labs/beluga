@@ -166,7 +166,7 @@ export class TraceDestinations {
   private drop(id: TraceProviderId): void {
     const l = this.live.get(id);
     if (!l) return;
-    void l.exporter.stop();
+    void l.exporter.retire();
     this.live.delete(id);
     this.sig = '';
     this.sync();
@@ -192,7 +192,7 @@ export class TraceDestinations {
     }
     for (const [id, l] of this.live) {
       if (wanted.get(id)?.sig === l.sig) continue;
-      void l.exporter.stop();
+      void l.exporter.retire();
       this.live.delete(id);
     }
     for (const [id, w] of wanted) {

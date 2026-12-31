@@ -60,6 +60,8 @@ const MAX_SPANS = 20_000;
 const PER_REQUEST = 1_000;
 /** The most bytes a request sends (compressed, where it is), so each one gets through a slow link. */
 const MAX_BODY = 512 * 1024;
+/** And the most once unpacked: a server limits that too, and it's what goes when it refuses gzip. */
+const MAX_PLAIN = 4 * 1024 * 1024;
 /** Below this, gzip saves nothing worth its time. */
 const GZIP_FROM = 1024;
 /** A request gets this long, and a second more for each 20 KB it sends. */
@@ -88,6 +90,8 @@ export class Exporter {
   private refused = false;
   private failures = 0;
   private waitUntil = 0;
+  /** Ends the send in progress (clear). */
+  private cut = new AbortController();
 
   private readonly target: ExportTarget;
 
@@ -110,8 +114,16 @@ export class Exporter {
     await Promise.race([this.flush(), new Promise((r) => setTimeout(r, waitMs).unref?.())]);
   }
 
-  /** Drop everything queued (the level went to off). */
+  /** Replaced or removed: what's left gets as long as one small request, then it's dropped. */
+  async retire(): Promise<void> {
+    await this.stop(TIMEOUT_MS);
+    this.clear();
+  }
+
+  /** Drop everything queued, and what a send in progress still holds (the level went to off). */
   clear(): void {
+    this.cut.abort();
+    this.cut = new AbortController();
     this.turns = [];
     this.unsent = [];
     this.logs = [];
@@ -153,11 +165,13 @@ export class Exporter {
     const turns = this.turns.splice(0);
     const logs = this.logs.splice(0);
     const sender = this.deps.sender();
+    const cut = this.cut.signal;
     // Spans a failed send left: already masked and built, sent as they are.
     const spans: OtlpSpan[] = this.unsent.splice(0);
     for (const t of turns) {
       // A tick between turns: masking a long conversation never holds the daemon up.
       await new Promise((r) => setImmediate(r));
+      if (cut.aborted) return;
       const ready = this.deps.prepare(t);
       if (ready) {
         const built = turnSpans(ready, sender.installId);
@@ -165,12 +179,12 @@ export class Exporter {
       }
     }
     // post() takes what it sent off the front of each list: what's left is what didn't go.
-    if (!(await this.post('traces', spans, (part) => tracesRequest(sender, part, this.target.resource)))) {
-      this.retry(spans, logs);
+    if (!(await this.post('traces', spans, (part) => tracesRequest(sender, part, this.target.resource), cut))) {
+      if (!cut.aborted) this.retry(spans, logs);
       return;
     }
-    if (!(await this.post('logs', logs, (part) => logsRequest(sender, part)))) {
-      this.retry([], logs);
+    if (!(await this.post('logs', logs, (part) => logsRequest(sender, part), cut))) {
+      if (!cut.aborted) this.retry([], logs);
       return;
     }
     this.failures = 0;
@@ -188,20 +202,22 @@ export class Exporter {
   }
 
   /** → whether every part went (or there was nothing). Spans already sent aren't sent twice: a failed part keeps only itself. */
-  private async post<T>(kind: 'traces' | 'logs', items: T[], body: (part: T[]) => unknown): Promise<boolean> {
+  private async post<T>(kind: 'traces' | 'logs', items: T[], body: (part: T[]) => unknown, cut: AbortSignal): Promise<boolean> {
     let size = PER_REQUEST;
     while (items.length) {
       const part = items.slice(0, size);
       const ready = await this.encode(kind, body(part)).catch(() => undefined);
-      if (!ready) return false;
-      const bytes = (ready.gzip ?? ready.plain).length;
-      if (bytes > MAX_BODY && part.length > 1) {
+      if (!ready || cut.aborted) return false;
+      // How full it is, by the limit it's nearest to.
+      const full = Math.max((ready.gzip ?? ready.plain).length / MAX_BODY, ready.plain.length / MAX_PLAIN);
+      if (full > 1 && part.length > 1) {
         size = Math.ceil(part.length / 2);
         continue;
       }
       // Small again: bigger parts, without building each one twice to find out.
-      if (bytes <= MAX_BODY / 2) size = Math.min(PER_REQUEST, size * 2);
-      const status = await this.request(kind, ready);
+      if (full <= 0.5) size = Math.min(PER_REQUEST, size * 2);
+      const status = await this.request(kind, ready, cut);
+      if (cut.aborted) return false;
       if (status === 'refused') {
         this.refused = true;
         this.clear();
@@ -222,11 +238,11 @@ export class Exporter {
     return encodeOtlp(this.url(kind) ?? '', kind === 'traces' && this.target.protobuf ? tracesProto(payload) : payload);
   }
 
-  private async request(kind: 'traces' | 'logs', body: OtlpBody): Promise<SendStatus> {
+  private async request(kind: 'traces' | 'logs', body: OtlpBody, cut: AbortSignal): Promise<SendStatus> {
     const url = this.url(kind);
     if (!url) return 'ok';
-    const { status, code } = await sendOtlp(url, this.target.headers, body, this.deps.fetch);
-    this.deps.onSend?.(status, code);
+    const { status, code } = await sendOtlp(url, this.target.headers, body, this.deps.fetch, cut);
+    if (!cut.aborted) this.deps.onSend?.(status, code);
     return status;
   }
 }
@@ -249,16 +265,17 @@ async function encodeOtlp(url: string, payload: unknown): Promise<OtlpBody> {
 }
 
 /** Sends it. Refused as gzip, it goes once more plain: a server that can't read gzip loses nothing. */
-async function sendOtlp(url: string, headers: Readonly<Record<string, string>>, body: OtlpBody, fetcher: typeof fetch = fetch): Promise<{ status: SendStatus; code: number }> {
-  if (!body.gzip) return attempt(url, { 'content-type': body.type, ...headers }, body.plain, fetcher);
-  const first = await attempt(url, { 'content-type': body.type, ...headers, 'content-encoding': 'gzip' }, body.gzip, fetcher);
-  if (first.status !== 'rejected') return first;
-  const second = await attempt(url, { 'content-type': body.type, ...headers }, body.plain, fetcher);
+async function sendOtlp(url: string, headers: Readonly<Record<string, string>>, body: OtlpBody, fetcher: typeof fetch = fetch, cut?: AbortSignal): Promise<{ status: SendStatus; code: number }> {
+  if (!body.gzip) return attempt(url, { 'content-type': body.type, ...headers }, body.plain, fetcher, cut);
+  const first = await attempt(url, { 'content-type': body.type, ...headers, 'content-encoding': 'gzip' }, body.gzip, fetcher, cut);
+  if (first.status !== 'rejected' || cut?.aborted) return first;
+  const second = await attempt(url, { 'content-type': body.type, ...headers }, body.plain, fetcher, cut);
   if (second.status === 'ok') plainOnly.add(originOf(url));
   return second;
 }
 
-async function attempt(url: string, headers: Readonly<Record<string, string>>, body: Uint8Array<ArrayBuffer>, fetcher: typeof fetch): Promise<{ status: SendStatus; code: number }> {
+async function attempt(url: string, headers: Readonly<Record<string, string>>, body: Uint8Array<ArrayBuffer>, fetcher: typeof fetch, cut?: AbortSignal): Promise<{ status: SendStatus; code: number }> {
+  const limit = AbortSignal.timeout(TIMEOUT_MS + Math.ceil((body.length / BYTES_PER_SECOND) * 1_000));
   try {
     const res = await fetcher(url, {
       method: 'POST',
@@ -266,7 +283,7 @@ async function attempt(url: string, headers: Readonly<Record<string, string>>, b
       body,
       // A key never follows a redirect elsewhere (only Authorization is dropped across origins).
       redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT_MS + Math.ceil((body.length / BYTES_PER_SECOND) * 1_000)),
+      signal: cut ? AbortSignal.any([limit, cut]) : limit,
     });
     return { status: statusOf(res.status, res.ok), code: res.status };
   } catch {

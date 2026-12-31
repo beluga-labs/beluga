@@ -313,6 +313,11 @@ describe('sending', () => {
     expect(sent[0]!.body.toString()).toBe(JSON.stringify(json));
     expect(sent[1]!.body.toString()).toBe(JSON.stringify(json));
     expect(sent[2]!.body.equals(tracesProto(json))).toBe(true);
+    // Refused plain too: it was the data, so gzip is tried again the next time.
+    const tries: boolean[] = [];
+    const refuses = vi.fn(async (_u: string, init: RequestInit) => (tries.push(isGzip(init)), new Response('', { status: 400 }))) as unknown as typeof globalThis.fetch;
+    for (let i = 0; i < 2; i++) expect((await postOtlp('https://bad-data.example/v1/traces', {}, json, refuses)).status).toBe('rejected');
+    expect(tries).toEqual([true, false, true, false]);
   });
 
   it('a big queue goes in small requests, in order; after a failure it goes on from the part that failed', async () => {
@@ -321,21 +326,50 @@ describe('sending', () => {
     const names = Array.from({ length: 60 }, (_, i) => `span-${i}`);
     const spans = names.map((name, i) => ({ name, attributes: [{ key: 'x', value: { stringValue: randomBytes(i === 30 ? 600_000 : 25_000).toString('base64') } }] }) as unknown as OtlpSpan);
     const requests: Array<{ bytes: number; names: string[]; ok: boolean }> = [];
+    const limits = vi.spyOn(AbortSignal, 'timeout');
     const fetch = vi.fn(async (_u: string, init: RequestInit) => {
       const ok = requests.length !== 2;
       const body = JSON.parse(sentBody(init)) as { resourceSpans: Array<{ scopeSpans: Array<{ spans: OtlpSpan[] }> }> };
       requests.push({ bytes: (init.body as Uint8Array).length, names: body.resourceSpans[0]!.scopeSpans[0]!.spans.map((s) => s.name), ok });
+      // The one that fails took a while: the wait counts from its end.
+      if (!ok) now = 100_000;
       return new Response('', { status: ok ? 202 : 503 });
     }) as unknown as typeof globalThis.fetch;
     const exporter = new Exporter({ config, sender, prepare: (t) => t, fetch, flushMs: 1_000, now: () => now });
     exporter.spans(spans);
     await exporter.flush();
+    await exporter.flush();
     expect(requests).toHaveLength(3);
-    now = 10_000;
+    now = 110_000;
     await exporter.flush();
     expect(requests[3]!.names[0]).toBe(requests[2]!.names[0]);
     expect(requests.filter((r) => r.ok).flatMap((r) => r.names)).toEqual(names);
     for (const r of requests) if (r.names.length > 1) expect(r.bytes).toBeLessThanOrEqual(512 * 1024);
+    // The big span alone (about 600 KB) gets more than the usual 15 seconds.
+    expect(limits.mock.calls[requests.findIndex((q) => q.names[0] === 'span-30')]![0]).toBeGreaterThan(40_000);
+    limits.mockRestore();
+  });
+
+  it('text that packs small still goes in requests a server can unpack', async () => {
+    const plain: number[] = [];
+    const fetch = vi.fn(async (_u: string, init: RequestInit) => (plain.push(sentBytes(init).length), new Response('', { status: 202 }))) as unknown as typeof globalThis.fetch;
+    const exporter = new Exporter({ config, sender, prepare: (t) => t, fetch });
+    exporter.spans(Array.from({ length: 100 }, () => ({ name: 'same', attributes: [{ key: 'x', value: { stringValue: 'a'.repeat(100_000) } }] }) as unknown as OtlpSpan));
+    await exporter.flush();
+    expect(Math.max(...plain)).toBeLessThanOrEqual(4 * 1024 * 1024);
+  });
+
+  it('clear ends the send in progress: no next part, no plain retry, nothing kept for later', async () => {
+    for (const status of [202, 415, 503]) {
+      let now = 0;
+      const fetch = vi.fn(async () => (exporter.clear(), new Response('', { status }))) as unknown as typeof globalThis.fetch;
+      const exporter = new Exporter({ config, sender, prepare: (t) => t, fetch, now: () => now });
+      exporter.spans(Array.from({ length: 1_500 }, (_, i) => ({ name: `span-${i}`, attributes: [] }) as unknown as OtlpSpan));
+      await exporter.flush();
+      now = 1e9;
+      await exporter.flush();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
   });
 });
 

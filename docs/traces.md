@@ -71,7 +71,7 @@ On this computer, in Beluga's file of your secrets (the same one as your variabl
 
 ## How it's sent
 
-Spans are batched and sent about every 30 seconds as OTLP/HTTP protobuf. Every OTLP endpoint has to accept protobuf, and some (Databricks) accept nothing else. Requests are compressed with gzip and at most 512 KB each. A tool that refuses gzip gets the same data uncompressed. Each tool has its own queue:
+Spans are batched and sent about every 30 seconds as OTLP/HTTP protobuf. Every OTLP endpoint has to accept protobuf, and some (Databricks) accept nothing else. Requests are compressed with gzip and at most 512 KB each once compressed (one very large span can be more). A tool that refuses gzip gets the same data uncompressed. Each tool has its own queue:
 
 - A failed send waits longer each time and tries again.
 - If a tool refuses the key, Settings says **Key refused** and sending to that tool stops until you save it again. The other tools keep going.
