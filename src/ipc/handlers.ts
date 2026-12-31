@@ -6,7 +6,7 @@ import type { LogItem } from '../core/store.js';
 import { residueSoon } from '../factory/residue-run.js';
 import { heavyStatus, runHeavyNow } from '../workspaces/heavy-work.js';
 import { saveProjectPlanDone } from '../workspaces/scripts.js';
-import { git, tryGit } from '../workspaces/git.js';
+import { GitMissingError, git, gitRuns, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
 import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
 import type { Session } from '../core/session.js';
@@ -518,6 +518,7 @@ export const HANDLERS = {
   'workbench.resetPrompt': (s, id) => bench(s)?.resetPrompt(id),
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
+  'workbench.agentInstall': (s, runtime) => bench(s)?.agentInstall(runtime) ?? false,
   // The default subscription's, whose status its rows show.
   'workbench.agentSignIn': (s, runtime) => {
     const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;
@@ -627,6 +628,8 @@ export const HANDLERS = {
       return choice ? { ...added, tasks: { use: choice.use, via: 'plastic', ...(branch ? { branch } : {}) } } : added;
     }
     if (isMainCheckout(abs)) {
+      // Without git it would be added with nothing in it: refused, with what to do.
+      if (c && !(await gitRuns())) return { error: new GitMissingError().message };
       const added = (await c?.addProject(abs)) ?? {};
       // A Plastic workspace whose folder has git of its own: its tasks use that git.
       return added.project && isPlasticWorkspace(abs) && existsSync(path.join(abs, '.git')) ? { ...added, tasks: { use: 'full', via: 'folder_git' } } : added;
