@@ -1083,7 +1083,11 @@ export class SlackService {
     return {
       follow: (chat, text, ask) => this.deps.follow(chat, text, msg, ask),
       threadChat: (key) => this.saved.threads[key],
-      remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
+      // Published too: the Archive and Delete dialogs offer a summary only for the chats the screens know came from Slack.
+      remember: (key, chat, last) => {
+        this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) });
+        this.publish();
+      },
       ...(this.deps.saveImage && web ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
       chatLink: this.deps.chatLink,
       ...(this.ownerName() ? { owner: this.ownerName()! } : {}),
