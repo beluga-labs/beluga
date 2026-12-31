@@ -20,7 +20,7 @@ Beluga app, `~/.beluga` data, real accounts or tokens. Only the lock file is in 
 - Install the dependencies if they are missing: `npm ci && npm ci --prefix packages/mac`.
 - Install the browser if it is missing: `npx --prefix packages/mac playwright install chromium`.
 - `ffmpeg` makes the GIF. Without it, the run saves only the pictures.
-- The run supports macOS and Linux.
+- Use macOS. Linux is not tested, and a stopped run can leave processes there.
 
 ## 2. Find the flow
 
@@ -54,8 +54,16 @@ node scripts/e2e-lock.mjs node .claude/skills/verify/verify.mjs [spec...]
 - Without a spec, the command runs only the smoke test. With specs, it runs the smoke test and them.
 - Only one end-to-end run can use the computer at a time. The command waits for the other run and
   prints its name. Do not stop the other run. Do not delete the lock.
-- The wait can be long. Run the command in the background with a long timeout.
-- To stop the run, send `SIGINT` or `SIGTERM` to the process of `e2e-lock.mjs`. Do not use `SIGKILL`.
+- The wait can be long. Run the command in the background with a timeout of more than 60 minutes.
+- After 60 minutes of wait, the command stops with exit code 1 and without a `PASS` or `FAIL` line.
+  Then the smoke test did not run. Report "not run", not `FAIL`.
+- If a spec needs a demo scene, set `BELUGA_DEMO_SCENE` in front of the command.
+- To stop the run, send `SIGTERM` to the `e2e-lock.mjs` process of this worktree. Do not send it to
+  the shell that started the process. Do not use `SIGKILL`.
+  - If the run started, use `pid` from `~/.beluga/e2e/lock.json`. First make sure that `worktree` in
+    this file is this worktree.
+  - If the run waits, use `pgrep -fl 'e2e-lock.mjs node .claude/skills/verify'`. First make sure that
+    the working folder of the process is this worktree: `lsof -a -p <pid> -d cwd`.
 
 The smoke test does these steps:
 
@@ -82,7 +90,8 @@ The run stops its processes and deletes its temporary folders, also after a fail
 
 Report these items:
 
-- `PASS` or `FAIL`, from the last lines of the output. Exit code 0 is `PASS`.
+- `PASS` or `FAIL`, from the last lines of the output. Exit code 0 is `PASS`. A spec with only skipped
+  tests gives `FAIL`.
 - Each step and its result.
 - The path of the proof.
 
@@ -98,5 +107,5 @@ This run does not test these parts. Tell the user when the change touches one of
 - The native shell (`packages/mac/src-tauri/`), the installer and the updater.
 - The phone app (`packages/companion/`).
 - Real agents (Claude Code, Codex and others), their sign-in, GitHub and the real network.
-- The `beluga` commands. To test one, set `BELUGA_HOME` and `BELUGA_CLAUDE_HOME` to empty temporary
-  folders. Then run `npx tsx src/cli.ts <command>`.
+- The `beluga` commands. Do not run them as a test: some of them change or start the installed Beluga,
+  also when `BELUGA_HOME` is set.
