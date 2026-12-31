@@ -51,7 +51,7 @@ export const PLUGINS_API = {
   'plugins.dropped': { args: z.tuple([where]) },
   // Its data for a project's team (plugins/team/calls.ts says which calls, and checks each one's arguments): which project
   // (null: none), the call, its arguments, and who asks (that one doesn't hear its own change).
-  'plugins.team': { args: z.tuple([id, project.nullable(), z.string().min(1).max(40), z.array(json).max(4), z.string().max(80).optional()]) },
+  'plugins.team': { args: z.tuple([id, project.nullish(), z.string().min(1).max(40), z.array(json).max(4), z.string().max(80).optional()]) },
   // You say whether it shares its data for a project with the team there.
   'plugins.share': { args: z.tuple([id, project, z.boolean()]) },
   // Its notifications, off or on.
