@@ -75,9 +75,18 @@ describe('untrusted images', () => {
     const jump = Buffer.from([0xff, 0xd0, 0x00, 0xe1, 0, 6]);
     expect(decodeImage(Buffer.concat([photo.subarray(0, -2), comment, photo.subarray(-2)])).width).toBe(8);
     expect(() => decodeImage(Buffer.concat([photo.subarray(0, -2), jump, comment, photo.subarray(-2)]))).toThrow(/damaged/);
+    // Each broken header after a scan is one more path to check, so only a few are allowed.
+    const broken = (count: number) => Buffer.concat([photo.subarray(0, -2), ...Array.from({ length: count }, (_, i) => Buffer.from([0xff, 0, 0, 0xe1, 0, 2 + 6 * (count - 1 - i)])), photo.subarray(-2)]);
+    expect(decodeImage(broken(2)).width).toBe(8);
+    expect(() => decodeImage(broken(3))).toThrow(/damaged/);
     // The check itself stays quick for a file of very many scans.
     const scans = Buffer.alloc(1_000_000, Buffer.from([0xff, 0xda, 1, 1, 1, 1, 1, 1, 1, 1]));
     expect(() => decodeImage(Buffer.concat([photo.subarray(0, -2), scans, photo.subarray(-2)]))).toThrow();
+
+    // 4000×4000 in three parts. An earlier part with the id of the first one doesn't count: jpeg-js keeps the last.
+    const parts = [[1, 0xff, 0], [1, 0x11, 0], [2, 0x11, 0], [3, 0x11, 0]];
+    const big = Buffer.from([0xff, 0xc0, 0, 20, 8, 0x0f, 0xa0, 0x0f, 0xa0, parts.length, ...parts.flat()]);
+    expect(() => decodeImage(Buffer.concat([photo.subarray(0, at), big, photo.subarray(at + frame.length)]))).toThrow('The image is too large to show (4000×4000)');
 
     const empty = Array.from({ length: 100_001 }, (): [string, Buffer] => ['IDAT', Buffer.alloc(0)]);
     expect(() => decodeImage(pngOf(header(1, 1, false), ['IDAT', deflateSync(Buffer.alloc(2))], ...empty))).toThrow(/damaged/);

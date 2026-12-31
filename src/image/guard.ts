@@ -9,8 +9,11 @@ const MAX_PNG_ROWS = 250_000;
 const MAX_PNG_CHUNKS = 100_000;
 /** 256 colors of 3 bytes, the most a PNG palette holds. */
 const MAX_PALETTE_BYTES = 768;
-/** Places in a JPEG's scans where jpeg-js could start a repair. By chance, one photo in hundreds has one. */
-const MAX_REPAIRS = 16;
+/**
+ * Places in a JPEG's scans where jpeg-js could start a repair. By chance, one photo in hundreds has one.
+ * The rest of the file is read again for each, so this also limits the time of the check.
+ */
+const MAX_REPAIRS = 2;
 /** Samples per pixel, by PNG color type. */
 const PNG_CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 /** Where each Adam7 pass starts, and its steps: x, y, dx, dy. */
@@ -87,7 +90,7 @@ export function guardJpeg(bytes: Uint8Array, maxBytes: number): void {
       } else if (marker >= 0xffc0 && marker <= 0xffc2) {
         const height = u16(at + 3);
         const width = u16(at + 5);
-        const parts = Array.from({ length: u8(at + 7) }, (_, i) => ({ h: u8(at + 9 + 3 * i) >> 4, v: u8(at + 9 + 3 * i) & 15 }));
+        const parts = Array.from({ length: u8(at + 7) }, (_, i) => ({ id: u8(at + 8 + 3 * i), h: u8(at + 9 + 3 * i) >> 4, v: u8(at + 9 + 3 * i) & 15 }));
         if (framed || !width || !height || !parts.length || parts.length > 4 || parts.some((p) => !p.h || !p.v)) throw damaged;
         if (jpegMemory(width, height, parts) > maxBytes) throw tooLarge(width, height);
         framed = true;
@@ -128,13 +131,18 @@ function afterScan(bytes: Uint8Array, from: number, onStop: (at: number) => void
   return bytes.length;
 }
 
-/** What jpeg-js counts for a frame before it gives the pixels: its blocks, lines, samples and pixels. */
-function jpegMemory(width: number, height: number, parts: { h: number; v: number }[]): number {
-  const maxH = Math.max(...parts.map((p) => p.h));
-  const maxV = Math.max(...parts.map((p) => p.v));
+/**
+ * What jpeg-js counts for a frame before it gives the pixels: its blocks, lines, samples and pixels.
+ * Of the parts with the same id it keeps the last, and uses that one for each of them.
+ */
+function jpegMemory(width: number, height: number, parts: { id: number; h: number; v: number }[]): number {
+  const kept = new Map(parts.map((part) => [part.id, part]));
+  const maxH = Math.max(...[...kept.values()].map((p) => p.h));
+  const maxV = Math.max(...[...kept.values()].map((p) => p.v));
   let size = width * height * (parts.length + 4);
-  for (const { h, v } of parts) {
-    size += Math.ceil(width / 8 / maxH) * h * Math.ceil(height / 8 / maxV) * v * 256;
+  for (const { h, v } of kept.values()) size += Math.ceil(width / 8 / maxH) * h * Math.ceil(height / 8 / maxV) * v * 256;
+  for (const { id } of parts) {
+    const { h, v } = kept.get(id)!;
     size += Math.ceil((Math.ceil(width / 8) * h) / maxH) * Math.ceil((Math.ceil(height / 8) * v) / maxV) * 64;
   }
   return size;
