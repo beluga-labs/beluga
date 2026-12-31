@@ -20,6 +20,7 @@ import { SharedStrip } from '../layout/PeopleHere.js';
 import { EnvStrip } from './project/EnvAsks.js';
 import { TaskStrip } from '../tasks/TaskStrip.js';
 import { DrivenStrip } from '../chat/DrivenStrip.js';
+import { ChatPrStrip } from '../chat/ChatPrStrip.js';
 import { PrStrip } from '../chat/PrStrip.js';
 import { InPlugin } from '../plugins/code-refs.js';
 import { PlanStrip } from '../plans/PlanStrip.js';
@@ -196,6 +197,7 @@ export function ChatView() {
       {view.kind === 'workspace' ? <TaskStrip workspaceId={view.id} /> : null}
       {view.kind === 'workspace' ? <DrivenStrip workspaceId={view.id} /> : null}
       {view.kind === 'workspace' ? <PrStrip workspaceId={view.id} /> : null}
+      {view.kind === 'workspace' ? <ChatPrStrip chatId={view.id} /> : null}
       {view.kind === 'workspace' ? <SharedStrip wsId={view.id} /> : null}
       {view.kind === 'workspace' ? <EnvStrip workspaceId={view.id} /> : null}
       {/* Its own terminal driving it: the banner below says so (not a Claude Code session beside it). */}

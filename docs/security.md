@@ -178,6 +178,13 @@ A plugin ([docs/plugins.md](plugins.md)) is someone else's code in Beluga. There
 
 **Files, copy and dictation in a page** (`page-powers.ts`). A page saves, copies or listens only right after your own click or key in it. You pick where a file is saved. While Beluga listens, the window draws its own sign: strings, esc and a check over the page's box (`PageVoice.tsx`), or the pill when that box is not whole on the screen. A page can’t cover either. The page gets the words, never the sound. A file reaches a page only when you drop it there: the page gets its name and what is in it, never its folder. Private files, such as `.env` and keys, are refused.
 
+**A plugin and a project's team** (`src/plugins/team/`). A plugin with `team` keeps data that teammates get too. Four things hold:
+
+- **Your yes, for each project.** Without it nothing is sent, and what arrives is dropped. Only Beluga's own screens can say it (`plugins.share`): no page, program, agent or other computer reaches it. Teammates hear which plugins you share on that project, never which others you have.
+- **What arrives is checked, and is data.** Each message has a fixed shape and size (`core/team/protocol.ts`), and only the plugin it names reads it, on a project you share it for. As on a team board, teammates are trusted friends: one can claim another's name in what they send. A notification always names the plugin and the person, and there is a limit to how many come.
+- **A program's address** (`program-api.ts`) listens on 127.0.0.1, with a new random token for each program and project. It refuses a request with an `Origin` or another `Host`, so a web page can't use it. The token ends with the program.
+- **A plugin for a teammate** goes only after your click. `.env` files, keys, links and git history stay out. On the other side it takes the place of no plugin that is read from a folder, and it is off. The file comes without a question only when that person was asked for that plugin.
+
 **A program's line to Beluga's tools** (`src/external/plugin-line.ts`) is the one external agents have, with no port to open and no pairing: to turn the plugin on was the yes. It listens on 127.0.0.1 with a new random token for each program and project, and reaches only that project. With `beluga` it acts at Full trust. With only `chats` it acts at Trusted, so its runs ask you. All it does is in the same audit log under its name. A reload ends the tokens, and to turn the plugin off also stops its runs. `chats.start` and `chats.send` of a page go the same way, so they never run a slash command as you.
 
 What holds for both:

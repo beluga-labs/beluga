@@ -1,12 +1,12 @@
 import type { RuntimeStatus, SignInEnv } from '../types.js';
 import { SUBSCRIPTION_SIGN_IN } from '../../../shared/subscriptions.js';
-import { type CodexConnect, connectOn, findCodex, spawnAppServer } from './app-server.js';
+import { CODEX_MISSING, type CodexConnect, connectOn, findCodex, spawnAppServer } from './app-server.js';
 import type { Model } from './protocol.js';
 import { toCodexModelChoices } from './runner.js';
 
 const STATUS_TIMEOUT_MS = 20_000;
 
-export const CODEX_MISSING = 'Install the Codex app, or run npm i -g @openai/codex';
+export { CODEX_MISSING };
 export const CODEX_SIGN_IN = 'Run codex login in Terminal, or sign in in the Codex app';
 
 /**

@@ -11,6 +11,7 @@ import { openExternal } from '../lib/system.js';
 import { setPrefs } from '../lib/prefs.js';
 import { setBadge } from './badges.js';
 import { pluginMode } from './places.js';
+import { shareTitle, shareWords } from './share-words.js';
 import { tellStored } from './stored.js';
 
 /**
@@ -108,7 +109,7 @@ export function callsFor(o: CallsFor): Calls {
   let lastNo = 0;
   const { client } = o;
   const api = client.api;
-  const need = (ability: 'read' | 'chats' | 'beluga'): void => {
+  const need = (ability: 'read' | 'chats' | 'beluga' | 'team' | 'notify'): void => {
     // `beluga` is everything `chats` is, and more.
     if (o.trusted) return;
     const { abilities } = viewOf(o);
@@ -161,6 +162,28 @@ export function callsFor(o: CallsFor): Calls {
       const name = text(key, 'The key', 200);
       await api.plugins.store(o.plugin, name, (value ?? null) as never);
       tellStored({ plugin: o.plugin, key: name, from: o.me });
+    },
+    team: (name, args, project) => {
+      const call = text(name, 'The call', 40);
+      need(call === 'notify' ? 'notify' : 'team');
+      return api.plugins.team(o.plugin, optional(project, 'The project') ?? null, call, (Array.isArray(args) ? args : []) as never, o.me);
+    },
+    /** The question is Beluga's, and so is the yes. */
+    'team.share': async (project) => {
+      need('team');
+      const id = text(project, 'The project', 200);
+      const share = client.store.getState().plugins.team?.shares.find((s) => s.plugin === o.plugin && s.project === id);
+      if (!share || share.state === 'on') return share?.state === 'on';
+      if (currentSheet() || Date.now() - lastNo < AGAIN_MS) return false;
+      const plugin = viewOf(o).name;
+      const yes = await new Promise<boolean>((resolve) => {
+        const sheet: NativeSheet = { kind: 'confirm', title: shareTitle(plugin, client.store.getState().projects.find((p) => p.id === id)?.name ?? 'this project'), message: shareWords(plugin, share.people), confirm: 'Share', icon: 'people', run: () => resolve(true) };
+        openSheet(sheet);
+        whenSheetGoes(sheet, () => setTimeout(() => resolve(false), 50));
+      });
+      if (!yes) lastNo = Date.now();
+      else await api.plugins.share(o.plugin, id, true);
+      return yes;
     },
     'chats.start': (raw) => {
       need('chats');

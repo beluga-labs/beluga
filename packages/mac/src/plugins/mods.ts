@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { ComponentType } from 'react';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { PluginView } from '@beluga/plugins/model.js';
+import type { PluginEventKind } from '@beluga/plugins/team/model.js';
 import { type Actions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
 import { inApp, windowsApp } from '../lib/boot.js';
@@ -10,7 +11,7 @@ import { markStarting } from './safe.js';
 import { SLOTS, type PartName, type SlotName, addPiece } from './slots.js';
 import { onStored } from './stored.js';
 import { UI } from './ui.js';
-import { onCommand } from './use-plugins.js';
+import { onCommand } from './commands.js';
 
 /**
  * Mods: a plugin's own module inside the window (manifest `mod`, docs/plugins.md). It gets one
@@ -26,6 +27,8 @@ export function modUrl(p: PluginView): string {
 
 /** What the mod is among its plugin's pages (stored.ts). */
 const MOD = 'mod';
+
+const TEAM_EVENTS: ReadonlySet<string> = new Set<PluginEventKind>(['shared', 'people', 'say', 'claims']);
 
 const isPart = (at: string): at is PartName => /^(page|place):[a-z_]+$/.test(at);
 
@@ -81,11 +84,12 @@ export function startMod(o: { readonly plugin: PluginView; readonly client: Sock
       return keep(() => el.remove());
     },
     cleanup: (fn: () => unknown) => void keep(fn),
-    on: (event: 'state' | 'command' | 'storage', fn: (data: unknown) => void) => {
+    on: (event: 'state' | 'command' | 'storage' | PluginEventKind, fn: (data: unknown) => void) => {
       if (event === 'storage') return keep(onStored(plugin.id, MOD, (key) => fn({ key })));
       if (event === 'command') return keep(onCommand(plugin.id, (command, screen) => (screen ? undefined : fn(command))));
       if (event === 'state') return keep(client.store.subscribe(() => fn(snapshotOf(client.store.getState()))));
-      throw new Error("on takes 'state', 'command' or 'storage'");
+      if (TEAM_EVENTS.has(event)) return keep(client.onIntent((i) => (i.type === 'plugin_event' && i.event.plugin === plugin.id && i.event.kind === event && i.event.via !== MOD ? fn({ ...(typeof i.event.data === 'object' ? i.event.data : {}), project: i.event.project }) : undefined)));
+      throw new Error("on takes 'state', 'command', 'storage', 'shared', 'people', 'say' or 'claims'");
     },
     state: call('state'),
     open: call('open'),
@@ -95,6 +99,9 @@ export function startMod(o: { readonly plugin: PluginView; readonly client: Sock
     storage: { all: call('storage.all'), get: call('storage.get'), set: call('storage.set'), remove: (key: string) => calls['storage.set']!(key, null) },
     chats: { start: call('chats.start'), send: call('chats.send') },
     program: { start: call('program.start'), stop: call('program.stop') },
+    /** One call of a project's shared data (docs/plugins.md): team(project, 'shared.get', key). */
+    team: (project: string, name: string, ...args: readonly unknown[]) => call('team')(name, args, project),
+    notify: (note: unknown) => call('team')('notify', [note]),
     call: (method: string, ...args: readonly unknown[]) => call('call')(method, args),
   });
 

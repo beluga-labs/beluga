@@ -27,7 +27,7 @@ export const PAGE_SCRIPT = `(() => {
   // One can come before the page listens (it opened for it): it waits for the first who does.
   let held;
   const emit = (event, data) => {
-    if (event === 'command' && !(listeners.get(event) || { size: 0 }).size) return void (held = { data });
+    if ((event === 'command' || event === 'open') && !(listeners.get(event) || { size: 0 }).size) return void (held = { event, data });
     for (const fn of [...(listeners.get(event) || [])]) {
       try {
         fn(data);
@@ -293,17 +293,61 @@ export const PAGE_SCRIPT = `(() => {
       },
     });
   };
+  // What a project's team shares: of the project the page is about, or of the one you name with in(project).
+  const here = new Map();
+  const teamOf = (project) => {
+    const ask = (name, ...args) => call('team', name, args, project() || null);
+    const at = () => project() || '';
+    return {
+      shared: Object.freeze({
+        get: (key) => ask('shared.get', key).then((v) => v ?? undefined),
+        /** { key, value, by: { id, name, me }, at, version } */
+        entry: (key) => ask('shared.entry', key).then((v) => v ?? undefined),
+        all: (prefix) => ask('shared.all', prefix ?? ''),
+        entries: (prefix) => ask('shared.entries', prefix ?? ''),
+        /** set(key, value, { if: version }): only while it is still the version you read ('' : only when it isn't there). */
+        set: (key, value, only) => ask('shared.set', key, value ?? null, ...(only ? [only] : [])),
+        remove: (key) => ask('shared.remove', key),
+        /** What lost to a change made at the same time, newest first. */
+        older: (key) => ask('shared.older', key),
+        in: (id) => teamOf(() => id).shared,
+      }),
+      team: Object.freeze({
+        /** { me, sharing: 'none' | 'ask' | 'on' | 'off', people: [{ id, name, online, version, here }] } */
+        people: () => ask('people'),
+        /** Beluga asks the user to share this plugin's data for the project → true once they said yes. */
+        share: () => call('team.share', project() || null),
+        /** A word of the moment: on('say') hears it. */
+        say: (topic, data) => ask('say', topic, data ?? null),
+        /** Where the user is now (null: nowhere). It lasts while the page is open. */
+        here(data) {
+          clearInterval(here.get(at()));
+          here.delete(at());
+          if (data !== null && data !== undefined) here.set(at(), setInterval(() => ask('here', data).catch(() => {}), 20000));
+          return ask('here', data ?? null);
+        },
+        /** claim(key, { minutes, note }) → { mine, by, until, sure } */
+        claim: (key, o) => ask('claim', key, ...(o ? [o] : [])),
+        release: (key) => ask('release', key),
+        claims: () => ask('claims'),
+        /** tell(person id, { title, body, screen, ref }): a notification for them. */
+        tell: (person, note) => ask('tell', person, note),
+        in: (id) => teamOf(() => id).team,
+      }),
+    };
+  };
+  const ofTeam = teamOf(() => context.project && context.project.id);
   window.beluga = Object.freeze({
     /** Resolves with the context once Beluga has said hello. */
     ready,
     get context() {
       return context;
     },
-    /** on('context' | 'state' | 'command' | 'toolbar' | 'storage', fn) returns a function that stops it. */
+    /** on('context' | 'state' | 'command' | 'open' | 'toolbar' | 'storage' | 'shared' | 'people' | 'say' | 'claims', fn) returns a function that stops it. */
     on(event, fn) {
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event).add(fn);
-      if (event === 'command' && held) {
+      if (held && held.event === event) {
         const { data } = held;
         held = undefined;
         setTimeout(() => emit(event, data));
@@ -325,6 +369,10 @@ export const PAGE_SCRIPT = `(() => {
       set: (key, value) => call('storage.set', key, value),
       remove: (key) => call('storage.set', key, null),
     }),
+    shared: ofTeam.shared,
+    team: ofTeam.team,
+    /** notify({ title, body, screen, ref }): in the bell and on the phone; a click opens the screen, and on('open') gets the ref. */
+    notify: (note) => call('team', 'notify', [note], (context.project && context.project.id) || null),
     /** save(name, text or Blob): the Save panel. A click on <a download> does the same. */
     save,
     copy,

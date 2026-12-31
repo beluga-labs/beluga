@@ -10,7 +10,7 @@ import { sized, useKept } from './kept.js';
 import { useConsentSheet } from './use-plugins.js';
 import s from './plugins.module.css';
 
-const ABILITY_ICON: Readonly<Record<string, IconName>> = { mod: 'wrench', programs: 'terminal', beluga: 'command', chats: 'chat', read: 'eye', styles: 'palette', network: 'globe' };
+const ABILITY_ICON: Readonly<Record<string, IconName>> = { mod: 'wrench', programs: 'terminal', beluga: 'command', chats: 'chat', read: 'eye', styles: 'palette', network: 'globe', team: 'people', notify: 'bell' };
 
 /** What it can do, before it does any of it. */
 export function Consent({ plugin: p, onClose }: { plugin: PluginView; onClose: () => void }) {

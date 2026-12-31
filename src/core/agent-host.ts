@@ -124,6 +124,7 @@ function previewToolsFor(root: string, pictures: string | undefined, draw: ((fra
 import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
 import { BELUGA_ASKER, oldTaskRunNotice } from '../shared/task-run-notice.js';
+import { prTouches } from '../agent/pr-commands.js';
 import { worktreeAddTargets } from '../agent/worktree-add.js';
 import type { RunModel } from '../agent/runtime/reads-pictures.js';
 import { SHELL_LIMIT_MS } from '../agent/runtime/types.js';
@@ -914,18 +915,22 @@ export class AgentHost {
       const answer = await this.ask('request', `${requesterName}'s request wants a new worktree${where}`, task, from, channel);
       if (answer === 'no') return 'The owner of this computer declined a new worktree. Change no project files and say so.';
     }
+    // Why it couldn't be made goes to the agent, so its answer says what to do about it.
+    let why = '';
+    const failed = (reason: string): void => void (why = reason);
+    const because = (): string => (why ? `: ${why}\nChange nothing. Tell the user this reason and what fixes it, briefly.` : ' (Beluga showed the user why). Change nothing; tell the user briefly.');
     if (fresh) {
       // Named from the task (a small model's short name for it, else its own words).
       const words = await (this.deps.nameTask?.(task, undefined, undefined) ?? Promise.resolve(task)).catch(() => task);
-      const made = await ctl.newScratchProject(task, words || task, id);
-      if (!made) return "Couldn't make the new project (Beluga showed the user why). Change nothing; tell the user briefly.";
+      const made = await ctl.newScratchProject(task, words || task, id, failed);
+      if (!made) return `Couldn't make the new project${because()}`;
       into = made.name;
       this.store.dispatch({ type: 'system', channel, text: `Made a new project ${made.name} for this.` });
     }
-    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => goesOnFor(this.lanes.get(channel)?.runMember, channel, () => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, quiet: true, ...(into ? { project: into } : {}) }));
+    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => goesOnFor(this.lanes.get(channel)?.runMember, channel, () => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, quiet: true, failed, ...(into ? { project: into } : {}) }));
     // An external agent's run goes on there under its own grant and label: you on another screen.
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
-    if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything; tell the user briefly.";
+    if (!ws) return `Couldn't create the worktree${because()}`;
     moves.add({ task, project: into, fresh, worktree: ws.name });
     return `Done: this chat works in the worktree "${ws.name}"${into ? ` of ${into}${fresh ? ' (a new scratch project)' : ''}` : ''} now (branch ${ws.branch}, from ${ws.base}). Beluga ends this turn now and starts the next one there, with this conversation: do the task then, not now. If the request also needs another worktree, ask for it in that turn.`;
   }
@@ -2305,6 +2310,8 @@ export class AgentHost {
     /** This run's own tool calls still running, and its last one (see cutStepOf). */
     const openTools = new Set<string>();
     let lastTool: StepRecord | undefined;
+    /** The folder this run's shell is in, as its commands left it. */
+    let shellDir: string | undefined;
     // The last run here was cut off mid tool call (or Beluga restarted under it): the agent hears why first.
     const cutBefore = this.cutBefore(lane, body);
     /** Background commands its time limit stopped (B2-161): said in the chat when it ends, and to the agent next turn. */
@@ -2512,6 +2519,14 @@ export class AgentHost {
           // A worktree it makes by hand (a milestone check's temporary one) is this conversation's own (BLG-1377).
           if (record.tool === 'Bash' && typeof record.input?.command === 'string' && record.input.command.includes('worktree add')) {
             this.deps.workspaces?.noteMadeWorktrees(body.channel, worktreeAddTargets(record.input.command, place?.cwd ?? ''));
+          }
+          // An existing pull request it reviews, checks out or merges, once the command went through (BLG-1964).
+          if (record.tool === 'Bash' && record.status === 'done' && typeof record.input?.command === 'string') {
+            const at = typeof record.input.cwd === 'string' ? path.resolve(place?.cwd ?? '', record.input.cwd) : record.parent ? (place?.cwd ?? '') : (shellDir ?? place?.cwd ?? '');
+            const found = prTouches(record.input.command, at);
+            // The shell stays where a command left it, unless Claude Code says it put it back.
+            if (!record.parent) shellDir = /Shell cwd was reset/.test(record.output ?? '') ? undefined : found.cwd;
+            this.deps.workspaces?.notePrWork(body.channel, found.touches);
           }
           if (record.tool && !record.parent) {
             if (record.status === 'running') openTools.add(record.id);

@@ -282,6 +282,7 @@ export const PHONE: Record<Method, Side> = {
   'workbench.measureDisk': 'mac',
   // Setting up your agents (onboarding, Settings › Agent): the Mac's.
   'workbench.checkAgents': 'mac',
+  'workbench.agentInstall': 'mac',
   'workbench.agentSignIn': 'mac',
   'workbench.search': 'mac',
   'workbench.openHit': 'mac',
@@ -427,6 +428,12 @@ export const PHONE: Record<Method, Side> = {
   'plugins.kept': 'mac',
   'plugins.clear': 'mac',
   'plugins.dropped': 'mac',
+  'plugins.team': 'mac',
+  'plugins.share': 'mac',
+  'plugins.mute': 'mac',
+  'plugins.askFor': 'mac',
+  'plugins.notNow': 'mac',
+  'plugins.answerAsk': 'mac',
   'plugins.pause': 'mac',
   'plugins.styles': 'mac',
   'plugins.startProgram': 'mac',
@@ -774,6 +781,8 @@ export const PHONE: Record<Method, Side> = {
   'team.answer': 'phone',
   'team.leave': 'mac',
   'team.remove': 'mac',
+  'team.invite': 'mac',
+  'team.join': 'mac',
   'team.befriend': 'mac',
   'team.ackAssignment': 'phone',
   // Shared plans: sharing one is the Mac's (its menu); reviewing one and settling suggestions are answers, the phone's too.
@@ -798,6 +807,8 @@ export const PHONE: Record<Method, Side> = {
   'team.envRefresh': 'mac',
 
   // ---- git, live views' sources, editing files: the Mac's
+  'git.program': 'mac',
+  'git.install': 'mac',
   'git.fetch': 'mac',
   'git.fetchIfStale': 'mac',
   'git.updateMain': 'mac',
