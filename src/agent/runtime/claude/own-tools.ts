@@ -15,6 +15,7 @@ import { type ChromeHere, chromeHere } from './chrome-here.js';
 import type { Picked } from './chrome-picks.js';
 import { KeptSessions } from './kept-sessions.js';
 import { ownerMcpEntries } from './owner-mcp.js';
+import { DISCOVERY_CACHE_OFF } from './discovery-cache.js';
 
 /**
  * Your MCP servers' tools with their descriptions and input schemas, and calls to them, in one Claude
@@ -105,7 +106,7 @@ const REAL_API = 'https://api.anthropic.com';
 function apiHere(env: Readonly<Record<string, string | undefined>>, signIn: Readonly<Record<string, string>> | undefined, url: string): Record<string, string> {
   const own = signIn ?? Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined && OWN_SIGN_IN.test(e[0])));
   const direct = [env.NO_PROXY ?? env.no_proxy, '127.0.0.1'].filter(Boolean).join(',');
-  return onSignIn('claude', env, { ...own, ANTHROPIC_BASE_URL: url, ENABLE_TOOL_SEARCH: 'false', NO_PROXY: direct, no_proxy: direct });
+  return onSignIn('claude', env, { ...own, ANTHROPIC_BASE_URL: url, ENABLE_TOOL_SEARCH: 'false', ...DISCOVERY_CACHE_OFF, NO_PROXY: direct, no_proxy: direct });
 }
 
 /** A server that itself talks to Claude keeps its own way there: our address is only the session's. */

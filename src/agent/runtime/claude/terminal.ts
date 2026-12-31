@@ -20,6 +20,7 @@ import { type RunFile, writeRunFile } from './run-file.js';
 import { defaultModel } from './default-model.js';
 import { settingsFor, settingsOver, settingsWith, takeSettings } from './settings-over.js';
 import { ownerMcpEntries } from './owner-mcp.js';
+import { neverCached } from './discovery-cache.js';
 import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import type { SignInEnv } from '../types.js';
 import { claudePlansDir } from './plan-text.js';
@@ -141,7 +142,7 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
     // Your MCP servers come from your own .claude.json, which another subscription's Claude Code doesn't read (its plugins' do: they're linked).
     // A member's terminal on a factory: their tools there, never the factory's.
     const servers = input.toolsHere?.member ? {} : signInEnv && input.ownerMcp && !input.guest && !input.lean ? Object.fromEntries(ownerMcpEntries([cwd]).flatMap((e) => (e.from === 'plugin' ? [] : [[e.name, e.config]]))) : {};
-    const config = writeRunFile('mcp', { mcpServers: { ...servers, ...(input.lean ? {} : input.toolsHere?.servers), ...mounted.servers } }, opts.home);
+    const config = writeRunFile('mcp', { mcpServers: { ...servers, ...(input.lean ? {} : neverCached(input.toolsHere?.servers)), ...mounted.servers } }, opts.home);
     files.push(config);
     const { args: session, session: id, fresh } = sessionArgs(place.resume, Boolean(place.forkSession));
     // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.

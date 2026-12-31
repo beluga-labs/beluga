@@ -46,6 +46,7 @@ import { ownerMcpServers } from './owner-mcp.js';
 import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
 import { throughGateway } from './served-servers.js';
+import { neverCached, withDiscoveryCache } from './discovery-cache.js';
 import { PassedCalls } from '../../mcp-gateway.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
@@ -441,7 +442,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const mainsEnv = withAppsHost(holds ? holdSignIn(withZshCompat(baseLaunchEnv, compat), input.env) : withZshCompat(baseLaunchEnv, compat), input);
       const signedEnv = signInEnv ? heldForCommands(mainsEnv ?? process.env, signInEnv, { file: heldEnvFile(), ...(inheritsDaemonEnv(input) ? { settings: claudeSettingsRouting() } : {}), over: Object.keys(settingsOver(signInEnv).env) }) : mainsEnv;
       // A member's turn on a factory, on the factory's own account: not its connectors too.
-      const launchEnv = accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv;
+      const launchEnv = withDiscoveryCache(accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv);
       const signIn = signedInWith(launchEnv ?? process.env);
       /** Default, by name: a resumed session given no model stays on its last one, whatever the picker says. */
       const byDefault = (): string => defaultModel({ env: launchEnv ?? process.env, settings: own, subscribed: Boolean(signInEnv) });
@@ -474,7 +475,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
         // A lean run on a local endpoint leaves your own MCP servers and connectors out (agent/lean-run.ts).
-        mcpServers: { ...(mounts ? throughGateway(ownerMcpServers(cwd, ownVars), gateway) : {}), ...(input.lean ? {} : input.toolsHere?.servers), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        mcpServers: { ...(mounts ? throughGateway(ownerMcpServers(cwd, ownVars), gateway) : {}), ...(input.lean ? {} : neverCached(input.toolsHere?.servers)), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {

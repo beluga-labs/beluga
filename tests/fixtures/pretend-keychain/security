@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+// Stands in for macOS's `security`: Claude Code's keychain items, in a file of the test's own home.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const file = path.join(process.env.HOME, 'pretend-keychain.json');
+const NOT_FOUND = 44;
+
+function run(args) {
+  const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
+  const items = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  const name = `${after('-s')}|${after('-a')}`;
+  if (args[0] === 'find-generic-password') {
+    if (!(name in items)) return NOT_FOUND;
+    console.log(items[name]);
+  } else if (args[0] === 'add-generic-password') {
+    const hex = after('-X');
+    fs.writeFileSync(file, JSON.stringify({ ...items, [name]: hex === undefined ? after('-w') : Buffer.from(hex, 'hex').toString('utf8') }));
+  }
+  return 0;
+}
+
+const words = (line) => (line.match(/"[^"]*"|\S+/g) ?? []).map((w) => w.replace(/^"|"$/g, ''));
+const args = process.argv.slice(2);
+process.exitCode = args[0] === '-i' ? fs.readFileSync(0, 'utf8').split('\n').filter(Boolean).reduce((_, line) => run(words(line)), 0) : run(args);

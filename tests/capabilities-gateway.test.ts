@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -106,6 +106,32 @@ describe('a server through Beluga, in the real agents', () => {
     closing.push(model.close);
     vi.stubEnv('ANTHROPIC_BASE_URL', model.url);
     check(await turn(createClaudeBackend({ cwd: home, autoEdit: false, additionalDirectories: [], bridge: room }), model, await gatewayFor('claude')));
+  });
+
+  // Claude Code seals its cache with a key it keeps in the computer's secret store: a pretend one here, as an empty home on macOS has none.
+  it.skipIf(process.platform === 'win32')('Claude Code keeps the tools of your own server for the next turn, and never those of a server through Beluga', { timeout: 90_000 }, async () => {
+    if (process.platform === 'darwin') vi.stubEnv('PATH', `${path.resolve('tests/fixtures/pretend-keychain')}:${process.env.PATH}`);
+    const own = await httpFixture();
+    closing.push(own.close);
+    writeFileSync(path.join(home, 'claude', '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, mcpServers: { notes: { type: 'http', url: notes.url }, own: { type: 'http', url: own.url } } }));
+    const backend = createClaudeBackend({ cwd: home, autoEdit: false, additionalDirectories: [], bridge: room });
+    const open = await gatewayFor('claude');
+    const offered = async (): Promise<string[]> => {
+      const model = await claudeModel([]);
+      closing.push(model.close);
+      vi.stubEnv('ANTHROPIC_BASE_URL', model.url);
+      await turn(backend, model, open);
+      return (model.requests[0]!.tools as Array<{ name: string }>).map((t) => t.name).filter((n) => n.endsWith('__whoami')).sort();
+    };
+    const all = ['mcp__elsewhere__whoami', 'mcp__notes__whoami', 'mcp__own__whoami'];
+    expect(await offered()).toEqual(all);
+    const asked = own.seen.length;
+    expect(await offered()).toEqual(all);
+    expect(own.seen).toHaveLength(asked);
+    expect(readdirSync(path.join(home, 'claude', 'mcp-discovery-cache')).filter((f) => f.endsWith('.json'))).toHaveLength(1);
+    vi.stubEnv('MCP_DISCOVERY_CACHE', '0');
+    expect(await offered()).toEqual(all);
+    expect(own.seen.length).toBeGreaterThan(asked);
   });
 
   it.skipIf(!findCodex())('Codex', { timeout: 60_000 }, async () => {

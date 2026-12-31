@@ -1,0 +1,24 @@
+import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
+
+/**
+ * Claude Code's cache of what your web MCP servers offer. Each turn is a new Claude Code, and without it
+ * each one connects to every server and downloads its tools again. Claude Code keys an entry by the
+ * server's settings, its sign-in and your account, so a change to one of them asks the server anew.
+ */
+
+/** One failed refresh on a bad connection doesn't discard a list (Claude Code's default: 1). */
+const CACHE_ON = { MCP_DISCOVERY_CACHE: '1', MCP_DISCOVERY_CACHE_STRIKES: '3' };
+
+/** For a session that asks how a server is, or signs in to it: Claude Code says 'pending' of a cached one until its first call. */
+export const DISCOVERY_CACHE_OFF: Readonly<Record<string, string>> = { MCP_DISCOVERY_CACHE: '0' };
+
+/** The launch environment, or the daemon's own when the run inherits it, with the cache on. What you set yourself stays, also for a run whose environment is scrubbed. */
+export function withDiscoveryCache(launchEnv: Readonly<Record<string, string>> | undefined, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const base = launchEnv ?? env;
+  return { ...base, ...Object.fromEntries(Object.entries(CACHE_ON).map(([name, on]) => [name, base[name] ?? env[name] ?? on])) } as Record<string, string>;
+}
+
+/** Servers that Beluga serves on this computer, for one run: their tools are that run's, and their address is new each time. */
+export function neverCached(servers: Readonly<Record<string, McpServerConfig>> = {}): Record<string, McpServerConfig> {
+  return Object.fromEntries(Object.entries(servers).map(([name, config]) => [name, config.type === 'http' ? ({ ...config, discoveryCache: false } as McpServerConfig) : config]));
+}

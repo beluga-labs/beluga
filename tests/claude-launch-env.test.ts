@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunInput } from '../src/agent/types.js';
+import { withDiscoveryCache } from '../src/agent/runtime/claude/discovery-cache.js';
 import { claudeLaunchEnv, withAppsHost, withSignInHint } from '../src/agent/runtime/claude/runner.js';
 import { ZSH_COMPAT_FILE } from '../src/agent/runtime/claude/zsh-compat.js';
 import { failureTitle } from '../src/shared/run-failure.js';
@@ -154,6 +155,13 @@ describe("a friend's run keeps Claude Code's own settings", () => {
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
   });
+});
+
+it('the MCP tool list cache is on, over the daemon’s environment, and what you set yourself wins', () => {
+  expect(withDiscoveryCache(undefined, { PATH: '/bin' })).toMatchObject({ PATH: '/bin', MCP_DISCOVERY_CACHE: '1' });
+  expect(withDiscoveryCache({ MCP_DISCOVERY_CACHE: '0' }, {}).MCP_DISCOVERY_CACHE).toBe('0');
+  // A friend's run gets a scrubbed environment: your off switch still counts there, and nothing else of yours comes along.
+  expect(withDiscoveryCache({ PATH: '/bin' }, { MCP_DISCOVERY_CACHE: '0', AWS_SECRET_ACCESS_KEY: 'x' })).toEqual({ PATH: '/bin', MCP_DISCOVERY_CACHE: '0', MCP_DISCOVERY_CACHE_STRIKES: '3' });
 });
 
 describe("a friend's run that can't sign in", () => {
