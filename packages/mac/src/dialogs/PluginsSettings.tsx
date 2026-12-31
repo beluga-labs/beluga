@@ -19,6 +19,7 @@ import { openExternal } from '../lib/system.js';
 import { changePlugin } from '../plugins/builder.js';
 import { type LineChoice, NO_CHOICE, type PlaceSpot } from '../plugins/place-choice.js';
 import { spotOf } from '../plugins/places.js';
+import { namesOf, shareWords } from '../plugins/share-words.js';
 import { Consent } from '../plugins/PluginConsent.js';
 import { sized, useKept } from '../plugins/kept.js';
 import { PluginMark } from '../plugins/PluginIcon.js';
@@ -83,6 +84,7 @@ export function PluginsSettings() {
           {state.items.length ? null : <div className={s.empty}>No plugins yet. {inApp() ? 'Drop a folder or a zip here, or make one.' : 'Make one above.'}</div>}
         </Group>
       </section>
+      <FromTeam state={state} attempt={attempt} />
       <PlacesGroup state={state} />
       {state.items.length ? (
         <Group title="If something breaks">
@@ -150,6 +152,7 @@ function PluginRow({ plugin: p, paused, onAsk, attempt }: { plugin: PluginView; 
               { label: open ? 'Hide the Log' : 'Show the Log', icon: 'terminal', onSelect: () => setOpen(!open) },
               { label: revealLabel(), icon: 'folder', onSelect: () => void openFolderInFinder(home, p.dir) },
               { label: 'What It Keeps…', icon: 'archive', onSelect: () => setSheet('kept') },
+              ...(p.abilities.includes('notify') || p.abilities.includes('team') ? [{ label: p.muted ? 'Turn On Notifications' : 'Turn Off Notifications', icon: 'bell' as const, onSelect: () => void attempt(() => api.mute(p.id, !p.muted)) }] : []),
               ...(p.manifest?.homepage ? [{ label: 'Website', icon: 'external' as const, onSelect: () => void openExternal(p.manifest!.homepage!) }] : []),
               // The example goes and comes with Beluga: its switch is all it has.
               ...(p.source === 'example' ? [] : [{ label: 'Remove…', icon: 'trash' as const, danger: true, separate: true, onSelect: () => setSheet('remove') }]),
@@ -163,10 +166,83 @@ function PluginRow({ plugin: p, paused, onAsk, attempt }: { plugin: PluginView; 
         </div>
       </div>
       {p.status === 'on' && !paused ? <Spot plugin={p} /> : null}
+      {p.status === 'on' && !paused ? <TeamRows plugin={p} attempt={attempt} /> : null}
       {open ? <Log id={p.id} rev={p.rev} problems={count} /> : null}
       {sheet === 'remove' ? <RemoveSheet plugin={p} onClose={() => setSheet(undefined)} /> : null}
       {sheet === 'kept' ? <KeptSheet plugin={p} onClose={() => setSheet(undefined)} /> : null}
     </div>
+  );
+}
+
+const SHOWN_TEAMS = 3;
+
+/** The projects whose team it can share with, each with your answer. */
+function TeamRows({ plugin: p, attempt }: { plugin: PluginView; attempt: (what: () => Promise<unknown>) => Promise<void> }) {
+  const { home } = useBeluga();
+  const { team } = home.store.getState().plugins;
+  const [all, setAll] = useState(false);
+  // The shared ones first; the rest of a long list on a click.
+  const mine = (team?.shares.filter((x) => x.plugin === p.id) ?? []).sort((a, b) => Number(b.state === 'on') - Number(a.state === 'on'));
+  if (!mine.length) return null;
+  const shown = all || mine.length <= SHOWN_TEAMS + 1 ? mine : mine.slice(0, Math.max(SHOWN_TEAMS, mine.filter((x) => x.state === 'on').length));
+  return (
+    <>
+      {shown.map((x) => {
+        const name = home.store.getState().projects.find((r) => r.id === x.project)?.name ?? x.project;
+        const label = `Share ${p.name} on ${name}`;
+        return (
+          <div key={x.project} className={s.teamRow} data-plugin-share={x.project}>
+            <span className={s.itemDetail} title={shareWords(p.name, x.people)}>
+              Share <span translate="no">{name}</span> with <span translate="no">{namesOf(x.people) || 'its team'}</span>
+              {x.state === 'on' && !x.using.length && x.people.length ? `. ${x.people.length > 1 ? 'None of them uses' : `${x.people[0]!} doesn’t use`} it there yet` : ''}
+            </span>
+            <Switch label={label} on={x.state === 'on'} onChange={(on) => void attempt(() => home.api.plugins.share(p.id, x.project, on))} />
+          </div>
+        );
+      })}
+      {shown.length < mine.length ? (
+        <div className={s.teamRow}>
+          <Button size="small" variant="quiet" onClick={() => setAll(true)}>
+            {mine.length - shown.length} More Projects
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** What teammates ask you for, and the plugins they use that you don't have. */
+function FromTeam({ state, attempt }: { state: PluginsState; attempt: (what: () => Promise<unknown>) => Promise<void> }) {
+  const { home } = useBeluga();
+  const api = home.api.plugins;
+  const { asks = [], offers = [] } = state.team ?? {};
+  if (!asks.length && !offers.length) return null;
+  const project = (id: string): string => home.store.getState().projects.find((p) => p.id === id)?.name ?? id;
+  return (
+    <Group title="With your teams">
+      {asks.map((a) => (
+        <Row key={a.id} label={`${a.who} would like ${a.name}`} detail="It goes as a zip. Private files, such as .env, stay out.">
+          <Button size="small" variant="quiet" onClick={() => void attempt(() => api.answerAsk(a.id, false))}>
+            Not Now
+          </Button>
+          <Button size="small" variant="primary" onClick={() => void attempt(() => api.answerAsk(a.id, true))}>
+            Send
+          </Button>
+        </Row>
+      ))}
+      {offers.map((o) => (
+        <Row key={`${o.plugin} ${o.project}`} label={`${o.name} ${o.version}`} detail={o.asked ? `You asked ${o.asked}. It comes here once they send it.` : `${namesOf(o.by.map((b) => b.name))} ${o.by.length > 1 ? 'use' : 'uses'} it on ${project(o.project)}${o.have ? `. You have ${o.have}` : ''}`}>
+          <Button size="small" variant="quiet" onClick={() => void attempt(() => api.notNow(o.plugin, o.project))}>
+            {o.asked ? 'Remove' : 'Not Now'}
+          </Button>
+          {o.asked ? null : (
+            <Button size="small" variant="primary" onClick={() => void attempt(() => api.askFor(o.plugin, o.project))}>
+              Ask {o.by[0]!.name}
+            </Button>
+          )}
+        </Row>
+      ))}
+    </Group>
   );
 }
 

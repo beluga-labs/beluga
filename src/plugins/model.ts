@@ -1,4 +1,5 @@
 import type { Manifest } from './manifest.js';
+import type { PluginsTeamState } from './team/model.js';
 
 /**
  * Plugins as screens see them (docs/plugins.md). Browser-safe. `base` is where a plugin's files are
@@ -38,6 +39,8 @@ export interface PluginView {
   readonly source: 'folder' | 'zip' | 'example';
   /** The chat that changes it (packages/mac/src/plugins/PluginBuilder.tsx), once there is one. */
   readonly chat?: string;
+  /** You turned its notifications off. */
+  readonly muted?: true;
   readonly status: PluginStatus;
   /** Unset while broken before it was ever read. */
   readonly manifest?: Manifest;
@@ -68,6 +71,8 @@ export interface PluginsState {
   /** Every plugin is off for now, whatever each one's own switch says. */
   readonly paused: boolean;
   readonly items: readonly PluginView[];
+  /** What they share with your projects' teams, and what teammates use (plugins/team). */
+  readonly team?: PluginsTeamState;
 }
 
 export const NO_PLUGINS: PluginsState = { paused: false, items: [] };
