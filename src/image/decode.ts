@@ -4,11 +4,13 @@ import jpeg from 'jpeg-js';
 import { GifReader } from 'omggif';
 import { PNG } from 'pngjs';
 import { type Bitmap, resize } from './bitmap.js';
+import { guardJpeg, guardPng } from './guard.js';
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg']);
 /** Refuse absurd images before decoding (a 1 KB file can claim to be 100k×100k). */
 export const MAX_PIXELS = 16_000_000;
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_JPEG_MEMORY_MB = 256;
 /** Longest side kept after decoding. A terminal never shows more than a few hundred pixels across. */
 export const KEEP_SIDE = 800;
 
@@ -44,6 +46,9 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } {
 function decodeGif(bytes: Uint8Array): Bitmap {
   const reader = new GifReader(Buffer.from(bytes));
   checkSize(reader.width, reader.height);
+  // A frame has a size of its own, whatever the screen's.
+  const frame = reader.frameInfo(0);
+  if (frame.width * frame.height > MAX_PIXELS) checkSize(frame.width, frame.height);
   const data = new Uint8Array(reader.width * reader.height * 4);
   reader.decodeAndBlitFrameRGBA(0, data);
   return { width: reader.width, height: reader.height, data };
@@ -85,11 +90,13 @@ function decodeFull(bytes: Uint8Array, name: string): Bitmap {
     case 'png': {
       const size = pngSize(bytes);
       checkSize(size.width, size.height);
-      const png = PNG.sync.read(Buffer.from(bytes));
+      const file = Buffer.from(bytes);
+      guardPng(file);
+      const png = PNG.sync.read(file);
       return { width: png.width, height: png.height, data: new Uint8Array(png.data) };
     }
     case 'jpeg': {
-      const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: 256 });
+      const img = jpeg.decode(guardJpeg(bytes, MAX_JPEG_MEMORY_MB * 1024 * 1024), { useTArray: true, formatAsRGBA: true, maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: MAX_JPEG_MEMORY_MB });
       return { width: img.width, height: img.height, data: img.data };
     }
     case 'gif':

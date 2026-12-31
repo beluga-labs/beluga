@@ -1,3 +1,4 @@
+import { crc32, deflateSync } from 'node:zlib';
 import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
@@ -7,6 +8,23 @@ function png(w: number, h: number, rgba: [number, number, number, number]): Buff
   const img = new PNG({ width: w, height: h });
   for (let i = 0; i < img.data.length; i += 4) img.data.set(rgba, i);
   return PNG.sync.write(img);
+}
+
+function pngOf(...chunks: [type: string, data: Buffer][]): Buffer {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return Buffer.concat([signature, ...[...chunks, ['IEND', Buffer.alloc(0)] as const].map(([type, data]) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 'latin1');
+    data.copy(out, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+    return out;
+  })]);
+}
+
+/** A gray 8-bit PNG header. */
+function header(w: number, h: number, interlaced: boolean): [string, Buffer] {
+  return ['IHDR', Buffer.from([0, 0, w >> 8, w & 255, 0, 0, h >> 8, h & 255, 8, 0, 0, 0, interlaced ? 1 : 0])];
 }
 
 describe('image engine', () => {
@@ -40,6 +58,35 @@ describe('untrusted images', () => {
     const started = Date.now();
     expect(() => decodeImage(tiny)).toThrow(/too large/);
     expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it('refuses a file that asks for more memory than its picture needs, before it is unpacked', () => {
+    const pixels = deflateSync(Buffer.alloc(100));
+    expect(() => decodeImage(pngOf(header(2, 2, true), ['IDAT', pixels]))).toThrow(/damaged/);
+    expect(() => decodeImage(pngOf(header(1, 1, false), header(9, 10, false), ['IDAT', pixels]))).toThrow(/damaged/);
+
+    const photo = jpeg.encode({ width: 8, height: 8, data: Buffer.alloc(256, 90) }, 90).data;
+    const at = photo.indexOf(Buffer.from([0xff, 0xc0]));
+    const frame = photo.subarray(at, at + 2 + photo.readUInt16BE(at + 2));
+    expect(() => decodeImage(Buffer.concat([photo.subarray(0, at), frame, photo.subarray(at)]))).toThrow(/damaged/);
+    // After the first scan, a second frame is never read as one.
+    expect(() => decodeImage(Buffer.concat([photo.subarray(0, -2), frame, photo.subarray(-2)]))).toThrow(/unknown JPEG marker/);
+
+    // A 5000×4000 frame on a 1×1 screen.
+    const gif = Buffer.from('474946383961010001008000000000000000002c000000008813a00f0002022c01003b', 'hex');
+    expect(() => decodeImage(gif)).toThrow(/too large/);
+  });
+
+  it('still shows an interlaced PNG, and a photo with a thumbnail and a second picture in its file', () => {
+    // 2×2: the first pixel, the one on its right, then the row below, each after a filter byte.
+    const rows = Buffer.from([0, 10, 0, 20, 0, 30, 40]);
+    const small = decodeImage(pngOf(header(2, 2, true), ['IDAT', deflateSync(rows)]));
+    expect([0, 4, 8, 12].map((i) => small.data[i])).toEqual([10, 20, 30, 40]);
+
+    const photo = jpeg.encode({ width: 8, height: 8, data: Buffer.alloc(256, 90) }, 90).data;
+    const exif = Buffer.concat([Buffer.from([0xff, 0xe1, (photo.length + 2) >> 8, (photo.length + 2) & 255]), photo]);
+    const phone = Buffer.concat([photo.subarray(0, 2), exif, photo.subarray(2), photo]);
+    expect(decodeImage(phone).data).toEqual(decodeImage(photo).data);
   });
 
   it('rasterizes even extreme SVG aspect ratios at a bounded size', () => {
