@@ -69,8 +69,14 @@ describe('untrusted images', () => {
     const at = photo.indexOf(Buffer.from([0xff, 0xc0]));
     const frame = photo.subarray(at, at + 2 + photo.readUInt16BE(at + 2));
     expect(() => decodeImage(Buffer.concat([photo.subarray(0, at), frame, photo.subarray(at)]))).toThrow(/damaged/);
-    // After the first scan, a second frame is never read as one.
-    expect(() => decodeImage(Buffer.concat([photo.subarray(0, -2), frame, photo.subarray(-2)]))).toThrow(/unknown JPEG marker/);
+    // After the first scan, a frame with no width is never read as one.
+    const flat = Buffer.from(frame);
+    flat.writeUInt16BE(0, 7);
+    expect(() => decodeImage(Buffer.concat([photo.subarray(0, -2), flat, photo.subarray(-2)]))).toThrow(/unknown JPEG marker/);
+
+    // Each row of each pass costs memory: 300,000 rows are about 560,000 when interlaced.
+    const tall = Buffer.from([0, 0, 0, 16, 0, 0x04, 0x93, 0xe0, 8, 0, 0, 0, 1]);
+    expect(() => decodeImage(pngOf(['IHDR', tall], ['IDAT', pixels]))).toThrow(/too large/);
 
     // A 5000×4000 frame on a 1×1 screen.
     const gif = Buffer.from('474946383961010001008000000000000000002c000000008813a00f0002022c01003b', 'hex');
@@ -87,6 +93,20 @@ describe('untrusted images', () => {
     const exif = Buffer.concat([Buffer.from([0xff, 0xe1, (photo.length + 2) >> 8, (photo.length + 2) & 255]), photo]);
     const phone = Buffer.concat([photo.subarray(0, 2), exif, photo.subarray(2), photo]);
     expect(decodeImage(phone).data).toEqual(decodeImage(photo).data);
+  });
+
+  it('keeps the colors of a photo with a table between its scans that looks like a frame header', () => {
+    const table = (id: number, values: number[]) => [0xff, 0xdb, 0, 67, id, ...values];
+    const chroma = table(1, [17, 255, 192, ...Array<number>(61).fill(255)]);
+    const start = [0xff, 0xd8, ...table(0, Array<number>(64).fill(16))];
+    // An 8×8 frame of three parts, then a DC and an AC table of one and two codes.
+    const frame = [0xff, 0xc0, 0, 17, 8, 0, 8, 0, 8, 3, 1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1];
+    const codes = [0xff, 0xc4, 0, 20, 0x00, 1, ...Array<number>(15).fill(0), 0, 0xff, 0xc4, 0, 21, 0x10, 1, 1, ...Array<number>(14).fill(0), 1, 0];
+    const scan = (id: number, data: number) => [0xff, 0xda, 0, 8, 1, id, 0, 0, 63, 0, data];
+    const end = [...scan(2, 0x2d), ...scan(3, 0x5f), 0xff, 0xd9];
+    const before = decodeImage(Buffer.from([...start, ...chroma, ...frame, ...codes, ...scan(1, 0x5f), ...end]));
+    const between = decodeImage(Buffer.from([...start, ...frame, ...codes, ...scan(1, 0x5f), ...chroma, ...end]));
+    expect(between.data).toEqual(before.data);
   });
 
   it('rasterizes even extreme SVG aspect ratios at a bounded size', () => {

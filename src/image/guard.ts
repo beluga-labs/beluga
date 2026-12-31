@@ -1,15 +1,18 @@
 // Checks on an untrusted picture before its library unpacks it. Each library trusts parts of the
-// file that ask for far more memory than the picture needs. A picture that follows its format passes.
+// file that ask for far more memory than the picture needs. A picture that follows its format
+// passes, but for a PNG of extreme height.
 import { inflateSync } from 'node:zlib';
 
-/** Each PNG row costs pngjs an object of its own: past this, only a picture under 17 pixels wide fits in MAX_PIXELS. */
-const MAX_PNG_ROWS = 1_000_000;
+/** Each row of each pass costs pngjs buffers of its own, over 600 bytes however short the row. */
+const MAX_PNG_ROWS = 250_000;
 /** 256 colors of 3 bytes, the most a PNG palette holds. */
 const MAX_PALETTE_BYTES = 768;
 /** Samples per pixel, by PNG color type. */
 const PNG_CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 /** Where each Adam7 pass starts, and its steps: x, y, dx, dy. */
 const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] as const;
+/** JPEG table data after the first scan can look like a frame header, so a few of those stay. */
+const MAX_LATER_FRAMES = 16;
 
 /** Throws when pngjs would use much more memory for this PNG than its (first) header says. */
 export function guardPng(bytes: Buffer): void {
@@ -17,9 +20,10 @@ export function guardPng(bytes: Buffer): void {
   if (bytes.length < 29) throw damaged;
   const width = bytes.readUInt32BE(16);
   const height = bytes.readUInt32BE(20);
-  if (height > MAX_PNG_ROWS) throw tooLarge(width, height);
-  // pngjs limits the data of a plain PNG itself, but not of an interlaced one.
   const interlaced = bytes[28] === 1;
+  const passes = interlaced ? interlacedPasses(width, height) : [{ width, height }];
+  if (passes.reduce((rows, pass) => rows + pass.height, 0) > MAX_PNG_ROWS) throw tooLarge(width, height);
+  // pngjs limits the data of a plain PNG itself, but not of an interlaced one.
   let headers = 0;
   let palette = 0;
   const data: Buffer[] = [];
@@ -36,7 +40,8 @@ export function guardPng(bytes: Buffer): void {
   const depth = bytes[24]!;
   const channels = PNG_CHANNELS[bytes[25]!];
   if (!channels || ![1, 2, 4, 8, 16].includes(depth)) throw damaged;
-  const need = interlacedSize(width, height, depth * channels);
+  // Every row of every pass, with its filter byte.
+  const need = passes.reduce((size, pass) => size + pass.height * (1 + Math.ceil((pass.width * depth * channels) / 8)), 0);
   try {
     // The chunk has room for one byte more, so data that fits comes in one piece.
     inflateSync(Buffer.concat(data), { chunkSize: Math.max(64, need + 1), maxOutputLength: need });
@@ -49,8 +54,8 @@ export function guardPng(bytes: Buffer): void {
  * Throws when jpeg-js would need more than `maxBytes` for this JPEG, or memory it doesn't count. Else
  * returns the bytes to decode. The reading below goes through the file as jpeg-js does, its repairs
  * included: a stricter reader would refuse photos that show, and one that reads differently could
- * miss a frame. Where a scan ends is only known once it is decoded, so from the first scan on, any
- * other frame header is made unreadable instead. (A photo's second picture is there, never read.)
+ * miss a frame. Where a scan ends is only known once it is decoded, so from the first scan on, a
+ * frame header that jpeg-js counts no memory for (no size, no parts) is made unreadable instead.
  */
 export function guardJpeg(source: Uint8Array, maxBytes: number): Uint8Array {
   const damaged = new Error('The JPEG is damaged');
@@ -84,7 +89,12 @@ export function guardJpeg(source: Uint8Array, maxBytes: number): Uint8Array {
     } else throw damaged;
   }
   if (!frames) throw damaged;
-  for (let i = at; (i = bytes.indexOf(0xff, i)) !== -1; i++) if (isFrame(u16(i))) bytes[i + 1] = 0x01;
+  let later = 0;
+  for (let i = at; (i = bytes.indexOf(0xff, i)) !== -1; i++) {
+    if (!isFrame(u16(i))) continue;
+    const counted = u16(i + 5) && u16(i + 7) && u8(i + 9);
+    if (!counted || ++later > MAX_LATER_FRAMES) bytes[i + 1] = 0x01;
+  }
   return bytes;
 }
 
@@ -92,15 +102,9 @@ function tooLarge(width: number, height: number): Error {
   return new Error(`The image is too large to show (${width}×${height})`);
 }
 
-/** Unpacked bytes of an interlaced PNG: every row of every pass, with its filter byte. */
-function interlacedSize(width: number, height: number, bitsPerPixel: number): number {
-  let size = 0;
-  for (const [x, y, dx, dy] of ADAM7) {
-    const w = Math.ceil((width - x) / dx);
-    const h = Math.ceil((height - y) / dy);
-    if (w > 0 && h > 0) size += h * (1 + Math.ceil((w * bitsPerPixel) / 8));
-  }
-  return size;
+/** The size of each pass of an interlaced PNG that has pixels. */
+function interlacedPasses(width: number, height: number): { width: number; height: number }[] {
+  return ADAM7.map(([x, y, dx, dy]) => ({ width: Math.ceil((width - x) / dx), height: Math.ceil((height - y) / dy) })).filter((pass) => pass.width > 0 && pass.height > 0);
 }
 
 /** The three frame headers jpeg-js decodes. */
