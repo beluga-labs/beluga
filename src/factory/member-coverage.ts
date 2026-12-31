@@ -857,6 +857,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'triage.mute': 'all',
   'triage.unmute': 'all',
   // ---- git
+  'git.program': 'admin',
+  'git.install': 'admin',
   'git.fetch': 'owner',
   'git.fetchIfStale': 'owner',
   'git.updateMain': 'owner',

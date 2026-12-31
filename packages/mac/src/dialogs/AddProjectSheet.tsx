@@ -19,6 +19,7 @@ import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { pickFolders } from '../lib/projects.js';
 import s from './add-project.module.css';
 import { thisComputer } from '../lib/os-words.js';
+import { GitMissing, useGitProgram } from './GitMissing.js';
 
 interface Found {
   readonly path: string;
@@ -79,6 +80,7 @@ export function AddProjectSheet() {
   const [typed, setTyped] = useState('');
   const [over, setOver] = useState(false);
   const [sheet, setSheet] = useState<Over | undefined>();
+  const git = useGitProgram(open);
   const filterBox = useRef<HTMLInputElement>(null);
   const close = (): void => ui.patch({ addProject: false });
   const short = (p: string): string => (home && p.startsWith(home) ? `~${p.slice(home.length)}` : p);
@@ -203,10 +205,12 @@ export function AddProjectSheet() {
               ]}
             />
           </div>
+          {/* A Plastic project needs no git: adding one says nothing until a folder couldn't be added. */}
+          {mode !== 'add' || [...rows.values()].some((r) => r.kind === 'failed') ? <GitMissing git={git} /> : null}
           {mode === 'new' ? (
-            <NewProject onDone={close} />
+            <NewProject onDone={close} gitHere={git.program?.here} />
           ) : mode === 'clone' ? (
-            <CloneProject onDone={close} />
+            <CloneProject onDone={close} gitHere={git.program?.here} />
           ) : (
             <>
               <div
@@ -447,7 +451,7 @@ function Where({ parent, onChange, label }: { parent: string | undefined; onChan
 }
 
 /** Start new: a name and where it goes; Beluga makes the folder, git and a first commit, then opens a worktree draft in it. */
-function NewProject({ onDone }: { onDone: () => void }) {
+function NewProject({ onDone, gitHere }: { onDone: () => void; gitHere: boolean | undefined }) {
   const api = useApi();
   const actions = useActions();
   const short = useShort();
@@ -458,6 +462,8 @@ function NewProject({ onDone }: { onDone: () => void }) {
   const nameBox = useRef<HTMLInputElement>(null);
 
   useEffect(() => nameBox.current?.focus(), []);
+  // Git was just installed: what failed without it is no longer so.
+  useEffect(() => setError(undefined), [gitHere]);
 
   const create = async (): Promise<void> => {
     if (!name.trim() || busy) return;
@@ -611,7 +617,7 @@ function MyReposHint({ gh }: { gh: MyRepos['gh'] }) {
 }
 
 /** Clone: one of your GitHub repositories, or any git address (https or ssh), and where it goes; Beluga clones and adds it, then opens a worktree draft in it. */
-function CloneProject({ onDone }: { onDone: () => void }) {
+function CloneProject({ onDone, gitHere }: { onDone: () => void; gitHere: boolean | undefined }) {
   const api = useApi();
   const actions = useActions();
   const short = useShort();
@@ -625,6 +631,7 @@ function CloneProject({ onDone }: { onDone: () => void }) {
   const listed = mine === undefined || typeof mine === 'string' || mine.gh === 'ok';
 
   useEffect(() => urlBox.current?.focus(), []);
+  useEffect(() => setError(undefined), [gitHere]);
 
   const address = url.trim();
   const name = cloneableOrigin(address) ? repoName(address) : undefined;

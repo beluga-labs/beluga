@@ -821,6 +821,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'team.envOfferAsk': { refused: TEAM_ENV },
   'team.envOfferSkip': { refused: TEAM_ENV },
   'team.envRefresh': { refused: TEAM_ENV },
+  'git.program': 'gated',
+  'git.install': { refused: INSTALLS },
   'git.fetch': 'covered',
   'git.fetchIfStale': 'covered',
   'git.updateMain': 'covered',
