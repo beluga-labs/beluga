@@ -698,15 +698,6 @@ export class TaskServer {
     const toolNames = [...(tools.screenshot ? ['screenshot'] : []), ...(tools.deviceInfo ? ['device_info'] : [])];
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
-    const hold = await ctx.slot?.(controller.signal);
-    // Stopped while it waited for its turn (what stopped it said so).
-    if (controller.signal.aborted || this.isOver(task.id)) {
-      hold?.release();
-      this.controllers.delete(task.id);
-      return;
-    }
-    const inSlot = <T>(work: () => T): T => (hold ? inTurn(hold, work) : work());
-    this.update(task.id, { state: 'working', startedAt: ctx.now(), where }, picked?.note);
     let lastSent = 0;
     let held: string | undefined;
     let timer: NodeJS.Timeout | undefined;
@@ -727,7 +718,7 @@ export class TaskServer {
     // and never past its deadline.
     const limitMs = ctx.runLimitMs ?? RUN_LIMIT_MS;
     const me = ctx.selfName();
-    const stopClock = startRunClock({
+    const startClock = (): (() => void) => startRunClock({
       limitMs,
       ...(req.deadline !== undefined ? { deadline: req.deadline } : {}),
       now: ctx.now,
@@ -754,7 +745,18 @@ export class TaskServer {
         if (!this.isOver(task.id)) this.halt(task, why, 'failed');
       },
     });
+    const hold = await ctx.slot?.(controller.signal);
+    // Stopped while it waited for its turn (what stopped it said so).
+    if (controller.signal.aborted || this.isOver(task.id)) {
+      hold?.release();
+      this.controllers.delete(task.id);
+      return;
+    }
+    const inSlot = <T>(work: () => T): T => (hold ? inTurn(hold, work) : work());
+    let stopClock = (): void => undefined;
     try {
+      this.update(task.id, { state: 'working', startedAt: ctx.now(), where }, picked?.note);
+      stopClock = startClock();
       const final = await inSlot(() => agent.run({
         prompt: taskPrompt(req, me, where, { tools: toolNames, folders, minutes: Math.round(limitMs / 60_000), worktree: Boolean(orchestrate && board?.tools), ...(allowed?.changes && !talking ? { asks: false } : {}), ...(allowed && !talking ? { scope: scopeNote(allowed, me, task.peerName) } : {}) }),
         requesterName: task.peerName,

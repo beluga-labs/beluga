@@ -1,9 +1,9 @@
 import type { PrTouch } from '../agent/pr-commands.js';
 import { type GitHubRepo, originRepo, parseGitHubRemote, parseRepoSlug, repoSlug } from '../workspaces/github.js';
+import { pace, slowed } from '../shared/pace.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PrOfRepo, prNumberOfRun, prOfRepo } from '../workspaces/pr.js';
 import type { ChatPrLink, Project, Workspace } from '../workspaces/types.js';
-import { pace } from './power-saver.js';
 import type { Store } from './store.js';
 import type { ChatPr, PullRequest } from './work-store.js';
 
@@ -71,8 +71,9 @@ export class ChatPrs {
     const last = this.checked.get(`${ws.id}\0${link.repo}\0${link.number ?? `run ${link.run}`}`);
     // Worked on since (merged just now): GitHub has news.
     if (last === undefined || link.at > last) return true;
+    const state = this.deps.store.getState();
     const every = this.deps.cadence(had?.pr, this.deps.now());
-    return every !== undefined && this.deps.now() - last >= (focus ? Math.min(every, 5_000) : pace(every, this.deps.store.getState().powerSaving));
+    return every !== undefined && this.deps.now() - last >= (focus && !state.lowBandwidth ? Math.min(every, 5_000) : pace(every, slowed(state)));
   }
 
   private async chat(ws: Workspace, focus: boolean): Promise<void> {

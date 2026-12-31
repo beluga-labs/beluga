@@ -9,6 +9,10 @@ export const RETURN_WAIT_MS = 10 * 60_000;
 export interface RunHold {
   /** Gives the slot back for good. Doing it again changes nothing. */
   release(): void;
+  /** Given back. */
+  readonly over: boolean;
+  /** Takes one again after giving it back, for more work of the same turn's run. */
+  again(): void;
   /** Works on something that sends nothing for this turn (a person's answer, another chat's): the slot is free meanwhile. */
   whileWaiting<T>(work: () => Promise<T>): Promise<T>;
 }
@@ -70,6 +74,16 @@ export class RunSlots {
     };
     add(1);
     return {
+      get over() {
+        return over;
+      },
+      again: () => {
+        if (!over) return;
+        over = false;
+        add(1);
+        // A wait that began before still only waits.
+        if (waits > 0) lend(true);
+      },
       release: () => {
         if (over) return;
         over = true;

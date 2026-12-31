@@ -1852,13 +1852,13 @@ export class Session {
     }
   }
 
-  /** Update a display preference and remember it. */
-  /** Change preferences; a null (or undefined) one goes back to its default. */
   /** Beluga's own work met a failed connection (a chat's channel, or gh): it may be a slow link. */
   connectionFailed(source: string): void {
     void this.slowLink?.failed(source);
   }
 
+  /** Update a display preference and remember it. */
+  /** Change preferences; a null (or undefined) one goes back to its default. */
   setPrefs(prefs: { readonly [K in keyof Prefs]?: Prefs[K] | null }): void {
     // Unset travels as null, so every screen clears it too (JSON drops undefined).
     const forScreens = Object.fromEntries(Object.entries(prefs).map(([k, v]) => [k, v === undefined ? null : v]));

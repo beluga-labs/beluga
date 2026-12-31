@@ -1,6 +1,6 @@
 import net from 'node:net';
 import { describe, expect, it } from 'vitest';
-import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
+import type { AgentBackend, AgentRunInput, FollowUp } from '../src/agent/types.js';
 import { hadNoAnswer } from '../src/agent/runtime/codex/events.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { QuestionBroker } from '../src/core/questions.js';
@@ -184,6 +184,61 @@ describe('low-bandwidth mode: large chats', () => {
     t.ask('big2', 'ws:big', true);
     await waitFor(() => t.runs.length === 4);
     t.runs[3]!.end('ok');
+  });
+
+  it('a message for a run that only waits on a command waits for your word and its turn, like any other', async () => {
+    const { host, runs, ask, card, question, answer } = desk({ tokens: { 'ws:big': 480_000 } });
+    ask('first', 'ws:big', true);
+    await waitFor(() => question() !== undefined);
+    host.promote('first');
+    await waitFor(() => runs.length === 1);
+    const said: FollowUp[] = [];
+    runs[0]!.input.onFollowUps?.((f) => (said.push(f), true), false);
+    ask('other', 'ws:small', true);
+    await waitFor(() => runs.length === 2);
+    ask('second', 'ws:big', true);
+    await waitFor(() => question() !== undefined);
+    answer('Send');
+    await waitFor(() => card('second')?.slotWait !== undefined);
+    expect(said).toHaveLength(0);
+    runs[1]!.end('ok');
+    await waitFor(() => said.length === 1);
+    // It has the slot until it answers.
+    ask('third', 'ws:small');
+    await waitFor(() => card('third')?.slotWait !== undefined);
+    expect(runs).toHaveLength(2);
+    said[0]!.onDone?.('ok');
+    await waitFor(() => runs.length === 3);
+    runs[0]!.end('ok');
+    runs[2]!.end('ok');
+    await waitFor(() => card('third')?.status === 'done');
+  });
+
+  it('a message that waits for an open run starts the next one when that run ends first', async () => {
+    const { runs, ask, card } = desk();
+    ask('first', 'ws:a');
+    await waitFor(() => runs.length === 1);
+    runs[0]!.input.onFollowUps?.(() => true, false);
+    ask('other', 'ws:b');
+    await waitFor(() => runs.length === 2);
+    ask('second', 'ws:a');
+    await waitFor(() => card('second')?.slotWait !== undefined);
+    runs[0]!.input.onFollowUps?.(undefined);
+    runs[0]!.end('ok');
+    runs[1]!.end('ok');
+    await waitFor(() => runs.length === 3);
+    expect(runs[2]!.channel).toBe('ws:a');
+    runs[2]!.end('ok');
+  });
+
+  it('Not now said as the mode ends does not keep the message for ever', async () => {
+    const { store, runs, ask, question, answer } = desk({ tokens: { 'ws:big': 480_000 } });
+    ask('big', 'ws:big', true);
+    await waitFor(() => question() !== undefined);
+    store.dispatch({ type: 'low_bandwidth', on: false });
+    answer('Not now');
+    await waitFor(() => runs.length === 1);
+    runs[0]!.end('ok');
   });
 
   it('Not now keeps the message, and Start now sends it', async () => {

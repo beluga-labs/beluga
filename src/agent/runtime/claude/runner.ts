@@ -743,8 +743,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         const offered = keptOpen;
         keptOpen = true;
         armLimit();
-        // Said again once its agents are done and only commands are left.
-        if (!offered || (agentsWorked && !background.agents)) input.onFollowUps?.(send, background.agents);
+        // Said again when its agents are done and only commands are left, or a later turn started some.
+        if (!offered || agentsWorked !== background.agents) input.onFollowUps?.(send, background.agents);
         agentsWorked = background.agents;
       };
       /** The session this run is on, and whether its last turn ended well. */
