@@ -12,7 +12,7 @@ import { resetWords } from '@beluga/shared/run-failure.js';
 import type { AgentOption } from '@beluga/ui/agent-choice.js';
 import { Icon } from '../components/Icon.js';
 import type { SelectEntry } from '../components/Select.js';
-import { cx } from '../components/ui.js';
+import { Tip, cx } from '../components/ui.js';
 import { ModelList } from './ModelList.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
 import { LOCAL_RUNTIME } from '@beluga/shared/local-endpoints.js';
@@ -348,20 +348,26 @@ function SubscriptionPick({ channel, runtime }: { channel: string; runtime: stri
   const now = Date.now();
   const pill = (sub: SubscriptionView, follows: boolean) => {
     const on = follows ? !picked : sub.id === picked;
+    const off = sub.state.signedIn === false ? 'Not signed in: Settings › Agent › Subscriptions' : cantRun(sub, now) ? 'At its usage limit' : undefined;
+    const number = sub.nth ? ` (${sub.nth})` : '';
+    // All of a name that's cut in the pill, and what keeps it from running.
+    const hint = (
+      <div className={s.subHint}>
+        <div translate="no">{sub.name}</div>
+        {off}
+      </div>
+    );
     return (
-      <button
-        key={follows ? 'followed' : sub.id}
-        type="button"
-        role="radio"
-        aria-checked={on}
-        className={cx(s.sub, on && s.subOn)}
-        title={sub.state.signedIn === false ? 'Not signed in: Settings › Agent › Subscriptions' : cantRun(sub, now) ? 'At its usage limit' : undefined}
-        onClick={() => void api.subscriptions.pick(channel, runtime, follows ? null : sub.id)}
-      >
-        {follows ? (projects ? 'Project: ' : 'Default: ') : ''}
-        <span translate="no">{sub.name}</span>
-        {cantRun(sub, now) ? <span className={s.subOff} aria-hidden /> : null}
-      </button>
+      <Tip key={follows ? 'followed' : sub.id} label={hint}>
+        <button type="button" role="radio" aria-checked={on} className={cx(s.sub, on && s.subOn)} onClick={() => void api.subscriptions.pick(channel, runtime, follows ? null : sub.id)}>
+          {follows ? (projects ? 'Project: ' : 'Default: ') : ''}
+          <span translate="no" className={s.subName}>
+            <span>{number ? sub.name.slice(0, -number.length) : sub.name}</span>
+            {number}
+          </span>
+          {cantRun(sub, now) ? <span className={s.subOff} aria-hidden /> : null}
+        </button>
+      </Tip>
     );
   };
   return (

@@ -37,8 +37,8 @@ export const SubscriptionId = z.union([z.literal(MAIN_SUBSCRIPTION), z.string().
 export const SubscriptionName = z.string().trim().min(1).max(SUBSCRIPTION_NAME_MAX);
 
 const ProjectId = z.string().min(1).max(200);
-/** `name`: the one you gave it, if any. */
-const AddedSubscription = z.object({ id: z.string().regex(ADDED_ID), name: SubscriptionName.optional() });
+/** `name`: the one you gave it, if any; one written badly is none, so its folder and sign-in stay known. */
+const AddedSubscription = z.object({ id: z.string().regex(ADDED_ID), name: SubscriptionName.optional().catch(undefined) });
 /** One entry written badly costs only itself: the others keep their folders and sign-ins. */
 const ProviderSubscriptions = z.object({
   /** The first one's name, when you gave it one. */
@@ -57,8 +57,10 @@ export type SubscriptionSettings = z.infer<typeof SubscriptionSettings>;
 
 export interface Subscription {
   readonly id: string;
-  /** What it's called: the name you gave it, else its account's email where that's known, else a plain one. */
+  /** What it's called: the name you gave it, else its account's email where that's known, else a plain one. Told apart by a number where another has it. */
   readonly name: string;
+  /** That number, at the end of `name`: "a@example.com (2)". Never saved, and never on a name you gave. */
+  readonly nth?: number;
   /** The name you gave it; unset: none. */
   readonly given?: string;
   readonly isDefault: boolean;
@@ -73,12 +75,21 @@ export function subscriptionsFor(all: SubscriptionSettings, runtime: string, sta
   const own = all[runtime];
   const list = [{ id: MAIN_SUBSCRIPTION, name: own?.mainName }, ...(own?.extra ?? [])];
   const def = list.some((s) => s.id === own?.default) ? own?.default : MAIN_SUBSCRIPTION;
-  return list.map(({ id, name: given }, i) => ({
-    id,
-    name: given ?? states[stateKey(runtime, id)]?.email ?? (i ? `Subscription ${i + 1}` : MAIN_NAME),
-    ...(given ? { given } : {}),
-    isDefault: id === def,
-  }));
+  const taken = new Set(list.flatMap((s) => (s.name ? [s.name.toLowerCase()] : [])));
+  return list.map(({ id, name: given }, i) => {
+    const isDefault = id === def;
+    if (given) return { id, name: given, given, isDefault };
+    return { id, ...unlike(states[stateKey(runtime, id)]?.email ?? (i ? `Subscription ${i + 1}` : MAIN_NAME), taken), isDefault };
+  });
+}
+
+/** A default name that isn't `taken` (and is from now on), with a number when it is. */
+function unlike(plain: string, taken: Set<string>): Pick<Subscription, 'name' | 'nth'> {
+  let nth = 1;
+  let name = plain;
+  while (taken.has(name.toLowerCase())) name = `${plain} (${++nth})`;
+  taken.add(name.toLowerCase());
+  return nth > 1 ? { name, nth } : { name };
 }
 
 /** The one a conversation runs on, and whose choice that is. */
