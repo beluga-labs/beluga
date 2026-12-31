@@ -57,5 +57,8 @@ describe('Claude Code’s own auto-compact', () => {
     expect(compactEnv({ at: 80, tokens: 300_000, window: 200_000 })).toEqual(percent);
     expect(compactEnv({ at: 80, tokens: 300_000, window: 1_000_000, ownWindow: '430000' })).toEqual(percent);
     expect(compactEnv({ window: 1_000_000 })).toEqual({});
+    // Your window in Claude Code's settings: kept when it compacts before the token limit (144k), not after it (328k).
+    expect(compactEnv({ at: 80, tokens: 300_000, window: 1_000_000, settingsWindow: 200_000 })).toEqual(percent);
+    expect(compactsAt(compactEnv({ at: 80, tokens: 300_000, window: 1_000_000, settingsWindow: 430_000 }))).toBe(300_000);
   });
 });

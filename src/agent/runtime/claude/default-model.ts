@@ -29,12 +29,12 @@ const words = (value: unknown): string | undefined => (typeof value === 'string'
 
 const settingsFile = (): string => path.join(claudeHome(), 'settings.json');
 
-function yourSettings(): { readonly model?: string; readonly envModel?: string } {
+function yourSettings(): { readonly model?: string; readonly envModel?: string; readonly autoCompactWindow?: number } {
   try {
-    const said = JSON.parse(readFileSync(settingsFile(), 'utf8')) as { model?: unknown; env?: { ANTHROPIC_MODEL?: unknown } } | null;
+    const said = JSON.parse(readFileSync(settingsFile(), 'utf8')) as { model?: unknown; env?: { ANTHROPIC_MODEL?: unknown }; autoCompactWindow?: unknown } | null;
     const model = words(said?.model);
     const envModel = words(said?.env?.ANTHROPIC_MODEL);
-    return { ...(model ? { model } : {}), ...(envModel ? { envModel } : {}) };
+    return { ...(model ? { model } : {}), ...(envModel ? { envModel } : {}), ...(typeof said?.autoCompactWindow === 'number' ? { autoCompactWindow: said.autoCompactWindow } : {}) };
   } catch {
     // No settings, or not readable as JSON: Claude Code goes without them too.
     return {};
@@ -47,6 +47,9 @@ export function setupModel({ env = process.env, settings, subscribed }: DefaultM
   const model = (subscribed ? undefined : (yours.envModel ?? words(env.ANTHROPIC_MODEL))) ?? yours.model;
   return model === ACCOUNT_DEFAULT ? undefined : model;
 }
+
+/** The auto-compact window your settings.json names, when it does. */
+export const setupCompactWindow = (): number | undefined => yourSettings().autoCompactWindow;
 
 /** The model to ask Claude Code for, by name, when a conversation goes back to Default. */
 export const defaultModel = (of: DefaultModelOf): string => setupModel(of) ?? ACCOUNT_DEFAULT;

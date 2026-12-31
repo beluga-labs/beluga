@@ -18,8 +18,8 @@ import { type Lingering, keepLingering, settleLingering } from './lingering.js';
 import { SubAgentTracker, withAgentScratch } from './subagents.js';
 import { type RecorderMessage, StepRecorder } from '../../step-recorder.js';
 import { type TrackedMessage, McpAppTracker } from '../../../mcp-apps/tracker.js';
-import { type ContextMessage, ContextReport, breakdownReader, isCompactCommand, knownWindow } from '../../context-report.js';
-import { DEFAULT_CONTEXT_WINDOW, compactEnv } from '../../../shared/context-usage.js';
+import { type ContextMessage, ContextReport, breakdownReader, isCompactCommand, sureWindow } from '../../context-report.js';
+import { compactEnv } from '../../../shared/context-usage.js';
 import { claudeShellSetup, heldEnvFile, zshCompatEnv } from './zsh-compat.js';
 import { progressCount } from '../../../shared/progress-count.js';
 import { resultText } from '../../../shared/steps.js';
@@ -29,7 +29,7 @@ import { claudeComplete } from './complete.js';
 import { askBtw } from './btw.js';
 import { claudeTerminal } from './terminal.js';
 import { claudeLaunch } from './launch-args.js';
-import { type ListedModel, defaultModel, setupModel, withSetupDefault } from './default-model.js';
+import { type ListedModel, defaultModel, setupCompactWindow, setupModel, withSetupDefault } from './default-model.js';
 import { CHROME_TOOL_PREFIX, chromeGate, chromeOffByFlags, isChromeTool } from '../../chrome.js';
 import type { ControlChannel } from '../../../mcp-apps/adapters/sdk-mcp-call.js';
 import { type ChromeHere, type ChromeHereOptions, chromeHere } from './chrome-here.js';
@@ -108,11 +108,13 @@ const OWN_WINDOW = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
  * The environment Claude Code is launched with. Undefined: don't set one, so your own run (or a
  * compaction) inherits the daemon's. A friend or a guest always gets an explicit scrubbed one,
  * plus the non-secret variables the run already adds (a worktree tag, the compact threshold).
- * `window`: its model's context window.
+ * `windows`: its model's context window when it's known, and the auto-compact one in your settings.json.
  */
-export function claudeLaunchEnv(input: Pick<AgentRunInput, 'guest' | 'ownerMcp' | 'dialogue' | 'vetTool' | 'viaAgent' | 'channel' | 'env' | 'autoCompactAt' | 'autoCompactTokens'>, env: NodeJS.ProcessEnv = process.env, window = DEFAULT_CONTEXT_WINDOW): Record<string, string> | undefined {
-  const compact = compactEnv({ at: input.autoCompactAt, tokens: input.autoCompactTokens, window, ownWindow: input.env?.[OWN_WINDOW] ?? env[OWN_WINDOW] });
-  if (inheritsDaemonEnv(input)) {
+export function claudeLaunchEnv(input: Pick<AgentRunInput, 'guest' | 'ownerMcp' | 'dialogue' | 'vetTool' | 'viaAgent' | 'channel' | 'env' | 'autoCompactAt' | 'autoCompactTokens'>, env: NodeJS.ProcessEnv = process.env, windows: { readonly window?: number | undefined; readonly settingsWindow?: number | undefined } = {}): Record<string, string> | undefined {
+  const inherits = inheritsDaemonEnv(input);
+  // A scrubbed run never gets the daemon's own window, so there it doesn't count as set.
+  const compact = compactEnv({ at: input.autoCompactAt, tokens: input.autoCompactTokens, ...windows, ownWindow: input.env?.[OWN_WINDOW] ?? (inherits ? env[OWN_WINDOW] : undefined) });
+  if (inherits) {
     if ((input.env && Object.keys(input.env).length) || input.autoCompactAt) return { ...env, ...input.env, ...compact } as Record<string, string>;
     return undefined;
   }
@@ -432,7 +434,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // (never the daemon's tokens); your own run inherits unless it already passes variables.
       // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
       const runsOn = (): string => model ?? defaultModel({ env: { ...process.env, ...input.env }, settings: own, subscribed: Boolean(signInEnv) });
-      const baseLaunchEnv = claudeLaunchEnv(input, process.env, input.autoCompactTokens ? knownWindow(runsOn()) : undefined);
+      const baseLaunchEnv = claudeLaunchEnv(input, process.env, input.autoCompactTokens ? { window: sureWindow(runsOn()), settingsWindow: own ? setupCompactWindow() : undefined } : {});
       const shellCompat = zshCompatEnv(baseLaunchEnv ?? process.env);
       // Variables you change while this run is open reach its next command through zsh-compat.sh (live-vars.ts).
       const vars = input.varsChange && shellCompat.CLAUDE_ENV_FILE ? new LiveVars(input.varsChange) : undefined;

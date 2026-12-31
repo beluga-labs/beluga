@@ -124,16 +124,23 @@ export function autoCompactDue(opts: CompactAt & { readonly on: boolean; readonl
  * Environment for Claude Code so its own auto-compact follows the same limit (`at` unset: auto-compact
  * is off). It compacts at a percent of its auto-compact window less the answer's room, and before the
  * window's own end; so for a token limit it gets the window whose percent is that many tokens, and a
- * percent low enough that the end doesn't come first. `ownWindow`: the window you set yourself, kept.
+ * percent low enough that the end doesn't come first. `window` left out: not known, so it gets the token
+ * limit too (Claude Code never goes past its model's window). `ownWindow`: the window you set yourself in
+ * the environment, kept. `settingsWindow`: the one in Claude Code's settings, kept when it compacts earlier.
  */
-export function compactEnv(opts: { readonly at?: number | undefined; readonly tokens?: number | undefined; readonly window: number; readonly ownWindow?: string | undefined }): Record<string, string> {
+export function compactEnv(opts: { readonly at?: number | undefined; readonly tokens?: number | undefined; readonly window?: number | undefined; readonly ownWindow?: string | undefined; readonly settingsWindow?: number | undefined }): Record<string, string> {
   if (!opts.at) return {};
   const pct = clampThreshold(opts.at);
   const { tokens } = opts;
-  if (!tokens || opts.ownWindow || tokens >= compactLimit({ window: opts.window, at: pct })) return { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(pct) };
+  const percentFirst = Boolean(opts.window && tokens && tokens >= compactLimit({ window: opts.window, at: pct }));
+  const yoursFirst = Boolean(opts.settingsWindow && tokens && tokens >= claudeCompactsAt(opts.settingsWindow, pct));
+  if (!tokens || opts.ownWindow || percentFirst || yoursFirst) return { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(pct) };
   const fits = Math.min(pct, Math.floor((100 * tokens) / (tokens + CLAUDE_WINDOW_ROOM - CLAUDE_ANSWER_ROOM)));
   return { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(fits), CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(CLAUDE_ANSWER_ROOM + Math.ceil((100 * tokens) / fits)) };
 }
+
+/** Where Claude Code compacts, with this auto-compact window and percent. */
+const claudeCompactsAt = (window: number, pct: number): number => Math.min(((window - CLAUDE_ANSWER_ROOM) * pct) / 100, window - CLAUDE_WINDOW_ROOM);
 
 /** "128k", "1.2M", "940". */
 export function formatTokenCount(n: number): string {

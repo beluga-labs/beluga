@@ -110,11 +110,12 @@ interface CodexConfigRead {
   readonly shell_environment_policy?: ShellPolicy;
   readonly model_auto_compact_token_limit?: number | null;
 }
-const configOf = (rpc: CodexConnection['rpc']): Promise<CodexConfigRead> => rpc.request<{ config?: CodexConfigRead }>('config/read', {}, MODEL_TIMEOUT_MS).then((r) => r.config ?? {}, () => ({}));
+const readConfig = (rpc: CodexConnection['rpc']): Promise<CodexConfigRead> => rpc.request<{ config?: CodexConfigRead }>('config/read', {}, MODEL_TIMEOUT_MS).then((r) => r.config ?? {});
+const configOf = (rpc: CodexConnection['rpc']): Promise<CodexConfigRead> => readConfig(rpc).catch(() => ({}));
 
 /**
  * When Codex compacts by itself inside a turn: at the limit in Settings, or at your own in Codex's
- * config when that's lower. A model whose window no chat has reported yet gets the token limit alone.
+ * config when that's lower (one that can't be read is left to Codex). A model whose window no chat has reported yet gets the token limit alone.
  */
 async function compactConfig(rpc: CodexConnection['rpc'], input: AgentRunInput, model: string | undefined): Promise<{ model_auto_compact_token_limit?: number }> {
   const { autoCompactAt: at, autoCompactTokens: tokens } = input;
@@ -122,7 +123,9 @@ async function compactConfig(rpc: CodexConnection['rpc'], input: AgentRunInput, 
   const window = input.windowSeen?.(model);
   const limit = window ? compactLimit({ window, at, tokens }) : tokens;
   if (!limit) return {};
-  const own = (await configOf(rpc)).model_auto_compact_token_limit;
+  const config = await readConfig(rpc).catch(() => undefined);
+  if (!config) return {};
+  const own = config.model_auto_compact_token_limit;
   return { model_auto_compact_token_limit: own ? Math.min(own, limit) : limit };
 }
 

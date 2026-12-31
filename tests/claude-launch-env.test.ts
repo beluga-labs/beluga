@@ -106,6 +106,24 @@ describe('a friend or guest Claude launch', () => {
     expect(guest?.PATH).toBe(process.env.PATH);
   });
 
+  it('compacts inside a turn at the token limit on Default too, whose window nothing says before it runs', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-launch-compact-'));
+    vi.stubEnv('CLAUDE_CONFIG_DIR', dir);
+    vi.stubEnv('ANTHROPIC_MODEL', '');
+    vi.stubEnv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', undefined);
+    const backend = createClaudeBackend({ cwd: dir, autoEdit: false, additionalDirectories: [], bridge: room });
+    const windowFor = async (extra: Partial<AgentRunInput>): Promise<string | undefined> => {
+      await backend.run(input(dir, { autoCompactAt: 80, autoCompactTokens: 300_000, ...extra }));
+      return sdk.options?.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+    };
+    expect(await windowFor({ ownerMcp: true })).toBe('395000');
+    // Your own window stays on your runs. A friend's run never gets it, so it gets the limit.
+    vi.stubEnv('CLAUDE_CODE_AUTO_COMPACT_WINDOW', '200000');
+    expect(await windowFor({ ownerMcp: true })).toBe('200000');
+    expect(await windowFor({ channel: 'room' })).toBe('395000');
+    vi.unstubAllEnvs();
+  });
+
   it('narrows a directory search so the credential file is not what runs', async () => {
     const base = mkdtempSync(path.join(os.tmpdir(), 'beluga-launch-search-'));
     const dir = path.join(base, 'work');
@@ -252,7 +270,7 @@ describe('settings over yours, on another subscription', () => {
   it('take out every key and route your settings.json may have, and keep to its own Keychain item', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-over-'));
     vi.stubEnv('BELUGA_HOME', dir);
-    vi.stubEnv('BELUGA_CLAUDE_HOME', dir);
+    vi.stubEnv('CLAUDE_CONFIG_DIR', dir);
     writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_NEW_ROUTE: 'x', EDITOR: 'vim' } }));
     const { settings, env } = await started(dir, {});
     expect(settings).toMatchObject({ apiKeyHelper: '', awsAuthRefresh: '', modelOverrides: {}, env: { ANTHROPIC_BASE_URL: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_USE_FOUNDRY: '', CLAUDE_CONFIG_DIR: '/its', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/its' } });

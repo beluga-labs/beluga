@@ -66,6 +66,7 @@ function TokenLimitRow() {
     <Row label="Token limit">
       <form
         className={s.daysField}
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           save();

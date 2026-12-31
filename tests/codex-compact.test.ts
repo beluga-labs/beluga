@@ -37,6 +37,10 @@ describe('compacting a Codex conversation', () => {
     expect(limitOf('thread/resume')).toBe(150_000);
     await b.run(input('again'));
     expect(limitOf('thread/resume')).toBeUndefined();
+    // A config that can't be read may hold a lower one: Codex keeps its own.
+    Object.defineProperty(codex, 'config', { get: () => { throw new Error('unreadable'); } });
+    await b.run({ ...input('again'), autoCompactAt: 80, autoCompactTokens: 300_000 });
+    expect(limitOf('thread/resume')).toBeUndefined();
   });
 
   it('/compact runs thread/compact/start on the conversation’s thread, and ends with the divider', async () => {
