@@ -50,7 +50,7 @@ function agents(servers: readonly McpServer[], says: Readonly<Record<'claude' | 
     mcpSigningIn: () => false,
   };
   const mcp = own.over(agent);
-  return { own, mcp, left, list: (runtime: 'claude' | 'codex' = 'claude') => mcp.mcpServers!([], runtime) };
+  return { own, mcp, agent, left, list: (runtime: 'claude' | 'codex' = 'claude') => mcp.mcpServers!([], runtime) };
 }
 
 describe('your MCP servers with Beluga’s part in them', () => {
@@ -123,6 +123,18 @@ describe('your MCP servers with Beluga’s part in them', () => {
     expect(await a.mcp.mcpSignIn!([], 'notes', 'claude', true)).toEqual({ url: 'https://agent.example/notes' });
     expect(await a.mcp.mcpSignIn!([], 'works', 'claude', true)).toEqual({ error: expect.stringContaining('works without a sign-in') });
     expect(a.left).toEqual(['notes']);
+  });
+
+  it('turned off after a sign-in: signing in again waits for the agent’s own, and still says when there is none to make', async () => {
+    const a = agents([at('notes', web.url), at('works', open.url)], { claude: [row('notes', 'connected'), row('works', 'connected')], codex: [] });
+    await fetch(((await a.mcp.mcpSignIn!([], 'notes', 'claude')) as { url: string }).url);
+    expect(await a.mcp.mcpSignedIn!('notes', 'claude')).toBe(true);
+    on = false;
+    toggled();
+    a.agent.mcpSignedIn = async () => false;
+    expect(await a.mcp.mcpSignIn!([], 'notes', 'claude', true)).toEqual({ url: 'https://agent.example/notes' });
+    expect(await a.mcp.mcpSignedIn!('notes', 'claude')).toBe(false);
+    expect(await a.mcp.mcpSignIn!([], 'works', 'claude', true)).toEqual({ error: expect.stringContaining('works without a sign-in') });
   });
 
   it('while Beluga can’t reach it, the row says that the agent goes on with its own copy', async () => {

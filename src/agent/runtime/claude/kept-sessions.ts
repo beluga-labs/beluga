@@ -22,6 +22,8 @@ let exitHooked = false;
 
 export class KeptSessions<S extends Closable> {
   private readonly kept = new Map<string, Kept<S>>();
+  /** Let go while in use: closed after their last use. */
+  private readonly leaving = new Set<Kept<S>>();
 
   constructor(private readonly idleMs: number) {}
 
@@ -38,14 +40,27 @@ export class KeptSessions<S extends Closable> {
       throw err;
     } finally {
       entry.users--;
-      if (!keep) this.drop(key, entry);
+      if (!keep || (entry.users === 0 && this.leaving.has(entry))) this.drop(key, entry);
       else if (entry.users === 0 && this.kept.get(key) === entry) entry.timer = setTimeout(() => this.drop(key, entry), this.idleMs).unref();
+    }
+  }
+
+  /** Open these anew at their next use. One in use now finishes first. */
+  letGo(which: (key: string) => boolean): void {
+    for (const [key, entry] of [...this.kept]) {
+      if (!which(key)) continue;
+      if (entry.users === 0) this.drop(key, entry);
+      else {
+        this.kept.delete(key);
+        this.leaving.add(entry);
+      }
     }
   }
 
   /** Close every session kept now. */
   closeAll(): void {
     for (const [key, entry] of [...this.kept]) this.drop(key, entry);
+    for (const entry of [...this.leaving]) this.drop('', entry);
   }
 
   private entry(key: string, open: () => S): Kept<S> {
@@ -61,7 +76,8 @@ export class KeptSessions<S extends Closable> {
   private drop(key: string, entry: Kept<S>): void {
     clearTimeout(entry.timer);
     if (this.kept.get(key) === entry) this.kept.delete(key);
-    if (this.kept.size === 0) withSessions.delete(this);
+    this.leaving.delete(entry);
+    if (this.kept.size === 0 && this.leaving.size === 0) withSessions.delete(this);
     if (entry.closed) return;
     entry.closed = true;
     try {

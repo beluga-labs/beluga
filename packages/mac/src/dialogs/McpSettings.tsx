@@ -71,7 +71,7 @@ export function McpSettings() {
           ];
           return (
             <Row key={row.name} label={row.label} detail={`${MCP_FROM[row.from](row.where)} · ${status.words}${tools}${through ? ` · ${through}` : ''}${why}`}>
-              {row.canSignIn ? (
+              {row.canSignIn || signingIn === row.name ? (
                 <Button disabled={signingIn !== undefined} onClick={() => void signInMcp(client, row, runtime)}>
                   {signingIn === row.name ? 'Waiting for Browser…' : 'Sign In…'}
                 </Button>

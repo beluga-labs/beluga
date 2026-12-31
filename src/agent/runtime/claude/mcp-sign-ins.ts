@@ -67,7 +67,9 @@ export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number, firstTim
     const s = subTokens[key];
     if (!hasToken(m, 'accessToken') && !hasToken(m, 'refreshToken')) return [];
     const own = hasToken(s, 'refreshToken');
-    const newer = !hasToken(s, 'accessToken') || expiry(m) > expiry(s);
+    // Lent before (one made there has its client): Main's of now takes its place, as it may be another account's.
+    const wasLent = !own && hasToken(s, 'accessToken') && s.clientId === undefined && s.accessToken !== m.accessToken;
+    const newer = !hasToken(s, 'accessToken') || expiry(m) > expiry(s) || wasLent;
     // A whole copy, or (the first time) what Claude Code left of one: Main's client, its tokens emptied.
     const copy = own ? s.refreshToken === m.refreshToken || (firstTime && newer) : firstTime && isRecord(s) && s.clientId !== undefined && s.clientId === m.clientId;
     if (own && !copy) return [];

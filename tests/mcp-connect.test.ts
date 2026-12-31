@@ -216,6 +216,40 @@ describe('McpConnect: one kept session per server for app calls (BLG-391)', () =
     mcp.close();
   });
 
+  it('after a sign-in, only that server’s session is opened anew, and a call going on there still ends', async () => {
+    const h = home();
+    const c = claude([http('figma', 'connected'), http('mail', 'connected')]);
+    let answer!: () => void;
+    const open: OpenMcpSession = (cwd, servers) => {
+      const session = c.open(cwd, servers);
+      let closed = false;
+      return {
+        ...session,
+        mcpAuthenticate: async () => ({ requiresUserAction: false }),
+        request: async (req) => {
+          if (JSON.stringify(req).includes('slow')) await new Promise<void>((r) => (answer = r));
+          if (closed) throw new Error('Query closed');
+          return session.request!(req);
+        },
+        close: () => ((closed = true), session.close()),
+      };
+    };
+    const mcp = new McpConnect(open, { ...quick, env: {}, home: h.home, keepMs: 60_000 });
+    await mcp.appCall(['/room'], 'mail', 'now', {});
+    const going = mcp.appCall(['/room'], 'figma', 'slow', {});
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(await mcp.signIn(['/room'], 'figma')).toEqual({ connected: true });
+    expect([c.opened(), c.closed()]).toEqual([3, 1]);
+    answer();
+    expect(await going).toEqual(ok);
+    expect(c.closed()).toBe(2);
+    await mcp.appCall(['/room'], 'mail', 'now', {});
+    await mcp.appCall(['/room'], 'figma', 'now', {});
+    expect(c.opened()).toBe(4);
+    mcp.close();
+    expect(c.closed()).toBe(4);
+  });
+
   it('never keeps a session that failed', async () => {
     const { home: dir } = home();
     const c = claude([st('figma', 'connected')], true);

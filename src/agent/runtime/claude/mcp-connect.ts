@@ -247,8 +247,8 @@ export class McpConnect {
 
   private announce(name: string): void {
     this.forgetLists();
-    // The apps' sessions are connected with the sign-in from before.
-    this.kept.closeAll();
+    // An app's session is connected with the sign-in from before.
+    this.kept.letGo((key) => (JSON.parse(key) as [unknown, string])[1] === name);
     for (const listener of this.listeners) {
       try {
         listener(name);

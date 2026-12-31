@@ -93,6 +93,7 @@ export class OwnConnections {
 
   private end(): void {
     this.deps.signIns.close();
+    this.started.clear();
     this.running?.closeAll();
     this.running = undefined;
   }
@@ -113,10 +114,10 @@ export class OwnConnections {
    * Only one of them: the agent's own would change nothing while Beluga's is used.
    */
   private async signInAgain(name: string, runtime: Runtime | undefined, theirs: () => Promise<McpSignIn | undefined>): Promise<McpSignIn> {
-    const server = this.connections && (await this.find(name, runtime));
+    const server = await this.find(name, runtime);
     const url = addressOf(server);
     if (server && url !== undefined) {
-      if (this.deps.gateway().throughBeluga(server)?.account) return (await this.signIn(name, runtime)) ?? { error: `${server.label} can’t be signed in to from Beluga.` };
+      if (this.connections && this.deps.gateway().throughBeluga(server)?.account) return (await this.signIn(name, runtime)) ?? { error: `${server.label} can’t be signed in to from Beluga.` };
       // Asked first: an agent may drop the sign-in it has before it knows that there is none to make.
       const none = await this.deps.signIns.noSignIn(server);
       if (none) return { error: none };
