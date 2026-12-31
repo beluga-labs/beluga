@@ -7,6 +7,7 @@ import { useApi, useApp } from '../lib/beluga.js';
 import { thisComputer } from '../lib/os-words.js';
 import { CopyCommand } from '../onboarding/AgentsStep.js';
 import { AgentInstallLine, useAgentInstalls } from '../onboarding/AgentInstall.js';
+import { AgentSignInLine, useAgentSignIns } from '../onboarding/AgentSignIn.js';
 import { agentRows } from '../onboarding/agent-setup.js';
 import { Group, Row } from './settings-controls.js';
 import s from './settings.module.css';
@@ -90,7 +91,8 @@ export function AcpAgentsSettings() {
   const load = async (): Promise<void> => {
     const [mine, more] = await Promise.all([api.acp.agents(), api.acp.catalog()]);
     setAdded((mine as { agents: AgentView[] }).agents);
-    setCatalog((more as { agents: AgentView[] }).agents);
+    // Antigravity is offered in Your agents, above.
+    setCatalog((more as { agents: AgentView[] }).agents.filter((a) => a.id !== 'antigravity'));
   };
   useEffect(() => {
     void load().catch(() => setAdded([]));
@@ -98,6 +100,7 @@ export function AcpAgentsSettings() {
   }, [api]);
 
   const installs = useAgentInstalls(load);
+  const signIns = useAgentSignIns(load);
   /** Not here yet: Install (with what it's doing under it), else its command to copy. */
   const getIt = (a: AgentView) => {
     if (!a.canInstall) return a.installCommand ? <CopyCommand className={s.agentCommand} command={a.installCommand} /> : null;
@@ -171,8 +174,8 @@ export function AcpAgentsSettings() {
               <Icon name={runtimeMark(a.id)} size={16} />
               <Dot tone={at.tone} />
               {at.words}
-              {at.signIn ? (
-                <Button size="small" onClick={() => void api.workbench.agentSignIn(a.id)}>
+              {at.signIn && !signIns.going(a.id) ? (
+                <Button size="small" onClick={() => signIns.start(a.id)}>
                   Sign In
                 </Button>
               ) : null}
@@ -182,6 +185,7 @@ export function AcpAgentsSettings() {
               </ActionsDropdown>
             </Row>
             {installLine(a)}
+            {at.signIn ? <AgentSignInLine id={a.id} signIns={signIns} /> : null}
           </div>
         );
       })}

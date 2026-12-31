@@ -570,6 +570,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.agentInstalls` | ✓ the install's step and output under that row, asked while one goes |
 | `workbench.agentInstallStop` | ✓ Cancel beside an install that is going |
 | `workbench.agentSignIn` | ✓ Sign In beside an agent that isn't signed in (onboarding, Settings › Agent); Add a provider under OpenCode's models in the agent picker (DeepSeek, Kimi…) |
+| `workbench.agentSignIns` | ✓ how a sign-in Beluga does itself is going (Antigravity's), under its row in onboarding, Settings › Agent, the agent picker and a run that stopped signed out |
+| `workbench.agentSignInStep` | ✓ there: the pasted code, Use a Code Instead, Cancel |
 | `workbench.search` | ✓ |
 | `workbench.openHit` | ✓ |
 | `terminals.shell` | ✓ |

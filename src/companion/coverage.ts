@@ -286,6 +286,8 @@ export const PHONE: Record<Method, Side> = {
   'workbench.agentInstalls': 'mac',
   'workbench.agentInstallStop': 'mac',
   'workbench.agentSignIn': 'mac',
+  'workbench.agentSignIns': 'mac',
+  'workbench.agentSignInStep': 'mac',
   'workbench.search': 'mac',
   'workbench.openHit': 'mac',
   'terminals.shell': 'mac',

@@ -11,6 +11,7 @@ import { oneAtATime } from '../lib/one-at-a-time.js';
 import { everyWhileShown } from '../lib/window-active.js';
 import { AGENT_RECHECK_MS, type AgentRow, INSTALLS, agentRows, awaitingAgent, fixLabel, pickDefault, shownAgents } from './agent-setup.js';
 import { AgentInstallLine, type AgentInstalls, useAgentInstalls } from './AgentInstall.js';
+import { AgentSignInLine, type AgentSignIns, useAgentSignIns } from './AgentSignIn.js';
 import { Rise, SPRING, Words } from './fx.js';
 import { useGuide } from './guide.js';
 import s from './onboarding.module.css';
@@ -25,7 +26,7 @@ export const LOCAL_MODELS_ID = 'settings-local-models';
  * Check Again for the rest; and what each row's button does: sign in (in Terminal), install Codex or
  * OpenCode here (AgentInstall.tsx), or set up a local model (Settings › Agent).
  */
-export function useAgents(): { rows: AgentRow[]; checking: boolean; checked: boolean; check: () => Promise<readonly RuntimeChoice[] | undefined>; act: (row: AgentRow) => void; installs: AgentInstalls } {
+export function useAgents(): { rows: AgentRow[]; checking: boolean; checked: boolean; check: () => Promise<readonly RuntimeChoice[] | undefined>; act: (row: AgentRow) => void; installs: AgentInstalls; signIns: AgentSignIns } {
   const api = useApi();
   const { ui } = useBeluga();
   const runtimes = useApp((st) => st.runtimes);
@@ -59,15 +60,16 @@ export function useAgents(): { rows: AgentRow[]; checking: boolean; checked: boo
   // One check at a time (BLG-1322): a slow check isn't asked again behind itself.
   useEffect(() => (awaiting ? everyWhileShown(oneAtATime(() => look(true)), AGENT_RECHECK_MS) : undefined), [awaiting, look]);
   const installs = useAgentInstalls(check);
+  const signIns = useAgentSignIns(check);
   const act = (row: AgentRow): void => {
-    if (row.fix === 'sign_in') void api.workbench.agentSignIn(row.id);
+    if (row.fix === 'sign_in') signIns.start(row.id);
     else if (row.fix === 'install') installs.install(row.id);
     else if (row.fix === 'set_up') {
       ui.patch({ settings: 'agents' });
       setTimeout(() => document.getElementById(LOCAL_MODELS_ID)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120);
     }
   };
-  return { rows, checking, checked, check, act, installs };
+  return { rows, checking, checked, check, act, installs, signIns };
 }
 
 /** An agent's install command (Codex's, OpenCode's npm one, or `command`: an ACP agent's), a tap to copy. */
@@ -93,7 +95,7 @@ export function CopyCommand({ className, runtime = 'codex', command: given }: { 
 }
 
 /** One agent: the ready ones are a choice, the others say what's missing with its one fix beside it. */
-function AgentLine({ row, on, installs, onChoose, onFix }: { readonly row: AgentRow; readonly on: boolean; readonly installs: AgentInstalls; readonly onChoose: () => void; readonly onFix: () => void }) {
+function AgentLine({ row, on, installs, signIns, onChoose, onFix }: { readonly row: AgentRow; readonly on: boolean; readonly installs: AgentInstalls; readonly signIns: AgentSignIns; readonly onChoose: () => void; readonly onFix: () => void }) {
   const ready = row.state === 'ready';
   const words = (
     <>
@@ -102,6 +104,7 @@ function AgentLine({ row, on, installs, onChoose, onFix }: { readonly row: Agent
         <span className={s.rowLabel}>{row.label}</span>
         <span className={s.rowDetail}>{row.detail}</span>
         {row.fix === 'install' ? <AgentInstallLine id={row.id} installs={installs} command={<CopyCommand className={s.agentCommand} runtime={row.id} />} /> : null}
+        {row.fix === 'sign_in' ? <AgentSignInLine id={row.id} signIns={signIns} /> : null}
       </span>
     </>
   );
@@ -116,7 +119,7 @@ function AgentLine({ row, on, installs, onChoose, onFix }: { readonly row: Agent
   return (
     <div className={s.row}>
       {words}
-      {row.fix && !(row.fix === 'install' && installs.runOf(row.id)?.state === 'running') ? (
+      {row.fix && !(row.fix === 'install' && installs.runOf(row.id)?.state === 'running') && !(row.fix === 'sign_in' && signIns.going(row.id)) ? (
         <button type="button" className={s.rowButton} onClick={onFix}>
           {row.fix === 'install' && installs.runOf(row.id)?.state === 'failed' ? 'Try Again' : fixLabel(row)}
         </button>
@@ -134,7 +137,7 @@ export function AgentsStep() {
   const api = useApi();
   const prefs = useApp((st) => st.prefs);
   const mine = myRuntime(prefs);
-  const { rows, checking, checked, check, act, installs } = useAgents();
+  const { rows, checking, checked, check, act, installs, signIns } = useAgents();
   const [more, setMore] = useState(false);
   // The first ready agent picks yours, once; after that only you do. With none ready yet, it waits:
   // Codex turning ready while you're here becomes yours.
@@ -153,7 +156,7 @@ export function AgentsStep() {
   });
   const { ready, first, rest } = shownAgents(rows);
   useGuide({ says: !checked ? 'Having a look around…' : !ready.length ? 'I need a brain first.' : ready.length === 1 ? 'Found one!' : 'So many friends!', ...(checked && ready.length ? { cheer: mine } : {}) });
-  const line = (row: AgentRow): ReactNode => <AgentLine key={row.id} row={row} on={row.id === mine} installs={installs} onChoose={() => choose(row)} onFix={() => act(row)} />;
+  const line = (row: AgentRow): ReactNode => <AgentLine key={row.id} row={row} on={row.id === mine} installs={installs} signIns={signIns} onChoose={() => choose(row)} onFix={() => act(row)} />;
   const title = !checked ? 'Looking for your agents…' : ready.length === 0 ? 'Sign in to your agent.' : ready.length === 1 ? `${ready[0]!.label} is ready.` : 'Pick your agent.';
   return (
     <div className={s.narrow}>

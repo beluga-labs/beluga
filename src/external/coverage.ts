@@ -316,6 +316,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workbench.agentInstalls': { refused: INSTALLS },
   'workbench.agentInstallStop': { refused: INSTALLS },
   'workbench.agentSignIn': { refused: SIGN_IN },
+  'workbench.agentSignIns': { refused: SIGN_IN },
+  'workbench.agentSignInStep': { refused: SIGN_IN },
   'workbench.search': 'gated',
   'workbench.openHit': 'ui_only',
   'terminals.shell': 'covered',

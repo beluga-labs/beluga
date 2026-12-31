@@ -280,6 +280,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workbench.agentInstalls': 'drive',
   'workbench.agentInstallStop': 'drive',
   'workbench.agentSignIn': 'drive',
+  'workbench.agentSignIns': 'drive',
+  'workbench.agentSignInStep': 'drive',
   'workbench.search': 'drive',
   'workbench.openHit': 'drive',
   // ---- terminals

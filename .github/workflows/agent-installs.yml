@@ -46,7 +46,7 @@ jobs:
           $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
           $key.SetValue('Path', '%USERPROFILE%\mine;C:\Kept', [Microsoft.Win32.RegistryValueKind]::ExpandString)
           $env:Path = $bare
-          & $node --import tsx scripts/try-agent-install.mts codex gemini
+          & $node --import tsx scripts/try-agent-install.mts codex antigravity gemini
           $installed = $LASTEXITCODE
           $raw = $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
           Write-Output "Your PATH now ($($key.GetValueKind('Path'))): $raw"
@@ -54,7 +54,7 @@ jobs:
           if ($raw -notmatch 'C:\\Kept') { throw 'Your PATH lost a folder' }
           # A new terminal, with what the registry says now.
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-          cmd /c "codex --version && gemini --version"
+          cmd /c "codex --version && gemini --version && agy --version"
           if ($LASTEXITCODE -ne 0) { throw 'A new terminal does not find them' }
       - name: Install with winget
         if: always()
@@ -82,4 +82,4 @@ jobs:
         run: |
           node=$(command -v node)
           home=$(mktemp -d "$HOME/bare.XXXXXX")
-          env -i HOME="$home" SHELL="$([ "$RUNNER_OS" = macOS ] && echo /bin/zsh || echo /bin/bash)" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$node" --import tsx scripts/try-agent-install.mts codex copilot opencode
+          env -i HOME="$home" SHELL="$([ "$RUNNER_OS" = macOS ] && echo /bin/zsh || echo /bin/bash)" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$node" --import tsx scripts/try-agent-install.mts codex copilot opencode antigravity

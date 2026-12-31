@@ -46,3 +46,13 @@ export interface AgentInstallRun {
   /** Failed: why, in plain words. */
   readonly error?: string;
 }
+
+/** One sign-in Beluga does itself, as the screens follow it (workbench.agentSignIns). */
+export interface AgentSignInRun {
+  readonly id: string;
+  /** `browser`: its page is open in your browser, and it hears back by itself. `opening`: getting the link. `code`: `url` is open for you, and shows a code to paste. */
+  readonly state: 'browser' | 'opening' | 'code' | 'checking' | 'done' | 'failed';
+  readonly url?: string;
+  /** Failed: why, in plain words. */
+  readonly error?: string;
+}

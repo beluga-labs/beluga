@@ -1,5 +1,5 @@
 // Relative, not @beluga: tests at the repo's root import this file too.
-import { type RuntimeChoice, type RuntimeState, isFixedRuntime } from '../../../../src/shared/agent-runtimes.js';
+import { KNOWN_RUNTIMES, type RuntimeChoice, type RuntimeState } from '../../../../src/shared/agent-runtimes.js';
 import { installCommand } from '../../../../src/shared/agent-installs.js';
 import { keyPlatform } from '../lib/shortcuts-model.js';
 import { thisComputer } from '../lib/os-words.js';
@@ -77,7 +77,7 @@ const DETAIL: Readonly<Record<string, Partial<Record<RuntimeState, string>> & { 
   antigravity: {
     // agent-wording: claude (the Claude models Antigravity's plans offer, by name)
     ready: 'Google’s coding agent, through the Antigravity CLI, on the models your Antigravity plan has (Gemini, Claude and more).',
-    signed_out: 'Installed. Run agy in Terminal once to sign in with your Google account.',
+    signed_out: 'Installed. Sign in once with your Google account.',
     missing: `Google’s coding agent. Beluga can install it on ${thisComputer()}.`,
   },
   local: {
@@ -95,8 +95,13 @@ function fixOf(id: string, state: RuntimeState | undefined): AgentFix | undefine
 
 /** The rows, in the pickers' order. `checked`: every runtime has been asked at least once. */
 export function agentRows(runtimes: readonly RuntimeChoice[], checked: boolean): AgentRow[] {
-  // The fixed agents: your ACP agents (Antigravity, Cursor…) have their own rows, in Settings › Agent › ACP agents.
-  return runtimes.filter((r) => isFixedRuntime(r.id)).map((r) => {
+  // The fixed agents, and Antigravity: it's one of the ACP agents, so the pickers have it only once it's added, but
+  // it's offered here like the others (Install adds it). The other ACP agents have their own rows, in Settings › Agent › ACP agents.
+  const listed = KNOWN_RUNTIMES.flatMap((k): RuntimeChoice[] => {
+    const here = runtimes.find((r) => r.id === k.id);
+    return here ? [here] : k.acp && runtimes.length ? [{ id: k.id, label: k.label, available: false }] : [];
+  });
+  return listed.map((r) => {
     const state = stateOf(r, checked);
     const known = DETAIL[r.id];
     const detail = (state && known?.[state]) ?? (state === 'ready' || !state ? (known?.ready ?? '') : (r.fix ?? r.why ?? ''));

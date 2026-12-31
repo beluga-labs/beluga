@@ -261,6 +261,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workbench.agentInstalls': 'refuse',
   'workbench.agentInstallStop': 'refuse',
   'workbench.agentSignIn': 'refuse',
+  'workbench.agentSignIns': 'refuse',
+  'workbench.agentSignInStep': 'refuse',
   'workbench.search': 'all',
   'workbench.openHit': 'owner',
   // ---- terminals

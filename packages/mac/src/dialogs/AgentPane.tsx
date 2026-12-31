@@ -10,6 +10,7 @@ import { Button, Dot } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import { CopyCommand, LOCAL_MODELS_ID, useAgents } from '../onboarding/AgentsStep.js';
 import { AgentInstallLine } from '../onboarding/AgentInstall.js';
+import { AgentSignInLine } from '../onboarding/AgentSignIn.js';
 import { fixLabel } from '../onboarding/agent-setup.js';
 import { AcpAgentsSettings } from './AcpAgentsSettings.js';
 import { ChangeFilesRow, PodLooksRow, StartThreadsRow } from './AgentThreadsSettings.js';
@@ -31,7 +32,7 @@ const TONE: Record<RuntimeState, 'ok' | 'warn' | 'muted'> = { ready: 'ok', signe
  */
 function AgentsGroup({ mine }: { mine: string }) {
   const api = useApi();
-  const { rows, checking, check, act, installs } = useAgents();
+  const { rows, checking, check, act, installs, signIns } = useAgents();
   // Your other subscriptions too (the group below): Terminal says to press it after signing in to one.
   const checkAll = (): void => {
     void check();
@@ -50,12 +51,13 @@ function AgentsGroup({ mine }: { mine: string }) {
             <div className={s.rowDetail}>
               {row.detail}
               {row.fix === 'install' ? <AgentInstallLine id={row.id} installs={installs} command={<CopyCommand className={s.agentCommand} runtime={row.id} />} /> : null}
+              {row.fix === 'sign_in' ? <AgentSignInLine id={row.id} signIns={signIns} /> : null}
             </div>
           </div>
           <div className={s.control}>
             <Dot tone={row.state ? TONE[row.state] : 'muted'} />
             {installs.runOf(row.id)?.state === 'running' && row.fix === 'install' ? 'Installing' : row.words}
-            {row.fix && !(row.fix === 'install' && installs.runOf(row.id)?.state === 'running') ? (
+            {row.fix && !(row.fix === 'install' && installs.runOf(row.id)?.state === 'running') && !(row.fix === 'sign_in' && signIns.going(row.id)) ? (
               <Button size="small" onClick={() => act(row)}>
                 {row.fix === 'install' && installs.runOf(row.id)?.state === 'failed' ? 'Try Again' : fixLabel(row)}
               </Button>

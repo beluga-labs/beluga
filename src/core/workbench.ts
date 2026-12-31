@@ -1,4 +1,4 @@
-import { type AgentInstallRun, GH_SETUP } from '../shared/agent-installs.js';
+import { type AgentInstallRun, type AgentSignInRun, GH_SETUP } from '../shared/agent-installs.js';
 import { LOCAL_AGENT_PREFIX } from '../shared/local-endpoints.js';
 import { namingFor } from '../shared/naming.js';
 import { extraWhy } from '../shared/copy-choice.js';
@@ -83,6 +83,16 @@ export interface AgentInstaller {
   stopAll(): void;
 }
 
+/** Sign-ins Beluga does itself, one per agent at a time (machines/agent-install/sign-in.ts). */
+export interface AgentSigner {
+  list(): readonly AgentSignInRun[];
+  start(id: string): boolean;
+  useCode(id: string): void;
+  paste(id: string, code: string): void;
+  stop(id: string): void;
+  stopAll(): void;
+}
+
 export interface WorkbenchDeps {
   readonly store: Store;
   readonly controller: WorkspaceController;
@@ -123,6 +133,8 @@ export interface WorkbenchDeps {
   readonly signInCommand?: (id: string, its?: Readonly<Record<string, string>>) => Promise<readonly string[] | undefined>;
   /** Before an agent's sign-in: resolves once its program is there (Claude Code's download), throws why it can't be. */
   readonly agentReady?: (id: string) => Promise<void>;
+  /** Signs agents in without a terminal, for those that can; `signedIn` is told of each one. */
+  readonly agentSignIns?: (signedIn: () => Promise<unknown>) => Promise<AgentSigner>;
   /** Installs agents' CLIs here (machines/agent-install), made at the first Install; `installed` is told of each one. */
   readonly agentInstalls?: (installed: (id: string) => Promise<unknown>) => Promise<AgentInstaller>;
   /** What signs a chat's own subscription in (core/subscriptions.ts); undefined: the agent's usual sign-in. */
@@ -590,6 +602,7 @@ export class Workbench {
     clearInterval(this.prTimer);
     clearTimeout(this.runtimeTimer);
     void this.installer?.then((i) => i.stopAll(), () => undefined);
+    void this.signer?.then((i) => i.stopAll(), () => undefined);
     for (const off of this.watchers.values()) off();
     this.unwatchFonts?.();
     this.unwatchDefaultModel?.();
@@ -2801,6 +2814,7 @@ export class Workbench {
    * name of its own: two opened one after the other must not run the same one.
    */
   async agentSignIn(id: string, as?: { readonly name: string; readonly env: Readonly<Record<string, string>> }): Promise<boolean> {
+    if (!as && (await this.signers())?.start(id)) return true;
     const getting = setTimeout(() => this.deps.toast('Getting the agent ready first. Its sign-in opens after that.'), READY_SOON_MS);
     try {
       await this.deps.agentReady?.(id);
@@ -2832,11 +2846,35 @@ export class Workbench {
   }
 
   private installer: Promise<AgentInstaller> | undefined;
+  private signer: Promise<AgentSigner> | undefined;
+
+  private signers(): Promise<AgentSigner> | undefined {
+    return (this.signer ??= this.deps.agentSignIns?.(() => this.checkAgents()));
+  }
+
+  /** The sign-ins Beluga does itself, going or ended. */
+  async agentSignIns(): Promise<readonly AgentSignInRun[]> {
+    return (await this.signer)?.list() ?? [];
+  }
+
+  /** One step of yours in one: the code its page showed, the code way in place of the browser's, or Cancel. */
+  async agentSignInStep(id: string, step: { readonly code?: string | undefined; readonly useCode?: true | undefined; readonly stop?: true | undefined }): Promise<void> {
+    const signer = await this.signers();
+    if (step.stop) signer?.stop(id);
+    else if (step.useCode) signer?.useCode(id);
+    else if (step.code) signer?.paste(id, step.code);
+  }
+
+  /** Just installed: every agent is asked again, and one Beluga can sign in itself goes straight on to that. */
+  private async afterInstall(id: string): Promise<void> {
+    const now = await this.checkAgents();
+    if (now.find((r) => r.id === id)?.state === 'signed_out') (await this.signers())?.start(id);
+  }
 
   /** Install an agent's CLI here, in the background → the install as it starts (or the one going on); false: Beluga can't install it by itself. */
   async agentInstall(id: string): Promise<AgentInstallRun | false> {
     if (!this.deps.agentInstalls) return false;
-    this.installer ??= this.deps.agentInstalls(() => this.checkAgents());
+    this.installer ??= this.deps.agentInstalls((done) => this.afterInstall(done));
     return (await (await this.installer).start(id)) ?? false;
   }
 

@@ -15,6 +15,7 @@ import { ACP_CAPABILITIES, type AcpAgentEntry, installCommandOf, specOf } from '
 import { forgetAcpStatus } from './acp/status.js';
 import { genericExtension } from './acp/generic.js';
 import { createAcpRuntime } from './acp/runtime.js';
+import type { InAppSignIn } from '../../machines/agent-install/sign-in.js';
 import type { AgentRuntime, RuntimeId, RuntimeStatus, SignInEnv } from './types.js';
 
 /** The runtime an agent runs on when none is named. */
@@ -90,6 +91,9 @@ export function signInCommand(id: RuntimeId, its?: Readonly<Record<string, strin
   return cmd[0] === entry.command ? [findAcpCommand(specOf(entry)) ?? cmd[0]!, ...cmd.slice(1)] : [...cmd];
 }
 
+/** Something of an agent changed here (signed in): the next look asks it again. */
+export const forgetAgent = (): void => forgetAcpStatus();
+
 /** How to sign out of a runtime that can hold several subscriptions (its own command; run on an added one only); undefined for the others. */
 export function signOutCommand(id: RuntimeId, its: Readonly<Record<string, string>>): readonly string[] | undefined {
   if (id === claudeRuntime.id) return [claudeSignInCommand()[0]!, ...settingsArgs(its), 'auth', 'logout'];
@@ -111,6 +115,16 @@ export const listedInstall = (id: RuntimeId): string | undefined => {
   const entry = builtinAcpAgent(id);
   return entry && installCommandOf(entry);
 };
+
+/**
+ * How an agent signs in without a terminal; undefined: it needs one, or isn't here. Antigravity's own server
+ * opens Google's page (and hears back by itself), or prints it as a link and takes the code. Started plain,
+ * not on Beluga's copy of its folder (rules-free.ts), so the sign-in lands in yours.
+ */
+export function inAppSignIn(id: RuntimeId): InAppSignIn | undefined {
+  const bin = id === antigravityRuntime.id ? agentProgram(id) : undefined;
+  return bin ? { bin, browser: { args: ['acp'], method: 'oauth-personal' }, code: { args: ['acp', '--login'], link: /https:\/\/accounts\.google\.com\/\S+(?=\s)/ } } : undefined;
+}
 
 /** An ACP agent installed from its row goes on your list (one of the fixed agents is there already). */
 export function addInstalled(id: RuntimeId): void {
