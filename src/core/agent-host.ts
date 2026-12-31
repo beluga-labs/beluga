@@ -1936,6 +1936,8 @@ export class AgentHost {
         const auto = this.compactor.due(lane.channel) && !this.noCompact(lane.channel) && !(lane.held && this.store.getState().lowBandwidth);
         if (this.quitting) break;
         const head = auto || lane.held ? undefined : lane.waiting[0];
+        // Before the line may be empty: a question about a message that was taken out of it goes too.
+        const sizing = this.sizeWait(lane);
         if (!auto && !head) break;
         // Whose message it is decides what it runs with (a factory's chat, BLG-1766): before the queue reads that.
         this.beginTurn(lane, head);
@@ -1944,7 +1946,7 @@ export class AgentHost {
         // Nor does a message you steer: you asked for it now.
         // On a slow link the head waits in line too: only your Start now goes past it.
         const free = Boolean(head?.urgent) || (this.isPlanHome(lane.channel) && !this.store.getState().lowBandwidth);
-        if (this.sizeWait(lane)) {
+        if (sizing) {
           await new Promise((r) => setTimeout(r, 200));
           continue;
         }

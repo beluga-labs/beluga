@@ -181,6 +181,19 @@ describe('low-bandwidth mode: large chats', () => {
     t.runs[0]!.end('ok');
   });
 
+  it('takes the question back when its message is taken out of the line, or the mode ends', async () => {
+    const t = desk({ tokens: { 'ws:big': 480_000 } });
+    t.ask('big', 'ws:big', true);
+    await waitFor(() => t.question() !== undefined);
+    t.host.cancelQueued('big');
+    await waitFor(() => t.question() === undefined);
+    t.ask('big2', 'ws:big', true);
+    await waitFor(() => t.question() !== undefined);
+    t.store.dispatch({ type: 'low_bandwidth', on: false });
+    await waitFor(() => t.runs.length === 1 && t.question() === undefined);
+    t.runs[0]!.end('ok');
+  });
+
   it('reads a chat’s size from the end of its file', () => {
     const claude = (n: number, side = false): string => JSON.stringify({ type: 'assistant', isSidechain: side, message: { usage: { input_tokens: 1, cache_read_input_tokens: n, output_tokens: 5 } } });
     expect(lastTokens(['{"cut', claude(100), claude(300_000), claude(7, true), ''])).toBe(300_001);
