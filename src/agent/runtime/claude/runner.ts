@@ -331,6 +331,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
     const env = onSubscription(undefined, opts.signInEnv?.());
     return env ? { env: { ...env } } : {};
   };
+  /** Conversations compacted since their last turn: what your MCP servers said in them is gone (discovery-cache.ts). */
+  const compacted = new Set<string>();
   const fable = new FableLimit(() => Boolean(opts.bridge.opusAtFableLimit?.()));
   // Settings' MCP list reads your saved variables as your runs do (#442).
   const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath, opts.signInEnv), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
@@ -442,7 +444,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const mainsEnv = withAppsHost(holds ? holdSignIn(withZshCompat(baseLaunchEnv, compat), input.env) : withZshCompat(baseLaunchEnv, compat), input);
       const signedEnv = signInEnv ? heldForCommands(mainsEnv ?? process.env, signInEnv, { file: heldEnvFile(), ...(inheritsDaemonEnv(input) ? { settings: claudeSettingsRouting() } : {}), over: Object.keys(settingsOver(signInEnv).env) }) : mainsEnv;
       // A member's turn on a factory, on the factory's own account: not its connectors too.
-      const launchEnv = withDiscoveryCache(accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv);
+      const launchEnv = withDiscoveryCache(accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv, { fresh: !resuming || compacted.delete(resuming) });
       const signIn = signedInWith(launchEnv ?? process.env);
       /** Default, by name: a resumed session given no model stays on its last one, whatever the picker says. */
       const byDefault = (): string => defaultModel({ env: launchEnv ?? process.env, settings: own, subscribed: Boolean(signInEnv) });
@@ -573,7 +575,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             {
               hooks: [
                 async (hookInput) => {
-                  if (hookInput.hook_event_name === 'PostCompact') report.summary(hookInput.compact_summary);
+                  if (hookInput.hook_event_name !== 'PostCompact') return {};
+                  report.summary(hookInput.compact_summary);
+                  compacted.add(hookInput.session_id);
                   return {};
                 },
               ],

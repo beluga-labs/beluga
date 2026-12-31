@@ -12,10 +12,20 @@ const CACHE_ON = { MCP_DISCOVERY_CACHE: '1', MCP_DISCOVERY_CACHE_STRIKES: '3' };
 /** For a session that asks how a server is, or signs in to it: Claude Code says 'pending' of a cached one until its first call. */
 export const DISCOVERY_CACHE_OFF: Readonly<Record<string, string>> = { MCP_DISCOVERY_CACHE: '0' };
 
-/** The launch environment, or the daemon's own when the run inherits it, with the cache on. What you set yourself stays, also for a run whose environment is scrubbed. */
-export function withDiscoveryCache(launchEnv: Readonly<Record<string, string>> | undefined, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+/**
+ * Lists from before count as expired (after a second, the shortest it takes): Claude Code connects at the
+ * start, and keeps new ones for the next turn. Only a connected server's instructions reach the
+ * model. The chat's history has them from then on, until it is compacted.
+ */
+const EXPIRED = { MCP_DISCOVERY_CACHE_MAX_STALE_S: '1' };
+
+/**
+ * The launch environment, or the daemon's own when the run inherits it, with the cache on. What you set in the
+ * environment stays, also for a run that gets a scrubbed one. `fresh`: a chat's first turn, or its first after a compaction.
+ */
+export function withDiscoveryCache(launchEnv: Readonly<Record<string, string>> | undefined, { fresh }: { readonly fresh: boolean }, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const base = launchEnv ?? env;
-  return { ...base, ...Object.fromEntries(Object.entries(CACHE_ON).map(([name, on]) => [name, base[name] ?? env[name] ?? on])) } as Record<string, string>;
+  return { ...base, ...Object.fromEntries(Object.entries({ ...CACHE_ON, ...(fresh ? EXPIRED : {}) }).map(([name, on]) => [name, base[name] ?? env[name] ?? on])) } as Record<string, string>;
 }
 
 /** Servers that Beluga serves on this computer, for one run: their tools are that run's, and their address is new each time. */

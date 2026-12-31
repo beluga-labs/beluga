@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,7 @@ import { claudeModel, codexModel, type FakeModel, type ScriptedCall } from './fa
 import type { McpServer } from '../src/capabilities/domain/server.js';
 import { type HttpFixture, httpFixture } from './mcp-http-fixture.js';
 import { type OAuthFixture, oauthFixture } from './mcp-oauth-fixture.js';
+import { waitFor } from './helpers.js';
 import { room } from './runtime-conformance.js';
 
 /**
@@ -86,7 +87,8 @@ async function turn(backend: AgentBackend, model: FakeModel, open: OpenGateway |
     ...(open ? { mcpGateway: open } : {}),
     ...more,
   };
-  expect(await backend.run(input)).toContain('done');
+  // Compacting has no answer.
+  expect(await backend.run(input)).toContain(input.prompt === '/compact' ? '' : 'done');
   const last = model.requests.at(-1)!;
   return { asked, answers: JSON.stringify(last.messages ?? last.input) };
 }
@@ -116,22 +118,33 @@ describe('a server through Beluga, in the real agents', () => {
     writeFileSync(path.join(home, 'claude', '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, mcpServers: { notes: { type: 'http', url: notes.url }, own: { type: 'http', url: own.url } } }));
     const backend = createClaudeBackend({ cwd: home, autoEdit: false, additionalDirectories: [], bridge: room });
     const open = await gatewayFor('claude');
-    const offered = async (): Promise<string[]> => {
+    let session: string | undefined;
+    /** A turn whose first request offers every server's tools. → how many requests your own server got in it. */
+    const offered = async (prompt = 'go'): Promise<number> => {
       const model = await claudeModel([]);
       closing.push(model.close);
       vi.stubEnv('ANTHROPIC_BASE_URL', model.url);
-      await turn(backend, model, open);
-      return (model.requests[0]!.tools as Array<{ name: string }>).map((t) => t.name).filter((n) => n.endsWith('__whoami')).sort();
+      const before = own.seen.length;
+      await turn(backend, model, open, { prompt, place: { cwd: path.join(home, 'w'), additionalDirectories: [], autoEdit: true, ...(session ? { resume: session } : {}), onSession: (id) => void (session = id) } });
+      const tools = (model.requests[0]!.tools as Array<{ name: string }>).map((t) => t.name).filter((n) => n.endsWith('__whoami')).sort();
+      expect(tools).toEqual(['mcp__elsewhere__whoami', 'mcp__notes__whoami', 'mcp__own__whoami']);
+      return own.seen.length - before;
     };
-    const all = ['mcp__elsewhere__whoami', 'mcp__notes__whoami', 'mcp__own__whoami'];
-    expect(await offered()).toEqual(all);
-    const asked = own.seen.length;
-    expect(await offered()).toEqual(all);
-    expect(own.seen).toHaveLength(asked);
-    expect(readdirSync(path.join(home, 'claude', 'mcp-discovery-cache')).filter((f) => f.endsWith('.json'))).toHaveLength(1);
+    const kept = (): string[] => readdirSync(path.join(home, 'claude', 'mcp-discovery-cache')).filter((f) => f.endsWith('.json'));
+    const past = (): Promise<unknown> => waitFor(() => Date.now() - statSync(path.join(home, 'claude', 'mcp-discovery-cache', kept()[0]!)).mtimeMs > 1_100);
+    expect(await offered()).toBeGreaterThan(0);
+    expect(await offered()).toBe(0);
+    expect(kept()).toHaveLength(1);
+    // A server says how to use it when Claude Code connects, once for a chat: a new chat connects, and so does one whose history was compacted.
+    session = undefined;
+    await past();
+    expect(await offered()).toBeGreaterThan(0);
+    await offered('/compact');
+    await past();
+    expect(await offered()).toBeGreaterThan(0);
+    expect(await offered()).toBe(0);
     vi.stubEnv('MCP_DISCOVERY_CACHE', '0');
-    expect(await offered()).toEqual(all);
-    expect(own.seen.length).toBeGreaterThan(asked);
+    expect(await offered()).toBeGreaterThan(0);
   });
 
   it.skipIf(!findCodex())('Codex', { timeout: 60_000 }, async () => {

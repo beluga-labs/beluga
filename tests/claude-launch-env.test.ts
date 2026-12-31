@@ -158,10 +158,10 @@ describe("a friend's run keeps Claude Code's own settings", () => {
 });
 
 it('the MCP tool list cache is on, over the daemon’s environment, and what you set yourself wins', () => {
-  expect(withDiscoveryCache(undefined, { PATH: '/bin' })).toMatchObject({ PATH: '/bin', MCP_DISCOVERY_CACHE: '1' });
-  expect(withDiscoveryCache({ MCP_DISCOVERY_CACHE: '0' }, {}).MCP_DISCOVERY_CACHE).toBe('0');
+  expect(withDiscoveryCache(undefined, { fresh: false }, { PATH: '/bin' })).toMatchObject({ PATH: '/bin', MCP_DISCOVERY_CACHE: '1' });
+  expect(withDiscoveryCache({ MCP_DISCOVERY_CACHE: '0' }, { fresh: true }, {}).MCP_DISCOVERY_CACHE).toBe('0');
   // A friend's run gets a scrubbed environment: your off switch still counts there, and nothing else of yours comes along.
-  expect(withDiscoveryCache({ PATH: '/bin' }, { MCP_DISCOVERY_CACHE: '0', AWS_SECRET_ACCESS_KEY: 'x' })).toEqual({ PATH: '/bin', MCP_DISCOVERY_CACHE: '0', MCP_DISCOVERY_CACHE_STRIKES: '3' });
+  expect(withDiscoveryCache({ PATH: '/bin' }, { fresh: false }, { MCP_DISCOVERY_CACHE: '0', AWS_SECRET_ACCESS_KEY: 'x' })).toEqual({ PATH: '/bin', MCP_DISCOVERY_CACHE: '0', MCP_DISCOVERY_CACHE_STRIKES: '3' });
 });
 
 describe("a friend's run that can't sign in", () => {
