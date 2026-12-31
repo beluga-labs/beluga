@@ -1,0 +1,132 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { height: 100%; }
+      body { display: flex; }
+      main { flex: 1; min-width: 0; }
+      textarea { display: block; width: 100%; height: 100%; padding: 28px max(28px, 50% - 340px); border-radius: 0; background: none; font-size: 15px; line-height: 1.65; resize: none; }
+      textarea, textarea:focus-visible { box-shadow: none; }
+      .none { display: grid; align-content: center; justify-items: center; gap: 12px; height: 100%; color: var(--text-2); }
+      /* Beluga draws its own chat over this one. */
+      aside { width: min(400px, 45%); border-left: 0.5px solid var(--hairline); }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <textarea aria-label="Note" placeholder="Write something. The first line is its name." hidden></textarea>
+      <div class="none" hidden>No note is open <button class="primary large">New Note</button></div>
+    </main>
+    <aside hidden></aside>
+    <script type="module">
+      import { add, all, nameOf, newId, open, opened, read, remove, write } from '../notes.js';
+
+      const box = document.querySelector('textarea');
+      const none = document.querySelector('.none');
+      const side = document.querySelector('aside');
+      let id;
+      let note;
+      let chat;
+
+      await beluga.ready;
+      let { projects, chats } = await beluga.state();
+      beluga.on('state', (state) => ({ projects, chats } = state));
+
+      // The name and the buttons are in Beluga's own toolbar.
+      const toolbar = () => {
+        const more = [
+          ...projects.slice(0, 12).map((p) => ({ id: `in:${p.id}`, label: `Start a Chat in ${p.name}`, icon: 'chat', disabled: !note?.text.trim() })),
+          { id: 'delete', label: 'Delete Note…', icon: 'trash', danger: true, separate: true },
+        ];
+        const forNote = [
+          { id: 'ask', label: 'Ask', icon: 'chat', words: true, active: Boolean(chat), hint: 'Ask your agent about this note' },
+          { id: 'more', label: 'More', icon: 'more', items: more },
+        ];
+        return beluga.toolbar({ title: note ? nameOf(note) : 'Notes', buttons: [{ id: 'new', label: 'New Note', icon: 'plus' }, ...(note ? forNote : [])] });
+      };
+
+      let turn = 0;
+      const show = async () => {
+        const mine = ++turn;
+        const open = await opened();
+        const kept = open ? await read(open) : undefined;
+        // A newer note was picked, or made, in the meantime.
+        if (mine !== turn) return;
+        id = open;
+        note = kept;
+        await draw();
+      };
+      const draw = () => {
+        box.hidden = !note;
+        none.hidden = Boolean(note);
+        if (note && box.value !== note.text) box.value = note.text;
+        // The chat that is open is about the note you look at.
+        if (chat) {
+          hide();
+          if (note) ask();
+        }
+        return toolbar();
+      };
+      const fresh = () => {
+        // You can write at once: it is kept a moment later.
+        turn += 1;
+        id = newId();
+        note = { text: '', at: Date.now() };
+        draw();
+        box.focus();
+        return add(id);
+      };
+
+      // Beluga's own chat beside the note: its steps, questions, approvals and message box.
+      const hide = () => {
+        chat?.close();
+        chat = undefined;
+        side.hidden = true;
+      };
+      const ask = () => {
+        // One you deleted is not asked again.
+        const last = chats.find((c) => c.id === note.chat)?.id;
+        side.hidden = false;
+        chat = beluga.chat(side, { chat: last });
+        if (last) return;
+        if (note.text.trim()) chat.write(`About this note of mine:\n\n${note.text.trim()}\n\n`);
+        // The same chat the next time you ask about this note.
+        chat.on('start', (started) => {
+          note = { ...note, chat: started };
+          write(id, note);
+        });
+      };
+
+      box.addEventListener('input', () => {
+        note = { ...note, text: box.value, at: Date.now() };
+        write(id, note);
+        toolbar();
+      });
+      none.querySelector('button').onclick = fresh;
+
+      // Another note was picked in the list.
+      beluga.on('storage', ({ key }) => key === 'open' && show());
+      // ⌘K › New Note.
+      beluga.on('command', fresh);
+      beluga.on('toolbar', async (what) => {
+        if (what === 'new') return fresh();
+        if (what === 'ask') {
+          chat ? hide() : ask();
+          return toolbar();
+        }
+        if (what === 'delete') {
+          if (!(await beluga.confirm({ title: 'Delete this note?', message: nameOf(note), confirm: 'Delete', destructive: true }))) return;
+          await remove(id);
+          await open((await all())[0]?.id ?? '');
+          return show();
+        }
+        if (what.startsWith('in:')) beluga.open({ chat: await beluga.chats.start({ project: what.slice('in:'.length), text: note.text }) });
+      });
+      // Unless ⌘K opened this page for a new one.
+      if (!id) await show();
+      box.focus();
+    </script>
+  </body>
+</html>

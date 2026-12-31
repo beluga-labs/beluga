@@ -1351,6 +1351,13 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   plan_new_project: 'chat_only',
   // Your shared folders from your own agent's chat (core/share-tools.ts): an external agent has
   // session_share_folder and session_unshare_folder, gated, under its grant.
+  // Your plugins (docs/plugins.md), from your own agent's chat: an external agent changes nothing of this app.
+  plugin_guide: 'chat_only',
+  plugin_list: 'chat_only',
+  plugin_status: 'chat_only',
+  plugin_reload: 'chat_only',
+  plugin_new: 'chat_only',
+  plugin_add: 'chat_only',
   share_list: 'chat_only',
   share_folder: 'chat_only',
   share_stop: 'chat_only',

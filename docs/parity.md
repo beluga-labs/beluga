@@ -704,6 +704,28 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `outside.repos` | Mac only: Settings › Connections › Whales › GitHub › Repositories to listen in |
 | `outside.setRepo` | Mac only: the switch of each repository there; a public one asks once first |
 | `outside.ownerCode` | Mac only: Settings › Connections › Whales › Discord or Telegram › Link your account |
+| `plugins.add` | Mac only: Settings › Plugins › Add One You Have… › A Folder… or A Zip File… (or drop one there); an agent's `plugin_add`; `beluga plugins add` |
+| `plugins.create` | Mac only: Settings › Plugins › Make a Plugin…, or ⌘K › Make a Plugin…, then Only Me; an agent's `plugin_new` |
+| `plugins.copy` | Mac only: the wand in a plugin's toolbar, or Settings › Plugins › Change…, then Make My Copy (one from a zip, or the example) |
+| `plugins.keepChat` | Mac only: by itself: the chat beside a plugin's page is the same one the next time |
+| `plugins.allow` | Mac only: Settings › Plugins: a plugin's switch, then Turn On in the sheet that says what it can do. Yours alone: no agent tool, no command |
+| `plugins.turnOff` | Mac only: Settings › Plugins: a plugin's switch; `beluga plugins off <id>` |
+| `plugins.reload` | Mac only: Settings › Plugins › ⋯ › Reload; ⌘K › Reload Plugins; an agent's `plugin_reload`; `beluga plugins reload <id>` |
+| `plugins.remove` | Mac only: Settings › Plugins › ⋯ › Remove…, with a tick to delete what it keeps too |
+| `plugins.kept` | Mac only: Settings › Plugins › ⋯ › What It Keeps…, and in Remove…; an agent's `plugin_data` |
+| `plugins.clear` | Mac only: Settings › Plugins › ⋯ › What It Keeps… › Delete All of It |
+| `plugins.pause` | Mac only: Settings › Plugins › Pause All Plugins; `beluga plugins off` and `on` |
+| `plugins.styles` | Mac only: by itself: a plugin's style sheets in the window, read again with each reload |
+| `plugins.startProgram` | Mac only: by itself: a screen that shows a program starts it; a page's `beluga.program.start`; Start Again when it stopped |
+| `plugins.stopProgram` | Mac only: a page's `beluga.program.stop` |
+| `plugins.say` | Mac only: a page's `beluga.chats.start` and `send`, and a screen's Set It Up: a chat, as the plugin |
+| `plugins.missing` | Mac only: by itself: a screen with a `setup` shows what the project needs, and its button starts a chat there |
+| `plugins.stored` | Mac only: a page's `beluga.storage.get` and `all` |
+| `plugins.store` | Mac only: a page's `beluga.storage.set` and `remove` |
+| `plugins.dropped` | Mac only: a file dropped from Finder on a plugin's page, in the app |
+| `plugins.note` | Mac only: by itself: an error in a page or a mod goes to the plugin's problems in Settings › Plugins |
+| `plugins.modFailed` | Mac only: by itself: a mod the window could not start with is turned off, with why |
+| `plugins.report` | Mac only: Settings › Plugins › Problems and Log; an agent's `plugin_status`; `beluga plugins log <id>` |
 | `slack.manifest` | Mac only (nothing on the phone): Settings › Connections › Slack › Create the Slack App (opens Slack's new-app page with Beluga's manifest filled in) and Copy Manifest |
 | `slack.setup` | Mac only: Settings › Connections › Slack › the two token fields › Connect (it checks both tokens with Slack; they stay in ~/.beluga/slack.json) |
 | `slack.connectLink` | Mac only: a `beluga://slack/connect` link from the bot in Slack opens Settings › Slack, which then asks you to confirm; or paste one there |
