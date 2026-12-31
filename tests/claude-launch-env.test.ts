@@ -119,16 +119,20 @@ describe('a friend or guest Claude launch', () => {
     expect(await windowFor({ ownerMcp: true })).toBe('395000');
     // A lower window in your Claude Code settings stays: for all models, or where /autocompact saves it.
     const settings = (said: object): void => writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(said));
-    const forOpus = (window: unknown): object => ({ modelSettings: { 'claude-opus-5-6': { autoCompactWindow: window } } });
+    const perModel = (window: unknown, name = 'claude-opus-5-6'): object => ({ modelSettings: { [name]: { autoCompactWindow: window } } });
     for (const [said, model, window] of [
       [{ autoCompactWindow: 200_000 }, undefined, undefined],
       [{ autoCompactWindow: 50_000 }, undefined, '395000'],
-      [forOpus(200_000), undefined, undefined],
-      [forOpus(200_000), 'opus', undefined],
-      [forOpus(200_000), 'claude-opus-5-6[1m]', undefined],
-      [forOpus(200_000), 'claude-sonnet-5-6', '395000'],
-      [{ autoCompactWindow: 200_000, ...forOpus(900_000) }, 'claude-opus-5-6', '395000'],
-      [{ autoCompactWindow: 200_000, ...forOpus('auto') }, 'claude-opus-5-6', '395000'],
+      [perModel(200_000), undefined, undefined],
+      [perModel(200_000), 'opus', undefined],
+      [perModel(200_000), 'claude-opus-5-6[1m]', undefined],
+      [perModel(200_000), 'claude-sonnet-5-6', '395000'],
+      [{ autoCompactWindow: 200_000, ...perModel(900_000) }, 'claude-opus-5-6', '395000'],
+      [{ autoCompactWindow: 200_000, ...perModel('auto') }, 'claude-opus-5-6', '395000'],
+      [{ autoCompactWindow: 200_000, ...perModel(900_000, 'claude-sonnet-5-6') }, undefined, undefined],
+      [{ autoCompactWindow: 200_000, ...perModel(900_000, 'claude-opus-5') }, 'claude-opus-5-6', undefined],
+      [{ autoCompactWindow: 200_000, ...perModel(900_000, 'claude-opus-4-5') }, 'us.anthropic.claude-opus-4-5-20251101-v1:0', '395000'],
+      [perModel(200_000), 'opusplan', undefined],
     ] as const) {
       settings(said);
       expect(await windowFor({ ownerMcp: true, ...(model ? { model } : {}) }), JSON.stringify([said, model])).toBe(window);

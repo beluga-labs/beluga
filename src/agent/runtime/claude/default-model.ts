@@ -13,6 +13,8 @@ import { AUTO_COMPACT_TOKENS_MIN } from '../../../shared/context-usage.js';
 
 /** Claude Code's word for the account's own default. */
 const ACCOUNT_DEFAULT = 'default';
+/** The models each of Claude Code's short names may run. */
+const ALIASES: Readonly<Record<string, RegExp>> = { [ACCOUNT_DEFAULT]: /./, opus: /opus/, sonnet: /sonnet/, haiku: /haiku/, fable: /fable/, opusplan: /opus|sonnet/ };
 /** An alias or id asking for the long context (`opus[1m]`). */
 const LONG_CONTEXT = /\[1m\]$/i;
 const SETTINGS_POLL_MS = 5000;
@@ -61,11 +63,19 @@ export function setupModel({ env = process.env, settings, subscribed }: DefaultM
  */
 export function setupCompactWindow(model: string): number | undefined {
   const { autoCompactWindow, modelSettings } = yourSettings().windows ?? {};
-  const named = Object.entries(modelSettings ?? {}).map(([name, its]) => ({ name, window: compactWindow(its?.autoCompactWindow) }));
-  const exact = named.filter(({ name }) => model.includes(name));
-  const alias = model.replace(LONG_CONTEXT, '');
-  const windows = (exact.length ? exact : named.filter(({ name }) => alias === ACCOUNT_DEFAULT || name.includes(alias))).flatMap(({ window }) => window ?? []);
-  return windows.length ? Math.min(...windows) : compactWindow(autoCompactWindow);
+  const forAll = compactWindow(autoCompactWindow);
+  const alias = ALIASES[model.replace(LONG_CONTEXT, '')];
+  const named = Object.entries(modelSettings ?? {})
+    .filter(([name]) => (alias ? alias.test(name) : isModel(model, name)))
+    .flatMap(([, its]) => compactWindow(its?.autoCompactWindow) ?? []);
+  const could = alias ? [...named, ...(forAll ? [forAll] : [])] : named;
+  return could.length ? Math.min(...could) : forAll;
+}
+
+/** Is `model` the one `name` says, in any of its spellings (dated, `[1m]`, Bedrock)? Opus 5.6 is not Opus 5. */
+function isModel(model: string, name: string): boolean {
+  const at = model.indexOf(name);
+  return at >= 0 && !/^-\d{1,2}(?!\d)/.test(model.slice(at + name.length));
 }
 
 /** A window as Claude Code takes it: at least 100k tokens, or `auto` (its own choice, so no limit of yours). */
