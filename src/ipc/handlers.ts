@@ -6,7 +6,7 @@ import type { LogItem } from '../core/store.js';
 import { residueSoon } from '../factory/residue-run.js';
 import { heavyStatus, runHeavyNow } from '../workspaces/heavy-work.js';
 import { saveProjectPlanDone } from '../workspaces/scripts.js';
-import { git, tryGit } from '../workspaces/git.js';
+import { GitMissingError, git, gitRuns, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
 import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
 import type { Session } from '../core/session.js';
@@ -133,7 +133,7 @@ const plasticAbove = (dir: string): string | undefined => {
 const bench = (s: Session): Workbench | undefined => s.workbench;
 
 /** Pull a file from a friend's share through this session's connection. */
-const fetchShared = (s: Session): FetchShared => (at, max) => fetchBytes(at, s.files.request.bind(s.files), max);
+const fetchShared = (s: Session): FetchShared => (at, max, small) => s.files.picture(at, max, small === true);
 
 /** A terminal program started (or already running), by key; undefined when it couldn't start. */
 const started = (pty: { id: string } | undefined): string | undefined => pty?.id;
@@ -318,9 +318,9 @@ export const HANDLERS = {
     const image = s.store.getState().viewer?.image;
     return image ? { width: image.width, height: image.height, data: Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength).toString('base64') } : undefined;
   },
-  'files.readImageFile': async (s, at) => {
-    const { mediaType, bytes } = await s.files.readImageFile(at);
-    return { mediaType, data: bytes.toString('base64') };
+  'files.readImageFile': async (s, at, opts) => {
+    const { mediaType, bytes, preview } = await s.files.readImageFile(at, opts?.small === true);
+    return { mediaType, data: bytes.toString('base64'), ...(preview ? { preview } : {}) };
   },
   'files.version': (s, at) => s.files.fileVersion(at),
   'files.localImage': (_s, file, have) => readLocalImage(file, have),
@@ -518,6 +518,7 @@ export const HANDLERS = {
   'workbench.resetPrompt': (s, id) => bench(s)?.resetPrompt(id),
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
+  'workbench.agentInstall': (s, runtime) => bench(s)?.agentInstall(runtime) ?? false,
   // The default subscription's, whose status its rows show.
   'workbench.agentSignIn': (s, runtime) => {
     const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;
@@ -592,9 +593,9 @@ export const HANDLERS = {
     return out.text;
   },
 
-  'attachments.read': async (s, owner, file) => {
-    const bytes = await readAttachment(owner, file, s.selfId, fetchShared(s));
-    return { mime: mediaTypeOf(file), size: bytes.byteLength, data: bytes.toString('base64') };
+  'attachments.read': async (s, owner, file, opts) => {
+    const { bytes, preview } = await readAttachment(owner, file, s.selfId, fetchShared(s), undefined, opts?.small === true);
+    return { mime: preview?.mime ?? mediaTypeOf(file), size: bytes.byteLength, data: bytes.toString('base64'), ...(preview ? { preview } : {}) };
   },
   'attachments.open': async (s, owner, file) => openWithSystem(await attachmentOnDisk(owner, file, s.selfId, fetchShared(s))),
 
@@ -627,6 +628,8 @@ export const HANDLERS = {
       return choice ? { ...added, tasks: { use: choice.use, via: 'plastic', ...(branch ? { branch } : {}) } } : added;
     }
     if (isMainCheckout(abs)) {
+      // Without git it would be added with nothing in it: refused, with what to do.
+      if (c && !(await gitRuns())) return { error: new GitMissingError().message };
       const added = (await c?.addProject(abs)) ?? {};
       // A Plastic workspace whose folder has git of its own: its tasks use that git.
       return added.project && isPlasticWorkspace(abs) && existsSync(path.join(abs, '.git')) ? { ...added, tasks: { use: 'full', via: 'folder_git' } } : added;

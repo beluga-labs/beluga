@@ -276,6 +276,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workbench.resetPrompt': 'drive',
   'workbench.measureDisk': 'drive',
   'workbench.checkAgents': 'drive',
+  'workbench.agentInstall': 'drive',
   'workbench.agentSignIn': 'drive',
   'workbench.search': 'drive',
   'workbench.openHit': 'drive',
@@ -870,6 +871,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'triage.mute': 'drive',
   'triage.unmute': 'drive',
   // ---- git
+  'git.program': 'drive',
+  'git.install': 'drive',
   'git.fetch': 'drive',
   'git.fetchIfStale': 'drive',
   'git.updateMain': 'drive',

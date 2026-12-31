@@ -1,3 +1,4 @@
+import { GH_SETUP, installCommand, isInstallId } from '../shared/agent-installs.js';
 import { LOCAL_AGENT_PREFIX } from '../shared/local-endpoints.js';
 import { namingFor } from '../shared/naming.js';
 import { extraWhy } from '../shared/copy-choice.js';
@@ -10,7 +11,8 @@ import { type PtyProcess, type TerminalManager, defaultShell, installedMonoFonts
 import { type ShellChoice, commandArgs, shellArgs } from '../shared/shells.js';
 import type { EnvPlace } from './env-vars.js';
 import { type OsCommand, spawnOptions, systemOpen } from './os-open.js';
-import { shPlace, shQuote as shWord, signInScript } from './sign-in-script.js';
+import { refreshWindowsPath } from './windows-path.js';
+import { installScript, shPlace, shQuote as shWord, signInScript } from './sign-in-script.js';
 import { settingsArgs } from '../agent/runtime/claude/settings-over.js';
 import { ROUTING_NAMES } from '../agent/runtime/routing-env.js';
 import { hasSubscriptions } from '../shared/subscriptions.js';
@@ -661,7 +663,7 @@ export class Workbench {
       return;
     }
     if (this.deps.store.getState().gh === false) {
-      this.deps.toast('Install the GitHub CLI first: brew install gh, then gh auth login', 'warn');
+      this.deps.toast(`Install the GitHub CLI first: ${GH_SETUP}`, 'warn');
       return;
     }
     const project = this.manager.list.find((p) => p.id === ws.projectId);
@@ -2741,6 +2743,8 @@ export class Workbench {
   }
 
   private async lookAtRuntimes(only?: readonly string[]): Promise<void> {
+    // Installed since Beluga started: its folder is on Windows' PATH, not on Beluga's yet.
+    await refreshWindowsPath();
     const found = await this.deps.runtimeStatus?.(only).catch(() => undefined);
     this.runtimeWait = only ? Math.min(this.runtimeWait * 2, RUNTIME_RECHECK_MAX_MS) : RUNTIME_RECHECK_MS;
     if (!found?.length) return this.recheckRuntimes();
@@ -2799,6 +2803,16 @@ export class Workbench {
       const terminal = { ...script.terminal, args: script.terminal.args.map((a) => (a === '{file}' ? file : a)) };
       (this.deps.startProgram ?? startDetached)(terminal);
     } else this.deps.open(file);
+    return true;
+  }
+
+  /** Install an agent's CLI on Windows with its maker's own command, in a console window → whether it opened (elsewhere, and for one with no command, it doesn't: the app opens its page). */
+  async agentInstall(id: string): Promise<boolean> {
+    if ((this.deps.platform ?? process.platform) !== 'win32' || !isInstallId(id) || !this.deps.open) return false;
+    const script = installScript(id, installCommand(id, 'windows'));
+    const file = path.join(os.tmpdir(), script.name);
+    await writeFile(file, script.content);
+    this.deps.open(file);
     return true;
   }
 

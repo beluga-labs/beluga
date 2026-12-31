@@ -1,3 +1,5 @@
+import { installCommand } from '@beluga/shared/agent-installs.js';
+import { COMPUTER } from '@beluga/shared/assistant.js';
 import { useState } from 'react';
 import type { PrCheck, PullRequest } from '@beluga/core/work-store.js';
 import { notOnPr, prsWithoutGh } from '@beluga/core/branch-state.js';
@@ -305,9 +307,9 @@ export function PullRequestSheet({ menu, close }: NativeMenuProps<'pr'>) {
         <div className={s.ghSteps}>
           <div className={s.ghStep}>
             <div className={s.ghStepTitle}>
-              1. Install it <span>· needs Homebrew</span>
+              1. Install it {COMPUTER === 'windows' ? null : <span>· needs Homebrew</span>}
             </div>
-            <CommandLine command="brew install gh" />
+            <CommandLine command={installCommand('gh')} />
           </div>
           <div className={s.ghStep}>
             <div className={s.ghStepTitle}>
