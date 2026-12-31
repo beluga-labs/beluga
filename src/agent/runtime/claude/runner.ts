@@ -449,8 +449,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const connects = heard.mustConnect(resuming, yourServers);
       let serverStarting = false;
       let compacted = false;
-      const hear = (chat: string, seen: Parameters<HeardServers['saw']>[4]): void => {
-        if (!compacted) serverStarting = heard.saw(chat, resuming, yourServers, connects, seen);
+      const hear = (chat: string, seen: Parameters<HeardServers['saw']>[4] | undefined): void => {
+        if (!compacted) serverStarting = heard.saw(chat, resuming, yourServers, connects, seen ?? []);
       };
       // A member's turn on a factory, on the factory's own account: not its connectors too.
       const launchEnv = withDiscoveryCache(accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv, { fresh: connects });
@@ -970,7 +970,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               const chat = sessionId;
               // One that failed a call may be gone, and its instructions with it.
               const failed = Array.isArray(msg.message.content) && msg.message.content.some((b) => b.type === 'tool_result' && b.is_error);
-              if (chat && (serverStarting || failed)) void q.mcpServerStatus().then((seen) => hear(chat, seen)).catch(() => undefined);
+              if (chat && (serverStarting || (failed && Object.keys(yourServers).length))) void (async () => hear(chat, await q.mcpServerStatus()))().catch(() => undefined);
               for (const e of subagents.user(msg.message.content as never)) input.onEvent('sub', JSON.stringify(e));
               // A command's output that says how far it got (a test run polled in the background): its card shows "137/215".
               const count = progressCount(toolOutput(msg.message.content));
