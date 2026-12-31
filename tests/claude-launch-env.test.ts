@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunInput } from '../src/agent/types.js';
-import { withDiscoveryCache } from '../src/agent/runtime/claude/discovery-cache.js';
+import { HeardServers, withDiscoveryCache } from '../src/agent/runtime/claude/discovery-cache.js';
 import { claudeLaunchEnv, withAppsHost, withSignInHint } from '../src/agent/runtime/claude/runner.js';
 import { ZSH_COMPAT_FILE } from '../src/agent/runtime/claude/zsh-compat.js';
 import { failureTitle } from '../src/shared/run-failure.js';
@@ -162,6 +162,27 @@ it('the MCP tool list cache is on, over the daemon’s environment, and what you
   expect(withDiscoveryCache({ MCP_DISCOVERY_CACHE: '0' }, { fresh: true }, {}).MCP_DISCOVERY_CACHE).toBe('0');
   // A friend's run gets a scrubbed environment: your off switch still counts there, and nothing else of yours comes along.
   expect(withDiscoveryCache({ PATH: '/bin' }, { fresh: false }, { MCP_DISCOVERY_CACHE: '0', AWS_SECRET_ACCESS_KEY: 'x' })).toEqual({ PATH: '/bin', MCP_DISCOVERY_CACHE: '0', MCP_DISCOVERY_CACHE_STRIKES: '3' });
+});
+
+it('a turn connects to the MCP servers when its chat has yet to hear from one: a new chat, a fork of one, a server added or back since, a compaction', () => {
+  const web = (url: string) => ({ type: 'http' as const, url });
+  const docs = { docs: web('https://docs') };
+  const both = { ...docs, wiki: web('https://wiki') };
+  const heard = new HeardServers();
+  expect(heard.mustConnect(undefined, docs)).toBe(true);
+  heard.saw('a', undefined, docs, [{ name: 'docs', status: 'connected' }]);
+  expect(heard.mustConnect('a', docs)).toBe(false);
+  expect(heard.mustConnect('a', { docs: web('https://moved') })).toBe(true);
+  // One that is down doesn't make each turn connect to all the others, until another chat reached it.
+  expect(heard.mustConnect('a', both)).toBe(true);
+  heard.saw('a', 'a', both, [{ name: 'docs', status: 'connected' }, { name: 'wiki', status: 'failed' }]);
+  expect(heard.mustConnect('a', both)).toBe(false);
+  heard.saw('b', undefined, both, [{ name: 'docs', status: 'connected' }, { name: 'wiki', status: 'connected' }]);
+  expect(heard.mustConnect('a', both)).toBe(true);
+  // A cached server reads as pending: a fork has what the chat it came from heard, and compacting one leaves the other.
+  heard.saw('fork', 'b', both, [{ name: 'docs', status: 'pending' }, { name: 'wiki', status: 'pending' }]);
+  heard.compacted('b');
+  expect([heard.mustConnect('b', both), heard.mustConnect('fork', both)]).toEqual([true, false]);
 });
 
 describe("a friend's run that can't sign in", () => {

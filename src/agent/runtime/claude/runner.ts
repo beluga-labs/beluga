@@ -46,7 +46,7 @@ import { ownerMcpServers } from './owner-mcp.js';
 import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
 import { throughGateway } from './served-servers.js';
-import { neverCached, withDiscoveryCache } from './discovery-cache.js';
+import { HeardServers, neverCached, withDiscoveryCache } from './discovery-cache.js';
 import { PassedCalls } from '../../mcp-gateway.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
@@ -331,8 +331,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
     const env = onSubscription(undefined, opts.signInEnv?.());
     return env ? { env: { ...env } } : {};
   };
-  /** Conversations compacted since their last turn: what your MCP servers said in them is gone (discovery-cache.ts). */
-  const compacted = new Set<string>();
+  const heard = new HeardServers();
   const fable = new FableLimit(() => Boolean(opts.bridge.opusAtFableLimit?.()));
   // Settings' MCP list reads your saved variables as your runs do (#442).
   const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath, opts.signInEnv), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
@@ -443,8 +442,16 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const holds = !signInEnv && Boolean(compat.CLAUDE_ENV_FILE) && inheritsDaemonEnv(input) && !input.signsInFromEnv;
       const mainsEnv = withAppsHost(holds ? holdSignIn(withZshCompat(baseLaunchEnv, compat), input.env) : withZshCompat(baseLaunchEnv, compat), input);
       const signedEnv = signInEnv ? heldForCommands(mainsEnv ?? process.env, signInEnv, { file: heldEnvFile(), ...(inheritsDaemonEnv(input) ? { settings: claudeSettingsRouting() } : {}), over: Object.keys(settingsOver(signInEnv).env) }) : mainsEnv;
+      const ownVars = { ...process.env, ...input.env };
+      const mounts = own && !input.lean;
+      const yourServers = mounts ? ownerMcpServers(cwd, ownVars) : {};
+      /** One of them may still say how to use it in this chat (discovery-cache.ts). Not after a compaction: the next turn connects. */
+      let hearing = true;
+      const hear = (chat: string, seen: Parameters<HeardServers['saw']>[3]): void => {
+        if (hearing) hearing = heard.saw(chat, resuming, yourServers, seen);
+      };
       // A member's turn on a factory, on the factory's own account: not its connectors too.
-      const launchEnv = withDiscoveryCache(accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv, { fresh: !resuming || compacted.delete(resuming) });
+      const launchEnv = withDiscoveryCache(accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv, { fresh: heard.mustConnect(resuming, yourServers) });
       const signIn = signedInWith(launchEnv ?? process.env);
       /** Default, by name: a resumed session given no model stays on its last one, whatever the picker says. */
       const byDefault = (): string => defaultModel({ env: launchEnv ?? process.env, settings: own, subscribed: Boolean(signInEnv) });
@@ -457,8 +464,6 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Your MCP servers, those that Beluga reaches for this run in place of Claude Code's own copies (agent/mcp-gateway.ts).
       const passed = new PassedCalls(async (name, args) => !(await gateTool(name, args, input, policy)));
       input.toolsHere?.check?.(passed);
-      const ownVars = { ...process.env, ...input.env };
-      const mounts = own && !input.lean;
       const gateway = mounts ? await input.mcpGateway?.({ runtime: 'claude', cwd, vars: ownVars }, passed).catch(() => undefined) : undefined;
       const closeGateway = (): void => gateway?.close();
       abortController.signal.addEventListener('abort', closeGateway, { once: true });
@@ -477,7 +482,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
         // A lean run on a local endpoint leaves your own MCP servers and connectors out (agent/lean-run.ts).
-        mcpServers: { ...(mounts ? throughGateway(ownerMcpServers(cwd, ownVars), gateway) : {}), ...(input.lean ? {} : neverCached(input.toolsHere?.servers)), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        mcpServers: { ...(mounts ? throughGateway(yourServers, gateway) : {}), ...(input.lean ? {} : neverCached(input.toolsHere?.servers)), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {
@@ -577,7 +582,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                 async (hookInput) => {
                   if (hookInput.hook_event_name !== 'PostCompact') return {};
                   report.summary(hookInput.compact_summary);
-                  compacted.add(hookInput.session_id);
+                  heard.compacted(hookInput.session_id);
+                  hearing = false;
                   return {};
                 },
               ],
@@ -920,6 +926,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               remember(msg.session_id);
               sessionId = msg.session_id;
               input.onHarness?.(harnessFacts(msg));
+              hear(msg.session_id, msg.mcp_servers as Parameters<typeof hear>[1]);
               running = msg.model ?? model;
               // A turn begins, though the router only sees it at its first word: the limit must not close it meanwhile.
               armLimit();
@@ -958,6 +965,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             recorder.observe(msg as RecorderMessage);
             if (msg.type === 'user' && Array.isArray(msg.message.content)) for (const block of msg.message.content) if (block.type === 'tool_result') passed.drop(block.tool_use_id);
             if (msg.type === 'user' && msg.parent_tool_use_id === null) {
+              const chat = sessionId;
+              if (hearing && chat) void q.mcpServerStatus().then((seen) => hear(chat, seen)).catch(() => undefined);
               for (const e of subagents.user(msg.message.content as never)) input.onEvent('sub', JSON.stringify(e));
               // A command's output that says how far it got (a test run polled in the background): its card shows "137/215".
               const count = progressCount(toolOutput(msg.message.content));
