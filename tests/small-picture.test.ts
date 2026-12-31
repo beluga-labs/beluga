@@ -115,6 +115,10 @@ describe('smaller pictures for agents', () => {
     const adobe = Buffer.from([0xff, 0xee, 0, 14, ...Buffer.from('Adobe'), 0, 100, 0, 0, 0, 0, 0]);
     expect(await makeSmall(photo)).toBeDefined();
     expect(await makeSmall(Buffer.concat([photo.subarray(0, 2), adobe, photo.subarray(2)]))).toBeUndefined();
+    // 12 bits for each color: the decoder reads 8.
+    const deep = Buffer.from(photo);
+    deep[deep.indexOf(Buffer.from([0xff, 0xc0])) + 4] = 12;
+    expect(await makeSmall(deep)).toBeUndefined();
     configureSmallPictures(false);
     expect(await smallPicture(good)).toBeUndefined();
   });

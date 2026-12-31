@@ -68,7 +68,8 @@ function isPlainJpeg(bytes: Uint8Array): boolean {
   const head = headers[0]?.data;
   if (!head || headers.length > 1 || head.length < 6) return false;
   const parts = head[5]!;
-  return head.readUInt16BE(1) > 0 && head.readUInt16BE(3) > 0 && parts <= 4 && !(parts === 3 && storesRgb(head, segments));
+  // Its first byte: bits for each color.
+  return head[0] === 8 && head.readUInt16BE(1) > 0 && head.readUInt16BE(3) > 0 && parts <= 4 && !(parts === 3 && storesRgb(head, segments));
 }
 
 /** RGB kept as it is, which jpeg-js takes for YCbCr: Adobe's marker says so (transform 0), or its components are named R, G and B. */
