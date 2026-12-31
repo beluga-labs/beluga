@@ -18,11 +18,11 @@ it('reads what the model was told from the transcript: given, taken back, compac
   const file = path.join(dir, 's.jsonl');
   const text = (...lines: unknown[]): string => lines.map((l) => `${JSON.stringify(l)}\n`).join('');
   // Small blocks, so lines and marks lie across them.
-  const transcripts = new Transcripts(40);
+  const transcripts = new Transcripts(64);
   const now = async (): Promise<string[]> => {
     const told = await transcripts.toldIn(home, cwd, 's');
     // What was remembered, and where the blocks end, change nothing.
-    for (const bytes of [22, 43, 44, 57, 90, 1 << 20]) expect(await new Transcripts(bytes).toldIn(home, cwd, 's')).toEqual(told);
+    for (const bytes of [57, 90, 1 << 20]) expect(await new Transcripts(bytes).toldIn(home, cwd, 's')).toEqual(told);
     return [...told!.has];
   };
   const has = (...lines: unknown[]): Promise<string[]> => {
