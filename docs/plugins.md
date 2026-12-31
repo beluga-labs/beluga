@@ -465,6 +465,25 @@ The tools are the ones that [external agents](external-agents.md) have: start a 
 - Each chat says which plugin started it, and has a button that opens the plugin.
 - The token ends when the plugin is reloaded or turned off. When you turn it off, its agents stop too.
 
+### Hear what happens
+
+Call the tool `beluga_watch`. It waits until a task or a chat of the project changes, then says which one. So a program needs no timer that reads the lists again.
+
+1. Call it with `{}`. The answer has a `cursor`.
+2. Call it again with `{"cursor": …, "timeoutMs": 60000}`. It answers within a moment of a change, or after that time with no events. Give your HTTP request more time than `timeoutMs`, which can be 120000 at most.
+3. Use the `cursor` of each answer in the next call. A change between two calls is in the next answer.
+
+| Event | What it has |
+| --- | --- |
+| `task` | `key`, `project`, `status`, `updatedAt`. The status `gone` says that it left. |
+| `chat` | `chat`, `project`, `state`, `lastAt`. The state is `working`, `waiting` (for the user), `idle`, `archived` or `gone`. |
+
+An event never has what was said. Read that with `beluga_chat_read`. With `"reset": true`, Beluga does not know your cursor: read the lists again and go on with the new one. [External agents](external-agents.md) has more on each tool.
+
+A page has [`beluga.on('state', fn)`](#pages-and-the-page-api) for this, and a mod has `beluga.useApp`.
+
+### Send more than the user's words
+
 To send the agent more than the user's words, end the message with a block that Beluga shows as a small chip:
 
 ```text
