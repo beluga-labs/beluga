@@ -322,7 +322,7 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
           const mapped = await mapSlash(prompt, cwd, claudeHome(), commands, 'Copilot');
           const said = noted(mapped.notes, sink);
           const text = mapped.prompt.startsWith('/') ? mapped.prompt : built(mapped.prompt);
-          return said(answerOf(await runTurn(sink, promptBlocks(text, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image))), sink));
+          return said(answerOf(await runTurn(sink, await promptBlocks(text, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image), input.picturesAsIs)), sink));
         };
 
         const original: TurnSink = { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) };

@@ -6,7 +6,8 @@ import { belugaHome } from './home.js';
 
 /**
  * Images nobody links any more, cleaned up. What you paste is saved in ~/.beluga/attachments
- * (friends' in `received/`, the copies they fetch in `room/`, the phone's in `phone/`), and a
+ * (friends' in `received/`, the copies they fetch in `room/`, the phone's in `phone/`, the smaller
+ * ones an agent read in `small/`), and a
  * message only links it by name ("klaud-attachment:<owner>/<file>"). When the conversation goes
  * (a worktree or chat deleted: its ~/.beluga/history/<id>.json with it), the image stayed forever.
  *
@@ -29,6 +30,8 @@ const AFTER_DELETE_MS = 30_000;
 const IMAGE_FOLDERS = ['', 'room', 'received'] as const;
 /** The phone's uploads: any file (a PDF a message names by path too), and pieces of uploads cut short. */
 const PHONE_FOLDER = 'phone';
+/** Smaller copies an agent read (agent/pictures.ts): made again when needed, so no message names them. */
+const SMALL_FOLDER = 'small';
 
 /**
  * Folders of the home never read for links: the images themselves, worktree folders and archives
@@ -83,7 +86,7 @@ async function candidates(dir: string, cutoff: number, keep: ReadonlySet<string>
     }
   };
   for (const sub of IMAGE_FOLDERS) await consider(path.join(dir, sub), isAttachmentName);
-  await consider(path.join(dir, PHONE_FOLDER), (name) => !name.startsWith('.') || name.endsWith('.part'));
+  for (const sub of [PHONE_FOLDER, SMALL_FOLDER]) await consider(path.join(dir, sub), (name) => !name.startsWith('.') || name.endsWith('.part'));
   return out;
 }
 

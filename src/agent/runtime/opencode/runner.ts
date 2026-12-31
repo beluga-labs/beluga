@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { hereServers, hereToolName, openCodeOff, takesOf, withoutWords } from '../here-servers.js';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { linkedImages } from '../../../core/attachments.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 import { type RunEnd, RunFailedError, classifyRun } from '../../../shared/run-failure.js';
+import { pictureFor } from '../../pictures.js';
 import { buildPrompt } from '../../prompt.js';
 import { isYourRun } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
@@ -68,21 +69,10 @@ export function acpServers(servers: Readonly<Record<string, StdioServerConfig>>)
   return Object.entries(servers).map(([name, s]) => ({ name, command: s.command, args: [...s.args], env: Object.entries(s.env).map(([k, value]) => ({ name: k, value })) }));
 }
 
-const MIME: Readonly<Record<string, string>> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
-
 /** A prompt as ACP content: its text, and the pictures it links (sent along when OpenCode takes pictures). */
-export function promptBlocks(text: string, prompt: string, images: boolean): ContentBlock[] {
-  const pictures = images
-    ? linkedImages(prompt).flatMap((file): ContentBlock[] => {
-        const mimeType = MIME[path.extname(file).toLowerCase()];
-        try {
-          return mimeType ? [{ type: 'image', mimeType, data: readFileSync(file).toString('base64') }] : [];
-        } catch {
-          return [];
-        }
-      })
-    : [];
-  return [...pictures, { type: 'text', text }];
+export async function promptBlocks(text: string, prompt: string, images: boolean, asIs = false): Promise<ContentBlock[]> {
+  const pictures = await Promise.all((images ? linkedImages(prompt) : []).map((file) => pictureFor(file, asIs).catch(() => undefined)));
+  return [...pictures.flatMap((p): ContentBlock[] => (p ? [{ type: 'image', mimeType: p.mediaType, data: p.data.toString('base64') }] : [])), { type: 'text', text }];
 }
 
 /** Calls Beluga lets through without asking anyone: the folder check and loop guard OpenCode asks about on top of each tool's own ask. */
@@ -401,7 +391,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           const note = lost && !asked.startsWith('/') ? place!.handoff!() : '';
           const text = note ? `${note}\n\n${asked}` : asked;
           if (!asked.startsWith('/')) lost = false;
-          return said(answerOf(await runTurn(sink, promptBlocks(text, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image))), sink));
+          return said(answerOf(await runTurn(sink, await promptBlocks(text, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image), input.picturesAsIs)), sink));
         };
 
         const original: TurnSink = { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) };

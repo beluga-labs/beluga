@@ -60,6 +60,18 @@ export function AdvancedPane() {
   );
 }
 
+function PictureSettings() {
+  const api = useApi();
+  const on = useApp((st) => st.prefs.smallPictures !== false);
+  return (
+    <Group title="Pictures">
+      <Row label="Smaller pictures for agents">
+        <Switch label="Smaller pictures for agents" on={on} onChange={(v) => void api.session.setPrefs({ smallPictures: v })} />
+      </Row>
+    </Group>
+  );
+}
+
 /** Settings › Advanced › Limits: how much runs at once, and how long a chat gets. */
 export function LimitsPane() {
   const threads = useApp((st) => st.prefs.agentThreads ?? false);
@@ -68,6 +80,7 @@ export function LimitsPane() {
       <ParallelSettings />
       <HeavyWorkSettings />
       <ContextSettings />
+      <PictureSettings />
       <ChatLimitSettings />
       {threads ? <ThreadLimitsSettings /> : null}
     </>

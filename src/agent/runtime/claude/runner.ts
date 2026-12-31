@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { query, type HookCallback, type Options, type Query, type Settings } from '@anthropic-ai/claude-agent-sdk';
-import { MAX_ATTACHMENT_BYTES, linkedImages, mediaTypeOf, withImagePaths } from '../../../core/attachments.js';
+import { MAX_ATTACHMENT_BYTES, linkedImages, withImagePaths } from '../../../core/attachments.js';
+import { pictureFor, smallerRead } from '../../pictures.js';
 import { buildPrompt, summarizeTool } from '../../prompt.js';
 import { runInstructions } from '../../run-instructions.js';
 import { SECRET_DECLINED, confineSearch, declinedReason, decideTool, denyReason, isYourRun, lookAtCall, planFileOf } from '../../policy.js';
@@ -244,15 +244,9 @@ export function toModelChoices(models: readonly ListedModel[], setup?: string) {
  * A prompt with images pasted into it: the text and each image as content blocks, so Claude
  * actually sees them. Without images, the plain text.
  */
-export function imageContent(text: string, files: readonly string[]): PromptContent {
-  const images = files.flatMap((file) => {
-    try {
-      const data = readFileSync(file);
-      return data.length <= MAX_ATTACHMENT_BYTES ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: mediaTypeOf(file), data: data.toString('base64') } }] : [];
-    } catch {
-      return [];
-    }
-  });
+export async function imageContent(text: string, files: readonly string[], asIs = false): Promise<PromptContent> {
+  const pictures = await Promise.all(files.map((file) => pictureFor(file, asIs).catch(() => undefined)));
+  const images = pictures.flatMap((p) => (p && p.data.length <= MAX_ATTACHMENT_BYTES ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: p.mediaType, data: p.data.toString('base64') } }] : []));
   if (!images.length) return text;
   const note = `\n\n(${images.length === 1 ? 'The image linked above is' : 'The images linked above are'} attached to this message, in order.)`;
   return [{ type: 'text', text: text + note }, ...images];
@@ -410,7 +404,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       await turn();
       /** A message as Claude gets it: a custom command (`/fruit apples`) filled in first, on your own runs. */
       const content = (msg: Pick<FollowUp, 'prompt' | 'requesterName' | 'viaAgent' | 'context'>): PromptContent | Promise<PromptContent> => {
-        const build = (prompt: string): PromptContent => imageContent(buildPrompt({ ...msg, prompt }), linkedImages(msg.prompt));
+        const files = linkedImages(msg.prompt);
+        const build = (prompt: string): PromptContent | Promise<PromptContent> => {
+          const text = buildPrompt({ ...msg, prompt });
+          return files.length ? imageContent(text, files, input.picturesAsIs) : text;
+        };
         return own && mayBeCommand(msg.prompt) ? expandCommand(msg.prompt, cwd, home).then(build) : build(msg.prompt);
       };
       // Your `claude` flags (Settings › Agents): how it asks, in the SDK's words; the rest as they are.
@@ -545,6 +543,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   },
                 ]
               : []),
+            ...(input.picturesAsIs ? [] : [{ matcher: 'Read', hooks: [smallerRead] }]),
             {
               matcher: `${CHROME_TOOL_PREFIX}.*`,
               hooks: [

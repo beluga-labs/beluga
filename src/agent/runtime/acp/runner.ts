@@ -446,7 +446,7 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           const note = lost && !text.startsWith('/') ? place!.handoff!() : '';
           const handed = note ? `${note}\n\n${text}` : text;
           if (!text.startsWith('/')) lost = false;
-          return said(await answered(sink, answerOf(await runTurn(sink, promptBlocks(handed, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image))), sink)));
+          return said(await answered(sink, answerOf(await runTurn(sink, await promptBlocks(handed, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image), input.picturesAsIs)), sink)));
         };
         /**
          * A turn that ended on the agent's own question tool: Beluga asks you (the card, and the phone),

@@ -77,11 +77,11 @@ export async function onLocalAgent(runtime: string, input: AgentRunInput, resolv
   const { effort: _e, ...rest } = stableStart(target.tools === 'full' ? input : leanRun(input));
   if (runtime === 'codex') {
     const c = codexLocal(wire, target.model, target.label);
-    return { ...rest, model: target.model, env: { ...input.env, ...c.env }, launchArgs: { ...input.launchArgs, codex: [...(input.launchArgs?.codex ?? []), ...c.args] } };
+    return { ...rest, picturesAsIs: true, model: target.model, env: { ...input.env, ...c.env }, launchArgs: { ...input.launchArgs, codex: [...(input.launchArgs?.codex ?? []), ...c.args] } };
   }
   const o = openCodeLocal(wire, target.model, target.label);
   const yours = input.env?.OPENCODE_CONFIG_CONTENT ?? process.env.OPENCODE_CONFIG_CONTENT;
-  return { ...rest, model: o.model, env: { ...input.env, OPENCODE_CONFIG_CONTENT: configContent(o.config, yours) } };
+  return { ...rest, picturesAsIs: true, model: o.model, env: { ...input.env, OPENCODE_CONFIG_CONTENT: configContent(o.config, yours) } };
 }
 
 /** Codex or OpenCode, able to run on a local endpoint; any other runtime as it is. */
