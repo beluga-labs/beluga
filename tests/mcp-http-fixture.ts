@@ -17,8 +17,8 @@ export interface HttpFixture {
   readonly close: () => Promise<void>;
 }
 
-/** An MCP server over Streamable HTTP. `before` can answer a request itself (a sign-in, a 401): true when it did. `more` adds tools to each session. */
-export async function httpFixture(before?: (req: IncomingMessage, res: ServerResponse, origin: string) => boolean | Promise<boolean>, more?: (server: McpServer, authorization: string | undefined) => void): Promise<HttpFixture> {
+/** An MCP server over Streamable HTTP. `before` can answer a request itself (a sign-in, a 401): true when it did. `more` adds tools to each session. `instructions`: how to use it, told at `initialize`. */
+export async function httpFixture(before?: (req: IncomingMessage, res: ServerResponse, origin: string) => boolean | Promise<boolean>, more?: (server: McpServer, authorization: string | undefined) => void, instructions?: string): Promise<HttpFixture> {
   const open = new Map<string, StreamableHTTPServerTransport>();
   const seen: http.IncomingHttpHeaders[] = [];
   let origin = '';
@@ -31,7 +31,7 @@ export async function httpFixture(before?: (req: IncomingMessage, res: ServerRes
       if (known) return known.handleRequest(req, res);
       if (id) return void res.writeHead(404).end();
       const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({ sessionIdGenerator: randomUUID, onsessioninitialized: (sid) => void open.set(sid, transport), onsessionclosed: (sid) => void open.delete(sid) });
-      const made = makeServer(req.headers.authorization);
+      const made = makeServer(req.headers.authorization, instructions);
       more?.(made, req.headers.authorization);
       await made.connect(transport);
       await transport.handleRequest(req, res);
@@ -52,8 +52,8 @@ export async function httpFixture(before?: (req: IncomingMessage, res: ServerRes
   };
 }
 
-function makeServer(authorization: string | undefined): McpServer {
-  const server = new McpServer({ name: 'web-fixture', version: '1' });
+function makeServer(authorization: string | undefined, instructions: string | undefined): McpServer {
+  const server = new McpServer({ name: 'web-fixture', version: '1' }, { instructions });
   const text = (value: string): { content: Array<{ type: 'text'; text: string }> } => ({ content: [{ type: 'text', text: value }] });
   server.registerTool('whoami', { description: 'Who is signed in' }, () => text(authorization ?? 'nobody'));
   server.registerTool('grow', { description: 'Adds a tool' }, () => {

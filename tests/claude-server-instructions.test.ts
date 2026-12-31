@@ -1,0 +1,46 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { expect, it } from 'vitest';
+import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
+import { ServerInstructions, toldIn } from '../src/agent/runtime/claude/server-instructions.js';
+
+/** With the MCP tool list cache on, a chat that lacks a server's instructions connects to it, and no other turn does. */
+
+const delta = (addedNames: string[], removedNames: string[] = [], isSidechain = false) => ({ type: 'attachment', isSidechain, attachment: { type: 'mcp_instructions_delta', addedNames, removedNames } });
+const compacted = { type: 'system', subtype: 'compact_boundary', isSidechain: false };
+
+it('reads what the model was told from the transcript: given, taken back, compacted', async () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'told-'));
+  const cwd = path.join(home, 'w');
+  const dir = path.join(home, 'projects', encodeProjectDir(cwd));
+  mkdirSync(dir, { recursive: true });
+  const has = async (...lines: unknown[]): Promise<string[]> => {
+    writeFileSync(path.join(dir, 's.jsonl'), `${lines.map((l) => JSON.stringify(l)).join('\n')}\n{"type":"attachm`);
+    return [...(await toldIn(home, cwd, 's'))!.has];
+  };
+  expect(await has(delta(['docs', 'wiki']), delta([], ['wiki']))).toEqual(['docs']);
+  expect(await has(delta(['docs']), compacted, delta(['wiki']))).toEqual(['wiki']);
+  // A sub-agent's own, and words that only quote one.
+  expect(await has(delta(['docs'], [], true), { type: 'user', message: { content: JSON.stringify(delta(['wiki'])) } })).toEqual([]);
+  expect(await toldIn(home, cwd, 'gone')).toBeUndefined();
+});
+
+it('connects for a server whose instructions the chat lacks, unless it gives none or never answers', () => {
+  const servers = { docs: { type: 'http' as const, url: 'https://docs' }, wiki: { type: 'http' as const, url: 'https://wiki' } };
+  const told = (has: string[], ever = has) => ({ has: new Set(has), ever: new Set(ever) });
+  const all = new ServerInstructions();
+  expect(all.mustConnect(undefined, undefined, servers)).toBe(true);
+  expect(all.mustConnect('a', undefined, servers)).toBe(true);
+  expect(all.mustConnect('a', told(['docs', 'wiki']), servers)).toBe(false);
+  expect(all.mustConnect('a', told(['docs'], ['docs', 'wiki']), servers)).toBe(true);
+  // The wiki is down: the others stay cached, until a chat reaches it.
+  all.started(servers, true, [{ name: 'docs', status: 'connected' }, { name: 'wiki', status: 'failed' }]);
+  expect(all.mustConnect('a', told(['docs']), servers)).toBe(false);
+  all.started(servers, true, [{ name: 'docs', status: 'connected' }, { name: 'wiki', status: 'connected' }]);
+  expect(all.mustConnect('a', told(['docs']), servers)).toBe(true);
+  // It answered, and the transcript never names it: it has none to give, to any chat.
+  all.modelAnswered('b', servers, [{ name: 'docs', status: 'connected' }, { name: 'wiki', status: 'connected' }]);
+  expect(all.mustConnect('b', told(['docs']), servers)).toBe(false);
+  expect(all.mustConnect('a', told(['docs']), servers)).toBe(false);
+});

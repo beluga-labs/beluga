@@ -46,7 +46,9 @@ import { ownerMcpServers } from './owner-mcp.js';
 import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
 import { throughGateway } from './served-servers.js';
-import { HeardServers, neverCached, withDiscoveryCache } from './discovery-cache.js';
+import { neverCached, withDiscoveryCache } from './discovery-cache.js';
+import { ServerInstructions, toldIn } from './server-instructions.js';
+import { claudeConfigDir } from './claude-sessions.js';
 import { PassedCalls } from '../../mcp-gateway.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
@@ -331,7 +333,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
     const env = onSubscription(undefined, opts.signInEnv?.());
     return env ? { env: { ...env } } : {};
   };
-  const heard = new HeardServers();
+  const instructions = new ServerInstructions();
   const fable = new FableLimit(() => Boolean(opts.bridge.opusAtFableLimit?.()));
   // Settings' MCP list reads your saved variables as your runs do (#442).
   const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath, opts.signInEnv), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
@@ -445,13 +447,10 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const ownVars = { ...process.env, ...input.env };
       const mounts = own && !input.lean;
       const yourServers = mounts ? ownerMcpServers(cwd, ownVars) : {};
-      // Whether this turn connects to them first, and what the chat has of them then (discovery-cache.ts). After a compaction the next turn connects.
-      const connects = heard.mustConnect(resuming, yourServers);
-      let serverStarting = false;
-      let compacted = false;
-      const hear = (chat: string, seen: Parameters<HeardServers['saw']>[4] | undefined): void => {
-        if (!compacted) serverStarting = heard.saw(chat, resuming, yourServers, connects, seen ?? []);
-      };
+      // Whether this turn connects to them first (server-instructions.ts), and how they were at its start, until the model answers.
+      const connects = instructions.mustConnect(resuming, resuming ? await toldIn((signedEnv ?? process.env).CLAUDE_CONFIG_DIR || claudeConfigDir(), cwd, resuming) : undefined, yourServers);
+      let begun = false;
+      let atStart: Parameters<ServerInstructions['started']>[2] | undefined;
       // A member's turn on a factory, on the factory's own account: not its connectors too.
       const launchEnv = withDiscoveryCache(accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv, { fresh: connects });
       const signIn = signedInWith(launchEnv ?? process.env);
@@ -582,10 +581,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             {
               hooks: [
                 async (hookInput) => {
-                  if (hookInput.hook_event_name !== 'PostCompact') return {};
-                  report.summary(hookInput.compact_summary);
-                  heard.compacted(hookInput.session_id);
-                  compacted = true;
+                  if (hookInput.hook_event_name === 'PostCompact') report.summary(hookInput.compact_summary);
                   return {};
                 },
               ],
@@ -928,7 +924,12 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               remember(msg.session_id);
               sessionId = msg.session_id;
               input.onHarness?.(harnessFacts(msg));
-              hear(msg.session_id, msg.mcp_servers as Parameters<typeof hear>[1]);
+              // Claude Code's first turn only: at a message sent into this run it is as the turn before left it.
+              if (!begun) {
+                begun = true;
+                atStart = (msg.mcp_servers ?? []) as NonNullable<typeof atStart>;
+                instructions.started(yourServers, connects, atStart);
+              }
               running = msg.model ?? model;
               // A turn begins, though the router only sees it at its first word: the limit must not close it meanwhile.
               armLimit();
@@ -950,6 +951,10 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             if (msg.type === 'assistant') {
               for (const e of subagents.assistant(msg.parent_tool_use_id, msg.message.content)) input.onEvent('sub', JSON.stringify(e));
             }
+            if (msg.type === 'assistant' && !msg.error && atStart && sessionId) {
+              instructions.modelAnswered(sessionId, yourServers, atStart);
+              atStart = undefined;
+            }
             report.observe(msg as ContextMessage);
             if (msg.type === 'system' && 'task_id' in msg) {
               const news = subagents.task(msg as Parameters<SubAgentTracker['task']>[0]);
@@ -967,10 +972,6 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             recorder.observe(msg as RecorderMessage);
             if (msg.type === 'user' && Array.isArray(msg.message.content)) for (const block of msg.message.content) if (block.type === 'tool_result') passed.drop(block.tool_use_id);
             if (msg.type === 'user' && msg.parent_tool_use_id === null) {
-              const chat = sessionId;
-              // One that failed a call may be gone, and its instructions with it.
-              const failed = Array.isArray(msg.message.content) && msg.message.content.some((b) => b.type === 'tool_result' && b.is_error);
-              if (chat && (serverStarting || (failed && Object.keys(yourServers).length))) void (async () => hear(chat, await q.mcpServerStatus()))().catch(() => undefined);
               for (const e of subagents.user(msg.message.content as never)) input.onEvent('sub', JSON.stringify(e));
               // A command's output that says how far it got (a test run polled in the background): its card shows "137/215".
               const count = progressCount(toolOutput(msg.message.content));

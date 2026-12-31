@@ -113,7 +113,7 @@ describe('a server through Beluga, in the real agents', () => {
   // Claude Code seals its cache with a key it keeps in the computer's secret store: a pretend one here, as an empty home on macOS has none.
   it.skipIf(process.platform === 'win32')('Claude Code keeps the tools of your own server for the next turn, and never those of a server through Beluga', { timeout: 90_000 }, async () => {
     if (process.platform === 'darwin') vi.stubEnv('PATH', `${path.resolve('tests/fixtures/pretend-keychain')}:${process.env.PATH}`);
-    const own = await httpFixture();
+    const own = await httpFixture(undefined, undefined, 'Ask whoami first.');
     closing.push(own.close);
     writeFileSync(path.join(home, 'claude', '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, mcpServers: { notes: { type: 'http', url: notes.url }, own: { type: 'http', url: own.url } } }));
     const backend = createClaudeBackend({ cwd: home, autoEdit: false, additionalDirectories: [], bridge: room });
