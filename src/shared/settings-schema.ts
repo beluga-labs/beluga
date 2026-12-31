@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AgentRef } from '../protocol.js';
-import { AUTO_COMPACT_DEFAULT, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN } from './context-usage.js';
+import { AUTO_COMPACT_DEFAULT, AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, AUTO_COMPACT_TOKENS_MAX, AUTO_COMPACT_TOKENS_MIN } from './context-usage.js';
 import { HEAVY_WORK_DEFAULT, HeavyWork } from './heavy-work.js';
 import { PARALLEL_RUNS_DEFAULT, PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from './run-slots.js';
 import { CHAT_LIMIT_DEFAULT, CHAT_LIMIT_MAX } from './chat-limit.js';
@@ -205,6 +205,8 @@ export const Settings = z.object({
   autoCompactChosen: z.boolean().optional(),
   /** How full (percent) a conversation gets before it's compacted. */
   autoCompactAt: z.number().int().min(AUTO_COMPACT_MIN).max(AUTO_COMPACT_MAX).catch(AUTO_COMPACT_DEFAULT),
+  /** Or how many tokens it holds, when that comes first (unset: no token limit). */
+  autoCompactTokens: z.number().int().min(AUTO_COMPACT_TOKENS_MIN).max(AUTO_COMPACT_TOKENS_MAX).optional().catch(undefined),
   /** After your usage limit resets, tell the agent that stopped on it to continue (shared/auto-continue.ts). On until you turn it off. */
   autoContinue: z.boolean().default(true),
   /** A friend's (or an external agent's) request wants to edit outside your shared folders: ask you, or refuse it. */

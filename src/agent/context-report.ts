@@ -6,7 +6,8 @@ const BREAKDOWN_TIMEOUT_MS = 1500;
 
 /** Windows Claude Code reported at the end of a run, by model: the next run starts from the real size. */
 const reportedWindows = new Map<string, number>();
-const knownWindow = (model?: string): number => contextWindowFor(model, model ? reportedWindows.get(model) : undefined);
+/** A Claude model's context window: as Claude Code last reported it, else from its name. */
+export const knownWindow = (model?: string): number => contextWindowFor(model, model ? reportedWindows.get(model) : undefined);
 
 type Emit = (kind: 'context' | 'compact', text: string) => void;
 

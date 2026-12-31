@@ -11,7 +11,7 @@ import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
 import { EmojiSchema } from '../shared/reactions.js';
 import { ARCHIVE_SETTLED_DAYS_MAX, BRANCH_PREFIX_RE, EFFORTS, KEEP_AWAKE, LOW_POWER, NotifySettings, RUN_ON, SETTLE_IDLE_DAYS_MAX, START_MODES, THEMES, ThreadLimitsSchema, TRUST_LEVELS, UNCOUNTED_CHECK_MAX, UNCOUNTED_CHECKS_MAX } from '../shared/settings-schema.js';
 import { NamingRules, PR_TITLE_RULE_MAX, TaskNameRule, WORKTREE_NAME_RULE_MAX } from '../shared/naming.js';
-import { AUTO_COMPACT_MAX, AUTO_COMPACT_MIN } from '../shared/context-usage.js';
+import { AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, AUTO_COMPACT_TOKENS_MAX, AUTO_COMPACT_TOKENS_MIN } from '../shared/context-usage.js';
 import { PARALLEL_RUNS_MAX, PARALLEL_RUNS_MIN } from '../shared/run-slots.js';
 import { HeavyWork } from '../shared/heavy-work.js';
 import { CHAT_LIMIT_MAX } from '../shared/chat-limit.js';
@@ -156,6 +156,7 @@ export const PrefsPatch = z
     contextMeter: bool,
     autoCompact: bool,
     autoCompactAt: z.number().int().min(AUTO_COMPACT_MIN).max(AUTO_COMPACT_MAX),
+    autoCompactTokens: z.number().int().min(AUTO_COMPACT_TOKENS_MIN).max(AUTO_COMPACT_TOKENS_MAX).nullable(),
     autoContinue: bool,
     outsideEdits: z.enum(['ask', 'never']),
     autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX),

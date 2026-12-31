@@ -2604,7 +2604,7 @@ export class AgentHost {
         onLiveVars: () => {
           if (lane.current === controller) lane.liveVars = true;
         },
-        ...this.compactor.threshold(),
+        ...this.compactor.threshold(body.channel),
       }))))]);
       if (controller.signal.aborted) throw new Error('aborted');
       // No answer, its last tool call cut off by something Beluga didn't do (Claude Code, the OS): said as such, never a finished turn.

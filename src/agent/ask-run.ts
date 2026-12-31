@@ -19,7 +19,7 @@ const REFUSED = 'An Ask chat only reads chats: use search_chats, read_chat or li
 /** The keys of a run's input an Ask chat's run keeps: how it runs and reports, never a tool, a brief, a secret or a flag. */
 const KEPT = [
   'prompt', 'promptId', 'requesterName', 'viaAgent', 'ownWords', 'context', 'scope', 'signal', 'onEvent', 'onStep', 'onHarness',
-  'onToolRun', 'onAnswered', 'model', 'effort', 'maxTurns', 'autoCompactAt', 'chatLink', 'channel', 'onFileTouched', 'canUseTool',
+  'onToolRun', 'onAnswered', 'model', 'effort', 'maxTurns', 'autoCompactAt', 'autoCompactTokens', 'windowSeen', 'chatLink', 'channel', 'onFileTouched', 'canUseTool',
   'askUser', 'onFollowUps', 'onSteer', 'onProcess', 'writingBrief', 'chatTools',
 ] as const satisfies ReadonlyArray<keyof AgentRunInput>;
 

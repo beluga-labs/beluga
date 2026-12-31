@@ -509,9 +509,10 @@ export interface Prefs {
   /** Checks after a merge whose failure doesn't fail the deploy, per project (by project name; core/ci/deploy.ts checkKey). */
   readonly uncountedChecks?: Readonly<Record<string, readonly string[]>>;
   readonly contextMeter: boolean;
-  /** Compact a conversation on its own when its context passes `autoCompactAt` percent. */
+  /** Compact a conversation on its own when its context reaches `autoCompactAt` percent or `autoCompactTokens`, whichever comes first. */
   readonly autoCompact: boolean;
   readonly autoCompactAt: number;
+  readonly autoCompactTokens?: number;
   /** After your usage limit resets, the agent that stopped on it continues: off everywhere, in some chats, or this session (shared/auto-continue.ts). */
   readonly autoContinue: boolean;
   /** Someone else's request wants to edit outside the shared folders: 'ask' you (Allow / Always for that folder / Deny), or 'never' (refused). */
@@ -1136,7 +1137,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 /** The preference fields out of saved settings. */
 export function prefsFrom(settings: Partial<Settings>): Prefs {
-  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'chatNameAgent', 'projectNaming', 'uncountedChecks', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
+  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'chatNameAgent', 'projectNaming', 'uncountedChecks', 'autoCompactTokens', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
   return { ...DEFAULT_PREFS, ...picked };
 }
 

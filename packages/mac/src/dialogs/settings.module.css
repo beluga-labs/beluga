@@ -279,6 +279,11 @@
   width: 64px;
   text-align: right;
 }
+.tokens {
+  composes: text;
+  width: 96px;
+  text-align: right;
+}
 .slider {
   width: 180px;
   accent-color: var(--accent);

@@ -127,8 +127,12 @@ export interface AgentRunInput {
   readonly toolsHere?: RunToolsHere;
   /** Claude in Chrome (agent/chrome.ts): as usual on a run you typed, asking you on any other. Unset: no Chrome (a guest's run). */
   readonly chrome?: import('./chrome.js').ChromeAccess;
-  /** Auto-compact threshold (percent) for Claude Code's own compaction; unset: auto-compact is off. */
+  /** Auto-compact threshold (percent) for the agent's own compaction inside a turn (Claude, Codex); unset: auto-compact is off. */
   readonly autoCompactAt?: number;
+  /** Or this many tokens, when that comes first; unset: no token limit. */
+  readonly autoCompactTokens?: number;
+  /** The context window a model last reported in your chats (no model: the one this conversation ran on). */
+  readonly windowSeen?: (model?: string) => number | undefined;
   /** A folder (relative to the run's folder, git-ignored) for screenshots and scratch output; the owner watches it live. */
   readonly scratchDir?: string;
   /** This chat's address: the run learns the chat chip (view-prompt.ts). */

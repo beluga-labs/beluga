@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { linkedImages } from '../../../core/attachments.js';
+import { compactLimit } from '../../../shared/context-usage.js';
 import { type RunEnd, RunFailedError, classifyRun } from '../../../shared/run-failure.js';
 import { fallbackFor } from '../../../shared/runtime-fallbacks.js';
 import { buildPrompt } from '../../prompt.js';
@@ -104,7 +105,26 @@ export async function modelOnAccount(picked: string | undefined, models: readonl
 }
 
 /** What Beluga reads of Codex's config besides its MCP servers. */
-const configOf = (rpc: CodexConnection['rpc']): Promise<{ readonly model_provider?: string | null; readonly shell_environment_policy?: ShellPolicy }> => rpc.request<{ config?: { model_provider?: string | null; shell_environment_policy?: ShellPolicy } }>('config/read', {}, MODEL_TIMEOUT_MS).then((r) => r.config ?? {}, () => ({}));
+interface CodexConfigRead {
+  readonly model_provider?: string | null;
+  readonly shell_environment_policy?: ShellPolicy;
+  readonly model_auto_compact_token_limit?: number | null;
+}
+const configOf = (rpc: CodexConnection['rpc']): Promise<CodexConfigRead> => rpc.request<{ config?: CodexConfigRead }>('config/read', {}, MODEL_TIMEOUT_MS).then((r) => r.config ?? {}, () => ({}));
+
+/**
+ * When Codex compacts by itself inside a turn: at the limit in Settings, or at your own in Codex's
+ * config when that's lower. A model whose window no chat has reported yet gets the token limit alone.
+ */
+async function compactConfig(rpc: CodexConnection['rpc'], input: AgentRunInput, model: string | undefined): Promise<{ model_auto_compact_token_limit?: number }> {
+  const { autoCompactAt: at, autoCompactTokens: tokens } = input;
+  if (!at) return {};
+  const window = input.windowSeen?.(model);
+  const limit = window ? compactLimit({ window, at, tokens }) : tokens;
+  if (!limit) return {};
+  const own = (await configOf(rpc)).model_auto_compact_token_limit;
+  return { model_auto_compact_token_limit: own ? Math.min(own, limit) : limit };
+}
 
 /** The model Codex's own config names (~/.codex/config.toml `model`), when it names one. */
 export function configuredModel(rpc: CodexConnection['rpc']): Promise<string | undefined> {
@@ -397,8 +417,9 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           const commands = link.moved ? commandEnv(link.moved.from, link.moved.to, { ...(await configOf(rpc)).shell_environment_policy, ...(confined.row.yourTools ? {} : { inherit: 'core' }) }) : {};
           const provider = await providerHere(rpc);
           const instructions = runInstructions(input, opts.bridge.selfName(), CODEX_AGENT);
+          const compacts = await compactConfig(rpc, input, model);
           const begin = async (c: CodexConfinement, loose: boolean): Promise<ThreadStartResponse> => {
-            const params = { cwd, ...(model ? { model } : {}), developerInstructions: loose ? `${instructions}\n\n${LOOSE_NOTE}` : instructions, config: { ...c.config, ...PROJECT_DOCS, ...runFeatures(c.row.yourTools), ...(input.lean ? {} : toolsHereConfig(input.toolsHere, yourServers)), ...served, ...mcpConfig(mounted.servers), ...commands }, approvalPolicy: approval };
+            const params = { cwd, ...(model ? { model } : {}), developerInstructions: loose ? `${instructions}\n\n${LOOSE_NOTE}` : instructions, config: { ...c.config, ...PROJECT_DOCS, ...compacts, ...runFeatures(c.row.yourTools), ...(input.lean ? {} : toolsHereConfig(input.toolsHere, yourServers)), ...served, ...mcpConfig(mounted.servers), ...commands }, approvalPolicy: approval };
             // Codex opens its servers with each thread it starts or opens again.
             const agentStarts = (): void => (gateway?.agentStarts(), input.toolsHere?.agentStarts?.());
             let thread: ThreadStartResponse | undefined;

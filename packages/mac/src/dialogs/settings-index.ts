@@ -233,6 +233,7 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('limits', 'Context', [
     ['Auto-compact when the context is nearly full', 'Your agent summarizes and carries on.', 'compact compaction summarize context'],
     ['Compact at', 'How full a conversation gets before it compacts.', 'compact threshold percent context'],
+    ['Token limit', 'Compact at a number of tokens.', 'compact threshold tokens context limit'],
   ]),
   ...rows('claude', 'Usage limits', [
     ['Continue when your usage limit resets', 'Beluga tells your agent to continue once your limit resets.', 'usage limit rate limit reset resume continue automatically auto quota session'],

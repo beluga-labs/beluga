@@ -56,6 +56,7 @@ export const SYNCED_SETTINGS = [
   'contextMeter',
   'autoCompact',
   'autoCompactAt',
+  'autoCompactTokens',
   'autoContinue',
   'opusAtFableLimit',
   'chatLimit',
@@ -184,6 +185,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   contextMeter: 'Context meter',
   autoCompact: 'Auto-compact',
   autoCompactAt: 'Auto-compact at',
+  autoCompactTokens: 'Auto-compact token limit',
   autoContinue: 'Continue after the limit',
   opusAtFableLimit: 'Opus at Fable’s limit',
   chatLimit: 'Open chats',
@@ -441,7 +443,7 @@ export class SettingsSync {
     const secrets = this.secretsOn(peer.id) ? this.secretsOut() : undefined;
     // The app says which of a computer's conflicts it has; a computer tells the app the ones it hasn't.
     const told = holder ? { heard: this.ledger.heard[peer.id] ?? 0 } : this.ledger.untold.length ? { conflicts: this.ledger.untold.map(withoutSecret) } : {};
-    return { entries: { ...this.ledger.entries }, ...(secrets ? { secrets, ...(holder ? { secretsOk: true } : {}) } : {}), ...told };
+    return { entries: this.entriesOut(), ...(secrets ? { secrets, ...(holder ? { secretsOk: true } : {}) } : {}), ...told };
   }
 
   /** Take what `peer` said: newer settings are applied here; returns whether anything changed. */
@@ -634,6 +636,11 @@ export class SettingsSync {
     for (const [key, hash] of Object.entries(this.ledger.secretBase ?? {})) secrets[key] ??= { at: SEED_AT, by: self.id, name: self.name, hash };
     this.ledger = { ...this.ledger, seeded: true, entries, secrets };
     this.save();
+  }
+
+  /** The settings to send: not one this Beluga no longer has, as a frame takes 64 of them and a full ledger is close. */
+  private entriesOut(): Record<string, Entry> {
+    return Object.fromEntries(SYNCED_SETTINGS.flatMap((key) => (this.ledger.entries[key] ? [[key, this.ledger.entries[key]]] : [])));
   }
 
   /** The secrets to send: each with its stamp, and its value as it is here now (none: removed). */

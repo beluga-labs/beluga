@@ -2,7 +2,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { modelNameIn, modelOf } from '@beluga/ui/menus.js';
 import { modelLabel } from '@beluga/ui/settings-menus.js';
-import { clampThreshold, contextWindowFor, formatTokenCount } from '@beluga/shared/context-usage.js';
+import { clampThreshold, compactLimit, contextWindowFor, formatTokenCount } from '@beluga/shared/context-usage.js';
 import { STAND_IN_MODEL, opusStandsIn } from '@beluga/shared/fable-limit.js';
 import { LOCAL_RUNTIME, speedWords } from '@beluga/shared/local-endpoints.js';
 import { cx } from '../components/ui.js';
@@ -115,7 +115,10 @@ function MeterDetails({ channel, model }: { channel: string; model: MeterModel }
   const local = useLocalRun(channel);
   const info = model.info;
   const rows = info ? breakdownRows(info) : [];
-  const at = clampThreshold(prefs.autoCompactAt);
+  const window = info?.window ?? contextWindowFor(picked);
+  const limit = compactLimit({ window, at: prefs.autoCompactAt, tokens: prefs.autoCompactTokens });
+  // The limit that comes first here: your tokens, or the percent.
+  const at = limit === prefs.autoCompactTokens ? formatTokenCount(limit) : `${clampThreshold(prefs.autoCompactAt)}%`;
   const compact = (): void => {
     api.session.compact(channel).then(
       () => (model.busy ? toast(client, 'Your agent compacts this conversation when it finishes what it’s doing', 'info') : undefined),
@@ -132,7 +135,7 @@ function MeterDetails({ channel, model }: { channel: string; model: MeterModel }
         <>
           <div className={s.bar} role="img" aria-label={usageLine(info)}>
             {rows.length ? rows.map((r) => <span key={r.key} className={s[`seg_${r.key}`]} style={{ width: `${r.share * 100}%` }} />) : <span className={s.seg_used} style={{ width: `${model.pct}%` }} />}
-            {prefs.autoCompact ? <i className={s.mark} style={{ left: `${at}%` }} title={`Auto-compacts at ${at}%`} /> : null}
+            {prefs.autoCompact ? <i className={s.mark} style={{ left: `${(limit / window) * 100}%` }} title={`Auto-compacts at ${at}`} /> : null}
           </div>
           <div className={s.sub} data-context-usage="">
             {usageLine(info)}
@@ -156,7 +159,7 @@ function MeterDetails({ channel, model }: { channel: string; model: MeterModel }
       <dl className={cx(s.rows, s.facts)}>
         <dt>Model window</dt>
         <dd>
-          {formatTokenCount(info?.window ?? contextWindowFor(picked))}
+          {formatTokenCount(window)}
           {modelName ? ` · ${modelName}` : ''}
         </dd>
         {local ? (
@@ -168,7 +171,7 @@ function MeterDetails({ channel, model }: { channel: string; model: MeterModel }
         <dt>Last compacted</dt>
         <dd>{model.last ? `${whenText(model.last.ts)} · ${formatTokenCount(model.last.compact.pre ?? 0)} → ${formatTokenCount(model.last.compact.post ?? 0)}` : 'Not yet'}</dd>
         <dt>Auto-compact</dt>
-        <dd>{prefs.autoCompact ? `At ${at}%` : 'Off'}</dd>
+        <dd>{prefs.autoCompact ? `At ${at}` : 'Off'}</dd>
       </dl>
       {theirs ? (
         <div className={s.actions}>

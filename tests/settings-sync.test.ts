@@ -114,6 +114,18 @@ function exchange(from: Device, to: Device): void {
   from.sync.merge(peerOf(to), answer, holderFrom);
 }
 
+it('settings this Beluga no longer has are not sent, so a full ledger still fits an older one’s frame', () => {
+  const mac = device('aaaa000000000001', 'MacBook', 'app');
+  mac.set({ nameChats: false });
+  const ledger = JSON.parse(readFileSync(mac.file, 'utf8')) as { entries: Record<string, unknown> };
+  for (let i = 0; i < 64; i++) ledger.entries[`gone${i}`] = { at: 1, by: 'x', name: 'x', value: true };
+  writeFileSync(mac.file, JSON.stringify(ledger));
+  mac.restart();
+  const sent = mac.sync.frame({ id: 'bbbb000000000002' }, true);
+  expect(SettingsFrame.safeParse(sent).success).toBe(true);
+  expect(sent.entries.nameChats?.value).toBe(false);
+});
+
 it('a setting a newer Beluga just learned does not win over your choice on another device', () => {
   const mac = device('aaaa000000000001', 'MacBook', 'app');
   const box = device('bbbb000000000002', 'build-box', 'computer');
