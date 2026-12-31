@@ -95,6 +95,7 @@ const KNOWN = {
   models: true,
   my_shares: true,
   outside: true,
+  plugins: true,
   slack: true,
   slack_whales: true,
   slack_mention: true,

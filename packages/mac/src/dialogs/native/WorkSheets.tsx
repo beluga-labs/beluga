@@ -36,6 +36,7 @@ import { ForkToMacSheet } from './ForkToMacSheet.js';
 import { ForkCarrySheet } from './ForkCarrySheet.js';
 import { ImportConversationSheet } from './ImportConversationSheet.js';
 import { CleanUpWorktreesAlert } from './CleanUpWorktrees.js';
+import { IdeaSheet } from '../../plugins/IdeaSheet.js';
 import { DeleteProjectAlert } from './DeleteProjectAlert.js';
 import { WorkConfirm } from './WorkConfirm.js';
 import menus from './menus.module.css';
@@ -267,6 +268,8 @@ export function NativeSheets() {
       return <PlanSettingsSheet key={sheet.planId} planId={sheet.planId} close={close} />;
     case 'git_trouble':
       return <GitTroubleSheet key={`${sheet.wsId}:${sheet.trouble.kind}`} wsId={sheet.wsId} trouble={sheet.trouble} retry={sheet.retry} close={close} />;
+    case 'idea':
+      return <IdeaSheet close={close} />;
     case 'surface_check':
       return <SurfaceCheckAlert key={sheet.path} path={sheet.path} close={close} />;
     case 'step_failed':

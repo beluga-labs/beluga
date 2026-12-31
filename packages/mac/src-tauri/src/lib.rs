@@ -27,6 +27,7 @@ mod native_menu;
 #[cfg(windows)]
 mod page_failed;
 mod pinch;
+mod plugin_files;
 mod popup;
 #[cfg(target_os = "macos")]
 mod power;
@@ -316,6 +317,10 @@ pub fn run() {
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        // Your plugins' mods: the only scripts besides the app's own that its window may run.
+        .register_uri_scheme_protocol(plugin_files::SCHEME, |_ctx, request| {
+            plugin_files::answer(&daemon::beluga_home(), request.uri().path())
+        })
         .manage(quit::Quitting::default())
         .manage(updater::Updates::default())
         .manage(requests::TrayState::default())
