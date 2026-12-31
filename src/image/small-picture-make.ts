@@ -18,6 +18,12 @@ export interface Size {
   readonly height: number;
 }
 
+/** A JPEG's marker and what it holds. */
+interface Segment {
+  readonly kind: number;
+  readonly data: Buffer;
+}
+
 export interface SmallPicture extends Size {
   /** WebP. */
   readonly bytes: Uint8Array;
@@ -55,12 +61,20 @@ function isPlainPng(bytes: Uint8Array): boolean {
   return headers === 1 && b[INTERLACE_AT] === 0;
 }
 
-/** Headers of a real picture: jpeg-js makes rows for each component before it finds that there is no picture. */
+/** Headers of a real picture (jpeg-js makes rows for each component before it finds that there is no picture), in colors it reads right. */
 function isPlainJpeg(bytes: Uint8Array): boolean {
-  const headers = jpegSegments(bytes).filter((s) => s.kind >= 0xc0 && s.kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(s.kind));
-  const [head] = headers;
-  if (!head || headers.length > 1 || head.data.length < 6) return false;
-  return head.data.readUInt16BE(1) > 0 && head.data.readUInt16BE(3) > 0 && head.data[5]! <= 4;
+  const segments = jpegSegments(bytes);
+  const headers = segments.filter((s) => s.kind >= 0xc0 && s.kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(s.kind));
+  const head = headers[0]?.data;
+  if (!head || headers.length > 1 || head.length < 6) return false;
+  const parts = head[5]!;
+  return head.readUInt16BE(1) > 0 && head.readUInt16BE(3) > 0 && parts <= 4 && !(parts === 3 && storesRgb(head, segments));
+}
+
+/** RGB kept as it is, which jpeg-js takes for YCbCr: Adobe's marker says so (transform 0), or its components are named R, G and B. */
+function storesRgb(head: Buffer, segments: readonly Segment[]): boolean {
+  const adobe = segments.find((s) => s.kind === 0xee && s.data.toString('latin1', 0, 5) === 'Adobe');
+  return adobe?.data[11] === 0 || String.fromCharCode(head[6] ?? 0, head[9] ?? 0, head[12] ?? 0) === 'RGB';
 }
 
 /** One frame, no larger than the limit: decode.ts checks the size of the screen, and a frame says its own. */
@@ -87,9 +101,9 @@ function exifOrientation(bytes: Uint8Array): number {
 }
 
 /** What a JPEG says before its pixels, one marker each. */
-function jpegSegments(bytes: Uint8Array): { readonly kind: number; readonly data: Buffer }[] {
+function jpegSegments(bytes: Uint8Array): Segment[] {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const out: { kind: number; data: Buffer }[] = [];
+  const out: Segment[] = [];
   for (let at = 2; at + 4 <= b.length && b[at] === 0xff && b[at + 1] !== 0xda; at += 2 + b.readUInt16BE(at + 2)) {
     // A marker may have more than one 0xff in front.
     while (b[at + 1] === 0xff && at + 5 <= b.length) at++;

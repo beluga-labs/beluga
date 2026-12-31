@@ -110,6 +110,11 @@ describe('smaller pictures for agents', () => {
     const header = Buffer.alloc(8 + 32 * 3, 0x11);
     header.set([0, header.length, 8, 0xff, 0xff, 0, 0, 32]);
     expect(await makeSmall(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0]), header, Buffer.from([0xff, 0xd9])]))).toBeUndefined();
+    // The decoder reads a JPEG that stores RGB as if it did not: the agent would see wrong colors.
+    const photo = turnedJpeg(1);
+    const adobe = Buffer.from([0xff, 0xee, 0, 14, ...Buffer.from('Adobe'), 0, 100, 0, 0, 0, 0, 0]);
+    expect(await makeSmall(photo)).toBeDefined();
+    expect(await makeSmall(Buffer.concat([photo.subarray(0, 2), adobe, photo.subarray(2)]))).toBeUndefined();
     configureSmallPictures(false);
     expect(await smallPicture(good)).toBeUndefined();
   });
