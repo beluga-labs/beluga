@@ -91,9 +91,9 @@ export class RunSlots {
         add(-1);
       },
       whileWaiting: async (work) => {
-        if (over) return work();
+        // Counted also while the slot is given back: the turn may take one again meanwhile.
         waits++;
-        lend(true);
+        if (!over) lend(true);
         try {
           return await work();
         } finally {

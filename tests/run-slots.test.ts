@@ -78,6 +78,24 @@ describe('run slots', () => {
     expect(slots.running).toBe(0);
   });
 
+  it('a chat that asks while its slot is given back does not hold the only slot when the mode comes on', async () => {
+    let single = false;
+    const slots = new RunSlots(() => 10, () => single);
+    // It answered, and its background agents still work: its slot went back. Then one of them asks.
+    const open = slots.take();
+    open.release();
+    let answer = (): void => undefined;
+    const asks = open.whileWaiting(() => new Promise<void>((resolve) => (answer = resolve)));
+    single = true;
+    open.again();
+    expect(slots.full).toBe(false);
+    answer();
+    await asks;
+    expect(slots.running).toBe(1);
+    open.release();
+    expect(slots.running).toBe(0);
+  });
+
   it('two waits of one turn that both come back while another works go on together', async () => {
     const slots = new RunSlots(() => 10, () => true, 60_000);
     const turn = slots.take();
