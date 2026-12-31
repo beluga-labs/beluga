@@ -12,7 +12,7 @@ import { openEarnings } from '../lib/earnings.js';
 import { openSupport } from '../lib/support.js';
 import { pluginsOn } from '@beluga/plugins/model.js';
 import { isIconName } from '../components/Icon.js';
-import { sendCommand } from '../plugins/use-plugins.js';
+import { sendCommand } from '../plugins/commands.js';
 import { safeWindow } from '../plugins/safe.js';
 import { SHOW_WELCOME } from '../onboarding/onboarding-model.js';
 import { previewRequestPopup } from '../gateway/request-native.js';

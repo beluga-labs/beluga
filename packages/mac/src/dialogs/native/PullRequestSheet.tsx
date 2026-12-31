@@ -104,7 +104,7 @@ export function MergeButton({ wsId, pr, size }: { wsId: string; pr: PullRequest;
   // Commits here the PR doesn't have (BLG-840): never merged without them. Push and Merge pushes
   // them, then merges once their checks pass (the daemon pushes first whichever way you merge).
   const gap = useApp((st) => unpushedOnPr(st, wsId, pr));
-  const merge = (how: MergeMethod, picked?: 'auto' | 'admin'): void => (busy ? undefined : askSlackFirst(client, wsId, 'Merge on GitHub', () => void mergeNow(how, picked)));
+  const merge = (how: MergeMethod, picked?: 'auto' | 'admin'): void => (busy ? undefined : askSlackFirst(client, wsId, () => void mergeNow(how, picked)));
   const mergeNow = async (how: MergeMethod, picked?: 'auto' | 'admin'): Promise<void> => {
     const mode = picked ?? (gap ? 'auto' : undefined);
     if (busy) return;

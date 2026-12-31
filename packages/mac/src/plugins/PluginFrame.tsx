@@ -14,7 +14,7 @@ import { copyPage, dropsInto, pageDictation, savePage, talkKeys, type VoiceSpot 
 import { PageVoice } from './PageVoice.js';
 import { onStored } from './stored.js';
 import { readToolbar, setToolbar } from './toolbar.js';
-import { onCommand, takeCommand } from './use-plugins.js';
+import { onCommand, takeCommand } from './commands.js';
 import s from './plugins.module.css';
 
 /**
@@ -67,6 +67,8 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
 
   useEffect(() => {
     let watching = false;
+    /** The projects this page said you are in (beluga.team.here). */
+    const isHere = new Set<string>();
     let ready = false;
     let sent: unknown;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -90,11 +92,11 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
     };
     const focus = (): void => frame.current?.focus({ preventScroll: true });
     const sendHeld = (): void => {
-      const command = ready ? takeCommand(plugin.id, place.current.screen) : undefined;
-      if (command === undefined) return;
+      const waits = ready ? takeCommand(plugin.id, place.current.screen) : undefined;
+      if (!waits) return;
       setTimeout(() => {
         focus();
-        post({ event: 'command', data: command });
+        post(waits);
       });
     };
     tellChat.current = (key, event, data) => post({ event: 'chat', data: { key, event, data } });
@@ -192,6 +194,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
           if (!place.current.screen) throw new Error(`Only the page of a screen can use ${String(m.method)}`);
           return part(...args);
         }
+        if (m.method === 'team' && args[0] === 'here' && typeof args[2] === 'string') isHere.add(args[2]);
         const call = Object.hasOwn(calls, m.method as string) ? calls[m.method as string] : undefined;
         if (!call) throw new Error(`Beluga has no ${String(m.method)}`);
         return call(...args);
@@ -218,6 +221,13 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
     const offTheme = onThemeChange(() => tell.current('context'));
     const offCommand = onCommand(plugin.id, (command, of) => (of ? sendHeld() : post({ event: 'command', data: command })));
     const offStored = onStored(plugin.id, me, (key) => post({ event: 'storage', data: { key } }));
+    // What its team's data does, whoever did it: another page, a program, a teammate. A page about one project hears only that one's.
+    const offTeam = home.onIntent((i) => {
+      if (i.type !== 'plugin_event' || i.event.plugin !== plugin.id || i.event.via === me) return;
+      const mine = place.current.projectId;
+      if (mine && i.event.project !== mine) return;
+      post({ event: i.event.kind, data: { ...(typeof i.event.data === 'object' ? i.event.data : {}), project: i.event.project } });
+    });
     const offDrops = hidden ? () => undefined : dropsInto(home, () => frame.current, (data) => post({ event: 'files', data }), (why) => toast(home, why, 'warn'));
     const screenThen = place.current.screen;
     return () => {
@@ -228,6 +238,9 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       offCommand();
       offStored();
       offDrops();
+      offTeam();
+      // It said where you are: you aren't there any more.
+      for (const project of isHere) void home.api.plugins.team(plugin.id, project, 'here', [], me).catch(() => undefined);
       dictation.close();
       if (screenThen) setToolbar(plugin.id, screenThen, undefined);
       setChats([]);

@@ -1,6 +1,8 @@
 import type { Session } from '../core/session.js';
 import { droppedFile } from '../plugins/files.js';
 import { needPlugins } from '../plugins/registry.js';
+import { teamCall } from '../plugins/team/calls.js';
+import { needPluginTeams } from '../plugins/team/registry.js';
 import type { Args, Method } from './api.js';
 
 /** What each `plugins.*` method does (see plugins-api.ts). */
@@ -28,6 +30,12 @@ export const PLUGINS_HANDLERS = {
   'plugins.stored': (s, id) => needPlugins(s).stored(id),
   'plugins.store': (s, id, key, value) => needPlugins(s).store(id, key, value),
   'plugins.dropped': (_s, file) => droppedFile(file),
+  'plugins.team': (s, id, project, call, args, via) => teamCall(needPluginTeams(s), needPlugins(s).facts(id), { plugin: id, project: project ?? undefined, via }, call, args),
+  'plugins.share': (s, id, project, yes) => needPluginTeams(s).share(id, project, yes),
+  'plugins.mute': (s, id, on) => needPlugins(s).mute(id, on),
+  'plugins.askFor': (s, id, project) => needPluginTeams(s).askFor(id, project),
+  'plugins.notNow': (s, id, project) => needPluginTeams(s).notNow(id, project),
+  'plugins.answerAsk': (s, id, yes) => needPluginTeams(s).answerAsk(id, yes),
   'plugins.note': (s, id, from, text) => needPlugins(s).note(id, from, text),
   'plugins.modFailed': (s, id, why) => needPlugins(s).modFailed(id, why),
   'plugins.report': (s, id) => needPlugins(s).report(id),

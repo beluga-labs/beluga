@@ -136,6 +136,7 @@ const KNOWN = {
   port_shares: true,
   power_saving: true,
   pr: true,
+  chat_prs: true,
   pr_custom: true,
   prompts: true,
   prefs: true,
