@@ -197,7 +197,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sharing.unshareFriend` | ✓ Share with… › No access · a team project's conversation ••• › Stop Sharing (or untick a teammate under Share with Team ▸) |
 | `sharing.leaveProject` | ✓ a shared project's ••• › Leave Project |
 | `sharing.copyProject` | ✓ a shared project's ••• › Copy to This Mac Again (it copies by itself when shared whole). A Plastic project: a Plastic workspace from its server, on its owner's branch (code only when theirs is) — see [plastic.md](plastic.md#sharing) |
-| `sharing.scratch` | ✓ a friend's worktree's Scratch tab (its own folders only: never what their agent left in the temp folder) |
+| `sharing.scratch` | ✓ a friend's worktree's or chat's Scratch tab (its own folders only, for a chat that works in a worktree that worktree's: never what their agent left in the temp folder); a picture shows as a small preview with Open the Original, a video or PDF loads on a click, and a listing that fails says why |
 | `sharing.earlier` | ✓ scrolling back in a friend's worktree |
 | `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac. A Plastic task: a task of yours on a new branch at their task's newest changeset |
 | `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset (found by its GUID), with what isn't checked in yet applied from a shelve |
@@ -602,7 +602,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `attachments.addText` | ✓ a very long paste waits as a file chip and goes as its first lines and the file (BLG-988) |
 | `attachments.reattach` | ✓ a queued message pulled back to edit gets its images back as thumbnails |
 | `attachments.expand` | ✓ |
-| `attachments.read` | ✓ images shown in messages |
+| `attachments.read` | ✓ images shown in messages (a friend's as a small preview until it's opened; Try Again on one that couldn't load) |
 | `attachments.open` | ✓ image full size › Open (in Preview) |
 | `daemon.stop` | ✓ |
 | `local.listDirs` | ✓ |
