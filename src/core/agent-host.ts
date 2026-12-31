@@ -915,18 +915,22 @@ export class AgentHost {
       const answer = await this.ask('request', `${requesterName}'s request wants a new worktree${where}`, task, from, channel);
       if (answer === 'no') return 'The owner of this computer declined a new worktree. Change no project files and say so.';
     }
+    // Why it couldn't be made goes to the agent, so its answer says what to do about it.
+    let why = '';
+    const failed = (reason: string): void => void (why = reason);
+    const because = (): string => (why ? `: ${why}\nChange nothing. Tell the user this reason and what fixes it, briefly.` : ' (Beluga showed the user why). Change nothing; tell the user briefly.');
     if (fresh) {
       // Named from the task (a small model's short name for it, else its own words).
       const words = await (this.deps.nameTask?.(task, undefined, undefined) ?? Promise.resolve(task)).catch(() => task);
-      const made = await ctl.newScratchProject(task, words || task, id);
-      if (!made) return "Couldn't make the new project (Beluga showed the user why). Change nothing; tell the user briefly.";
+      const made = await ctl.newScratchProject(task, words || task, id, failed);
+      if (!made) return `Couldn't make the new project${because()}`;
       into = made.name;
       this.store.dispatch({ type: 'system', channel, text: `Made a new project ${made.name} for this.` });
     }
-    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => goesOnFor(this.lanes.get(channel)?.runMember, channel, () => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, quiet: true, ...(into ? { project: into } : {}) }));
+    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => goesOnFor(this.lanes.get(channel)?.runMember, channel, () => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, quiet: true, failed, ...(into ? { project: into } : {}) }));
     // An external agent's run goes on there under its own grant and label: you on another screen.
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
-    if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything; tell the user briefly.";
+    if (!ws) return `Couldn't create the worktree${because()}`;
     moves.add({ task, project: into, fresh, worktree: ws.name });
     return `Done: this chat works in the worktree "${ws.name}"${into ? ` of ${into}${fresh ? ' (a new scratch project)' : ''}` : ''} now (branch ${ws.branch}, from ${ws.base}). Beluga ends this turn now and starts the next one there, with this conversation: do the task then, not now. If the request also needs another worktree, ask for it in that turn.`;
   }

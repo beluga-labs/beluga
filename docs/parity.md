@@ -566,6 +566,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.resetPrompt` | ✓ Settings › Agent › Prompts: Reset on a customized prompt |
 | `workbench.measureDisk` | ✓ |
 | `workbench.checkAgents` | ✓ Check Again on onboarding's agent step and in Settings › Agent › Your agents; Look Again under OpenCode's models in the agent picker, after adding a provider |
+| `workbench.agentInstall` | ✓ Install beside an agent that isn't on a Windows PC (onboarding, Settings › Agent); elsewhere Get opens its page |
 | `workbench.agentSignIn` | ✓ Sign In beside an agent that isn't signed in (onboarding, Settings › Agent); Add a provider under OpenCode's models in the agent picker (DeepSeek, Kimi…) |
 | `workbench.search` | ✓ |
 | `workbench.openHit` | ✓ |
@@ -1147,6 +1148,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.syncFork` | ✓ Sync Fork on a fork's project home (shown when the original has new commits: “3 new on rstagi/app”): GitHub brings them into the fork's main, then Update main runs here |
 | `git.syncForkWithClaude` | ✓ “Your fork and the original conflict” › Let Your Agent Handle It: a worktree where your agent merges the original in and opens a PR into the fork |
 | `git.github` | ✓ the GitHub row on a project's home: GitHub ↗, Private/Public, people, open PRs, stars (through gh, cached an hour; Connect GitHub when gh isn't set up) |
+| `git.program` | ✓ Add projects sheet › Start new and Clone (and after a folder couldn’t be added): says when Git isn’t on this computer |
+| `git.install` | ✓ the same line's Install Git (Windows, with winget); elsewhere Get Git opens git-scm.com |
 | `git.githubRepo` | ✓ Open on GitHub in a project's right-click and ⋯ menus |
 | `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘6), as a graph. A Plastic-mode project or task: its changesets (`cm find changeset`), newest first, a merge drawn from its source changeset (`cm find merge`) and labels as pills (`cm find label`); a path keeps those that touched it (`cm history`), page after page |
 | `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs. A Plastic changeset: `cm diff cs:N` and `cm patch cs:N`, binaries not shown |

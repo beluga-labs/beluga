@@ -207,6 +207,8 @@ export interface ContinueOptions {
   readonly project?: string;
   /** Its agent asked for it, not you: the screen stays where it is. */
   readonly quiet?: boolean;
+  /** Told why it couldn't be made, for the agent that asked (the chat says it too). */
+  readonly failed?: (why: string) => void;
 }
 
 /** The same message, ignoring spacing differences (the sheet trims and may rewrap it). */
@@ -2148,7 +2150,7 @@ export class WorkspaceController {
     // The task is often word-for-word what you asked last, already in the conversation: start
     // Claude with it without showing it a second time.
     const repeat = Boolean(task) && asked?.type === 'chat' && sameText(asked.text, task!);
-    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent, quiet: opts.quiet });
+    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent, quiet: opts.quiet, failed: opts.failed });
     this.deps.store.dispatch({ type: 'system', channel: from, text: "Moving to a new worktree…" });
     this.saver.flush(); // the copy gets everything said so far
     const fromName = this.nameIn(id);
@@ -2190,7 +2192,7 @@ export class WorkspaceController {
     project: { id: string; name: string; base: string },
     name: string,
     proper: Promise<string | undefined> | undefined,
-    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined },
+    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined; failed?: ((why: string) => void) | undefined },
   ): Promise<Workspace | undefined> {
     const channel = `${WS_PREFIX}${source.id}`;
     this.deps.store.dispatch({ type: 'system', channel, text: makingLine(project.name) });
@@ -2199,7 +2201,12 @@ export class WorkspaceController {
     const land = this.landsByDefault(project.id);
     const mark = actingSentinel();
     const listedBefore = listedProjectOf(this.deps.manager.list, source);
-    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(source.id, name, { base: opts.base ?? project.base, project: project.id, ...(land ? { landOnBase: true } : {}), ...withMark(mark) }), undefined, { failed: (why) => this.deps.store.dispatch({ type: 'system', channel, text: `Couldn’t make this chat a worktree: ${why}` }) });
+    const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(source.id, name, { base: opts.base ?? project.base, project: project.id, ...(land ? { landOnBase: true } : {}), ...withMark(mark) }), undefined, {
+      failed: (why) => {
+        this.deps.store.dispatch({ type: 'system', channel, text: `Couldn’t make this chat a worktree: ${why}` });
+        opts.failed?.(why);
+      },
+    });
     if (!made) return undefined;
     // Started with another agent (BLG-506): it goes on from the next turn.
     if (opts.agent) this.deps.manager.setAgent(source.id, opts.agent);
@@ -3621,8 +3628,9 @@ export class WorkspaceController {
    * Beluga's scratch folder named from `words` (the task, or a model's name for it), on main, with a
    * .gitignore for what it builds, a README saying what it's for (`purpose`), one commit. Added and
    * marked scratch: keep it later (keepProject), or it goes when its `chat` is deleted, or when unused.
+   * `failed`: told why it couldn't be made (the toast says it too).
    */
-  async newScratchProject(purpose: string, words: string = purpose, chat?: string): Promise<Project | undefined> {
+  async newScratchProject(purpose: string, words: string = purpose, chat?: string, failed?: (why: string) => void): Promise<Project | undefined> {
     const parent = scratchHome();
     mkdirSync(parent, { recursive: true });
     // Two chats may pick the same free name at once: the one that finds it taken takes the next.
@@ -3636,12 +3644,12 @@ export class WorkspaceController {
         }
       }
     };
-    const dir = await this.act("Couldn't make the project", made);
+    const dir = await this.act("Couldn't make the project", made, undefined, failed ? { failed } : {});
     if (!dir) return undefined;
     const project = await this.act("Couldn't add the project", async () => {
       this.deps.manager.addProject(dir);
       return this.deps.manager.loadAdded(dir);
-    });
+    }, undefined, failed ? { failed } : {});
     if (!project) return undefined;
     this.deps.manager.setScratch(real(dir), { purpose: purpose.slice(0, 500), at: Date.now(), ...(chat ? { chat } : {}) });
     this.publish();
