@@ -386,7 +386,7 @@ export class TaskWatchdog {
       return;
     }
     // In line for the one agent of a slow link: it goes in its turn, never past it.
-    if (state === 'queued' && item?.slotWait && this.deps.store.getState().lowBandwidth) {
+    if (state === 'queued' && this.deps.store.getState().lowBandwidth && !this.deps.alive?.(s.channel)) {
       s.at = now;
       return;
     }

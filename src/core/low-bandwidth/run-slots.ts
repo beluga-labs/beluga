@@ -62,7 +62,7 @@ export class RunSlots {
     const comeBack = async (): Promise<void> => {
       this.returning++;
       try {
-        for (let waited = 0; !over && waits === 0 && this.single() && this.running >= 1 && waited < this.returnWaitMs; waited += LOOK_MS) await pause();
+        for (let waited = 0; !over && lent && waits === 0 && this.single() && this.running >= 1 && waited < this.returnWaitMs; waited += LOOK_MS) await pause();
       } finally {
         this.returning--;
       }

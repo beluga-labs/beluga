@@ -2035,8 +2035,8 @@ export class AgentHost {
   }
 
   /**
-   * On a slow link, whether a lane's first message waits for your word on its chat's size. Asked once
-   * per chat while the mode is on, and only about what you sent from a screen: nobody is there to
+   * On a slow link, whether a lane's first message waits for your word on its chat's size. Not asked again
+   * once you said Send there while the mode is on, and only about what you sent from a screen: nobody is there to
    * answer for a sentinel, a plan or Autopilot. Start now goes past it; Not now keeps that message in line
    * until the mode ends.
    */

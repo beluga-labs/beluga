@@ -77,4 +77,22 @@ describe('run slots', () => {
     single = false;
     expect(slots.running).toBe(0);
   });
+
+  it('two waits of one turn that both come back while another works go on together', async () => {
+    const slots = new RunSlots(() => 10, () => true, 60_000);
+    const turn = slots.take();
+    const first = turn.whileWaiting(async () => undefined);
+    const other = slots.take();
+    await waitFor(() => slots.full);
+    let answer = (): void => undefined;
+    const second = turn.whileWaiting(() => new Promise<void>((resolve) => (answer = resolve)));
+    answer();
+    // Both are on their way back before the other is done.
+    await new Promise((resolve) => setImmediate(resolve));
+    other.release();
+    await Promise.all([first, second]);
+    expect(slots.running).toBe(1);
+    turn.release();
+    expect(slots.full).toBe(false);
+  });
 });
