@@ -728,6 +728,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         }, background.agents || interrupting !== undefined || turns.waiting ? BACKGROUND_LIMIT_MS : SHELL_LIMIT_MS);
         limit.unref();
       };
+      /** Agents worked in the background when follow-ups were last offered. */
+      let agentsWorked = false;
       /** After an answer: end the run, or keep it open (taking follow-ups) while agents work. */
       const settle = (): void => {
         // Its work is over, and only the suggestion is still to come: the run returns now, Claude Code stays for that.
@@ -741,7 +743,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         const offered = keptOpen;
         keptOpen = true;
         armLimit();
-        if (!offered) input.onFollowUps?.(send, background.agents);
+        // Said again once its agents are done and only commands are left.
+        if (!offered || (agentsWorked && !background.agents)) input.onFollowUps?.(send, background.agents);
+        agentsWorked = background.agents;
       };
       /** The session this run is on, and whether its last turn ended well. */
       let sessionId: string | undefined;

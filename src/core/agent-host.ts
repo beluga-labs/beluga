@@ -328,6 +328,8 @@ interface Waiting {
   compact?: boolean;
   /** Its run was stopped to go later: 'again' from the message, 'on' from where it was (see retryLater). */
   resumes?: 'again' | 'on';
+  /** You chose not to send it to this large chat on a slow link (see sizeWait): what comes after it goes. */
+  notNow?: boolean;
 }
 
 /** On a factory (factory/runs-here.ts): whose message is next, or none's and whose run it goes on with → whose turn it is now. */
@@ -470,6 +472,9 @@ export function planSteer(status: LiveStatus | undefined, now: number): { kind: 
   return { kind: 'steer' };
 }
 
+/** The message a lane works on next. */
+const nextOf = (lane: Lane): Waiting | undefined => lane.waiting.find((w) => !w.notNow || w.urgent);
+
 /** Keeps which of a run's sub-agents and background commands still work, from its 'sub' events. */
 function noteSub(live: Set<string>, json: string): void {
   try {
@@ -584,6 +589,8 @@ export class AgentHost {
     () => clampParallelRuns(this.store.getState().prefs.parallelRuns),
     () => this.store.getState().lowBandwidth,
   );
+  /** On a slow link: the conversations waiting for a slot, first come first. */
+  private readonly line: Lane[] = [];
   /** Large chats you said Send to while low-bandwidth mode is on (see sizeWait). */
   private readonly sizeAgreed = new Set<string>();
   /** Requests that were stopped to go later once: never twice. */
@@ -661,6 +668,15 @@ export class AgentHost {
     this.steps = deps.steps ?? new StepBook();
     this.chromeAccess = deps.chromeAccess ?? new ChromeAccessBook();
     this.beforeRuns = new BeforeRuns({ emit: (requestId, event, text, channel) => this.emitAgent(requestId, this.selfId, event, text, channel), put: (requestId, record) => this.steps.put(runKey(requestId), record) });
+    // Off again: what you held for the slow link goes.
+    deps.store.onAction((a) => {
+      if (a.type !== 'low_bandwidth' || a.on) return;
+      for (const lane of this.lanes.values()) {
+        if (!lane.waiting.some((w) => w.notNow)) continue;
+        lane.waiting = lane.waiting.map(({ notNow: _, ...w }) => w);
+        void this.pump(lane);
+      }
+    });
     this.compactor = new Compactor({
       store: deps.store,
       agent: () => this.agent,
@@ -1319,6 +1335,8 @@ export class AgentHost {
       const i = lane.waiting.findIndex((w) => w.body.requestId === requestId && w.from === this.selfId && !w.compact);
       if (i < 0) continue;
       const item = lane.waiting[i]!;
+      // It was read once and goes on from there: new words would never be.
+      if (item.resumes) return false;
       const body = { ...item.body, prompt: prompt.slice(0, MAX_TEXT) };
       lane.waiting = lane.waiting.map((w, k) => (k === i ? { ...item, body } : w));
       this.emitAgent(requestId, item.from, 'queued', body.prompt, body.channel);
@@ -1933,9 +1951,9 @@ export class AgentHost {
       // Nearly full (after the last run, or before the next message): compact first, between turns.
       for (;;) {
         // A large chat you didn't want to send on a slow link: compacting would send it too.
-        const auto = this.compactor.due(lane.channel) && !this.noCompact(lane.channel) && !(lane.held && this.store.getState().lowBandwidth);
+        const auto = this.compactor.due(lane.channel) && !this.noCompact(lane.channel) && !(this.store.getState().lowBandwidth && lane.waiting.some((w) => w.notNow));
         if (this.quitting) break;
-        const head = auto || lane.held ? undefined : lane.waiting[0];
+        const head = auto || lane.held ? undefined : nextOf(lane);
         // Before the line may be empty: a question about a message that was taken out of it goes too.
         const sizing = this.sizeWait(lane);
         if (!auto && !head) break;
@@ -1947,6 +1965,8 @@ export class AgentHost {
         // On a slow link the head waits in line too: only your Start now goes past it.
         const free = Boolean(head?.urgent) || (this.isPlanHome(lane.channel) && !this.store.getState().lowBandwidth);
         if (sizing) {
+          // Nobody waits behind a question.
+          this.leaveLine(lane);
           await new Promise((r) => setTimeout(r, 200));
           continue;
         }
@@ -1958,7 +1978,9 @@ export class AgentHost {
           continue;
         }
         lane.slotNoted = undefined;
-        const next = head ? lane.waiting.shift() : undefined;
+        this.leaveLine(lane);
+        const next = head;
+        if (head) lane.waiting = lane.waiting.filter((w) => w !== head);
         lane.sizeAsk = undefined;
         const hold = this.slots.take(free);
         // Started by hand past the limit, it still runs on the factory: its queue counts it, and it's out of line.
@@ -1979,6 +2001,7 @@ export class AgentHost {
         }
       }
     } finally {
+      this.leaveLine(lane);
       lane.pumping = false;
     }
   }
@@ -1988,23 +2011,37 @@ export class AgentHost {
    * limits it learns, and who goes next: factory/queue.ts); elsewhere prefs.parallelRuns.
    */
   private slotWait(lane: Lane, head: Waiting | undefined): SlotWait | undefined {
-    if (this.store.getState().lowBandwidth && this.slots.full) return { running: this.slots.running, limit: 1, why: SLOW_LINK_WAIT };
+    if (this.store.getState().lowBandwidth && !this.firstInLine(lane)) return { running: this.slots.running, limit: 1, why: SLOW_LINK_WAIT };
     if (this.factoryQueue) {
       const said = this.factoryQueue.admit(lane.channel, head?.from);
+      // The factory's own reason to wait: others may go meanwhile.
+      if (!said.go) this.leaveLine(lane);
       return said.go ? undefined : { running: said.running, limit: said.limit, why: said.why };
     }
     return this.slots.full ? { running: this.slots.running, limit: this.slots.max } : undefined;
   }
 
+  /** Takes a place in line, and says whether a slot is free and it is this one's turn. */
+  private firstInLine(lane: Lane): boolean {
+    if (!this.line.includes(lane)) this.line.push(lane);
+    return !this.slots.full && this.line[0] === lane;
+  }
+
+  private leaveLine(lane: Lane): void {
+    const at = this.line.indexOf(lane);
+    if (at >= 0) this.line.splice(at, 1);
+  }
+
   /**
    * On a slow link, whether a lane's first message waits for your word on its chat's size. Asked once
    * per chat while the mode is on, and only about what you sent from a screen: nobody is there to
-   * answer for a sentinel, a plan or Autopilot. Start now goes past it; Not now keeps the message in line.
+   * answer for a sentinel, a plan or Autopilot. Start now goes past it; Not now keeps that message in line
+   * until the mode ends.
    */
   private sizeWait(lane: Lane): boolean {
     const state = this.store.getState();
     if (!state.lowBandwidth) this.sizeAgreed.clear();
-    const head = lane.held ? undefined : lane.waiting[0];
+    const head = lane.held ? undefined : nextOf(lane);
     const request = head?.body.requestId;
     const asks = state.lowBandwidth && head && !head.urgent && !head.resumes && head.from === this.selfId && (head.compact || this.yourRequests.has(head.body.requestId)) && !this.sizeAgreed.has(lane.channel) && !autopilotIn(state, lane.channel) && !this.deps.nobodyAt?.(lane.channel);
     if (!asks || !request || lane.sizeAsk?.request !== request) {
@@ -2028,10 +2065,13 @@ export class AgentHost {
     this.deps.questions.pose(qid, lane.channel, largeChatQuestion(tokens), (answer) => {
       if (lane.sizeAsk?.qid !== qid) return;
       lane.sizeAsk = undefined;
-      if (largeChatConfirmed(answer)) this.sizeAgreed.add(lane.channel);
-      else if (head.compact) lane.waiting = lane.waiting.filter((w) => w !== head);
+      if (largeChatConfirmed(answer)) {
+        this.sizeAgreed.add(lane.channel);
+        lane.waiting = lane.waiting.map(({ notNow: _, ...w }) => w);
+      }
+      else if (head.compact) lane.waiting = lane.waiting.filter((w) => w.body.requestId !== request);
       else {
-        lane.held = true;
+        lane.waiting = lane.waiting.map((w) => (w.body.requestId === request ? { ...w, notNow: true } : w));
         this.noteSlotWait(lane, head, { running: this.slots.running, limit: 1, why: LARGE_CHAT_WAIT });
       }
     });
@@ -2667,7 +2707,7 @@ export class AgentHost {
           // On a slow link its background agents still use the link: it keeps its slot.
           if (send && !(agents && this.store.getState().lowBandwidth)) release();
           // Anything that queued up behind this run from the same person can go in now.
-          if (send) lane.waiting = lane.waiting.filter((w) => !this.sendFollowUp(lane, w.from, w.body));
+          if (send) lane.waiting = lane.waiting.filter((w) => w.notNow || !this.sendFollowUp(lane, w.from, w.body));
         },
         ...this.modelFor(place?.model, place?.agent ?? named, place?.effort),
         // A factory item on a local model: that model, on its endpoint (agent/runtime/local.ts).
@@ -2742,7 +2782,7 @@ export class AgentHost {
       clearInterval(nightIdle);
       clearTimeout(movedLate);
       ended = true;
-      this.remoteRequests.delete(body.requestId);
+      if (!lane.goesLater) this.remoteRequests.delete(body.requestId);
       // A later message's turn the run started and never answered (Stop during it, a crash): its card ends with the run, not "working" for ever.
       const left = [...openTurns.values()];
       openTurns.clear();

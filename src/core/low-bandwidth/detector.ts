@@ -18,8 +18,8 @@ const LOOK_AGAIN_MS = 10 * MINUTE;
 const TICK_MS = 15_000;
 const HANDSHAKE_LIMIT_MS = 10_000;
 
-/** How long a handshake took, or that there is no way out at all. */
-export type Handshake = number | 'offline';
+/** How long a handshake took; 'none': there was none (offline, or a network that lets nothing out directly), which says nothing about how fast the link is. */
+export type Handshake = number | 'none';
 
 export interface SlowLinkDeps {
   readonly store: Store;
@@ -107,17 +107,17 @@ export class SlowLink {
 }
 
 /** One TLS handshake with GitHub, which Beluga talks to anyway. Nothing is asked of it. */
-export function handshake(host = 'api.github.com', port = 443): Promise<Handshake> {
+export function handshake(host = 'api.github.com', port = 443, limitMs = HANDSHAKE_LIMIT_MS): Promise<Handshake> {
   return new Promise((resolve) => {
     const started = Date.now();
     const socket = tls.connect({ host, port, servername: host });
     const end = (took: Handshake): void => {
+      clearTimeout(limit);
       socket.destroy();
       resolve(took);
     };
-    socket.setTimeout(HANDSHAKE_LIMIT_MS, () => end(HANDSHAKE_LIMIT_MS));
+    const limit = setTimeout(() => end('none'), limitMs);
     socket.once('secureConnect', () => end(Date.now() - started));
-    // Refused or unknown at once: offline. A connection that broke after a while: a bad link.
-    socket.once('error', () => end(Date.now() - started >= SLOW_HANDSHAKE_MS ? Date.now() - started : 'offline'));
+    socket.on('error', () => end('none'));
   });
 }

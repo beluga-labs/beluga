@@ -385,6 +385,11 @@ export class TaskWatchdog {
       this.steered.delete(s.requestId);
       return;
     }
+    // In line for the one agent of a slow link: it goes in its turn, never past it.
+    if (state === 'queued' && item?.slotWait && this.deps.store.getState().lowBandwidth) {
+      s.at = now;
+      return;
+    }
     // In the queue (it got there after a run started): Steer Now, through the agent host's own path.
     if (state === 'queued' && !s.promoted) {
       s.promoted = true;

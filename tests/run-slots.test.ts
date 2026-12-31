@@ -56,4 +56,25 @@ describe('run slots', () => {
     await last;
     expect(slots.running).toBe(0);
   });
+
+  it('a turn that waited already when the mode came on holds no slot, and none is left behind', async () => {
+    let single = false;
+    const slots = new RunSlots(() => 10, () => single);
+    const asks = slots.take();
+    let answer = (): void => undefined;
+    const waits = asks.whileWaiting(() => new Promise<void>((resolve) => (answer = resolve)));
+    single = true;
+    expect(slots.full).toBe(false);
+    const other = slots.take();
+    answer();
+    other.release();
+    await waits;
+    expect(slots.running).toBe(1);
+    const again = asks.whileWaiting(() => new Promise<void>((resolve) => (answer = resolve)));
+    asks.release();
+    answer();
+    await again;
+    single = false;
+    expect(slots.running).toBe(0);
+  });
 });

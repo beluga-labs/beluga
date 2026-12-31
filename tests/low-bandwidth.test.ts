@@ -1,9 +1,10 @@
+import net from 'node:net';
 import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { hadNoAnswer } from '../src/agent/runtime/codex/events.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { QuestionBroker } from '../src/core/questions.js';
-import { type Handshake, SlowLink } from '../src/core/low-bandwidth/detector.js';
+import { type Handshake, SlowLink, handshake } from '../src/core/low-bandwidth/detector.js';
 import { GhGate, changesGitHub } from '../src/core/low-bandwidth/gh-gate.js';
 import { lastTokens } from '../src/core/low-bandwidth/large-chat.js';
 import { whileWaiting } from '../src/core/low-bandwidth/run-slots.js';
@@ -77,6 +78,21 @@ describe('low-bandwidth mode: one agent at a time', () => {
     t.host.promote('b');
     await waitFor(() => t.runs.length === 2);
     for (const r of t.runs) r.end('ok');
+  });
+
+  it('chats go in the order they came, also past one with more messages', async () => {
+    const t = desk();
+    t.ask('a1', 'ws:a');
+    await waitFor(() => t.runs.length === 1);
+    t.ask('b', 'ws:b');
+    await waitFor(() => Boolean(t.card('b')?.slotWait));
+    t.ask('a2', 'ws:a');
+    t.runs[0]!.end('ok');
+    await waitFor(() => t.runs.length === 2);
+    expect(t.runs[1]!.channel).toBe('ws:b');
+    t.runs[1]!.end('ok');
+    await waitFor(() => t.runs.length === 3);
+    t.runs[2]!.end('ok');
   });
 
   it('a turn that waits for a chat in line lets it run, and then goes on', async () => {
@@ -182,6 +198,41 @@ describe('low-bandwidth mode: large chats', () => {
     t.runs[0]!.end('ok');
   });
 
+  it('new words for a message that goes on from where it was are a message of their own', async () => {
+    const t = desk({ on: false, tokens: { 'ws:a': 500_000, 'ws:b': 500_000 } });
+    t.ask('a', 'ws:a');
+    t.ask('b', 'ws:b');
+    await waitFor(() => t.runs.length === 2);
+    t.store.dispatch({ type: 'low_bandwidth', on: true });
+    const [a, b] = [t.runs.find((r) => r.channel === 'ws:a')!, t.runs.find((r) => r.channel === 'ws:b')!];
+    a.input.onConnectionRetry!();
+    await new Promise((resolve) => setImmediate(resolve));
+    b.input.onConnectionRetry!();
+    await waitFor(() => t.card('b')?.status === 'queued');
+    expect(t.host.rewriteQueued('b', 'and also this')).toBe(false);
+    a.end('ok');
+    await waitFor(() => t.runs.length === 3);
+    t.runs[2]!.end('ok');
+  });
+
+  it('Not now holds only that message: others go, and it goes when the mode ends', async () => {
+    const t = desk({ tokens: { 'ws:big': 480_000 } });
+    t.ask('big', 'ws:big', true);
+    await waitFor(() => t.question() !== undefined);
+    t.answer('Not now');
+    t.ask('result', 'ws:big');
+    await waitFor(() => t.runs.length === 1);
+    expect(t.runs[0]!.input.prompt).toContain('do result');
+    expect(t.question()).toBeUndefined();
+    t.runs[0]!.end('ok');
+    await waitFor(() => t.card('result')?.status === 'done');
+    expect(t.runs).toHaveLength(1);
+    t.store.dispatch({ type: 'low_bandwidth', on: false });
+    await waitFor(() => t.runs.length === 2);
+    expect(t.runs[1]!.input.prompt).toContain('do big');
+    t.runs[1]!.end('ok');
+  });
+
   it('takes the question back when its message is taken out of the line, or the mode ends', async () => {
     const t = desk({ tokens: { 'ws:big': 480_000 } });
     t.ask('big', 'ws:big', true);
@@ -230,8 +281,16 @@ describe('low-bandwidth mode: on by itself', () => {
     t.slow.stop();
   });
 
+  it('a network that lets nothing out directly says nothing about the link', async () => {
+    // It takes the connection and never answers, as a firewall that drops what doesn't use its proxy.
+    const server = net.createServer((socket) => socket.on('error', () => undefined));
+    await new Promise<void>((resolve) => server.listen(0, 'localhost', resolve));
+    expect(await handshake('localhost', (server.address() as net.AddressInfo).port, 50)).toBe('none');
+    server.close();
+  });
+
   it('stays off when offline, on a good link, or set to Off', async () => {
-    for (const took of ['offline', 200] as const) {
+    for (const took of ['none', 200] as const) {
       const t = link(took);
       await t.slow.failed('ws:a');
       await t.slow.failed('ws:b');

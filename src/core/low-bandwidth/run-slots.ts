@@ -22,7 +22,9 @@ export interface RunHold {
 export class RunSlots {
   private inLine = 0;
   private beside = 0;
-  /** Turns whose wait ended, before anything new starts. */
+  /** Turns that only wait now, or are on their way back from it. Counted always: the mode may come on meanwhile. */
+  private lent = 0;
+  /** Of those, the ones on their way back: before anything new starts. */
   private returning = 0;
 
   constructor(
@@ -32,7 +34,7 @@ export class RunSlots {
   ) {}
 
   get running(): number {
-    return this.single() ? this.inLine + this.beside : this.inLine;
+    return this.single() ? this.inLine + this.beside - this.lent : this.inLine;
   }
 
   get max(): number {
@@ -45,44 +47,44 @@ export class RunSlots {
 
   /** Starts a turn now. `beside`: one that the normal limit doesn't count. */
   take(beside = false): RunHold {
+    let over = false;
+    let lent = false;
+    let waits = 0;
     const add = (n: 1 | -1): void => {
       if (beside) this.beside += n;
       else this.inLine += n;
     };
-    let over = false;
-    let holding = true;
-    let waits = 0;
-    add(1);
-    const giveBack = (): void => {
-      if (!holding) return;
-      holding = false;
-      add(-1);
+    const lend = (on: boolean): void => {
+      if (lent === on) return;
+      lent = on;
+      this.lent += on ? 1 : -1;
     };
     const comeBack = async (): Promise<void> => {
       this.returning++;
       try {
-        for (let waited = 0; !over && waits === 0 && this.running >= this.max && waited < this.returnWaitMs; waited += LOOK_MS) await pause();
+        for (let waited = 0; !over && waits === 0 && this.single() && this.running >= 1 && waited < this.returnWaitMs; waited += LOOK_MS) await pause();
       } finally {
         this.returning--;
       }
-      if (over || waits > 0 || holding) return;
-      holding = true;
-      add(1);
+      if (!over && waits === 0) lend(false);
     };
+    add(1);
     return {
       release: () => {
+        if (over) return;
         over = true;
-        giveBack();
+        lend(false);
+        add(-1);
       },
       whileWaiting: async (work) => {
-        if (over || !this.single()) return work();
+        if (over) return work();
         waits++;
-        giveBack();
+        lend(true);
         try {
           return await work();
         } finally {
           waits--;
-          if (waits === 0 && !holding) await comeBack();
+          if (waits === 0 && !over) await comeBack();
         }
       },
     };
