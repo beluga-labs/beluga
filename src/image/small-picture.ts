@@ -3,12 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { type SmallPicture, makeSmall } from './small-picture-make.js';
 
-/** A picture that takes longer goes as it is. */
+/** A picture that takes longer goes as it is, its wait for the ones before it included: no message waits longer than this. */
 const GIVE_UP_MS = 3_000;
 
 let on = true;
 let worker: Worker | undefined;
-/** Pictures take turns, so each one's time counts from when its own work starts. */
+/** Pictures take turns. */
 let last: Promise<unknown> = Promise.resolve();
 
 /** Settings › Advanced › Limits › Smaller pictures for agents. */
@@ -22,12 +22,14 @@ export function configureSmallPictures(wanted: boolean): void {
  */
 export function smallPicture(bytes: Uint8Array): Promise<SmallPicture | undefined> {
   if (!on) return Promise.resolve(undefined);
-  const mine = last.then(() => inBackground(bytes)).catch(() => undefined);
+  const until = Date.now() + GIVE_UP_MS;
+  const mine = last.then(() => inBackground(bytes, until - Date.now())).catch(() => undefined);
   last = mine;
   return mine;
 }
 
-function inBackground(bytes: Uint8Array): Promise<SmallPicture | undefined> {
+async function inBackground(bytes: Uint8Array, ms: number): Promise<SmallPicture | undefined> {
+  if (ms <= 0) return undefined;
   const w = getWorker();
   if (!w) return makeSmall(bytes);
   return new Promise((resolve) => {
@@ -46,7 +48,7 @@ function inBackground(bytes: Uint8Array): Promise<SmallPicture | undefined> {
       // Nothing outside can interrupt it: the next picture gets a new worker.
       lost();
       void w.terminate();
-    }, GIVE_UP_MS);
+    }, ms);
     w.on('message', done);
     w.on('error', lost);
     w.on('exit', lost);

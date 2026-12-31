@@ -10,6 +10,8 @@ export const SMALL_SIDE = 1568;
 const QUALITY = 80;
 /** A result bigger than this share of the original isn't worth the change. */
 const WORTH_IT = 0.8;
+/** Where a PNG says whether it is interlaced. */
+const INTERLACE_AT = 28;
 
 export interface Size {
   readonly width: number;
@@ -25,11 +27,13 @@ export interface SmallPicture extends Size {
 
 /**
  * A PNG, JPEG or still GIF as a WebP of at most SMALL_SIDE, upright. Undefined when it stays as it is:
- * animated, another format, or not worth it. Throws when it can't be read.
+ * animated, interlaced, another format, or not worth it. Throws when it can't be read.
  */
 export async function makeSmall(bytes: Uint8Array): Promise<SmallPicture | undefined> {
   const format = detectFormat(bytes);
   if (!format || format === 'svg' || isAnimated(bytes, format)) return undefined;
+  // pngjs unpacks an interlaced PNG with no limit: a small file can take gigabytes.
+  if (format === 'png' && bytes[INTERLACE_AT]) return undefined;
   const full = decodeImage(bytes, '', Infinity);
   const turn = format === 'jpeg' ? exifOrientation(bytes) : 1;
   const small = orient(shrink(full, SMALL_SIDE), turn);

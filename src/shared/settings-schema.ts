@@ -199,9 +199,9 @@ export const Settings = z.object({
   claudeFromPath: z.boolean().catch(false).default(false),
   /** Show how full each conversation's context is. */
   contextMeter: z.boolean().default(true),
-  /** Compact a conversation on its own when its context is nearly full (the chat stays on screen). Off until you turn it on. */
   /** Agents get pictures as a smaller WebP (image/small-picture.ts). */
   smallPictures: z.boolean().catch(true).default(true),
+  /** Compact a conversation on its own when its context is nearly full (the chat stays on screen). Off until you turn it on. */
   autoCompact: z.boolean().default(false),
   /** You chose auto-compact yourself. Older files saved `autoCompact: true` as a default nobody picked, so without this it reads as off. */
   autoCompactChosen: z.boolean().optional(),
