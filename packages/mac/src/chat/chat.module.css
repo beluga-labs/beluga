@@ -507,6 +507,18 @@
   background: var(--code-bg);
   font-size: 0.9em;
 }
+/* A code of a plugin's own in a chat it shows ("I-12"): a click opens it there. */
+.codeRef {
+  padding: 0 0.35em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 550;
+}
+.codeRef:hover {
+  background: color-mix(in srgb, var(--accent) 19%, transparent);
+}
 .codeBlock {
   position: relative;
   max-width: 100%;

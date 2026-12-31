@@ -1971,9 +1971,9 @@ export class WorkspaceController {
    */
   /** `quiet`: made from elsewhere (Slack), so the Mac's window and its new-chat page stay as they are. `title`: its quick name (else from the message). → the chat. */
   /** `tasks`: Advanced Planning, its conversation is a draft plan's home before the message goes (where none can be made, it plans first). */
-  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; tasks?: boolean; agent?: AgentRef; starters?: readonly string[]; quiet?: boolean; title?: string } & OwnPick = {}): Promise<Workspace | undefined> {
+  async startChat(projectId: string, firstMessage: string, inDir?: string, opts: { terminal?: boolean; plan?: boolean; tasks?: boolean; agent?: AgentRef; starters?: readonly string[]; quiet?: boolean; stay?: boolean; title?: string } & OwnPick = {}): Promise<Workspace | undefined> {
     const titleFrom = opts.title ?? firstMessage;
-    const ws = await this.newChat(projectId, chatTitleFrom(titleFrom), inDir, { titleFrom, ...(opts.quiet ? { quiet: true } : {}) });
+    const ws = await this.newChat(projectId, chatTitleFrom(titleFrom), inDir, { titleFrom, ...(opts.quiet || opts.stay ? { quiet: true } : {}) });
     // Its page's mode was this chat's alone: the next new one starts as Settings says.
     if (!opts.quiet) resetDraftMode(this.deps.store);
     if (!ws) return undefined;

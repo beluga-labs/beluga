@@ -197,6 +197,8 @@ export interface AgentHostDeps {
   /** What is picked in a Sentinel chat's message box, and a message there with the recent conversation its agent can't read. */
   readonly sentinelPicks?: { readonly agentIn: (channel: string) => AgentRef | undefined; readonly withCarry: (channel: string, message: string, requestId?: string) => string };
   /** Your shared folders, for the agent's share tools (core/share-tools.ts). */
+  /** Your plugins as tools (plugins/tools.ts), where there are any to have (the daemon with a window). */
+  readonly pluginTools?: () => import('../agent/types.js').PluginTools | undefined;
   readonly shareFolders?: () => import('./share-tools.js').ShareFolderOps | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
   /** `member`: on a factory, whose message this turn answers. `starts`: this run may start threads and tasks, for that chat (Work and Ship access). */
@@ -2389,6 +2391,8 @@ export class AgentHost {
       // Not a guest's run, an Ask chat's or one syncing main.
       const shareOps = place?.syncMain || mac?.ask || (from !== this.selfId && this.deps.isGuest?.(from)) ? undefined : this.deps.shareFolders?.();
       const shareTools = shareOps ? shareToolsFor(shareOps, { owner: yours && !sentinel?.inRun && !sentinel?.unasked, confirm: async (title, detail) => (await this.askTool(external ?? from, title, detail, body.channel, { once: true })) !== 'no' }) : undefined;
+      // Your plugins: runs you asked for only, never a friend's, a guest's, an external agent's or a factory member's.
+      const pluginTools = from === this.selfId && !external && !sentinel?.inRun && !sentinel?.unasked && !onlyLooks && !place?.syncMain && !mac?.ask && !acts.member ? this.deps.pluginTools?.() : undefined;
       // A sentinel's run gets them as it gets task_start (Work or Ship), for the sentinel's own chat: the run ends, the chat stays.
       const threaded = from === this.selfId && !external && this.store.getState().prefs.agentThreads && !root && !place?.syncMain;
       const threadTools = !threaded || onlyLooks ? undefined : !sentinel?.inRun ? this.deps.threads?.(body.channel, () => acts.member, view, mark ? { hereOnly: true } : undefined) : starts ? this.deps.threads?.(starts.channel, () => acts.member, view, { inRun: true, hereOnly: true }) : undefined;
@@ -2472,6 +2476,7 @@ export class AgentHost {
         ...(previewTools ? { previewTools } : {}),
         ...this.writingOf(),
         ...(shareTools ? { shareTools } : {}),
+        ...(pluginTools ? { pluginTools } : {}),
         ...(appTools ? { appTools } : {}),
         ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.inRun ? { sentinelRun: true } : {}), ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
         // What MCP Apps here said for the model: your own runs only, wrapped as data (apps are third-party).

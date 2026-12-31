@@ -167,6 +167,28 @@ A new API method does not compile until it is classified in `src/external/covera
 
 **What is kept.** Tokens as hashes only, in `~/.beluga/external-agents.json` (0600). Access tokens last 1 hour and stay in memory. Refresh tokens rotate, and a spent one that comes back ends the grant. `~/.beluga/external-audit.jsonl` (0600) has one record per call and decision: agent, tool, class, target, decision, who decided, result, a hash of the arguments and a short summary, never argument values. Beluga has no outside monitoring, so this log is the monitoring.
 
+## Plugins
+
+A plugin ([docs/plugins.md](plugins.md)) is someone else's code in Beluga. There are two kinds.
+
+- **Contained** (styles, sidebar changes, pages). Its pages load from a loopback server under a random key, in a sandboxed frame with no origin of its own. So a page reaches neither the window, nor the daemon's token, nor another plugin's pages or storage. Its policy lets it load its own files and the addresses in its manifest, nothing else. WebRTC is off in its policy and taken out of the page; not every browser engine knows that rule, so count it as a second fence. `openExternal` asks you, unless the manifest names the address. What it asks of Beluga goes through one checked list (`packages/mac/src/plugins/calls.ts`). Its styles are checked first: `@import` and addresses outside its folder are left out, so a style can't report what is on the screen. A backslash is refused too, but in strings of character codes, because an escape can hide an address. No plugin's styles are in the window while the sheet that turns one on is open, and a contained plugin with `chats` has none while an approval waits.
+- **Full trust** (a mod, programs, or the `beluga` permission). It can do what you can do, and the sheet says so before you turn it on.
+
+**Beluga's own parts over a page.** The chat, the toolbar, the menu and the dialog that a page asks for are drawn in the window (`page-parts.tsx`). The page says where and what, and gets back only the id that a person picked: never a chat's words. The chat is always whole and inside the page: a page can't leave only its Allow button on the screen. It takes no click for a third of a second after it came or moved, or after an approval or a question came. A page puts words in the message box, but only you send them, and a contained page can't move the keyboard there. A dialog that a page asks for names the plugin, and never takes the place of one that is open. Only a plugin with `beluga` can add a note to what you send, and the message shows it.
+
+**A program's line to Beluga's tools** (`src/external/plugin-line.ts`) is the one external agents have, with no port to open and no pairing: to turn the plugin on was the yes. It listens on 127.0.0.1 with a new random token for each program and project, and reaches only that project. With `beluga` it acts at Full trust. With only `chats` it acts at Trusted, so its runs ask you. All it does is in the same audit log under its name. A reload ends the tokens, and to turn the plugin off also stops its runs. `chats.start` and `chats.send` of a page go the same way, so they never run a slash command as you.
+
+What holds for both:
+
+- A plugin starts off, and only a person turns it on, in the app. The app sends the list that was on the screen: when the plugin wants something else by then, the daemon refuses. A reload that wants more waits for a new yes, and so does a zip that takes the place of another.
+- **Make a Plugin** turns on Beluga's own starter with your click: a page, and your projects' names. Whatever the agent adds after that waits for a yes, as in any plugin.
+- What a plugin kept stays after it is removed, unless you delete it too. A later plugin with the same `id` finds it: remove the data when you don't trust the next one.
+- An agent can add and reload a plugin, and read what one keeps, under your usual approvals. It has no way to turn one on. Friends, external agents, your other computers and a factory's members reach no `plugins.*` action.
+- The window runs scripts from the app itself, and from `beluga-plugin:` (`src-tauri/src/plugin_files.rs`): only files inside the folder of a mod you turned on, by its key. `script-src` names no other address.
+- A zip is checked before a file is written: no path outside, no links, no name twice, at most 5,000 files and 200 MB.
+- Programs get a plain environment: your `PATH`, none of the keys Beluga keeps.
+- **Help › Reload Without Plugins** and `beluga plugins off` work when a plugin breaks the window. A mod that stopped the window as it started is turned off at the next start.
+
 ## Web access
 
 `beluga web` serves the whole Beluga UI to browsers on a port of its own (see
