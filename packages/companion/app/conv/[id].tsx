@@ -21,6 +21,7 @@ import { AgentChips, Prose, convHref } from '../../components/Conv';
 import { Options } from '../../components/Options';
 import { QuickReactions, ReactionChips } from '../../components/Reactions';
 import { FilesSheet, OutputsTopic, TurnOutputs } from '../../components/Outputs';
+import { notShown } from '../../lib/turn-files';
 import { DeleteMacChat, MacChatsSheet, newMacChat } from '../../components/MacChats';
 import { Header, Screen, useScrolled } from '../../components/Screen';
 import { EditPromptSheet } from '../../components/EditPrompt';
@@ -425,7 +426,7 @@ function Conversation() {
             { Icon: Network, label: 'Threads', sub: threadsSummary(c?.threadFamily), tone: 'lavender', hidden: !c?.threadFamily, onPress: () => setThreadsOpen(true) },
             { Icon: Images, label: 'Outputs', sub: all.length ? `${all.length} from this worktree` : 'Nothing yet', tone: 'sky', hidden: !all.length, onPress: () => setOutputsOpen(true) },
             { Icon: GitMerge, label: 'Merge…', sub: 'Into your main folder, checked first', tone: 'lavender', hidden: !can.merge, onPress: () => setMergeOpen(true) },
-            { Icon: FolderTree, label: 'Files', sub: 'Browse and read this worktree, read only', tone: 'sky', hidden: !can.files, onPress: () => router.push({ pathname: '/files', params: { topic, name: c?.title ?? 'Worktree' } }) },
+            { Icon: FolderTree, label: 'Files', sub: c?.folders ? 'Browse and read the folders this chat works in, read only' : 'Browse and read this worktree, read only', tone: 'sky', hidden: !can.files, onPress: () => router.push({ pathname: '/files', params: { topic, name: c?.title ?? 'Worktree' } }) },
             { Icon: SquareTerminal, label: 'Terminal', sub: `The same terminal as on ${w.your}`, tone: 'lavender', hidden: !can.terminal, onPress: () => router.push({ pathname: '/terminal', params: { topic, title: c?.title ?? '' } }) },
             { Icon: History, label: 'Earlier messages', tone: 'sky', hidden: !c?.more, onPress: () => void older() },
             { Icon: MapIcon, label: c?.plan?.earlier === 1 ? 'Earlier plan' : 'Earlier plans', sub: c?.plan?.earlier ? `${c.plan.earlier} closed or done, read only` : undefined, tone: 'lavender', hidden: !c?.plan?.earlier, onPress: () => router.push({ pathname: '/plans', params: { home: topic } }) },
@@ -721,7 +722,7 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: 
   // A chat it names by its ref is the chat's chip, as on the Mac; with the Mac's chat links off, words as before.
   const chats = useSupports('chatLinks') && chatLinks;
   const working = t.status === 'working';
-  const outs = t.outputs ?? [];
+  const outs = notShown(t.outputs ?? [], t.prose);
   const mins = t.endTs ? Math.max(1, Math.round((t.endTs - t.ts) / 60000)) : undefined;
   // No card around Claude's answer: it takes the screen's full width, your bubbles sit on the right.
   return (

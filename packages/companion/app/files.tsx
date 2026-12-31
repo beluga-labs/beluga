@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ChevronRight, FolderTree, Lock, Search, X } from 'lucide-react-native';
+import { ChevronRight, FolderTree, GitBranch, Lock, MessageSquare, Search, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, FlatList, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -7,10 +7,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openOutput, sizeOf } from '../components/Outputs';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { fileIcon } from '../components/fileIcon';
+import { SmallChip } from '../components/render/parts';
 import { Card, Hairline, IconBadge, Press, T } from '../components/ui';
-import { useLink, useComputerWords } from '../lib/hooks';
+import { useLink, useComputerWords, useView } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
-import type { FileEntryView, FolderView, FoundView, OutputView, Topic } from '../lib/link/protocol';
+import type { ConvView, FileEntryView, FolderView, FoundView, OutputView, Topic } from '../lib/link/protocol';
 import { videoFormat } from '../lib/media';
 import { store } from '../lib/store';
 import { color, tint } from '../lib/theme';
@@ -19,14 +20,19 @@ import { color, tint } from '../lib/theme';
  * A worktree's files (BLG-42), read-only: folders and files with their icons, breadcrumbs to go
  * back up, and a search by name across the worktree. A file opens in the source viewer, a picture
  * in the image viewer. The Mac's file gate decides what's there: never secrets, nothing outside the
- * worktree. Nothing here can change a file.
+ * worktree. A chat that works in several folders has a chip for each. Nothing here can change a file.
  */
 
 export default function Files() {
   const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
   const { topic, name, path: start } = useLocalSearchParams<{ topic: string; name?: string; path?: string }>();
-  const t = topic as Topic;
+  const chat = topic as Topic;
+  // A chat that works in worktrees (1.95): their folders and its own, the first worktree open.
+  const folders = useView<ConvView>(chat)?.data.folders ?? [];
+  const [picked, setPicked] = useState<Topic | undefined>(start !== undefined ? chat : undefined);
+  const t = picked ?? folders[0]?.topic ?? chat;
+  const label = folders.find((f) => f.topic === t)?.name ?? name;
   const insets = useSafeAreaInsets();
   const link = useLink();
   const [path, setPath] = useState(start ?? '');
@@ -40,7 +46,7 @@ export default function Files() {
   // A folder: from the Mac (kept for this visit, so going back up is instant).
   useEffect(() => {
     let live = true;
-    const have = cache.current.get(path);
+    const have = cache.current.get(`${t}\n${path}`);
     setFolder(have);
     setError(undefined);
     // Asked once the link is open; until then what was seen this visit (or a spinner), or why not.
@@ -51,7 +57,7 @@ export default function Files() {
     store.call<FolderView>(calls.filesList(t, path), { queue: false }).then(
       (f) => {
         if (!live || !f) return;
-        cache.current.set(path, f);
+        cache.current.set(`${t}\n${path}`, f);
         setFolder(f);
       },
       (e: Error) => live && !have && setError(e.message),
@@ -94,8 +100,8 @@ export default function Files() {
 
   const crumbs = useMemo(() => {
     const parts = path ? path.split('/') : [];
-    return [{ label: name ?? 'Worktree', path: '' }, ...parts.map((p, i) => ({ label: p, path: parts.slice(0, i + 1).join('/') }))];
-  }, [path, name]);
+    return [{ label: label ?? 'Worktree', path: '' }, ...parts.map((p, i) => ({ label: p, path: parts.slice(0, i + 1).join('/') }))];
+  }, [path, label]);
 
   const open = (rel: string, dir: boolean, entry?: FileEntryView) => {
     if (dir) {
@@ -105,7 +111,7 @@ export default function Files() {
     if (entry?.ref) {
       // Pictures and videos come with a ref (the Mac's file gate decides); the name says which.
       const o: OutputView = { ref: entry.ref, name: entry.name, kind: videoFormat(entry.name) ? 'video' : 'image', ...(entry.size !== undefined ? { size: entry.size } : {}) };
-      return openOutput(o, [o], undefined, t);
+      return openOutput(o, [o], undefined, chat);
     }
     router.push({ pathname: '/source', params: { topic: t, path: rel } });
   };
@@ -135,6 +141,22 @@ export default function Files() {
             </Press>
           ) : null}
         </Card>
+        {folders.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingRight: 8 }}>
+            {folders.map((f) => (
+              <SmallChip
+                key={f.topic}
+                label={f.name}
+                Icon={f.topic === chat ? MessageSquare : GitBranch}
+                on={f.topic === t}
+                onPress={() => {
+                  setPicked(f.topic);
+                  setPath('');
+                }}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
         {!found ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignItems: 'center', gap: 2, paddingRight: 8 }}>
             {crumbs.map((c, i) => {
