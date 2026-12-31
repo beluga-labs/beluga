@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openOutput, sizeOf } from '../components/Outputs';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { fileIcon } from '../components/fileIcon';
-import { SmallChip } from '../components/render/parts';
 import { Card, Hairline, IconBadge, Press, T } from '../components/ui';
 import { useLink, useComputerWords, useView } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
@@ -143,18 +142,27 @@ export default function Files() {
         </Card>
         {folders.length > 1 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingRight: 8 }}>
-            {folders.map((f) => (
-              <SmallChip
-                key={f.topic}
-                label={f.name}
-                Icon={f.topic === chat ? MessageSquare : GitBranch}
-                on={f.topic === t}
-                onPress={() => {
-                  setPicked(f.topic);
-                  setPath('');
-                }}
-              />
-            ))}
+            {folders.map((f) => {
+              const on = f.topic === t;
+              const Icon = f.topic === chat ? MessageSquare : GitBranch;
+              return (
+                <Press
+                  key={f.topic}
+                  accessibilityLabel={`Folder ${f.name}`}
+                  accessibilityState={{ selected: on }}
+                  onPress={() => {
+                    setPicked(f.topic);
+                    setPath('');
+                  }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: on ? color.info : color.sunken }}
+                >
+                  <Icon color={on ? color.card : color.text2} size={13} strokeWidth={1.9} />
+                  <T v="caption" c={on ? color.card : color.text2} numberOfLines={1} style={{ fontWeight: '700', maxWidth: 200 }}>
+                    {f.name}
+                  </T>
+                </Press>
+              );
+            })}
           </ScrollView>
         ) : null}
         {!found ? (

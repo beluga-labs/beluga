@@ -249,6 +249,9 @@ function NotHere({ alt }: { readonly alt: string }) {
 
 /** A GIF or WebP up to this size plays in the words; a bigger one is a still until it's opened (mobile data). */
 const PLAYS_UP_TO = 12 * 1024 * 1024;
+/** A picture taller than this shape is drawn this high, and narrower: it never fills the screen. */
+const TALL_UNDER = 0.8;
+const TALL_HEIGHT = 440;
 
 /**
  * A picture or video Claude showed (`out:…`, src/companion/shown-files.ts), at its own shape: a small
@@ -270,7 +273,7 @@ function ShownFile({ file, alt, group }: { readonly file: OutputView; readonly a
   const words = [alt || (video || failed ? file.name : ''), failed ?? (!small && (moves || noThumb) ? `${sizeOf(file.size)}, tap to open` : '')].filter(Boolean).join(' · ');
   const waits = !uri && !failed && !(noThumb && (video || !small));
   return (
-    <Press haptics={false} disabled={Boolean(failed)} onPress={() => openOutput(file, group, undefined, topic)} accessibilityLabel={`${alt || file.name}${video ? ', video' : ''}`} style={{ borderRadius: 14, overflow: 'hidden', backgroundColor: color.sunken }}>
+    <Press haptics={false} disabled={Boolean(failed)} onPress={() => openOutput(file, group, undefined, topic)} accessibilityLabel={`${alt || file.name}${video ? ', video' : ''}`} style={{ width: uri && aspect < TALL_UNDER ? TALL_HEIGHT * aspect : '100%', borderRadius: 14, overflow: 'hidden', backgroundColor: color.sunken }}>
       {uri ? (
         <View>
           <Image source={{ uri }} style={{ width: '100%', aspectRatio: aspect }} contentFit="cover" transition={200} onLoad={(e) => e.source.width && e.source.height && setAspect(Math.max(0.5, Math.min(3, e.source.width / e.source.height)))} />

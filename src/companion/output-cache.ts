@@ -91,7 +91,9 @@ export class OutputCache {
         if (!ws?.path) continue;
         const found: ConvOutput[] = [];
         for (const folder of outputFolders(state.projects, ws)) found.push(...(await this.inFolder(folder, ws)));
-        const all = found.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).slice(0, MAX_OUTPUTS);
+        // One conversation's file in the temp folder is found from each folder it worked in: listed once.
+        const once = new Map(found.map((o) => [o.path, o]));
+        const all = [...once.values()].sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).slice(0, MAX_OUTPUTS);
         const before = this.cache.get(channel);
         if (JSON.stringify(before) !== JSON.stringify(all)) moved = true;
         this.cache.set(channel, all);
