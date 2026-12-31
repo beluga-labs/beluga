@@ -5,14 +5,14 @@ import { inflateSync } from 'node:zlib';
 
 /** Each row of each pass costs pngjs buffers of its own, over 600 bytes however short the row. */
 const MAX_PNG_ROWS = 250_000;
+/** Each chunk costs pngjs objects of its own too. Encoders write some thousands of bytes in each. */
+const MAX_PNG_CHUNKS = 100_000;
 /** 256 colors of 3 bytes, the most a PNG palette holds. */
 const MAX_PALETTE_BYTES = 768;
 /** Samples per pixel, by PNG color type. */
 const PNG_CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 /** Where each Adam7 pass starts, and its steps: x, y, dx, dy. */
 const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] as const;
-/** JPEG table data after the first scan can look like a frame header, so a few of those stay. */
-const MAX_LATER_FRAMES = 16;
 
 /** Throws when pngjs would use much more memory for this PNG than its (first) header says. */
 export function guardPng(bytes: Buffer): void {
@@ -25,12 +25,13 @@ export function guardPng(bytes: Buffer): void {
   if (passes.reduce((rows, pass) => rows + pass.height, 0) > MAX_PNG_ROWS) throw tooLarge(width, height);
   // pngjs limits the data of a plain PNG itself, but not of an interlaced one.
   let headers = 0;
+  let chunks = 0;
   let palette = 0;
   const data: Buffer[] = [];
   for (let at = 8; at + 8 <= bytes.length; ) {
     const length = bytes.readUInt32BE(at);
     const type = bytes.toString('latin1', at + 4, at + 8);
-    if (type === 'IHDR' && ++headers > 1) throw damaged;
+    if (++chunks > MAX_PNG_CHUNKS || (type === 'IHDR' && ++headers > 1)) throw damaged;
     if (type === 'PLTE' && (palette += length) > MAX_PALETTE_BYTES) throw damaged;
     if (type === 'IDAT' && interlaced) data.push(bytes.subarray(at + 8, at + 8 + length));
     if (type === 'IEND') break;
@@ -54,8 +55,11 @@ export function guardPng(bytes: Buffer): void {
  * Throws when jpeg-js would need more than `maxBytes` for this JPEG, or memory it doesn't count. Else
  * returns the bytes to decode. The reading below goes through the file as jpeg-js does, its repairs
  * included: a stricter reader would refuse photos that show, and one that reads differently could
- * miss a frame. Where a scan ends is only known once it is decoded, so from the first scan on, a
- * frame header that jpeg-js counts no memory for (no size, no parts) is made unreadable instead.
+ * miss a frame.
+ *
+ * One of these repairs can start inside the data of a scan, and only decoding that data tells if it
+ * does. So after the first scan, whatever looks like a frame header outside a table is made
+ * unreadable. A table keeps its values, unless such a repair could lead into it: then it is refused.
  */
 export function guardJpeg(source: Uint8Array, maxBytes: number): Uint8Array {
   const damaged = new Error('The JPEG is damaged');
@@ -64,12 +68,30 @@ export function guardJpeg(source: Uint8Array, maxBytes: number): Uint8Array {
   const u16 = (i: number): number => (u8(i) << 8) | u8(i + 1);
   let frames = 0;
   let repaired = false;
+  let scanned = false;
+  let canJump = false;
+  let frameInTable = false;
+  /** From the first scan on, the bytes before this are done. */
+  let done = 0;
+  const hideFrames = (end: number): void => {
+    for (let i = nextFrame(bytes, done, end); i !== -1; i = nextFrame(bytes, i, end)) bytes[i + 1] = 0x01;
+  };
   let at = 2;
   for (;;) {
     const marker = u16(at);
     at += 2;
-    if (marker === 0xffda || marker === 0xffd9) break;
+    if (marker === 0xffd9) break;
     if (marker === 0xff00) continue;
+    if (marker === 0xffda) {
+      if (!frames) throw damaged;
+      const start = at + 6 + 2 * u8(at + 2);
+      at = scanEnd(bytes, start);
+      if (!scanned) done = start;
+      scanned = true;
+      canJump ||= hasRepair(bytes, start, at);
+      continue;
+    }
+    const start = at;
     if ((marker >= 0xffe0 && marker <= 0xffef) || marker === 0xfffe) at += Math.max(2, u16(at));
     else if (marker === 0xffdd || marker === 0xffdc) at += 4;
     else if (marker === 0xffdb) at = afterQuantTables(u8, at, at + u16(at));
@@ -87,14 +109,14 @@ export function guardJpeg(source: Uint8Array, maxBytes: number): Uint8Array {
       repaired = true;
       at += u16(at);
     } else throw damaged;
+    if (scanned && (marker === 0xffdb || marker === 0xffc4)) {
+      hideFrames(start);
+      frameInTable ||= nextFrame(bytes, start, at) !== -1;
+      done = at;
+    }
   }
-  if (!frames) throw damaged;
-  let later = 0;
-  for (let i = at; (i = bytes.indexOf(0xff, i)) !== -1; i++) {
-    if (!isFrame(u16(i))) continue;
-    const counted = u16(i + 5) && u16(i + 7) && u8(i + 9);
-    if (!counted || ++later > MAX_LATER_FRAMES) bytes[i + 1] = 0x01;
-  }
+  if (!frames || (canJump && frameInTable)) throw damaged;
+  if (scanned) hideFrames(bytes.length);
   return bytes;
 }
 
@@ -110,6 +132,30 @@ function interlacedPasses(width: number, height: number): { width: number; heigh
 /** The three frame headers jpeg-js decodes. */
 function isFrame(marker: number): boolean {
   return marker >= 0xffc0 && marker <= 0xffc2;
+}
+
+/** Where the next bytes that read as a frame header start, from `from` up to `end`, or -1. */
+function nextFrame(bytes: Uint8Array, from: number, end: number): number {
+  for (let i = from; (i = bytes.indexOf(0xff, i)) !== -1 && i < end; i++) if (isFrame(0xff00 | (bytes[i + 1] ?? 0))) return i;
+  return -1;
+}
+
+/** The marker after a scan's data. In the data, 0xff comes only before a 0 or as a restart marker. */
+function scanEnd(bytes: Uint8Array, from: number): number {
+  for (let i = from; (i = bytes.indexOf(0xff, i)) !== -1; i++) {
+    const next = bytes[i + 1] ?? 0;
+    if (next && (next < 0xd0 || next > 0xd7)) return i;
+  }
+  return bytes.length;
+}
+
+/** Whether scan data has bytes that jpeg-js would repair as a broken APP0 or APP1 header, by jumping over its length. */
+function hasRepair(bytes: Uint8Array, from: number, end: number): boolean {
+  for (let i = from; (i = bytes.indexOf(0, i)) !== -1 && i < end; i++) {
+    const next = bytes[i + 1];
+    if ((next === 0xe0 || next === 0xe1) && bytes[i + 2 + (((bytes[i + 2] ?? 0) << 8) | (bytes[i + 3] ?? 0))] === 0xff) return true;
+  }
+  return false;
 }
 
 /** What jpeg-js counts for a frame before it gives the pixels: its blocks, lines, samples and pixels. */
