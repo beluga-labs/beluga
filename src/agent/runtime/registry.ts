@@ -10,7 +10,9 @@ import { findCopilot } from './copilot/connection.js';
 import { antigravityRuntime } from './antigravity/index.js';
 import { acpAgents } from './acp/agents.js';
 import { findAcpCommand } from './acp/connection.js';
-import { ACP_CAPABILITIES, type AcpAgentEntry, specOf } from './acp/entry.js';
+import { builtinAcpAgent } from './acp/catalog.js';
+import { ACP_CAPABILITIES, type AcpAgentEntry, installCommandOf, specOf } from './acp/entry.js';
+import { forgetAcpStatus } from './acp/status.js';
 import { genericExtension } from './acp/generic.js';
 import { createAcpRuntime } from './acp/runtime.js';
 import type { AgentRuntime, RuntimeId, RuntimeStatus, SignInEnv } from './types.js';
@@ -93,4 +95,25 @@ export function signOutCommand(id: RuntimeId, its: Readonly<Record<string, strin
   if (id === claudeRuntime.id) return [claudeSignInCommand()[0]!, ...settingsArgs(its), 'auth', 'logout'];
   if (id === codexRuntime.id) return [findCodex() ?? 'codex', ...AT_OPENAI, 'logout'];
   return undefined;
+}
+
+/** Where an agent's CLI is on this computer, added to your list or not (undefined: not here, or not one Beluga knows). */
+export function agentProgram(id: RuntimeId): string | undefined {
+  if (id === codexRuntime.id) return findCodex();
+  if (id === openCodeRuntime.id) return findOpenCode();
+  if (id === copilotRuntime.id) return findCopilot();
+  const entry = builtinAcpAgent(id);
+  return entry && findAcpCommand(specOf(entry));
+}
+
+/** The install command Beluga's own list has for an ACP agent (never one you or the Registry added). */
+export const listedInstall = (id: RuntimeId): string | undefined => {
+  const entry = builtinAcpAgent(id);
+  return entry && installCommandOf(entry);
+};
+
+/** An ACP agent installed from its row goes on your list (one of the fixed agents is there already). */
+export function addInstalled(id: RuntimeId): void {
+  if (!RUNTIMES.has(id) && builtinAcpAgent(id) && !acpAgents.has(id)) acpAgents.add(id);
+  forgetAcpStatus();
 }

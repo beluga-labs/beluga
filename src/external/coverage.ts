@@ -313,6 +313,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workbench.measureDisk': 'gated',
   'workbench.checkAgents': 'gated',
   'workbench.agentInstall': { refused: INSTALLS },
+  'workbench.agentInstalls': { refused: INSTALLS },
+  'workbench.agentInstallStop': { refused: INSTALLS },
   'workbench.agentSignIn': { refused: SIGN_IN },
   'workbench.search': 'gated',
   'workbench.openHit': 'ui_only',

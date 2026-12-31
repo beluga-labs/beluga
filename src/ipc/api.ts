@@ -618,8 +618,12 @@ export const API = {
   'workbench.measureDisk': args(),
   // Check Again (BLG-507): every agent asked now (Claude Code signed in? Codex installed and signed in?) → RuntimeChoice[].
   'workbench.checkAgents': args(),
-  // Windows: an agent's own installer (Codex, OpenCode, Copilot, Antigravity), run in a console → true when it opened.
+  // Install an agent's CLI here, in the background → AgentInstallRun, or false when Beluga can't by itself (an older Beluga: true, it opened a console).
   'workbench.agentInstall': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
+  // The installs since Beluga started, going or ended → AgentInstallRun[] (asked every second while one goes).
+  'workbench.agentInstalls': args(),
+  // Cancel one.
+  'workbench.agentInstallStop': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   // An agent's own sign-in (claude auth login, codex login), opened in Terminal → true when it opened.
   'workbench.agentSignIn': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   'workbench.search': args(z.string().max(500)),

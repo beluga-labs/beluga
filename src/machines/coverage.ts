@@ -277,6 +277,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workbench.measureDisk': 'drive',
   'workbench.checkAgents': 'drive',
   'workbench.agentInstall': 'drive',
+  'workbench.agentInstalls': 'drive',
+  'workbench.agentInstallStop': 'drive',
   'workbench.agentSignIn': 'drive',
   'workbench.search': 'drive',
   'workbench.openHit': 'drive',

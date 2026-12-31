@@ -10,17 +10,13 @@ import { thisComputer } from '../lib/os-words.js';
  * agents" step and Settings › Agent draw the same rows. Pure, so it's tested without a screen.
  */
 
-/** How to get a runtime Beluga doesn't come with: its download page, and its command for Terminal. */
+/** How to get a runtime Beluga doesn't come with, when Install can't: its download page, and its command for a terminal. */
 export const INSTALLS: Readonly<Record<string, { readonly page: string; readonly command: string }>> = {
   codex: { page: 'https://developers.openai.com/codex', command: installCommand('codex', keyPlatform()) },
   opencode: { page: 'https://opencode.ai/download', command: installCommand('opencode', keyPlatform()) },
   copilot: { page: 'https://github.com/features/copilot/cli', command: installCommand('copilot', keyPlatform()) },
   antigravity: { page: 'https://antigravity.google/docs/getting-started?tab=cli', command: installCommand('antigravity', keyPlatform()) },
 };
-
-/** Codex's own install: the app, or its CLI from npm. */
-export const CODEX_NPM = INSTALLS.codex!.command;
-export const CODEX_DOWNLOAD = INSTALLS.codex!.page;
 
 /** What to do about a runtime that isn't ready: its sign-in, its install, or a local endpoint. */
 export type AgentFix = 'sign_in' | 'install' | 'set_up';
@@ -45,10 +41,10 @@ export const STATE_WORDS: Readonly<Record<RuntimeState, string>> = {
   no_endpoint: 'No endpoint',
 };
 
-export const FIX_LABEL: Readonly<Record<AgentFix, string>> = { sign_in: 'Sign In', install: 'Get Codex', set_up: 'Set Up…' };
+export const FIX_LABEL: Readonly<Record<AgentFix, string>> = { sign_in: 'Sign In', install: 'Install', set_up: 'Set Up…' };
 
-/** A row's button: "Sign In", "Get Codex" ("Install Codex" on Windows, where Beluga runs its installer), "Get OpenCode", "Get Copilot", "Get Antigravity", "Set Up…". */
-export const fixLabel = (row: Pick<AgentRow, 'label' | 'fix'>): string => (row.fix === 'install' ? `${keyPlatform() === 'windows' ? 'Install' : 'Get'} ${row.label}` : row.fix ? FIX_LABEL[row.fix] : '');
+/** A row's button: "Sign In", "Install Codex", "Set Up…". */
+export const fixLabel = (row: Pick<AgentRow, 'label' | 'fix'>): string => (row.fix === 'install' ? `Install ${row.label}` : row.fix ? FIX_LABEL[row.fix] : '');
 
 /** Where a runtime stands: what it said once asked, else ready when it runs here; undefined: not asked yet. */
 export function stateOf(r: RuntimeChoice, checked: boolean): RuntimeState | undefined {
@@ -66,23 +62,23 @@ const DETAIL: Readonly<Record<string, Partial<Record<RuntimeState, string>> & { 
   codex: {
     ready: 'OpenAI’s coding agent, through the Codex app or its command line.',
     signed_out: 'Installed. Sign in once with your ChatGPT account or an API key.',
-    missing: 'Install the Codex app, or in Terminal:',
+    missing: `OpenAI’s coding agent. Beluga can install it on ${thisComputer()}.`,
   },
   opencode: {
     ready: 'The open-source coding agent, on the models you set up in it (its free ones too).',
     signed_out: 'Installed. Add a model provider once (opencode auth login).',
-    missing: 'Install OpenCode, or in Terminal:',
+    missing: `The open-source coding agent. Beluga can install it on ${thisComputer()}.`,
   },
   copilot: {
     ready: 'GitHub’s coding agent, through Copilot CLI. Copilot Free works, on Auto.',
     signed_out: 'Installed. Sign in once with your GitHub account (copilot login), and turn on Copilot for it (Free is enough).',
-    missing: 'Install GitHub Copilot CLI, or in Terminal:',
+    missing: `GitHub’s coding agent. Beluga can install it on ${thisComputer()}.`,
   },
   antigravity: {
     // agent-wording: claude (the Claude models Antigravity's plans offer, by name)
     ready: 'Google’s coding agent, through the Antigravity CLI, on the models your Antigravity plan has (Gemini, Claude and more).',
     signed_out: 'Installed. Run agy in Terminal once to sign in with your Google account.',
-    missing: 'Install the Antigravity CLI, or in Terminal:',
+    missing: `Google’s coding agent. Beluga can install it on ${thisComputer()}.`,
   },
   local: {
     ready: `A model of your own: Ollama on ${thisComputer()}, or an endpoint you added. Free.`,
