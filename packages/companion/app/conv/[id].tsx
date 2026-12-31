@@ -43,6 +43,7 @@ import { RemindSheet, TRIAGE_LOOK, triage, useMoves } from '../../components/Tri
 import { movedCategory, settledWords, triageOptions, whenWords } from '../../lib/triage';
 import { store } from '../../lib/store';
 import { upload } from '../../lib/pick';
+import { useStop } from '../../lib/stopping';
 import { color } from '../../lib/theme';
 import { router } from 'expo-router';
 
@@ -189,6 +190,8 @@ function Conversation() {
   const [deleting, setDeleting] = useState(false);
   /** A request you asked of a friend's Claude: Stop cancels it (no run of yours to stop), Remove forgets it. */
   const askedTask = topic.startsWith('conv:task:') ? topic.slice('conv:task:'.length) : undefined;
+  // Never kept for later: a stop that waited would end whatever runs by then.
+  const { stopping, stop } = useStop(Boolean(c?.working), () => call(askedTask ? calls.cancelTask(askedTask) : calls.stop(topic), { queue: false }), (words) => setRefill({ text: words, key: Date.now() }));
 
   return (
     <OutputsTopic.Provider value={topic}>
@@ -328,7 +331,8 @@ function Conversation() {
                     sends.message(topic, text, calls.steer(topic, text), where);
                   }
             }
-            onStop={() => void call(askedTask ? calls.cancelTask(askedTask) : calls.stop(topic))}
+            onStop={stop}
+            stopping={stopping}
             bottom={insets.bottom}
             above={
               c?.queue?.length ? (
@@ -420,7 +424,7 @@ function Conversation() {
               hidden: !autopilotOk || !topic.startsWith('conv:ws:') || Boolean(c?.autopilot?.plan),
               onPress: () => void call(calls.setAutopilot(topic, !c?.autopilot)).catch((e: Error) => store.toast({ text: e.message, tone: 'error' })),
             },
-            { Icon: Square, label: askedTask ? 'Stop asking' : 'Stop the agent', tone: 'rose', hidden: !c?.working, onPress: () => void call(askedTask ? calls.cancelTask(askedTask) : calls.stop(topic)) },
+            { Icon: Square, label: askedTask ? 'Stop asking' : 'Stop the agent', tone: 'rose', hidden: !c?.working || stopping, onPress: stop },
             { Icon: CalendarClock, label: 'Schedules', sub: schedulesSummary(c?.schedules), tone: 'sky', hidden: !c?.schedules?.length, onPress: () => setSchedulesOpen(true) },
             { Icon: Container, label: 'Docker', sub: dockerSummary(c?.docker), tone: 'sky', hidden: !c?.docker?.length, onPress: () => setDockerOpen(true) },
             { Icon: Network, label: 'Threads', sub: threadsSummary(c?.threadFamily), tone: 'lavender', hidden: !c?.threadFamily, onPress: () => setThreadsOpen(true) },
