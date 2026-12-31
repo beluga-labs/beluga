@@ -131,7 +131,7 @@ Never sent at any level: other people's messages, thinking, and what a tool was 
 
 Data is batched and sent about every 30 seconds to Ratel's `/v1/traces` and `/v1/logs`, as OTLP JSON, compressed with gzip.
 
-- A request is at most 512 KB once compressed, so a slow connection gets through it. A bigger batch goes as several, one after another.
+- A request is at most 512 KB once compressed, so a slow connection gets through it. A bigger batch goes as several, one after another. One very large item can be more. If gzip is refused, the same request goes once more uncompressed (up to about 4 MB).
 - A failed send waits longer each time and keeps only what didn't go.
 - The queue is capped, and the oldest items go first.
 - If Ratel refuses a key, for example because it was revoked, sending to that project stops until Beluga starts again. The other project keeps going. This is how a release's statistics can be switched off for everyone, one project or both, without an update.
