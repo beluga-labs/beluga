@@ -27,10 +27,7 @@ test('the main flow works', async ({ page }) => {
   });
 
   await step('the agent answers in a worktree', async () => {
-    const worktree = sidebar(page).getByRole('button', { name: 'add-auth', exact: true });
-    if (!(await worktree.isVisible())) await sidebar(page).getByRole('button', { name: "Show what's in bob-api" }).first().click();
-    await worktree.click();
-    await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
+    await openWorktree(page);
     const answers = page.locator('[data-turn="done"]');
     const before = await answers.count();
     await composer(page).fill(MESSAGE);
@@ -40,7 +37,7 @@ test('the main flow works', async ({ page }) => {
 
   await step('the conversation is still there after a reload', async () => {
     await page.reload();
-    await expect(composer(page)).toHaveAttribute('placeholder', /add-auth/);
+    await openWorktree(page);
     await expect(page.getByText(MESSAGE).last()).toBeVisible();
   });
 
@@ -51,7 +48,7 @@ test('the main flow works', async ({ page }) => {
   });
 
   await step('the terminal runs a command', async () => {
-    await page.keyboard.press('Meta+J');
+    await page.keyboard.press('ControlOrMeta+J');
     const terminal = panel(page).getByRole('region', { name: 'Terminal' });
     await terminal.locator('.xterm').click();
     await page.keyboard.type('echo verify-$((6*7))\n');
@@ -59,7 +56,7 @@ test('the main flow works', async ({ page }) => {
   });
 
   await step('a setting changes the app', async () => {
-    await page.keyboard.press('Meta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     await page.getByRole('button', { name: 'Appearance' }).click();
     await pick(page, 'Appearance', 'Dark');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -67,3 +64,14 @@ test('the main flow works', async ({ page }) => {
 
   expect(errors, 'uncaught errors in the page').toEqual([]);
 });
+
+async function openWorktree(page: Page): Promise<void> {
+  const worktree = sidebar(page).getByRole('button', { name: 'add-auth', exact: true });
+  const project = sidebar(page).getByRole('button', { name: "Show what's in bob-api" }).first();
+  // The project is open or closed: wait for one of the two rows, then look.
+  await expect(worktree.or(project).first()).toBeVisible();
+  if (!(await worktree.isVisible())) await project.click();
+  await worktree.click();
+  // Not the message box's placeholder: after an answer it shows a suggestion.
+  await expect(page.locator('header').first()).toContainText('add-auth');
+}

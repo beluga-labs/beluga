@@ -3,7 +3,7 @@
 // The lock (scripts/e2e-lock.mjs) gives the port and the demo homes, and stops what is left if this is killed.
 // It runs a failed playwright command again on a busy computer; it does not see one here, so a failure stays a failure.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { homesFor, stopRun, worktreeOf } from '../../../scripts/e2e-lock.mjs';
@@ -13,7 +13,7 @@ const here = import.meta.dirname;
 const repo = worktreeOf(here);
 const mac = path.join(repo, 'packages/mac');
 const out = path.join(repo, '.beluga/scratch/verify');
-/** Everything the run writes outside `out`: the demo homes, the pretend ~/.claude and the pretend user home. */
+/** Everything the run writes outside `out`: the demo homes, the pretend ~/.claude, the pretend user home and its temp files. */
 const temp = path.dirname(homesFor(repo).home);
 
 async function main(args) {
@@ -29,7 +29,8 @@ async function main(args) {
   let stopped = false;
   let code = 1;
   try {
-    rmSync(out, { recursive: true, force: true });
+    // What the last run left: its proof, and its temp files if it was killed outright.
+    for (const dir of [out, temp]) rmSync(dir, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
     const child = spawn(process.execPath, [path.join(mac, 'node_modules/@playwright/test/cli.js'), 'test', '--config', path.join(here, 'playwright.config.ts')], {
       cwd: mac,
@@ -41,6 +42,7 @@ async function main(args) {
     code = await new Promise((resolve, reject) => child.once('error', reject).once('exit', (exit) => resolve(exit ?? 1)));
   } finally {
     await stopRun(run);
+    if (code !== 0) keepDaemonLogs();
     rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
@@ -59,14 +61,23 @@ function refuse(why) {
 /** Only what the run needs: no token, no real home and no BELUGA_* of the Beluga that started this. */
 function isolatedEnv(specs) {
   const user = path.join(temp, 'user');
-  mkdirSync(user, { recursive: true });
+  const tmp = path.join(temp, 'tmp');
+  for (const dir of [user, tmp]) mkdirSync(dir, { recursive: true });
+  // The compile cache of tsx is shared, as in e2e/daemon.ts: without it, each run compiles the daemon again.
+  const cache = `tsx-${process.getuid()}`;
+  mkdirSync(path.join(os.tmpdir(), cache), { recursive: true });
+  symlinkSync(path.join(os.tmpdir(), cache), path.join(tmp, cache));
   // A prompt with no user name and no computer name, so the pictures show neither.
   writeFileSync(path.join(user, '.zshrc'), "PROMPT='$ '\n");
   writeFileSync(path.join(user, '.bashrc'), "PS1='$ '\n");
-  const kept = ['PATH', 'TMPDIR', 'LANG', 'TERM', 'SHELL', 'USER', 'LOGNAME', 'E2E_PORT', 'BELUGA_HOME', 'KLAUD_HOME', 'BELUGA_CLAUDE_HOME', 'KLAUD_CLAUDE_HOME', 'BELUGA_E2E_RUN', 'KLAUD_E2E_RUN'];
+  const kept = ['PATH', 'LANG', 'TERM', 'SHELL', 'E2E_PORT', 'BELUGA_HOME', 'KLAUD_HOME', 'BELUGA_CLAUDE_HOME', 'KLAUD_CLAUDE_HOME', 'BELUGA_E2E_RUN', 'KLAUD_E2E_RUN'];
   return {
     ...Object.fromEntries(kept.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]]))),
     HOME: user,
+    TMPDIR: `${tmp}/`,
+    USER: 'sam',
+    LOGNAME: 'sam',
+    NODE_OPTIONS: `--require ${JSON.stringify(path.join(here, 'neutral-names.cjs'))}`,
     // The lock knows a process of this run by its tag and this folder.
     PWD: mac,
     PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache', 'ms-playwright'),
@@ -75,6 +86,16 @@ function isolatedEnv(specs) {
     SHOTS: out,
     VERIFY_SPECS: JSON.stringify(specs),
   };
+}
+
+/** What the demo daemons said, next to the failures: their homes are deleted. */
+function keepDaemonLogs() {
+  for (const home of existsSync(temp) ? readdirSync(temp) : []) {
+    const log = path.join(temp, home, 'e2e-daemon.log');
+    if (!existsSync(log)) continue;
+    mkdirSync(path.join(out, 'failures'), { recursive: true });
+    copyFileSync(log, path.join(out, 'failures', `daemon-${home}.log`));
+  }
 }
 
 /** The pictures, in the order of their names, as one GIF. */

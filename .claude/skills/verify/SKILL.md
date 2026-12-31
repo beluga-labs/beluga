@@ -72,7 +72,7 @@ The run replaces the folder `.beluga/scratch/verify/`:
 
 - `verify.gif`: all the pictures in sequence.
 - `*.png`: one picture for each step.
-- `failures/`: the picture and the error of each failed test.
+- `failures/`: the picture and the error of each failed test, and the log of each daemon.
 
 Look at each picture before you attach it to a pull request. Do not commit the proof.
 
@@ -87,6 +87,9 @@ Report these items:
 - The path of the proof.
 
 If the run fails, do not run it again to get a `PASS`. Find the cause first.
+
+Some specs in `packages/mac/e2e/` also fail on `main`. If a spec of that folder fails, run the same
+command in a worktree of `main`. Compare the errors, not only the names of the tests.
 
 ## Limits
 
