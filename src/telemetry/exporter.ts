@@ -1,3 +1,5 @@
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { type ExtraResource, type OtlpLog, type OtlpSpan, type Sender, logsRequest, tracesRequest } from './otlp.js';
 import { tracesProto } from './otlp-proto.js';
 import { type TurnFacts, turnSpans } from './turn.js';
@@ -56,9 +58,26 @@ const MAX_LOGS = 2_000;
 const MAX_SPANS = 20_000;
 /** Ratel takes up to 5,000 items a request; smaller requests fail smaller. */
 const PER_REQUEST = 1_000;
+/** The most bytes a request sends (compressed, where it is), so each one gets through a slow link. */
+const MAX_BODY = 512 * 1024;
+/** Below this, gzip saves nothing worth its time. */
+const GZIP_FROM = 1024;
+/** A request gets this long, and a second more for each 20 KB it sends. */
 const TIMEOUT_MS = 15_000;
+const BYTES_PER_SECOND = 20 * 1024;
 const MAX_BACKOFF_MS = 30 * 60_000;
 
+const gzipped = promisify(gzip);
+/** Origins that refused a gzip request and took the same one plain: they get plain ones until Beluga starts again. */
+const plainOnly = new Set<string>();
+
+/** One request's body, ready to send. */
+interface OtlpBody {
+  readonly type: string;
+  readonly plain: Uint8Array<ArrayBuffer>;
+  /** Absent: it goes plain. */
+  readonly gzip?: Uint8Array<ArrayBuffer>;
+}
 
 export class Exporter {
   private turns: TurnFacts[] = [];
@@ -147,31 +166,42 @@ export class Exporter {
     }
     // post() takes what it sent off the front of each list: what's left is what didn't go.
     if (!(await this.post('traces', spans, (part) => tracesRequest(sender, part, this.target.resource)))) {
-      this.retry(now, spans, logs);
+      this.retry(spans, logs);
       return;
     }
     if (!(await this.post('logs', logs, (part) => logsRequest(sender, part)))) {
-      this.retry(now, [], logs);
+      this.retry([], logs);
       return;
     }
     this.failures = 0;
   }
 
   /** Keep what didn't go for the next try (the newest, if that's too many), and wait longer each time. */
-  private retry(now: number, spans: readonly OtlpSpan[], logs: readonly OtlpLog[]): void {
+  private retry(spans: readonly OtlpSpan[], logs: readonly OtlpLog[]): void {
     if (this.refused) return;
     this.unsent = [...spans, ...this.unsent].slice(-MAX_SPANS);
     this.logs = [...logs, ...this.logs].slice(-MAX_LOGS);
     this.failures++;
+    // From now, not from when this flush began: a long one over a slow link would use the wait up.
+    const now = this.deps.now?.() ?? Date.now();
     this.waitUntil = now + Math.min(MAX_BACKOFF_MS, (this.deps.flushMs ?? FLUSH_MS) * 2 ** this.failures);
   }
 
   /** → whether every part went (or there was nothing). Spans already sent aren't sent twice: a failed part keeps only itself. */
   private async post<T>(kind: 'traces' | 'logs', items: T[], body: (part: T[]) => unknown): Promise<boolean> {
+    let size = PER_REQUEST;
     while (items.length) {
-      const part = items.slice(0, PER_REQUEST);
-      const payload = body(part);
-      const status = await this.request(kind, payload);
+      const part = items.slice(0, size);
+      const ready = await this.encode(kind, body(part)).catch(() => undefined);
+      if (!ready) return false;
+      const bytes = (ready.gzip ?? ready.plain).length;
+      if (bytes > MAX_BODY && part.length > 1) {
+        size = Math.ceil(part.length / 2);
+        continue;
+      }
+      // Small again: bigger parts, without building each one twice to find out.
+      if (bytes <= MAX_BODY / 2) size = Math.min(PER_REQUEST, size * 2);
+      const status = await this.request(kind, ready);
       if (status === 'refused') {
         this.refused = true;
         this.clear();
@@ -184,33 +214,67 @@ export class Exporter {
     return true;
   }
 
-  private async request(kind: 'traces' | 'logs', payload: unknown): Promise<SendStatus> {
-    const url = kind === 'traces' ? this.target.traces : this.target.logs;
+  private url(kind: 'traces' | 'logs'): string | undefined {
+    return kind === 'traces' ? this.target.traces : this.target.logs;
+  }
+
+  private encode(kind: 'traces' | 'logs', payload: unknown): Promise<OtlpBody> {
+    return encodeOtlp(this.url(kind) ?? '', kind === 'traces' && this.target.protobuf ? tracesProto(payload) : payload);
+  }
+
+  private async request(kind: 'traces' | 'logs', body: OtlpBody): Promise<SendStatus> {
+    const url = this.url(kind);
     if (!url) return 'ok';
-    const { status, code } = await postOtlp(url, this.target.headers, kind === 'traces' && this.target.protobuf ? tracesProto(payload) : payload, this.deps.fetch);
+    const { status, code } = await sendOtlp(url, this.target.headers, body, this.deps.fetch);
     this.deps.onSend?.(status, code);
     return status;
   }
-
 }
 
 /** One OTLP request: JSON, or protobuf when it's already bytes. Never throws: what went wrong is in the status. */
 export async function postOtlp(url: string, headers: Readonly<Record<string, string>>, payload: unknown, fetcher: typeof fetch = fetch): Promise<{ status: SendStatus; code: number }> {
+  try {
+    return await sendOtlp(url, headers, await encodeOtlp(url, payload), fetcher);
+  } catch {
+    return { status: 'retry', code: 0 };
+  }
+}
+
+async function encodeOtlp(url: string, payload: unknown): Promise<OtlpBody> {
   const bytes = payload instanceof Uint8Array;
+  const type = bytes ? 'application/x-protobuf' : 'application/json';
+  const plain = bytes ? (payload as Uint8Array<ArrayBuffer>) : Buffer.from(JSON.stringify(payload));
+  if (plain.length < GZIP_FROM || plainOnly.has(originOf(url))) return { type, plain };
+  return { type, plain, gzip: await gzipped(plain) };
+}
+
+/** Sends it. Refused as gzip, it goes once more plain: a server that can't read gzip loses nothing. */
+async function sendOtlp(url: string, headers: Readonly<Record<string, string>>, body: OtlpBody, fetcher: typeof fetch = fetch): Promise<{ status: SendStatus; code: number }> {
+  if (!body.gzip) return attempt(url, { 'content-type': body.type, ...headers }, body.plain, fetcher);
+  const first = await attempt(url, { 'content-type': body.type, ...headers, 'content-encoding': 'gzip' }, body.gzip, fetcher);
+  if (first.status !== 'rejected') return first;
+  const second = await attempt(url, { 'content-type': body.type, ...headers }, body.plain, fetcher);
+  if (second.status === 'ok') plainOnly.add(originOf(url));
+  return second;
+}
+
+async function attempt(url: string, headers: Readonly<Record<string, string>>, body: Uint8Array<ArrayBuffer>, fetcher: typeof fetch): Promise<{ status: SendStatus; code: number }> {
   try {
     const res = await fetcher(url, {
       method: 'POST',
-      headers: { 'content-type': bytes ? 'application/x-protobuf' : 'application/json', ...headers },
-      body: bytes ? (payload as Uint8Array<ArrayBuffer>) : JSON.stringify(payload),
+      headers,
+      body,
       // A key never follows a redirect elsewhere (only Authorization is dropped across origins).
       redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(TIMEOUT_MS + Math.ceil((body.length / BYTES_PER_SECOND) * 1_000)),
     });
     return { status: statusOf(res.status, res.ok), code: res.status };
   } catch {
     return { status: 'retry', code: 0 };
   }
 }
+
+const originOf = (url: string): string => (URL.canParse(url) ? new URL(url).origin : url);
 
 function statusOf(code: number, ok: boolean): SendStatus {
   if (ok) return 'ok';

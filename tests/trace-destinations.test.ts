@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { EnvVars } from '../src/core/env-vars.js';
@@ -144,7 +145,7 @@ function memoryStore(): DestinationStore & { list: () => readonly unknown[] } {
 const recorder = (status = 200) => {
   const sent: Array<{ url: string; headers: Record<string, string>; body: Uint8Array }> = [];
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
-    sent.push({ url, headers: init.headers as Record<string, string>, body: init.body as Uint8Array });
+    sent.push({ url, headers: init.headers as Record<string, string>, body: (init.headers as Record<string, string>)['content-encoding'] === 'gzip' ? gunzipSync(init.body as Uint8Array) : (init.body as Uint8Array) });
     return new Response('', { status });
   }) as unknown as typeof globalThis.fetch;
   return { sent, fetch, all: () => sent.map((s) => Buffer.from(s.body).toString('latin1')).join('\n') };
@@ -244,6 +245,6 @@ describe('beside usage statistics', () => {
     await run(service.observeDeps(), { place });
     await service.stop();
     expect(to('api.ratel.sh')).toHaveLength(1);
-    expect(to('ratel.example').map((s) => String(s.body)).join('')).not.toContain('invoke_agent');
+    expect(to('ratel.example').map((s) => Buffer.from(s.body).toString()).join('')).not.toContain('invoke_agent');
   });
 });

@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -8,11 +10,12 @@ import { LATER_MERGES, LATER_MS, type TelemetryRecord, answerAsk, askDue, choose
 import { ClaudeOtel } from '../src/telemetry/claude-otel.js';
 import { releaseConfig } from '../src/telemetry/config.js';
 import { deviceFacts } from '../src/telemetry/device.js';
-import { Exporter } from '../src/telemetry/exporter.js';
+import { Exporter, postOtlp } from '../src/telemetry/exporter.js';
 import { featureCounter } from '../src/telemetry/features.js';
 import { Masker, REDACTED, secretWorthy } from '../src/telemetry/mask.js';
 import { observedBackend } from '../src/telemetry/observe.js';
-import { event, logsRequest, tracesRequest } from '../src/telemetry/otlp.js';
+import { type OtlpSpan, event, logsRequest, tracesRequest } from '../src/telemetry/otlp.js';
+import { tracesProto } from '../src/telemetry/otlp-proto.js';
 import { loadTelemetryRecord, saveTelemetryRecord } from '../src/telemetry/record.js';
 import { TelemetryService } from '../src/telemetry/service.js';
 import { type TurnFacts, belugaToolSpans, turnSpans } from '../src/telemetry/turn.js';
@@ -23,6 +26,10 @@ import { parseArgs } from '../src/ipc/api.js';
 const ID = '7b0c9a52-2d1e-4f5b-9a3c-1e2f3a4b5c6d';
 const ctx = (over: Partial<{ available: boolean; merges: number; now: number }> = {}) => ({ available: true, merges: 0, now: 1_000_000, ...over });
 const attr = (span: { attributes: Array<{ key: string; value: Record<string, unknown> }> }, key: string) => span.attributes.find((a) => a.key === key)?.value;
+const isGzip = (init: RequestInit) => (init.headers as Record<string, string>)['content-encoding'] === 'gzip';
+/** What a request says, whether or not it went compressed. */
+const sentBytes = (init: RequestInit) => (isGzip(init) ? gunzipSync(init.body as Uint8Array) : Buffer.from(init.body as Uint8Array));
+const sentBody = (init: RequestInit) => sentBytes(init).toString();
 
 describe('the choice and the ask', () => {
   const fresh: TelemetryRecord = { installId: ID };
@@ -248,7 +255,7 @@ describe('sending', () => {
   it('posts traces and logs with the key, and masks text at the last moment', async () => {
     const calls: Array<{ url: string; body: string; auth: string }> = [];
     const fetch = vi.fn(async (url: string, init: RequestInit) => {
-      calls.push({ url, body: String(init.body), auth: String((init.headers as Record<string, string>).authorization) });
+      calls.push({ url, body: sentBody(init), auth: String((init.headers as Record<string, string>).authorization) });
       return new Response('{}', { status: 202 });
     }) as unknown as typeof globalThis.fetch;
     const exporter = new Exporter({ config, sender, prepare: (t) => (t.text ? { ...t, text: { prompt: 'MASKED', answer: 'MASKED' } } : t), fetch });
@@ -278,7 +285,7 @@ describe('sending', () => {
     const statuses = [202, 503, 202];
     const bodies: string[] = [];
     const fetch = vi.fn(async (_u: string, init: RequestInit) => {
-      bodies.push(String(init.body));
+      bodies.push(sentBody(init));
       return new Response('', { status: statuses.shift() ?? 202 });
     }) as unknown as typeof globalThis.fetch;
     const exporter = new Exporter({ config, sender, prepare: (t) => t, fetch, flushMs: 1_000, now: () => now });
@@ -294,6 +301,45 @@ describe('sending', () => {
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(bodies[2]).toContain('ratel.beluga.feature');
     expect(bodies.filter((b) => b.includes('resourceSpans'))).toHaveLength(1);
+  });
+
+  it('a destination that refuses gzip gets the same data plain, and only plain after that', async () => {
+    const traces = 'https://no-gzip.example/v1/traces';
+    const json = tracesRequest(sender(), turnSpans(turn({ text: { prompt: 'p'.repeat(2_000), answer: 'a' } }), ID));
+    const sent: Array<{ gzip: boolean; body: Buffer }> = [];
+    const fetch = vi.fn(async (_u: string, init: RequestInit) => {
+      sent.push({ gzip: isGzip(init), body: sentBytes(init) });
+      return new Response('', { status: isGzip(init) ? 415 : 200 });
+    }) as unknown as typeof globalThis.fetch;
+    expect((await postOtlp(traces, {}, json, fetch)).status).toBe('ok');
+    expect((await postOtlp(traces, {}, tracesProto(json), fetch)).status).toBe('ok');
+    expect(sent.map((s) => s.gzip)).toEqual([true, false, false]);
+    expect(sent[0]!.body.toString()).toBe(JSON.stringify(json));
+    expect(sent[1]!.body.toString()).toBe(JSON.stringify(json));
+    expect(sent[2]!.body.equals(tracesProto(json))).toBe(true);
+  });
+
+  it('a big queue goes in small requests, in order; after a failure it goes on from the part that failed', async () => {
+    let now = 0;
+    // Random text, so gzip can't make it small: about 2 MB once compressed, and one span over the limit by itself.
+    const names = Array.from({ length: 60 }, (_, i) => `span-${i}`);
+    const spans = names.map((name, i) => ({ name, attributes: [{ key: 'x', value: { stringValue: randomBytes(i === 30 ? 600_000 : 25_000).toString('base64') } }] }) as unknown as OtlpSpan);
+    const requests: Array<{ bytes: number; names: string[]; ok: boolean }> = [];
+    const fetch = vi.fn(async (_u: string, init: RequestInit) => {
+      const ok = requests.length !== 2;
+      const body = JSON.parse(sentBody(init)) as { resourceSpans: Array<{ scopeSpans: Array<{ spans: OtlpSpan[] }> }> };
+      requests.push({ bytes: (init.body as Uint8Array).length, names: body.resourceSpans[0]!.scopeSpans[0]!.spans.map((s) => s.name), ok });
+      return new Response('', { status: ok ? 202 : 503 });
+    }) as unknown as typeof globalThis.fetch;
+    const exporter = new Exporter({ config, sender, prepare: (t) => t, fetch, flushMs: 1_000, now: () => now });
+    exporter.spans(spans);
+    await exporter.flush();
+    expect(requests).toHaveLength(3);
+    now = 10_000;
+    await exporter.flush();
+    expect(requests[3]!.names[0]).toBe(requests[2]!.names[0]);
+    expect(requests.filter((r) => r.ok).flatMap((r) => r.names)).toEqual(names);
+    for (const r of requests) if (r.names.length > 1) expect(r.bytes).toBeLessThanOrEqual(512 * 1024);
   });
 });
 
@@ -409,7 +455,7 @@ describe('the service', () => {
   it('a turn queued at On loses its text once the level goes down, and is dropped at Off', async () => {
     const s = store();
     const bodies: string[] = [];
-    const fetch = vi.fn(async (_u: string, init: RequestInit) => (bodies.push(String(init.body)), new Response('', { status: 202 }))) as unknown as typeof globalThis.fetch;
+    const fetch = vi.fn(async (_u: string, init: RequestInit) => (bodies.push(sentBody(init)), new Response('', { status: 202 }))) as unknown as typeof globalThis.fetch;
     const service = new TelemetryService({ store: s, version: '1', file: null, secrets: () => [], config: { url: 'https://ratel.example', key: 'rtl_pub_xxxxxxxx' }, fetch });
     service.choose('on', 'settings');
     service.observeDeps().turn(turn({ text: { prompt: 'my words', answer: 'its words' } }));
@@ -449,7 +495,7 @@ describe('the service', () => {
     const setup = (keys: { key: string; productKey?: string }) => {
       const sent: Array<{ key: string; url: string; body: string }> = [];
       const fetch = vi.fn(async (url: string, init: RequestInit) => {
-        sent.push({ url, key: String((init.headers as Record<string, string>).authorization).replace('Bearer ', ''), body: String(init.body) });
+        sent.push({ url, key: String((init.headers as Record<string, string>).authorization).replace('Bearer ', ''), body: sentBody(init) });
         return new Response('', { status: 202 });
       }) as unknown as typeof globalThis.fetch;
       const service = new TelemetryService({ store: store(), version: '1', file: null, secrets: () => [], config: { url: 'https://ratel.example', ...keys }, fetch });
