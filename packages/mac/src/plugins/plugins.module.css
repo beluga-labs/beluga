@@ -114,6 +114,41 @@
   min-height: 0;
   --chat-max: 100%;
 }
+.voiceAt {
+  position: absolute !important;
+  z-index: 2;
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+  color: var(--text);
+  pointer-events: none;
+}
+.voiceKeys {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+.voiceHint {
+  color: var(--text-3);
+  font-size: 0.86rem;
+}
+/* The page has no field that shows them: the end of what you said. */
+.voiceWords {
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  max-width: 420px;
+  color: var(--text-2);
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+.voiceDeaf {
+  color: var(--warn);
+  font-size: 0.86rem;
+}
 .menuAt {
   position: absolute;
   width: 1px;

@@ -13,7 +13,7 @@ import s from './plugins.module.css';
  */
 
 const px = z.number().finite().min(-20_000).max(20_000);
-const RectSchema = z.object({ x: px, y: px, width: px, height: px });
+export const RectSchema = z.object({ x: px, y: px, width: px, height: px });
 const ChatSchema = z.object({
   shown: z.boolean(),
   rect: RectSchema.optional(),

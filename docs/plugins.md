@@ -372,7 +372,7 @@ These need a click or a key of the user in your page, a moment before. Without o
 - **Save a file.** Use `beluga.save('notes.md', text)`. A click on `<a download>` does the same. The answer is `false` when the user closed the panel.
 - **Copy.** Use `beluga.copy(text)` or `navigator.clipboard.writeText(text)`.
 - **Take a dropped file.** Listen for `drop`, as in a browser. Files from Finder are in `event.dataTransfer.files`: at most 20 files, 12 MB each. Beluga drops no private files, such as `.env`.
-- **Dictation.** `beluga.dictate()` writes into the field that the user is in. The user's own talk shortcut does the same with no code. The user sees Beluga's own sign while it listens.
+- **Dictation.** `beluga.dictate()` writes into the field that the user is in. The user's own talk shortcut does the same with no code. The box listens as Beluga's message box does: strings on its top edge, esc and a check. When the box is not on the screen, Beluga's pill shows it.
 
 To put the words somewhere else, ask for them:
 
@@ -383,6 +383,8 @@ const talk = beluga.dictate({
 });
 stopButton.onclick = () => talk.stop();           // or talk.cancel()
 ```
+
+Is your field inside a larger box, with buttons under it? Give that box `data-voice-box`, or name it in `box`. The strings go on that box. Beluga's esc and check stand at its bottom right. While it listens, the box has `data-voice`: hide your own buttons there with `[data-voice] .my-buttons { visibility: hidden }`.
 
 ## What a plugin keeps
 

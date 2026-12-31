@@ -2,7 +2,9 @@ import { appDropScale } from '../chat/drop-model.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { inApp } from '../lib/boot.js';
 import { copyText } from '../lib/copy.js';
-import { cancelDictation, dictateInto, finishDictation, getDictation, subscribeDictation, wordsSoFar } from '../lib/dictation.js';
+import { z } from 'zod';
+import { cancelDictation, dictationMoved, dictateInto, finishDictation, getDictation, subscribeDictation, wordsSoFar } from '../lib/dictation.js';
+import { RectSchema } from './page-parts.js';
 import { parseAccel } from '../lib/dictation-model.js';
 import { saveBytesAs, saveTextAs } from '../lib/save-text.js';
 
@@ -37,22 +39,47 @@ export async function copyPage(text: unknown): Promise<void> {
 
 type Say = (data: { readonly state: 'listening' | 'writing' | 'end'; readonly text: string; readonly error?: string }) => void;
 
-/** Dictation for one page → start, stop and cancel, and the end of it when the page goes. */
-export function pageDictation(say: Say): { readonly run: (what: unknown) => void; readonly close: () => void } {
+const VoiceSpotSchema = z.object({ shown: z.boolean(), rect: RectSchema.optional(), under: z.boolean().default(false), /** Your words show in it as you speak. */ live: z.boolean().default(false), radius: z.number().finite().min(0).max(200).default(0) });
+/** The box of the page that the words go into. */
+export type VoiceSpot = z.infer<typeof VoiceSpotSchema>;
+
+/** Too small for the strings and the two buttons: the pill shows it. */
+const MIN_VOICE = { width: 140, height: 24 };
+
+/**
+ * Dictation for one page → start, stop and cancel, and the end of it when the page goes. While its box
+ * is whole on the screen it listens there, as a message box does; else the pill shows that it listens.
+ * `room`: the page's own size. `show`: what to draw it on.
+ */
+export function pageDictation(say: Say, room: () => { readonly width: number; readonly height: number } | undefined, show: (spot: VoiceSpot | undefined) => void): { readonly run: (what: unknown, spot?: unknown) => void; readonly close: () => void } {
   let off: (() => void) | undefined;
+  let at: VoiceSpot | undefined;
+  const place = (raw: unknown): void => {
+    const read = VoiceSpotSchema.safeParse(raw);
+    const spot = read.success ? read.data : undefined;
+    const within = room();
+    const { rect } = spot ?? {};
+    const whole = Boolean(spot?.shown && !spot.under && rect && within && rect.width >= MIN_VOICE.width && rect.height >= MIN_VOICE.height && rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= within.width + 1 && rect.y + rect.height <= within.height + 1);
+    at = whole ? spot : undefined;
+    show(at);
+  };
   const end = (text: string, error?: string): void => {
     off?.();
     off = undefined;
+    at = undefined;
+    show(undefined);
     say({ state: 'end', text, ...(error ? { error } : {}) });
   };
-  const start = (): void => {
+  const start = (spot: unknown): void => {
     yours('dictate');
     if (off) return;
+    place(spot);
     const mine = dictateInto((said) => {
       if (!off) return false;
       end(said);
       return true;
-    });
+    }, () => Boolean(at));
+    if (!mine) show((at = undefined));
     if (!mine) throw new Error('Beluga is listening already');
     let last = '';
     off = subscribeDictation(() => {
@@ -60,7 +87,8 @@ export function pageDictation(say: Say): { readonly run: (what: unknown) => void
       // It asks for the language, then goes on. What it asks about at the end is asked on its pill.
       if (now.kind === 'language' || now.kind === 'getting') return;
       if (now.kind !== 'listening' && now.kind !== 'writing') return now.kind === 'off' && now.ended ? undefined : end('', now.kind === 'off' ? now.error : undefined);
-      const text = wordsSoFar();
+      // The dots at its end say that more comes: the strings do that here.
+      const text = wordsSoFar().replace(/(?:\.{3}|…)$/, '');
       const key = `${now.kind} ${text}`;
       if (key === last) return;
       last = key;
@@ -68,9 +96,11 @@ export function pageDictation(say: Say): { readonly run: (what: unknown) => void
     });
   };
   return {
-    run: (what) => {
-      if (what === 'start') return start();
+    run: (what, spot) => {
+      if (what === 'start') return start(spot);
       if (!off) return;
+      // Its place changed: what shows it looks again.
+      if (what === 'at') return void (place(spot), dictationMoved());
       if (what === 'stop') void finishDictation();
       else if (what === 'cancel') cancelDictation();
     },
@@ -78,6 +108,7 @@ export function pageDictation(say: Say): { readonly run: (what: unknown) => void
       if (!off) return;
       off();
       off = undefined;
+      show((at = undefined));
       cancelDictation();
     },
   };

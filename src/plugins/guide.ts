@@ -101,6 +101,7 @@ Any page, right after the user's own click or key:
 await beluga.save('notes.md', textOrBlob); // the Save panel; <a download> does the same
 await beluga.copy(text);
 beluga.dictate();                          // Beluga writes what the user says into the field they are in; with { onText, onEnd } you get the words
+// Beluga draws strings, esc and a check on the field, or on the box around it with data-voice-box. That box has data-voice while it listens: hide your own buttons then.
 \`\`\`
 
 Files dropped from Finder come as a normal \`drop\` event, in \`event.dataTransfer.files\`.

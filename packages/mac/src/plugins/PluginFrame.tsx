@@ -10,7 +10,8 @@ import { callsFor, snapshotOf } from './calls.js';
 import { onThemeChange, themeNow } from './theme.js';
 import { type ChatSpot, MAX_CHATS, type OpenMenu, PageParts, readChat, readMenu, readQuestion } from './page-parts.js';
 import { keyFromPage } from './page-keys.js';
-import { copyPage, dropsInto, pageDictation, savePage, talkKeys } from './page-powers.js';
+import { copyPage, dropsInto, pageDictation, savePage, talkKeys, type VoiceSpot } from './page-powers.js';
+import { PageVoice } from './PageVoice.js';
 import { onStored } from './stored.js';
 import { readToolbar, setToolbar } from './toolbar.js';
 import { onCommand, takeCommand } from './use-plugins.js';
@@ -47,6 +48,8 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
   const frame = useRef<HTMLIFrameElement>(null);
   const [shown, setShown] = useState(false);
   // Beluga's own parts over the page (page-parts.tsx).
+  /** The box of the page you speak into. */
+  const [voice, setVoice] = useState<VoiceSpot | undefined>();
   const [chats, setChats] = useState<readonly ChatSpot[]>([]);
   const [menu, setMenu] = useState<OpenMenu>();
   const openMenu = useRef<OpenMenu | undefined>(undefined);
@@ -95,11 +98,15 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       });
     };
     tellChat.current = (key, event, data) => post({ event: 'chat', data: { key, event, data } });
-    const dictation = pageDictation((data) => post({ event: 'dictation', data }));
+    const dictation = pageDictation(
+      (data) => post({ event: 'dictation', data }),
+      () => (place.current.screen && frame.current ? { width: frame.current.clientWidth, height: frame.current.clientHeight } : undefined),
+      setVoice,
+    );
     const powers: Readonly<Record<string, (...args: readonly unknown[]) => unknown>> = {
       save: (name, contents, base64) => savePage(name, contents, base64),
       copy: (text) => copyPage(text),
-      dictate: (what) => dictation.run(what),
+      dictate: (what, spot) => dictation.run(what, spot),
     };
     const parts: Readonly<Record<string, (...args: readonly unknown[]) => unknown>> = {
       'chat.put': (key, spec) => {
@@ -251,6 +258,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
   return (
     <>
       {frameEl}
+      {voice ? <PageVoice spot={voice} /> : null}
       <PageParts chats={chats} menu={menu} projectId={projectId} tell={(key, event, data) => tellChat.current(key, event, data)} written={(key) => setChats((all) => all.map((c) => (c.key === key && c.write ? { ...c, write: { n: c.write.n, text: '' } } : c)))} />
     </>
   );

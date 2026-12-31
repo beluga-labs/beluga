@@ -77,7 +77,7 @@ export const PAGE_SCRIPT = `(() => {
       else if (field()) dictate();
       return;
     }
-    if (speaking && speaking.plain && (e.key === 'Escape' || e.key === 'Enter')) {
+    if (speaking && (e.key === 'Escape' || e.key === 'Enter')) {
       e.preventDefault();
       e.stopPropagation();
       return e.key === 'Escape' ? speaking.cancel() : speaking.stop();
@@ -134,7 +134,10 @@ export const PAGE_SCRIPT = `(() => {
   const heard = ({ text, state, error }) => {
     const s = speaking;
     if (!s) return;
-    if (state === 'end') speaking = undefined;
+    if (state === 'end') {
+      speaking = undefined;
+      s.close();
+    }
     try {
       if (state === 'end') s.onEnd(text, error);
       else s.onText(text, state);
@@ -145,27 +148,109 @@ export const PAGE_SCRIPT = `(() => {
   const dictate = (o = {}) => {
     if (speaking) return speaking;
     const into = field();
+    const typed = into && 'setRangeText' in into;
+    // What Beluga's strings and its two buttons go on: the box you name (or a function that finds it), else the field itself.
+    const box = () => (typeof o.box === 'function' ? o.box() : o.box) || (into && into.closest('[data-voice-box]')) || into;
+    let marked;
+    let started = false;
+    const mark = (el) => {
+      if (el === marked) return;
+      if (marked) delete marked.dataset.voice;
+      marked = el;
+      if (marked) marked.dataset.voice = '';
+    };
+    let first;
+    const spot = follow(box, ({ shown, rect, under }, el) => {
+      mark(el);
+      const data = { shown, ...(shown ? { rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, under, live: Boolean(o.onText || typed), radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 } : {}) };
+      return { data, send: (put) => (started ? void call('dictate', 'at', put).catch(report) : (first = put)) };
+    });
+    // The words come into the field as you speak, the last ones still changing; at the end once more as typing is, so ⌘Z takes them out.
+    const from = typed ? (into.selectionStart ?? into.value.length) : 0;
+    let long = 0;
+    const live = (text) => {
+      if (!typed || !into.isConnected) return;
+      const before = into.value.slice(0, from);
+      const said = text && before && !/\\s$/.test(before) ? ' ' + text : text;
+      into.setRangeText(said, from, from + long, 'end');
+      long = said.length;
+      into.dispatchEvent(new Event('input', { bubbles: true }));
+    };
     const put = (text) => {
-      if (!text || !into || !into.isConnected) return;
+      if (!into || !into.isConnected) return;
+      live('');
+      if (!text) return;
       into.focus();
-      const before = 'value' in into ? into.value.slice(0, into.selectionStart ?? into.value.length) : '';
+      const before = typed ? into.value.slice(0, from) : '';
       const said = (before && !/\\s$/.test(before) ? ' ' : '') + text;
-      if (!document.execCommand('insertText', false, said) && 'setRangeText' in into) {
-        into.setRangeText(said, into.selectionStart, into.selectionEnd, 'end');
+      if (!document.execCommand('insertText', false, said) && typed) {
+        into.setRangeText(said, from, from, 'end');
         into.dispatchEvent(new Event('input', { bubbles: true }));
       }
     };
     speaking = Object.freeze({
-      plain: !o.onEnd,
-      onText: o.onText || (() => {}),
+      close: () => {
+        spot.close();
+        mark();
+      },
+      onText: o.onText || (o.onEnd ? () => {} : live),
       onEnd: o.onEnd || put,
       stop: () => call('dictate', 'stop').catch(report),
       cancel: () => call('dictate', 'cancel').catch(report),
     });
-    call('dictate', 'start').catch((err) => heard({ state: 'end', text: '', error: err.message }));
+    started = true;
+    call('dictate', 'start', first).catch((err) => heard({ state: 'end', text: '', error: err.message }));
     return speaking;
   };
-  // Beluga's own chat over an element of the page: this says where the element is, and whether the page has something over it.
+  // Where an element of the page is, for what Beluga draws over it: put(spot) at each change. at() may be another one after the page drew itself again.
+  const follow = (at, put) => {
+    let el;
+    let sent;
+    let frame;
+    const covered = (r) => {
+      for (const [x, y] of [[0.5, 0.5], [0.2, 0.15], [0.8, 0.15], [0.2, 0.85], [0.8, 0.85]]) {
+        const top = document.elementFromPoint(r.x + r.width * x, r.y + r.height * y);
+        if (top && top !== el && !el.contains(top) && !top.contains(el)) return true;
+      }
+      return Boolean(document.querySelector('dialog:modal')) && !el.closest('dialog');
+    };
+    const look = () => {
+      frame = undefined;
+      const next = at();
+      if (next !== el) {
+        if (el) size.unobserve(el);
+        el = next;
+        if (el) size.observe(el);
+      }
+      const r = el && el.isConnected && el.checkVisibility() ? el.getBoundingClientRect() : undefined;
+      const shown = Boolean(r && r.width > 1 && r.height > 1);
+      const spot = put({ shown, ...(shown ? { rect: r, under: covered(r) } : {}) }, el);
+      const text = JSON.stringify(spot.data);
+      if (text === sent) return;
+      sent = text;
+      spot.send(spot.data);
+    };
+    const soon = () => (frame ??= requestAnimationFrame(look));
+    const size = new ResizeObserver(() => look());
+    const moves = ['scroll', 'transitionrun', 'transitionend', 'animationend', 'click', 'keyup', 'toggle', 'close'];
+    for (const type of moves) document.addEventListener(type, soon, true);
+    window.addEventListener('resize', look);
+    // What none of those tells (a part above it that grew).
+    const timer = setInterval(() => document.hidden || look(), 400);
+    look();
+    return {
+      look,
+      soon,
+      close() {
+        clearInterval(timer);
+        cancelAnimationFrame(frame);
+        size.disconnect();
+        for (const type of moves) document.removeEventListener(type, soon, true);
+        window.removeEventListener('resize', look);
+      },
+    };
+  };
+  // Beluga's own chat over an element of the page.
   let spots = 0;
   const chatEvents = new Map();
   const chat = (element, spec) => {
@@ -173,50 +258,24 @@ export const PAGE_SCRIPT = `(() => {
     const heard = new Map();
     let at = element;
     let now = { ...spec };
-    let sent;
     let gone = false;
-    let frame;
-    const covered = (r) => {
-      for (const [x, y] of [[0.5, 0.5], [0.2, 0.15], [0.8, 0.15], [0.2, 0.85], [0.8, 0.85]]) {
-        const top = document.elementFromPoint(r.x + r.width * x, r.y + r.height * y);
-        if (top && top !== at && !at.contains(top) && !top.contains(at)) return true;
-      }
-      return Boolean(document.querySelector('dialog:modal')) && !at.closest('dialog');
-    };
-    const look = () => {
-      frame = undefined;
-      if (gone) return;
-      const r = at.isConnected && at.checkVisibility() ? at.getBoundingClientRect() : undefined;
-      const shown = Boolean(r && r.width > 1 && r.height > 1);
-      const put = { ...now, shown, ...(shown ? { rect: { x: r.x + at.clientLeft, y: r.y + at.clientTop, width: at.clientWidth, height: at.clientHeight }, under: covered(r) } : {}) };
-      const text = JSON.stringify(put);
-      if (text === sent) return;
-      sent = text;
-      call('chat.put', key, put).catch(report);
-    };
-    const soon = () => (frame ??= requestAnimationFrame(look));
-    const size = new ResizeObserver(look);
-    size.observe(at);
-    const moves = ['scroll', 'transitionrun', 'transitionend', 'animationend', 'click', 'keyup', 'toggle', 'close'];
-    for (const type of moves) document.addEventListener(type, soon, true);
-    window.addEventListener('resize', look);
-    // What none of those tells (a part above it that grew).
-    const timer = setInterval(() => document.hidden || look(), 400);
     chatEvents.set(key, (event, data) => (heard.get(event) || []).forEach((fn) => fn(data)));
-    look();
+    const spot = follow(() => at, ({ shown, rect, under }) => ({
+      data: { ...now, shown, ...(shown ? { rect: { x: rect.x + at.clientLeft, y: rect.y + at.clientTop, width: at.clientWidth, height: at.clientHeight }, under } : {}) },
+      send: (put) => gone || call('chat.put', key, put).catch(report),
+    }));
     return Object.freeze({
       /** Another chat, note or codes: only what you name changes. */
       update(next) {
         now = { ...now, ...next };
-        look();
+        if (!gone) spot.look();
       },
       /** The page drew itself again: the chat is over this element now. */
       move(next) {
-        if (next === at) return soon();
-        size.unobserve(at);
+        if (gone) return;
+        if (next === at) return void spot.soon();
         at = next;
-        size.observe(at);
-        look();
+        spot.look();
       },
       write: (text) => call('chat.write', key, text),
       /** The keyboard goes to its message box. Needs "beluga". */
@@ -228,10 +287,7 @@ export const PAGE_SCRIPT = `(() => {
       close() {
         if (gone) return;
         gone = true;
-        clearInterval(timer);
-        size.disconnect();
-        for (const type of moves) document.removeEventListener(type, soon, true);
-        window.removeEventListener('resize', look);
+        spot.close();
         chatEvents.delete(key);
         call('chat.drop', key).catch(report);
       },
@@ -272,7 +328,7 @@ export const PAGE_SCRIPT = `(() => {
     /** save(name, text or Blob): the Save panel. A click on <a download> does the same. */
     save,
     copy,
-    /** dictate(): Beluga's dictation into the field you are in, or, with { onText(text), onEnd(text, error) }, the words for the page. → { stop, cancel } */
+    /** dictate(): Beluga's dictation into the field you are in, or, with { onText(text), onEnd(text, error) }, the words for the page. box: the element your field is drawn in (or give that data-voice-box); it has data-voice meanwhile. → { stop, cancel } */
     dictate,
     /** chat(element, { chat, project, note, refs }): Beluga's own chat, over that element. */
     chat,
@@ -318,6 +374,8 @@ export const PAGE_CSS = `@layer beluga {
   button.danger, button.danger:hover { background: var(--error-fill, var(--error)); box-shadow: none; color: var(--on-error-fill, #fff); }
   input, select, textarea { min-height: var(--control-h-large, 28px); padding: 4px 8px; border: 0; border-radius: var(--control-radius-large, 6px); outline: none; background: var(--bg-raised); box-shadow: 0 0 0 0.5px var(--hairline-strong); }
   input:is([type='checkbox'], [type='radio'], [type='range'], [type='color']) { min-height: 0; padding: 0; box-shadow: none; accent-color: var(--accent); }
+  /* Beluga listens at it: its strings are its outline (beluga.dictate). */
+  [data-voice] { border-color: transparent !important; outline-color: transparent !important; box-shadow: none !important; }
   input:focus-visible, select:focus-visible, textarea:focus-visible { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
   ::placeholder { color: var(--text-3); }
   button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: none; box-shadow: var(--focus-ring, 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent)); }
