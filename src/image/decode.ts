@@ -96,7 +96,8 @@ function decodeFull(bytes: Uint8Array, name: string): Bitmap {
       return { width: png.width, height: png.height, data: new Uint8Array(png.data) };
     }
     case 'jpeg': {
-      const img = jpeg.decode(guardJpeg(bytes, MAX_JPEG_MEMORY_MB * 1024 * 1024), { useTArray: true, formatAsRGBA: true, maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: MAX_JPEG_MEMORY_MB });
+      guardJpeg(bytes, MAX_JPEG_MEMORY_MB * 1024 * 1024);
+      const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: MAX_JPEG_MEMORY_MB });
       return { width: img.width, height: img.height, data: img.data };
     }
     case 'gif':

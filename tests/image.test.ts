@@ -70,6 +70,14 @@ describe('untrusted images', () => {
     const frame = photo.subarray(at, at + 2 + photo.readUInt16BE(at + 2));
     expect(() => decodeImage(Buffer.concat([photo.subarray(0, at), frame, photo.subarray(at)]))).toThrow(/damaged/);
     expect(() => decodeImage(Buffer.concat([photo.subarray(0, -2), frame, photo.subarray(-2)]))).toThrow(/damaged/);
+    // A comment holds a frame, and the scan before it ends in a broken header whose length leads there.
+    const comment = Buffer.concat([Buffer.from([0xff, 0xfe, 0, frame.length + 2]), frame]);
+    const jump = Buffer.from([0xff, 0xd0, 0x00, 0xe1, 0, 6]);
+    expect(decodeImage(Buffer.concat([photo.subarray(0, -2), comment, photo.subarray(-2)])).width).toBe(8);
+    expect(() => decodeImage(Buffer.concat([photo.subarray(0, -2), jump, comment, photo.subarray(-2)]))).toThrow(/damaged/);
+    // The check itself stays quick for a file of very many scans.
+    const scans = Buffer.alloc(1_000_000, Buffer.from([0xff, 0xda, 1, 1, 1, 1, 1, 1, 1, 1]));
+    expect(() => decodeImage(Buffer.concat([photo.subarray(0, -2), scans, photo.subarray(-2)]))).toThrow();
 
     const empty = Array.from({ length: 100_001 }, (): [string, Buffer] => ['IDAT', Buffer.alloc(0)]);
     expect(() => decodeImage(pngOf(header(1, 1, false), ['IDAT', deflateSync(Buffer.alloc(2))], ...empty))).toThrow(/damaged/);
@@ -93,6 +101,10 @@ describe('untrusted images', () => {
     const exif = Buffer.concat([Buffer.from([0xff, 0xe1, (photo.length + 2) >> 8, (photo.length + 2) & 255]), photo]);
     const phone = Buffer.concat([photo.subarray(0, 2), exif, photo.subarray(2), photo]);
     expect(decodeImage(phone).data).toEqual(decodeImage(photo).data);
+    // A comment after the scan whose length reads as a frame marker.
+    const comment = Buffer.alloc(2 + 0xffc0, 0x20);
+    comment.writeUInt32BE(0xfffeffc0);
+    expect(decodeImage(Buffer.concat([photo.subarray(0, -2), comment, photo.subarray(-2)])).data).toEqual(decodeImage(photo).data);
   });
 
   it.each([1, 61, 62])('keeps the colors of a photo with a table between its scans that has a frame marker at %i', (at) => {

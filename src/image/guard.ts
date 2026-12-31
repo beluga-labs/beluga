@@ -9,6 +9,8 @@ const MAX_PNG_ROWS = 250_000;
 const MAX_PNG_CHUNKS = 100_000;
 /** 256 colors of 3 bytes, the most a PNG palette holds. */
 const MAX_PALETTE_BYTES = 768;
+/** Places in a JPEG's scans where jpeg-js could start a repair. By chance, one photo in hundreds has one. */
+const MAX_REPAIRS = 16;
 /** Samples per pixel, by PNG color type. */
 const PNG_CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 /** Where each Adam7 pass starts, and its steps: x, y, dx, dy. */
@@ -52,72 +54,56 @@ export function guardPng(bytes: Buffer): void {
 }
 
 /**
- * Throws when jpeg-js would need more than `maxBytes` for this JPEG, or memory it doesn't count. Else
- * returns the bytes to decode. The reading below goes through the file as jpeg-js does, its repairs
- * included: a stricter reader would refuse photos that show, and one that reads differently could
- * miss a frame.
+ * Throws when jpeg-js would need more than `maxBytes` for this JPEG, or memory it doesn't count. The
+ * reading below goes through the file as jpeg-js does, its repairs included: a stricter reader would
+ * refuse photos that show, and one that reads differently could miss a frame.
  *
  * One of these repairs can start inside the data of a scan, and only decoding that data tells if it
- * does. So after the first scan, whatever looks like a frame header outside a table is made
- * unreadable. A table keeps its values, unless such a repair could lead into it: then it is refused.
+ * does. So the path from each such place is followed too.
  */
-export function guardJpeg(source: Uint8Array, maxBytes: number): Uint8Array {
+export function guardJpeg(bytes: Uint8Array, maxBytes: number): void {
   const damaged = new Error('The JPEG is damaged');
-  const bytes = Uint8Array.from(source);
   const u8 = (i: number): number => bytes[i] ?? 0;
   const u16 = (i: number): number => (u8(i) << 8) | u8(i + 1);
-  let frames = 0;
-  let repaired = false;
-  let scanned = false;
-  let canJump = false;
-  let frameInTable = false;
-  /** From the first scan on, the bytes before this are done. */
-  let done = 0;
-  const hideFrames = (end: number): void => {
-    for (let i = nextFrame(bytes, done, end); i !== -1; i = nextFrame(bytes, i, end)) bytes[i + 1] = 0x01;
+  const repairs: number[] = [];
+  let framed = false;
+  /** Reads segments from `at`. False when they end in bytes that stop jpeg-js. */
+  const read = (at: number, repaired: boolean): boolean => {
+    for (;;) {
+      const marker = u16(at);
+      at += 2;
+      if (marker === 0xffd9) return true;
+      if (marker === 0xff00) continue;
+      if ((marker >= 0xffe0 && marker <= 0xffef) || marker === 0xfffe) at += Math.max(2, u16(at));
+      else if (marker === 0xffdd || marker === 0xffdc) at += 4;
+      else if (marker === 0xffdb) at = afterQuantTables(u8, at, at + u16(at));
+      else if (marker === 0xffc4) at = afterHuffmanTables(u8, at, u16(at));
+      else if (marker === 0xffda) {
+        if (!framed) throw damaged;
+        at = afterScan(bytes, at + 6 + 2 * u8(at + 2), (place) => {
+          if (repaired || !isRepair(place)) return;
+          if (repairs.push(place + 2 + u16(place + 2)) > MAX_REPAIRS) throw damaged;
+        });
+      } else if (marker >= 0xffc0 && marker <= 0xffc2) {
+        const height = u16(at + 3);
+        const width = u16(at + 5);
+        const parts = Array.from({ length: u8(at + 7) }, (_, i) => ({ h: u8(at + 9 + 3 * i) >> 4, v: u8(at + 9 + 3 * i) & 15 }));
+        if (framed || !width || !height || !parts.length || parts.length > 4 || parts.some((p) => !p.h || !p.v)) throw damaged;
+        if (jpegMemory(width, height, parts) > maxBytes) throw tooLarge(width, height);
+        framed = true;
+        at += 8 + 3 * parts.length;
+      } else if (marker === 0xffff) at -= u8(at) === 0xff ? 0 : 1;
+      else if (u8(at - 3) === 0xff && u8(at - 2) >= 0xc0 && u8(at - 2) <= 0xfe) at -= 3;
+      else if (!repaired && isRepair(at - 2)) {
+        repaired = true;
+        at += u16(at);
+      } else return false;
+    }
   };
-  let at = 2;
-  for (;;) {
-    const marker = u16(at);
-    at += 2;
-    if (marker === 0xffd9) break;
-    if (marker === 0xff00) continue;
-    if (marker === 0xffda) {
-      if (!frames) throw damaged;
-      const start = at + 6 + 2 * u8(at + 2);
-      at = scanEnd(bytes, start);
-      if (!scanned) done = start;
-      scanned = true;
-      canJump ||= hasRepair(bytes, start, at);
-      continue;
-    }
-    const start = at;
-    if ((marker >= 0xffe0 && marker <= 0xffef) || marker === 0xfffe) at += Math.max(2, u16(at));
-    else if (marker === 0xffdd || marker === 0xffdc) at += 4;
-    else if (marker === 0xffdb) at = afterQuantTables(u8, at, at + u16(at));
-    else if (marker === 0xffc4) at = afterHuffmanTables(u8, at, u16(at));
-    else if (isFrame(marker)) {
-      const height = u16(at + 3);
-      const width = u16(at + 5);
-      const parts = Array.from({ length: u8(at + 7) }, (_, i) => ({ h: u8(at + 9 + 3 * i) >> 4, v: u8(at + 9 + 3 * i) & 15 }));
-      if (++frames > 1 || !width || !height || !parts.length || parts.length > 4 || parts.some((p) => !p.h || !p.v)) throw damaged;
-      if (jpegMemory(width, height, parts) > maxBytes) throw tooLarge(width, height);
-      at += 8 + 3 * u8(at + 7);
-    } else if (marker === 0xffff) at -= u8(at) === 0xff ? 0 : 1;
-    else if (u8(at - 3) === 0xff && u8(at - 2) >= 0xc0 && u8(at - 2) <= 0xfe) at -= 3;
-    else if ((marker === 0xe0 || marker === 0xe1) && !repaired && u8(at + u16(at)) === 0xff) {
-      repaired = true;
-      at += u16(at);
-    } else throw damaged;
-    if (scanned && (marker === 0xffdb || marker === 0xffc4)) {
-      hideFrames(start);
-      frameInTable ||= nextFrame(bytes, start, at) !== -1;
-      done = at;
-    }
-  }
-  if (!frames || (canJump && frameInTable)) throw damaged;
-  if (scanned) hideFrames(bytes.length);
-  return bytes;
+  /** A broken APP0 or APP1 header, which jpeg-js jumps over once in a file. */
+  const isRepair = (at: number): boolean => (u16(at) === 0xe0 || u16(at) === 0xe1) && u8(at + 2 + u16(at + 2)) === 0xff;
+  if (!read(2, false) || !framed) throw damaged;
+  for (const at of repairs) read(at, true);
 }
 
 function tooLarge(width: number, height: number): Error {
@@ -129,33 +115,17 @@ function interlacedPasses(width: number, height: number): { width: number; heigh
   return ADAM7.map(([x, y, dx, dy]) => ({ width: Math.ceil((width - x) / dx), height: Math.ceil((height - y) / dy) })).filter((pass) => pass.width > 0 && pass.height > 0);
 }
 
-/** The three frame headers jpeg-js decodes. */
-function isFrame(marker: number): boolean {
-  return marker >= 0xffc0 && marker <= 0xffc2;
-}
-
-/** Where the next bytes that read as a frame header start, from `from` up to `end`, or -1. */
-function nextFrame(bytes: Uint8Array, from: number, end: number): number {
-  for (let i = from; (i = bytes.indexOf(0xff, i)) !== -1 && i < end; i++) if (isFrame(0xff00 | (bytes[i + 1] ?? 0))) return i;
-  return -1;
-}
-
-/** The marker after a scan's data. In the data, 0xff comes only before a 0 or as a restart marker. */
-function scanEnd(bytes: Uint8Array, from: number): number {
+/**
+ * The marker after a scan's data. In the data, 0xff comes only before a 0 or as a restart marker, and
+ * right after those two is where jpeg-js can stop decoding: `onStop` gets each such place.
+ */
+function afterScan(bytes: Uint8Array, from: number, onStop: (at: number) => void): number {
   for (let i = from; (i = bytes.indexOf(0xff, i)) !== -1; i++) {
     const next = bytes[i + 1] ?? 0;
     if (next && (next < 0xd0 || next > 0xd7)) return i;
+    onStop(i + 2);
   }
   return bytes.length;
-}
-
-/** Whether scan data has bytes that jpeg-js would repair as a broken APP0 or APP1 header, by jumping over its length. */
-function hasRepair(bytes: Uint8Array, from: number, end: number): boolean {
-  for (let i = from; (i = bytes.indexOf(0, i)) !== -1 && i < end; i++) {
-    const next = bytes[i + 1];
-    if ((next === 0xe0 || next === 0xe1) && bytes[i + 2 + (((bytes[i + 2] ?? 0) << 8) | (bytes[i + 3] ?? 0))] === 0xff) return true;
-  }
-  return false;
 }
 
 /** What jpeg-js counts for a frame before it gives the pixels: its blocks, lines, samples and pixels. */
