@@ -133,6 +133,8 @@ describe('a server through Beluga, in the real agents', () => {
     const kept = (): string[] => readdirSync(path.join(home, 'claude', 'mcp-discovery-cache')).filter((f) => f.endsWith('.json'));
     const past = (): Promise<unknown> => waitFor(() => Date.now() - statSync(path.join(home, 'claude', 'mcp-discovery-cache', kept()[0]!)).mtimeMs > 1_100);
     expect(await offered()).toBeGreaterThan(0);
+    // Not only the first one: a cached turn leaves the chat as it was.
+    expect(await offered()).toBe(0);
     expect(await offered()).toBe(0);
     expect(kept()).toHaveLength(1);
     // A server says how to use it when Claude Code connects, once for a chat: a new chat connects, and so does one whose history was compacted.

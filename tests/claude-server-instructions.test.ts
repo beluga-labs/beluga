@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
-import { ServerInstructions, toldIn } from '../src/agent/runtime/claude/server-instructions.js';
+import { ServerInstructions, Transcripts } from '../src/agent/runtime/claude/server-instructions.js';
 
 /** With the MCP tool list cache on, a chat that lacks a server's instructions connects to it, and no other turn does. */
 
@@ -15,15 +15,40 @@ it('reads what the model was told from the transcript: given, taken back, compac
   const cwd = path.join(home, 'w');
   const dir = path.join(home, 'projects', encodeProjectDir(cwd));
   mkdirSync(dir, { recursive: true });
-  const has = async (...lines: unknown[]): Promise<string[]> => {
-    writeFileSync(path.join(dir, 's.jsonl'), `${lines.map((l) => JSON.stringify(l)).join('\n')}\n{"type":"attachm`);
-    return [...(await toldIn(home, cwd, 's'))!.has];
+  const file = path.join(dir, 's.jsonl');
+  const text = (...lines: unknown[]): string => lines.map((l) => `${JSON.stringify(l)}\n`).join('');
+  // Small blocks, so lines and marks lie across them.
+  const transcripts = new Transcripts(40);
+  const now = async (): Promise<string[]> => {
+    const told = await transcripts.toldIn(home, cwd, 's');
+    // What was remembered, and where the blocks end, change nothing.
+    for (const bytes of [22, 43, 44, 57, 90, 1 << 20]) expect(await new Transcripts(bytes).toldIn(home, cwd, 's')).toEqual(told);
+    return [...told!.has];
+  };
+  const has = (...lines: unknown[]): Promise<string[]> => {
+    writeFileSync(file, `${text(...lines)}{"type":"attachm`);
+    return now();
   };
   expect(await has(delta(['docs', 'wiki']), delta([], ['wiki']))).toEqual(['docs']);
   expect(await has(delta(['docs']), compacted, delta(['wiki']))).toEqual(['wiki']);
   // A sub-agent's own, and words that only quote one.
   expect(await has(delta(['docs'], [], true), { type: 'user', message: { content: JSON.stringify(delta(['wiki'])) } })).toEqual([]);
-  expect(await toldIn(home, cwd, 'gone')).toBeUndefined();
+  // It grows between two reads, also in the middle of a line; then it is cut, and another one takes its place.
+  writeFileSync(file, text(delta(['docs']), { picture: 'x'.repeat(500) }));
+  expect(await now()).toEqual(['docs']);
+  const more = text(delta(['wiki']));
+  appendFileSync(file, more.slice(0, 60));
+  expect(await now()).toEqual(['docs']);
+  appendFileSync(file, more.slice(60, -1));
+  expect(await now()).toEqual(['docs', 'wiki']);
+  appendFileSync(file, `\n${text(delta([], ['docs']))}`);
+  expect(await now()).toEqual(['wiki']);
+  writeFileSync(file, text(delta(['mail'])));
+  expect(await now()).toEqual(['mail']);
+  writeFileSync(`${file}.new`, text(delta(['maps']), { picture: 'y'.repeat(900) }));
+  renameSync(`${file}.new`, file);
+  expect(await now()).toEqual(['maps']);
+  expect(await transcripts.toldIn(home, cwd, 'gone')).toBeUndefined();
 });
 
 it('connects for a server whose instructions the chat lacks, unless it gives none or never answers', () => {
