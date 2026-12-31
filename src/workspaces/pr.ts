@@ -8,6 +8,7 @@ import { belugaEnv, runnable } from '../core/beluga-env.js';
 import { type GitSetup, type GitTroubleKind, classifyGitError, httpsRemoteOf } from '../shared/git-trouble.js';
 import { ghAs, gitAs } from './git-as.js';
 import { rememberSshRoute, sshArgsFor, withSshRoutes } from './ssh-routes.js';
+import os from 'node:os';
 import { type GitHubRepo, PR_TARGET_KEY, ghRepoEnv, gitCommonDir, originRepo, originRepoEnv, prTargetOf, pullOfBranch, repoSlug } from './github.js';
 import { cnbCreatePr, cnbFindPr, cnbListPrs, cnbMergePr, cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
@@ -585,6 +586,34 @@ export async function findPr(dir: string, branch: string): Promise<PullRequest |
     if (err instanceof Error && /no pull requests? found/i.test(err.message)) return undefined;
     throw err;
   }
+}
+
+/** A pull request looked up by its number, and the branch it merges into. */
+export interface PrOfRepo {
+  readonly pr: PullRequest;
+  readonly into: string;
+}
+
+const ghApart = (args: readonly string[]): Promise<string> => run(gh(), args, os.homedir(), 20_000);
+
+/** A repository's pull request by number, with no checkout of it. Undefined: there is none. Throws when gh couldn't tell. */
+export async function prOfRepo(repo: GitHubRepo, number: number): Promise<PrOfRepo | undefined> {
+  try {
+    const out = await ghApart(['pr', 'view', String(number), '--repo', repoSlug(repo), '--json', `${PR_FIELDS},baseRefName`]);
+    const pr = parsePr(out);
+    return pr && { pr, into: (JSON.parse(out) as { baseRefName?: string }).baseRefName || 'main' };
+  } catch (err) {
+    if (err instanceof Error && /could not resolve to a pullrequest/i.test(err.message)) return undefined;
+    throw err;
+  }
+}
+
+/** The pull request an Actions run checks: found by its commit, as a fork's run doesn't name it. Undefined: it runs for none. */
+export async function prNumberOfRun(repo: GitHubRepo, runId: number): Promise<number | undefined> {
+  const at = JSON.parse(await ghApart(['api', '--hostname', repo.host, `repos/${repo.owner}/${repo.repo}/actions/runs/${runId}`])) as { event?: string; head_sha?: string };
+  if (!at.event?.startsWith('pull_request') || !at.head_sha) return undefined;
+  const list = JSON.parse(await ghApart(['pr', 'list', '--repo', repoSlug(repo), '--state', 'all', '--search', at.head_sha, '--json', 'number,headRefOid'])) as Array<{ number: number; headRefOid?: string }>;
+  return (list.find((p) => p.headRefOid === at.head_sha) ?? list[0])?.number;
 }
 
 /**

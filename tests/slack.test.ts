@@ -1,3 +1,5 @@
+import { likelyProjects } from '../src/core/slack/likely.js';
+import { projectFor } from '../src/core/slack/work.js';
 import { describe, expect, it } from 'vitest';
 import { plainText, slackBrief, withoutMention } from '../src/core/slack/brief.js';
 import { type SlackAction } from '../src/core/slack/model.js';
@@ -27,6 +29,22 @@ describe('the brief', () => {
     expect(brief).toContain('m49');
     expect(brief).toMatch(/earlier messages left out/);
     expect(brief).not.toContain('On it');
+  });
+});
+
+describe('which project', () => {
+  const projects = ['ratel-web', 'ratel', 'ratel-sdk', 'beluga'];
+  const origins = { ratel: 'git@github.com:kay/ratel-old.git', 'ratel-web': 'https://github.com/ratel-ai/web', 'ratel-sdk': 'https://github.com/ratel-ai/ratel.git', beluga: 'git@github.com:beluga-labs/beluga.git' };
+  const base = { channel: 'C1', channels: {}, defaultProject: null, projects, origins };
+
+  it('is the one whose repository a GitHub link names, above names that share its words', () => {
+    // As in the thread that began this: only the link says which of the ratel projects.
+    const thread = 'Bob: can someone look at https://github.com/ratel-ai/ratel/pull/939#issuecomment-1? ratel web is waiting for it';
+    expect(likelyProjects({ ...base, ask: 'review it and merge', thread })[0]?.name).toBe('ratel-sdk');
+    expect(likelyProjects({ ...base, defaultProject: 'beluga', ask: 'see (https://github.com/Ratel-AI/ratel/issues/4).', thread: '' })[0]?.name).toBe('ratel-sdk');
+    expect(projectFor('fix https://github.com/ratel-ai/ratel.', 'C1', { channels: { C1: 'beluga' }, defaultProject: null, origins: () => origins }, projects)).toBe('ratel-sdk');
+    // The project the ask names in words still wins over a link beside it.
+    expect(projectFor('do this in beluga: https://github.com/ratel-ai/ratel/pull/2', 'C1', { channels: {}, defaultProject: null, origins: () => origins }, projects)).toBe('beluga');
   });
 });
 

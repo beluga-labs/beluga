@@ -20,7 +20,9 @@ import { type DockerSeen, dockerFor } from '../shared/docker-seen.js';
 import { agentTermId, githubId, runId, setupId, shellId } from '../shared/terminal-keys.js';
 import { formatBytes } from '../workspaces/disk.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
-import { pullOfBranch } from '../workspaces/github.js';
+import type { PrTouch } from '../agent/pr-commands.js';
+import { repoOfTouch, withLink } from './chat-prs.js';
+import { pullOfBranch, repoSlug } from '../workspaces/github.js';
 import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -47,7 +49,7 @@ import { familyHolds, familyIds, handmadeIn, ownerIdOf, projectFamily, restoreId
 import { type FamilyTally, familyWord, lossWords } from '../shared/threads.js';
 import { within } from '../workspaces/bounded-run.js';
 import { type EnvChange, envNotCopiedWords, scanEnvFiles } from '../workspaces/env.js';
-import { type DeleteLoss, type DeletePlan, type Project, type PullHead, type RenameResult, type Workspace, inMainFolder } from '../workspaces/types.js';
+import { type ChatPrLink, type DeleteLoss, type DeletePlan, type Project, type PullHead, type RenameResult, type Workspace, inMainFolder } from '../workspaces/types.js';
 import { type MergeResult, git, gitEnv, onRemote, tryGit } from '../workspaces/git.js';
 import type { KeptMergeResult } from '../workspaces/merge-keep.js';
 import { HAND_MERGE_GRACE_MS, handMergeDue } from './hand-merge.js';
@@ -601,6 +603,19 @@ export class WorkspaceController {
   noteMadeWorktrees(channel: string, dirs: readonly string[]): void {
     if (!channel.startsWith(WS_PREFIX) || !dirs.length) return;
     if (this.deps.manager.noteMadeWorktrees(channel.slice(WS_PREFIX.length), dirs)) this.publish();
+  }
+
+  /** A chat's agent worked on existing pull requests (agent/pr-commands.ts): the chat shows them (chat-prs.ts). A worktree shows its own. */
+  notePrWork(channel: string, touches: readonly PrTouch[]): void {
+    const ws = channel.startsWith(WS_PREFIX) && touches.length ? this.deps.manager.find(channel.slice(WS_PREFIX.length)) : undefined;
+    if (ws?.kind !== 'chat') return;
+    const links = touches.reduce<readonly ChatPrLink[]>((all, t) => {
+      const repo = repoOfTouch(t);
+      return repo ? withLink(all, { repo: repoSlug(repo), ...(t.number !== undefined ? { number: t.number } : { run: t.run! }), at: Date.now() }) : all;
+    }, ws.chatPrs ?? []);
+    if (links === ws.chatPrs || !links.length) return;
+    this.deps.manager.setChatPrLinks(ws.id, links);
+    this.publish();
   }
 
   /** A step of an agent in a task's conversation: a main-folder task keeps which files its agent wrote (manager.noteMainStep), and its docker commands say what is its. */
