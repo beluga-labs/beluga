@@ -723,6 +723,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plugins.stored` | Mac only: a page's `beluga.storage.get` and `all` |
 | `plugins.store` | Mac only: a page's `beluga.storage.set` and `remove` |
 | `plugins.dropped` | Mac only: a file dropped from Finder on a plugin's page, in the app |
+| `plugins.team` | Mac only: a page's `beluga.shared`, `beluga.team` and `beluga.notify`: a plugin's data for a project's team |
+| `plugins.share` | Mac only: the bar over a plugin's page on a project with a team (Share, Not Now); Settings › Plugins: a switch for each project; a page's `beluga.team.share` asks. Yours alone: no agent tool, no command |
+| `plugins.mute` | Mac only: Settings › Plugins › ⋯ › Turn Off Notifications |
+| `plugins.askFor` | Mac only: Settings › Plugins › With your teams › Ask (a plugin your teammates use) |
+| `plugins.notNow` | Mac only: Settings › Plugins › With your teams › Not Now |
+| `plugins.answerAsk` | Mac only: Settings › Plugins › With your teams › Send, or Not Now (a teammate asks for one of yours) |
 | `plugins.note` | Mac only: by itself: an error in a page or a mod goes to the plugin's problems in Settings › Plugins |
 | `plugins.modFailed` | Mac only: by itself: a mod the window could not start with is turned off, with why |
 | `plugins.report` | Mac only: Settings › Plugins › Problems and Log; an agent's `plugin_status`; `beluga plugins log <id>` |
@@ -735,7 +741,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.pause` | Mac only: Settings › Connections › Slack › Connected › Mentions (on, paused for an hour, until tomorrow, or until you turn it back on) |
 | `slack.channels` | Mac only: Settings › Connections › Slack › Where mentions go lists the channels Beluga is in |
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
-| `slack.endSummary` | Mac only: the switch **Send a summary to #channel** in every Merge, Archive and Delete dialog of a chat started from Slack. Ordered from a chat, the same question is a card there (and on the phone) |
+| `slack.endSummary` | Mac only: after you confirm a Merge, Archive or Delete of a chat started from Slack, a second dialog, **Send a summary to #channel?**: Send, Don’t Send, or Cancel. Ordered from a chat, the same question is a card there (and on the phone) |
 | `slack.setRunMentionsOn` | Where a Slack mention of you runs: your computers, a factory, or ask each time. Not built yet (BLG-1521) |
 | `slack.setupWhales` | Mac only: Settings › Connections › Slack › Whales in Slack › Set Up (the team app's User OAuth Token, checked with Slack; it stays in ~/.beluga/slack-whales.json) |
 | `slack.forgetWhalesKey` | Mac only: Settings › Connections › Slack › Whales in Slack › The key › Forget |
@@ -1057,6 +1063,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `team.envUse` | ✓ a teammate's share: Use Them on the project page's Environment, in the strip above each of its worktrees' chats, the bell's row; the phone's card (Use Them / Not Now) |
 | `team.envSkip` | ✓ the same rows' Not Now; the phone's card |
 | `team.envRefresh` | ✓ opening a teamed project's Environment settings (no control of its own) |
+| `team.invite` | Mac only: a project's ••• › Team Up With ▸ (Invite to Team ▸ once there is one), for a project with no repository a friend could have too |
+| `team.join` | Mac only: a project's ••• › Join …'s Team on … ▸ Join With This Project, or Not Now |
 | `team.befriend` | ✓ the team badge on a project's row › its card › Add Friend beside someone on the team who isn't a friend (BLG-510); and Tasks › the faces beside Active and Backlog › someone › their card › Add Friend (BLG-906); they Accept like any friend request |
 | `team.remove` | ✓ project ••• › Remove from Team ▸ Ata; team card (people icon) › ••• on a teammate › Remove from Team (BLG-1292) |
 | `team.leave` | ✓ project ••• › Leave Team with Ata (Leave Team with several teammates: off it for everyone, BLG-510) |

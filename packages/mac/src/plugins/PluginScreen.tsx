@@ -11,6 +11,7 @@ import { settleInto } from '../lib/nav.js';
 import { keepProject, lastProject } from './last-project.js';
 import { useBuilder } from './builder.js';
 import { reloadWindow, safeWindow } from './safe.js';
+import { ShareStrip } from './ShareStrip.js';
 import { PluginBuilder } from './PluginBuilder.js';
 import { Consent } from './PluginConsent.js';
 import { usePlugin, usePlugins } from './use-plugins.js';
@@ -62,8 +63,12 @@ function Center({ plugin: id, screen: screenId, projectId }: { plugin: string; s
   if (webServed()) return <Note title="This page opens in the Beluga app" text="Pages of plugins load from the computer they are on, so a browser can’t show them." />;
   if (screen.per === 'project' && !projectId) return <PickProject plugin={plugin} screen={screen} />;
   return (
-    <div className={s.screen} {...(screen.layout === 'around' ? { 'data-around-corner': '' } : {})} data-plugin={plugin.id} data-plugin-screen={screen.id}>
-      <Ready key={`${screen.id}/${projectId ?? ''}`} plugin={plugin} screen={screen} projectId={projectId} />
+    // Always in the same place, so the page isn't loaded again when the strip over it goes.
+    <div className={s.withStrip}>
+      {projectId ? <ShareStrip plugin={plugin} projectId={projectId} /> : null}
+      <div className={s.screen} {...(screen.layout === 'around' ? { 'data-around-corner': '' } : {})} data-plugin={plugin.id} data-plugin-screen={screen.id}>
+        <Ready key={`${screen.id}/${projectId ?? ''}`} plugin={plugin} screen={screen} projectId={projectId} />
+      </div>
     </div>
   );
 }

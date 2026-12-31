@@ -108,8 +108,11 @@ export const ManifestSchema = z
     author: words(80).optional(),
     homepage: z.url({ protocol: /^https?$/ }).max(400).optional(),
     icon: file.optional(),
-    /** `read`: your projects' and chats' names and states. `chats`: start chats and write in them. `beluga`: call anything Beluga can do. */
-    permissions: z.array(z.enum(['read', 'chats', 'beluga'])).max(3).default([]),
+    /**
+     * `read`: your projects' and chats' names and states. `chats`: start chats and write in them. `beluga`: call anything Beluga can do.
+     * `team`: keep data that a project's team shares. `notify`: send you notifications.
+     */
+    permissions: z.array(z.enum(['read', 'chats', 'beluga', 'team', 'notify'])).max(5).default([]),
     /** The addresses its pages may reach. None: no network. */
     network: z.array(origin).max(20).default([]),
     /** Style sheets for the Beluga window. */
@@ -213,6 +216,8 @@ export function abilityWords(abilities: readonly string[]): AbilityWords[] {
   if (has('programs')) out.push({ ability: 'programs', title: 'Run programs on this computer', detail: 'They run as you, and can read and change your files.', full: true });
   if (has('beluga')) out.push({ ability: 'beluga', title: 'Use everything in Beluga as you', detail: 'Start agents, merge their work, run commands, read chats and change settings.', full: true });
   if (has('chats')) out.push({ ability: 'chats', title: 'Start chats and write in them', detail: 'Your agents act on what it writes. They ask you before they run a command.' });
+  if (has('team')) out.push({ ability: 'team', title: 'Work with a project’s team', detail: 'It sees who is on the team. It shares what it keeps for a project only after you say yes for that project.' });
+  if (has('notify')) out.push({ ability: 'notify', title: 'Send you notifications', detail: 'In the bell and on your phone. You can turn them off.' });
   if (has('read')) out.push({ ability: 'read', title: 'See your projects and chats', detail: 'Their names, folders and whether an agent works. Not what was said.' });
   if (has('styles')) out.push({ ability: 'styles', title: 'Change how Beluga looks', detail: 'Colours, fonts and layout, everywhere in the window.' });
   const hosts = abilities.filter((a) => a.startsWith('network:')).map((a) => a.slice('network:'.length).replace(/^\w+:\/\//, ''));

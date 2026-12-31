@@ -124,6 +124,7 @@ function previewToolsFor(root: string, pictures: string | undefined, draw: ((fra
 import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
 import { BELUGA_ASKER, oldTaskRunNotice } from '../shared/task-run-notice.js';
+import { prTouches } from '../agent/pr-commands.js';
 import { worktreeAddTargets } from '../agent/worktree-add.js';
 import type { RunModel } from '../agent/runtime/reads-pictures.js';
 import { SHELL_LIMIT_MS } from '../agent/runtime/types.js';
@@ -2305,6 +2306,8 @@ export class AgentHost {
     /** This run's own tool calls still running, and its last one (see cutStepOf). */
     const openTools = new Set<string>();
     let lastTool: StepRecord | undefined;
+    /** The folder this run's shell is in, as its commands left it. */
+    let shellDir: string | undefined;
     // The last run here was cut off mid tool call (or Beluga restarted under it): the agent hears why first.
     const cutBefore = this.cutBefore(lane, body);
     /** Background commands its time limit stopped (B2-161): said in the chat when it ends, and to the agent next turn. */
@@ -2512,6 +2515,14 @@ export class AgentHost {
           // A worktree it makes by hand (a milestone check's temporary one) is this conversation's own (BLG-1377).
           if (record.tool === 'Bash' && typeof record.input?.command === 'string' && record.input.command.includes('worktree add')) {
             this.deps.workspaces?.noteMadeWorktrees(body.channel, worktreeAddTargets(record.input.command, place?.cwd ?? ''));
+          }
+          // An existing pull request it reviews, checks out or merges, once the command went through (BLG-1964).
+          if (record.tool === 'Bash' && record.status === 'done' && typeof record.input?.command === 'string') {
+            const at = typeof record.input.cwd === 'string' ? path.resolve(place?.cwd ?? '', record.input.cwd) : record.parent ? (place?.cwd ?? '') : (shellDir ?? place?.cwd ?? '');
+            const found = prTouches(record.input.command, at);
+            // The shell stays where a command left it, unless Claude Code says it put it back.
+            if (!record.parent) shellDir = /Shell cwd was reset/.test(record.output ?? '') ? undefined : found.cwd;
+            this.deps.workspaces?.notePrWork(body.channel, found.touches);
           }
           if (record.tool && !record.parent) {
             if (record.status === 'running') openTools.add(record.id);

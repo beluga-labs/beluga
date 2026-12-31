@@ -37,7 +37,7 @@
           ...notes.map((note) => {
             const row = element('li', { tabIndex: 0, role: 'button', onclick: () => go(note.id), onkeydown: (e) => e.key === 'Enter' && go(note.id) });
             if (note.id === now) row.setAttribute('aria-current', 'page');
-            row.append(element('span', { textContent: nameOf(note) }), element('small', { textContent: new Date(note.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }));
+            row.append(element('span', { textContent: nameOf(note) }), element('small', { textContent: (note.team ? `${note.team} · ${note.by.me ? 'you' : note.by.name} · ` : '') + new Date(note.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }));
             return row;
           }),
         );
@@ -47,6 +47,9 @@
       document.querySelector('button').onclick = async () => go(await add());
       // What you write on the other page shows here at once.
       beluga.on('storage', draw);
+      // What a teammate writes too, and a team that began to share.
+      beluga.on('shared', draw);
+      beluga.on('people', draw);
       draw();
     </script>
   </body>

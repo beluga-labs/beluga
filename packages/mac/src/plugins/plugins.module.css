@@ -7,6 +7,47 @@
   height: 100%;
   overflow: clip;
 }
+/* A page, under what Beluga asks about it. */
+.withStrip {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+.withStrip > .screen {
+  min-height: 0;
+}
+.shareStrip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 14px;
+  border-bottom: 0.5px solid var(--hairline);
+  background: var(--bg-raised);
+}
+.shareStrip > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.shareText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-left: 4px;
+}
+.shareTitle {
+  font-weight: 500;
+}
+.shareDetail {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* A plugin's page, and the chat that changes it beside it (PluginBuilder.tsx). */
 .split {
   display: flex;
@@ -278,6 +319,18 @@
   background: var(--bg-raised);
   box-shadow: var(--shadow-pop);
   transform: translateX(-50%);
+}
+
+/* ---- Settings › Plugins: a plugin and your projects' teams */
+.teamRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 10px 56px;
+}
+.teamRow > span:first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ---- Settings › Plugins */

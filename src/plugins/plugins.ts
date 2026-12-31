@@ -5,6 +5,7 @@ import { expandFolder } from '../core/share-tools.js';
 import { isSecretPath } from '../core/shares.js';
 import { isFolder, pictureOf, windowCss } from './files.js';
 import { PluginHost } from './host.js';
+import { packFolder, zipName } from './pack.js';
 import { MANIFEST_FILE, type Manifest, abilitiesOf, isInside, readManifest } from './manifest.js';
 import type { PluginKept, PluginProblem, PluginStatus, PluginView, PluginsState } from './model.js';
 import { PluginPrograms } from './programs.js';
@@ -27,6 +28,8 @@ const EntrySchema = z.object({
   allowed: z.array(z.string()),
   /** The chat that changes it. */
   chat: z.string().optional(),
+  /** Its notifications are off. */
+  muted: z.boolean().optional(),
 });
 type Entry = z.infer<typeof EntrySchema>;
 const FileSchema = z.object({ v: z.literal(1), paused: z.boolean().default(false), items: z.array(EntrySchema) });
@@ -65,6 +68,13 @@ export interface PluginsDeps {
     closeTokens(plugin: string): void;
     drop(plugin: string): void;
     call(plugin: string, tool: string, args: Record<string, unknown>): Promise<unknown>;
+  };
+  /** Its data for teams (plugins/team): its programs' way to it, and what goes when its data does, or it does. */
+  readonly team?: {
+    open(plugin: string, project?: string): Promise<{ readonly url: string; readonly token: string } | undefined>;
+    closeTokens(plugin: string): void;
+    drop(plugin: string): void;
+    forget(plugin: string, withData: boolean): void;
   };
   /** Where programs find a `beluga` command. */
   readonly bin?: string;
@@ -222,11 +232,19 @@ export class Plugins {
     this.show();
   }
 
+  /** Its notifications, off or on. */
+  mute(id: string, on: boolean): void {
+    const e = this.need(id);
+    this.save(this.entries.map((x) => (x === e ? { ...e, muted: on || undefined } : x)));
+    this.show();
+  }
+
   /** Read the folder again: pages, styles, places and programs are the new ones at once. */
   async reload(id: string): Promise<PluginView> {
     const e = this.need(id);
     this.programs.stop(id);
     this.deps.line?.closeTokens(id);
+    this.deps.team?.closeTokens(id);
     this.problems.delete(id);
     await this.read(e);
     this.show();
@@ -274,6 +292,8 @@ export class Plugins {
     if (e.source === 'example') throw new Error('This one comes with Beluga. Turn it off instead.');
     this.forget(id);
     if (e.source === 'zip') rmSync(e.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    // Your yes goes with it, data or not: what comes under this id later asks anew.
+    this.deps.team?.forget(id, withData);
     if (withData) this.dropData(id);
     // One of yours was in the example's place.
     const all = this.withExample(this.entries);
@@ -336,8 +356,9 @@ export class Plugins {
     const running = this.programs.running(id, program, mine?.id);
     if (running) return running;
     const line = await this.deps.line?.open(id, mine?.id);
+    const team = await this.deps.team?.open(id, mine?.id);
     const base = this.live.get(id)?.base;
-    const env = { ...(line ? { BELUGA_MCP_URL: line.url, BELUGA_MCP_TOKEN: line.token } : {}), ...(base ? { BELUGA_PAGE_JS: `${base}beluga.js` } : {}) };
+    const env = { ...(team ? { BELUGA_API_URL: team.url, BELUGA_API_TOKEN: team.token } : {}), ...(line ? { BELUGA_MCP_URL: line.url, BELUGA_MCP_TOKEN: line.token } : {}), ...(base ? { BELUGA_PAGE_JS: `${base}beluga.js` } : {}) };
     return this.programs.start({ plugin: id, dir: e.dir, data, env, ...(mine ? { project: mine } : {}) }, p);
   }
 
@@ -408,6 +429,7 @@ export class Plugins {
   async clear(id: string): Promise<PluginView> {
     this.need(id);
     this.programs.stop(id);
+    this.deps.team?.drop(id);
     this.dropData(id);
     return this.reload(id);
   }
@@ -454,6 +476,7 @@ export class Plugins {
     this.save(this.entries.map((e) => (e.id === next.id ? next : e)));
     if (!next.on) {
       this.programs.stop(next.id);
+      this.deps.team?.closeTokens(next.id);
       this.deps.line?.drop(next.id);
     }
     await this.read(next);
@@ -521,6 +544,7 @@ export class Plugins {
       dir: e.dir,
       source: e.source,
       ...(e.chat ? { chat: e.chat } : {}),
+      ...(e.muted ? { muted: true } : {}),
       status: this.statusOf(e),
       ...(m ? { manifest: m } : {}),
       abilities,
@@ -535,6 +559,30 @@ export class Plugins {
     };
   }
 
+  /** What it is and may do now, for its data with teams. */
+  facts(id: string): { readonly name: string; readonly version: string; readonly on: boolean; readonly team: boolean; readonly notify: boolean; readonly muted: boolean } | undefined {
+    const e = this.entries.find((x) => x.id === id);
+    const m = this.live.get(id)?.manifest;
+    if (!e || !m) return undefined;
+    return { name: m.name, version: m.version, on: !this.paused && this.statusOf(e) === 'on', team: m.permissions.includes('team'), notify: m.permissions.includes('notify'), muted: Boolean(e.muted) };
+  }
+
+  ids(): string[] {
+    return this.entries.map((e) => e.id);
+  }
+
+  /** Its folder as a zip, to give to someone (pack.ts) → its name and bytes. */
+  pack(id: string): { readonly name: string; readonly data: Buffer } {
+    const e = this.need(id);
+    const manifest = manifestIn(e.dir);
+    return { name: zipName(manifest.id, manifest.version), data: packFolder(e.dir, manifest.id) };
+  }
+
+  /** What it keeps for teams, beside its other data. */
+  sharedDir(id: string): string {
+    return path.join(this.dataDir(id), 'shared');
+  }
+
   private dataDir(id: string): string {
     return path.join(this.deps.home, 'data', id);
   }
@@ -546,6 +594,18 @@ export class Plugins {
 
   private show(): void {
     this.deps.show(this.state());
+  }
+}
+
+/** The id of the plugin in a zip, if there is one. */
+export function pluginInZip(file: string): string | undefined {
+  try {
+    if (statSync(file).size > MAX_ZIP) return undefined;
+    const text = underMarker(readZip(readFileSync(file)), MANIFEST_FILE)?.find((f) => f.path === MANIFEST_FILE)?.data.toString('utf8');
+    const read = text === undefined ? undefined : readManifest(text);
+    return read?.ok ? read.manifest.id : undefined;
+  } catch {
+    return undefined;
   }
 }
 
