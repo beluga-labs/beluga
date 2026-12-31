@@ -2006,7 +2006,7 @@ export class AgentHost {
     if (!state.lowBandwidth) this.sizeAgreed.clear();
     const head = lane.held ? undefined : lane.waiting[0];
     const request = head?.body.requestId;
-    const asks = state.lowBandwidth && head && !head.urgent && head.from === this.selfId && (head.compact || this.yourRequests.has(head.body.requestId)) && !this.sizeAgreed.has(lane.channel) && !autopilotIn(state, lane.channel) && !this.deps.nobodyAt?.(lane.channel);
+    const asks = state.lowBandwidth && head && !head.urgent && !head.resumes && head.from === this.selfId && (head.compact || this.yourRequests.has(head.body.requestId)) && !this.sizeAgreed.has(lane.channel) && !autopilotIn(state, lane.channel) && !this.deps.nobodyAt?.(lane.channel);
     if (!asks || !request || lane.sizeAsk?.request !== request) {
       if (lane.sizeAsk?.qid) this.deps.questions.withdraw(lane.sizeAsk.qid);
       lane.sizeAsk = undefined;

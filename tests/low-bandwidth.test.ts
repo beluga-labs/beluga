@@ -115,8 +115,9 @@ describe('low-bandwidth mode: one agent at a time', () => {
 describe('low-bandwidth mode: large chats', () => {
   it('the second one that retries goes back in line and still answers its request', async () => {
     const t = desk({ on: false, tokens: { 'ws:a': 500_000, 'ws:b': 500_000 } });
-    t.ask('a', 'ws:a');
-    t.ask('b', 'ws:b');
+    t.ask('a', 'ws:a', true);
+    // Sent by you: already on its way once, so it isn't asked about when it goes on.
+    t.ask('b', 'ws:b', true);
     await waitFor(() => t.runs.length === 2);
     t.store.dispatch({ type: 'low_bandwidth', on: true });
     const [a, b] = [t.runs.find((r) => r.channel === 'ws:a')!, t.runs.find((r) => r.channel === 'ws:b')!];
