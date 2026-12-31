@@ -1,4 +1,5 @@
 import { pace } from '../../shared/pace.js';
+import { GH_SETUP } from '../../shared/agent-installs.js';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Store } from '../store.js';
@@ -84,7 +85,7 @@ export class GitHubCi {
   }
 
   private async words(err: unknown, repo: GitHubRepo): Promise<string> {
-    if (!(await this.deps.ghReady(repo.host).catch(() => false))) return 'Connect GitHub first: install gh and sign in (brew install gh, then gh auth login)';
+    if (!(await this.deps.ghReady(repo.host).catch(() => false))) return `Connect GitHub first: install gh and sign in (${GH_SETUP})`;
     return ghWords(err, repo);
   }
 

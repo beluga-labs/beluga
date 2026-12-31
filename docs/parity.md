@@ -197,7 +197,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sharing.unshareFriend` | ✓ Share with… › No access · a team project's conversation ••• › Stop Sharing (or untick a teammate under Share with Team ▸) |
 | `sharing.leaveProject` | ✓ a shared project's ••• › Leave Project |
 | `sharing.copyProject` | ✓ a shared project's ••• › Copy to This Mac Again (it copies by itself when shared whole). A Plastic project: a Plastic workspace from its server, on its owner's branch (code only when theirs is) — see [plastic.md](plastic.md#sharing) |
-| `sharing.scratch` | ✓ a friend's worktree's Scratch tab (its own folders only: never what their agent left in the temp folder) |
+| `sharing.scratch` | ✓ a friend's worktree's or chat's Scratch tab (its own folders only, for a chat that works in a worktree that worktree's: never what their agent left in the temp folder); a picture shows as a small preview with Open the Original, a video or PDF loads on a click, and a listing that fails says why |
 | `sharing.earlier` | ✓ scrolling back in a friend's worktree |
 | `sharing.runHere` | ✓ a friend's worktree's "Runs on" chip › This Mac. A Plastic task: a task of yours on a new branch at their task's newest changeset |
 | `sharing.fork` | ✓ a friend's worktree's header › Fork to My Mac (a sheet: what comes over, what stays behind, a name), Getting <project>… while a project not on this Mac yet is cloned or copied first, then Open My Fork. A Plastic task: a new branch at its changeset (found by its GUID), with what isn't checked in yet applied from a shelve |
@@ -566,6 +566,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.resetPrompt` | ✓ Settings › Agent › Prompts: Reset on a customized prompt |
 | `workbench.measureDisk` | ✓ |
 | `workbench.checkAgents` | ✓ Check Again on onboarding's agent step and in Settings › Agent › Your agents; Look Again under OpenCode's models in the agent picker, after adding a provider |
+| `workbench.agentInstall` | ✓ Install beside an agent that isn't on a Windows PC (onboarding, Settings › Agent); elsewhere Get opens its page |
 | `workbench.agentSignIn` | ✓ Sign In beside an agent that isn't signed in (onboarding, Settings › Agent); Add a provider under OpenCode's models in the agent picker (DeepSeek, Kimi…) |
 | `workbench.search` | ✓ |
 | `workbench.openHit` | ✓ |
@@ -601,7 +602,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `attachments.addText` | ✓ a very long paste waits as a file chip and goes as its first lines and the file (BLG-988) |
 | `attachments.reattach` | ✓ a queued message pulled back to edit gets its images back as thumbnails |
 | `attachments.expand` | ✓ |
-| `attachments.read` | ✓ images shown in messages |
+| `attachments.read` | ✓ images shown in messages (a friend's as a small preview until it's opened; Try Again on one that couldn't load) |
 | `attachments.open` | ✓ image full size › Open (in Preview) |
 | `daemon.stop` | ✓ |
 | `local.listDirs` | ✓ |
@@ -1147,6 +1148,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.syncFork` | ✓ Sync Fork on a fork's project home (shown when the original has new commits: “3 new on rstagi/app”): GitHub brings them into the fork's main, then Update main runs here |
 | `git.syncForkWithClaude` | ✓ “Your fork and the original conflict” › Let Your Agent Handle It: a worktree where your agent merges the original in and opens a PR into the fork |
 | `git.github` | ✓ the GitHub row on a project's home: GitHub ↗, Private/Public, people, open PRs, stars (through gh, cached an hour; Connect GitHub when gh isn't set up) |
+| `git.program` | ✓ Add projects sheet › Start new and Clone (and after a folder couldn’t be added): says when Git isn’t on this computer |
+| `git.install` | ✓ the same line's Install Git (Windows, with winget); elsewhere Get Git opens git-scm.com |
 | `git.githubRepo` | ✓ Open on GitHub in a project's right-click and ⋯ menus |
 | `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘6), as a graph. A Plastic-mode project or task: its changesets (`cm find changeset`), newest first, a merge drawn from its source changeset (`cm find merge`) and labels as pills (`cm find label`); a path keeps those that touched it (`cm history`), page after page |
 | `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs. A Plastic changeset: `cm diff cs:N` and `cm patch cs:N`, binaries not shown |

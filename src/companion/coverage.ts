@@ -282,6 +282,7 @@ export const PHONE: Record<Method, Side> = {
   'workbench.measureDisk': 'mac',
   // Setting up your agents (onboarding, Settings › Agent): the Mac's.
   'workbench.checkAgents': 'mac',
+  'workbench.agentInstall': 'mac',
   'workbench.agentSignIn': 'mac',
   'workbench.search': 'mac',
   'workbench.openHit': 'mac',
@@ -806,6 +807,8 @@ export const PHONE: Record<Method, Side> = {
   'team.envRefresh': 'mac',
 
   // ---- git, live views' sources, editing files: the Mac's
+  'git.program': 'mac',
+  'git.install': 'mac',
   'git.fetch': 'mac',
   'git.fetchIfStale': 'mac',
   'git.updateMain': 'mac',
