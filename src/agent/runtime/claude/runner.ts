@@ -434,7 +434,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // (never the daemon's tokens); your own run inherits unless it already passes variables.
       // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
       const runsOn = (): string => model ?? defaultModel({ env: { ...process.env, ...input.env }, settings: own, subscribed: Boolean(signInEnv) });
-      const baseLaunchEnv = claudeLaunchEnv(input, process.env, input.autoCompactTokens ? { window: sureWindow(runsOn()), settingsWindow: own ? setupCompactWindow() : undefined } : {});
+      const baseLaunchEnv = claudeLaunchEnv(input, process.env, input.autoCompactTokens ? { window: sureWindow(runsOn()), settingsWindow: own ? setupCompactWindow(runsOn()) : undefined } : {});
       const shellCompat = zshCompatEnv(baseLaunchEnv ?? process.env);
       // Variables you change while this run is open reach its next command through zsh-compat.sh (live-vars.ts).
       const vars = input.varsChange && shellCompat.CLAUDE_ENV_FILE ? new LiveVars(input.varsChange) : undefined;

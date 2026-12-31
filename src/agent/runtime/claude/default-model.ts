@@ -2,6 +2,7 @@ import { readFileSync, unwatchFile, watchFile } from 'node:fs';
 import path from 'node:path';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 import { modelName } from '../../../shared/agent-label.js';
+import { AUTO_COMPACT_TOKENS_MIN } from '../../../shared/context-usage.js';
 
 /**
  * What "Default" runs on. Claude Code's own list always calls it the account's default, but with no
@@ -25,16 +26,22 @@ export interface DefaultModelOf {
   readonly subscribed?: boolean;
 }
 
+/** What your settings.json says about auto-compact windows, as written. */
+interface CompactWindows {
+  readonly autoCompactWindow?: unknown;
+  readonly modelSettings?: Readonly<Record<string, { readonly autoCompactWindow?: unknown } | null>>;
+}
+
 const words = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
 
 const settingsFile = (): string => path.join(claudeHome(), 'settings.json');
 
-function yourSettings(): { readonly model?: string; readonly envModel?: string; readonly autoCompactWindow?: number } {
+function yourSettings(): { readonly model?: string; readonly envModel?: string; readonly windows?: CompactWindows } {
   try {
-    const said = JSON.parse(readFileSync(settingsFile(), 'utf8')) as { model?: unknown; env?: { ANTHROPIC_MODEL?: unknown }; autoCompactWindow?: unknown } | null;
+    const said = JSON.parse(readFileSync(settingsFile(), 'utf8')) as { model?: unknown; env?: { ANTHROPIC_MODEL?: unknown } } & CompactWindows | null;
     const model = words(said?.model);
     const envModel = words(said?.env?.ANTHROPIC_MODEL);
-    return { ...(model ? { model } : {}), ...(envModel ? { envModel } : {}), ...(typeof said?.autoCompactWindow === 'number' ? { autoCompactWindow: said.autoCompactWindow } : {}) };
+    return { ...(model ? { model } : {}), ...(envModel ? { envModel } : {}), ...(said ? { windows: said } : {}) };
   } catch {
     // No settings, or not readable as JSON: Claude Code goes without them too.
     return {};
@@ -48,8 +55,21 @@ export function setupModel({ env = process.env, settings, subscribed }: DefaultM
   return model === ACCOUNT_DEFAULT ? undefined : model;
 }
 
-/** The auto-compact window your settings.json names, when it does. */
-export const setupCompactWindow = (): number | undefined => yourSettings().autoCompactWindow;
+/**
+ * The auto-compact window your settings.json sets for `model`: the one under its name (where /autocompact
+ * saves), else the one for all. An alias or Default doesn't say which model runs: the lowest it could be.
+ */
+export function setupCompactWindow(model: string): number | undefined {
+  const { autoCompactWindow, modelSettings } = yourSettings().windows ?? {};
+  const named = Object.entries(modelSettings ?? {}).map(([name, its]) => ({ name, window: compactWindow(its?.autoCompactWindow) }));
+  const exact = named.filter(({ name }) => model.includes(name));
+  const alias = model.replace(LONG_CONTEXT, '');
+  const windows = (exact.length ? exact : named.filter(({ name }) => alias === ACCOUNT_DEFAULT || name.includes(alias))).flatMap(({ window }) => window ?? []);
+  return windows.length ? Math.min(...windows) : compactWindow(autoCompactWindow);
+}
+
+/** A window as Claude Code takes it: at least 100k tokens, or `auto` (its own choice, so no limit of yours). */
+const compactWindow = (value: unknown): number | undefined => (value === 'auto' ? Infinity : typeof value === 'number' && value >= AUTO_COMPACT_TOKENS_MIN ? value : undefined);
 
 /** The model to ask Claude Code for, by name, when a conversation goes back to Default. */
 export const defaultModel = (of: DefaultModelOf): string => setupModel(of) ?? ACCOUNT_DEFAULT;
