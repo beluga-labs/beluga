@@ -1,4 +1,5 @@
 import { execFile } from '../core/proc.js';
+import { refreshWindowsPath } from '../core/windows-path.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
 import { GIT_URL, gitRuns } from '../workspaces/git.js';
 import { findProgram } from './setup.js';
@@ -16,6 +17,8 @@ const INSTALL_MS = 15 * 60_000;
 const wingetHere = (): string | undefined => (process.platform === 'win32' ? findProgram('winget') : undefined);
 
 export async function gitProgram(): Promise<GitProgram> {
+  // Installed somewhere of your own choosing: only Windows' PATH says where.
+  await refreshWindowsPath();
   const here = await gitRuns();
   return { here, ...(!here && wingetHere() ? { install: 'winget' as const } : {}), url: GIT_URL };
 }

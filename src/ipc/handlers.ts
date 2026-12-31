@@ -518,6 +518,7 @@ export const HANDLERS = {
   'workbench.resetPrompt': (s, id) => bench(s)?.resetPrompt(id),
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
+  'workbench.agentInstall': (s, runtime) => bench(s)?.agentInstall(runtime) ?? false,
   // The default subscription's, whose status its rows show.
   'workbench.agentSignIn': (s, runtime) => {
     const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;

@@ -617,6 +617,8 @@ export const API = {
   'workbench.measureDisk': args(),
   // Check Again (BLG-507): every agent asked now (Claude Code signed in? Codex installed and signed in?) → RuntimeChoice[].
   'workbench.checkAgents': args(),
+  // Windows: an agent's own installer (Codex, OpenCode, Copilot, Antigravity), run in a console → true when it opened.
+  'workbench.agentInstall': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   // An agent's own sign-in (claude auth login, codex login), opened in Terminal → true when it opened.
   'workbench.agentSignIn': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   'workbench.search': args(z.string().max(500)),

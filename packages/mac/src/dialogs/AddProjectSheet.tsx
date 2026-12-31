@@ -1,3 +1,4 @@
+import { installCommand } from '@beluga/shared/agent-installs.js';
 import { addedLine } from '@beluga/shared/copy-choice.js';
 import { baseName, sepOf } from '@beluga/shared/os-path.js';
 import { cloneableOrigin, repoName } from '@beluga/shared/repo-key.js';
@@ -613,7 +614,7 @@ function MyRepoList({ got, url, onPick, onClone }: { got: MyRepos | string | und
 /** Without gh, or signed out of it: one line on how to get your repositories listed here. */
 function MyReposHint({ gh }: { gh: MyRepos['gh'] }) {
   if (gh === 'ok') return null;
-  return <p className={s.newNote}>{gh === 'missing' ? 'Install the GitHub CLI (brew install gh) and run gh auth login to pick from your repositories here.' : 'Run gh auth login in Terminal to pick from your GitHub repositories here.'}</p>;
+  return <p className={s.newNote}>{gh === 'missing' ? `Install the GitHub CLI (${installCommand('gh')}) and run gh auth login to pick from your repositories here.` : 'Run gh auth login in Terminal to pick from your GitHub repositories here.'}</p>;
 }
 
 /** Clone: one of your GitHub repositories, or any git address (https or ssh), and where it goes; Beluga clones and adds it, then opens a worktree draft in it. */

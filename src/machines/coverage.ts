@@ -276,6 +276,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workbench.resetPrompt': 'drive',
   'workbench.measureDisk': 'drive',
   'workbench.checkAgents': 'drive',
+  'workbench.agentInstall': 'drive',
   'workbench.agentSignIn': 'drive',
   'workbench.search': 'drive',
   'workbench.openHit': 'drive',

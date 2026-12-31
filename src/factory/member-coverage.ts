@@ -257,6 +257,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workbench.measureDisk': 'owner',
   'workbench.checkAgents': 'owner',
   // BLG-1646: on a factory it would sign in the factory's own account; a member signs in to theirs with factory.signIn.*.
+  'workbench.agentInstall': 'refuse',
   'workbench.agentSignIn': 'refuse',
   'workbench.search': 'all',
   'workbench.openHit': 'owner',

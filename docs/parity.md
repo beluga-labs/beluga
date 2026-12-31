@@ -566,6 +566,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.resetPrompt` | ✓ Settings › Agent › Prompts: Reset on a customized prompt |
 | `workbench.measureDisk` | ✓ |
 | `workbench.checkAgents` | ✓ Check Again on onboarding's agent step and in Settings › Agent › Your agents; Look Again under OpenCode's models in the agent picker, after adding a provider |
+| `workbench.agentInstall` | ✓ Install beside an agent that isn't on a Windows PC (onboarding, Settings › Agent); elsewhere Get opens its page |
 | `workbench.agentSignIn` | ✓ Sign In beside an agent that isn't signed in (onboarding, Settings › Agent); Add a provider under OpenCode's models in the agent picker (DeepSeek, Kimi…) |
 | `workbench.search` | ✓ |
 | `workbench.openHit` | ✓ |

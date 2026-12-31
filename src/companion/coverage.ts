@@ -282,6 +282,7 @@ export const PHONE: Record<Method, Side> = {
   'workbench.measureDisk': 'mac',
   // Setting up your agents (onboarding, Settings › Agent): the Mac's.
   'workbench.checkAgents': 'mac',
+  'workbench.agentInstall': 'mac',
   'workbench.agentSignIn': 'mac',
   'workbench.search': 'mac',
   'workbench.openHit': 'mac',
