@@ -6,7 +6,7 @@ import { listedProjectOf } from '../workspaces/listed-in.js';
 import { phoneFactories } from './factory-views.js';
 import { splitStarters } from '../shared/starters.js';
 import { dialogueHeader } from '../core/dialogues/view.js';
-import { agentPicker, pickedAgent } from '../shared/agent-picker.js';
+import { agentPicker, agentPickerIn, pickedAgent } from '../shared/agent-picker.js';
 import { phoneModels } from '../shared/model-search.js';
 import { takenNames } from '../core/taken-names.js';
 import { placeTags } from '../shared/place-mentions.js';
@@ -1097,7 +1097,7 @@ function pickerOf(state: DomainState, channel: string, mine: boolean): { agent?:
   if (mine && isSentinelChat(channel)) return { agent: pickerView(agentPicker(state, channel, defaultAgentOf(state.self).runtime)) };
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   if (!mine || !id || !state.projects.some((p) => p.workspaces.some((w) => w.id === id))) return {};
-  return { agent: pickerView(agentPicker(state, channel)) };
+  return { agent: pickerView(agentPickerIn(state, channel)) };
 }
 
 /**
