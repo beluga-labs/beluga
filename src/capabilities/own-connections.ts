@@ -68,7 +68,7 @@ export class OwnConnections {
     return {
       mcpServers: async (projects, asked) => this.rows((await agent.mcpServers?.(projects, asked)) ?? [], runtimeIn(asked) ?? runtime),
       mcpSignIn: async (projects, name, asked, again) => {
-        if (again) return this.signInAgain(name, runtimeIn(asked) ?? runtime, async () => agent.mcpSignIn?.(projects, name, asked));
+        if (again) return this.signInAgain(name, runtimeIn(asked) ?? runtime, async () => agent.mcpSignIn?.(projects, name, asked, again));
         const own = await this.signIn(name, runtimeIn(asked) ?? runtime);
         if (own && !('error' in own)) return own;
         // Some services only let apps in that they know, and the agent is one: its own sign-in still works.

@@ -98,7 +98,7 @@ export function routedBackend(fallback: AgentBackend, fallbackRuntime: RuntimeId
     // MCP servers (Settings, BLG-518): the asked runtime's own (Codex's from its config.toml), else the default's.
     mcpEntries: async (folder: string, runtime?: RuntimeId) => (await pick(runtime ?? fallbackRuntime)?.mcpEntries?.(folder)) ?? [],
     mcpServers: async (projects: readonly string[], runtime?: RuntimeId) => (await pick(runtime ?? fallbackRuntime)?.mcpServers?.(projects)) ?? [],
-    mcpSignIn: async (projects: readonly string[], name: string, runtime?: RuntimeId) => (await pick(runtime ?? fallbackRuntime)?.mcpSignIn?.(projects, name)) ?? { error: `${(runtime && RUNTIME_LABELS[runtime]) ?? 'Your agent'} isn’t running here.` },
+    mcpSignIn: async (projects: readonly string[], name: string, runtime?: RuntimeId, again?: boolean) => (await pick(runtime ?? fallbackRuntime)?.mcpSignIn?.(projects, name, runtime, again)) ?? { error: `${(runtime && RUNTIME_LABELS[runtime]) ?? 'Your agent'} isn’t running here.` },
     mcpSignedIn: (name: string, runtime?: RuntimeId) => pick(runtime ?? fallbackRuntime)?.mcpSignedIn?.(name) ?? Promise.resolve(undefined),
     // MCP Apps: through Claude Code.
     mcpReadUiResource: (projects: readonly string[], server: string, uri: string) => claudeOnly('mcpReadUiResource', (c) => c.mcpReadUiResource!(projects, server, uri)),

@@ -29,6 +29,6 @@ test('Settings › Agent lists your MCP servers and signs you in to one', async 
   await signIns.first().click();
   await expect(settings.getByRole('button', { name: 'Waiting for Browser…' })).toBeVisible();
   expect((await tab).url()).toContain('example.com/oauth/figma');
-  await expect(settings.getByText('Yours, in every project · Connected')).toBeVisible();
+  await expect(settings.getByText('Yours, in every project · Connected · Through Beluga as you@example.com')).toBeVisible();
   await expect(signIns).toHaveCount(1);
 });
