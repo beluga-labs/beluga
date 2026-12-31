@@ -54,7 +54,7 @@ Your CSS is added to the Beluga window. Set its tokens on \`:root[data-theme='li
 
 ## Pages
 
-Any HTML file. Beluga puts \`window.beluga\` and the user's colours (the same tokens) into it. Plain \`<button>\`, \`<input>\`, \`<select>\` and \`<textarea>\` already are Beluga's own controls, so don't style them: a button only takes a class, \`primary\`, \`quiet\` or \`large\`. No emojis, glow or gradients. Check light and dark. It runs in a sandbox: no localStorage (use \`beluga.storage\`), and only the network you named.
+Any HTML file. Beluga puts \`window.beluga\` and the user's colours (the same tokens) into it. Plain \`<button>\`, \`<input>\`, \`<select>\` and \`<textarea>\` already are Beluga's own controls, so don't style them: a button only takes a class, \`primary\`, \`danger\`, \`quiet\` or \`large\`. No emojis, glow or gradients. Check light and dark. It runs in a sandbox: no localStorage (use \`beluga.storage\`), and only the network you named.
 
 \`\`\`js
 const { plugin, screen, project, theme } = await beluga.ready;   // project: { id, name, root } | undefined
@@ -94,6 +94,17 @@ const yes = await beluga.confirm({ title: 'Remove it?', message: '…', confirm:
 \`\`\`
 
 A page in a sidebar has none of these four. A program's page has \`window.beluga\` once it loads the script at \`$BELUGA_PAGE_JS\` first.
+
+Any page, right after the user's own click or key:
+
+\`\`\`js
+await beluga.save('notes.md', textOrBlob); // the Save panel; <a download> does the same
+await beluga.copy(text);
+beluga.dictate();                          // Beluga writes what the user says into the field they are in; with { onText, onEnd } you get the words
+\`\`\`
+
+Files dropped from Finder come as a normal \`drop\` event, in \`event.dataTransfer.files\`.
+
 A program with "chats" or "beluga" can use Beluga's agents over MCP: \`$BELUGA_MCP_URL\` with the bearer token \`$BELUGA_MCP_TOKEN\`, for the project \`$BELUGA_PROJECT\`.
 
 ## A mod: code inside the window

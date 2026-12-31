@@ -1,4 +1,5 @@
 import type { Session } from '../core/session.js';
+import { droppedFile } from '../plugins/files.js';
 import { needPlugins } from '../plugins/registry.js';
 import type { Args, Method } from './api.js';
 
@@ -26,6 +27,7 @@ export const PLUGINS_HANDLERS = {
   'plugins.missing': (s, id, screen, project) => needPlugins(s).missing(id, screen, project),
   'plugins.stored': (s, id) => needPlugins(s).stored(id),
   'plugins.store': (s, id, key, value) => needPlugins(s).store(id, key, value),
+  'plugins.dropped': (_s, file) => droppedFile(file),
   'plugins.note': (s, id, from, text) => needPlugins(s).note(id, from, text),
   'plugins.modFailed': (s, id, why) => needPlugins(s).modFailed(id, why),
   'plugins.report': (s, id) => needPlugins(s).report(id),

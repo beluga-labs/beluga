@@ -2,7 +2,7 @@
 
 const TOKENS = [
   '--accent', '--on-accent', '--bg', '--bg-raised', '--bg-sunken', '--bg-hover', '--bg-press', '--bg-selected', '--bg-sidebar', '--bg-sidebar-solid', '--code-bg',
-  '--text', '--text-2', '--text-3', '--text-size', '--hairline', '--hairline-strong', '--ok', '--warn', '--error', '--info', '--claude', '--plan', '--epic', '--merged', '--subagent', '--worktree', '--radius', '--radius-l', '--radius-s',
+  '--text', '--text-2', '--text-3', '--text-size', '--hairline', '--hairline-strong', '--ok', '--warn', '--error', '--error-fill', '--on-error-fill', '--info', '--claude', '--plan', '--epic', '--merged', '--subagent', '--worktree', '--radius', '--radius-l', '--radius-s',
   '--shadow-pop', '--font', '--font-mono',
   // The controls' own measures and faces (docs/mac-controls.md), the rows' heights, and how things move: a page's buttons and rows are Beluga's to the pixel.
   '--control', '--control-hover', '--control-press', '--control-bezel', '--control-edge', '--control-drop', '--control-disabled', '--control-accent', '--control-accent-hover', '--control-accent-press', '--control-accent-edge',

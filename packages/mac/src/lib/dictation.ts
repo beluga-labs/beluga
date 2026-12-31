@@ -110,7 +110,7 @@ interface Target {
   /** Takes the words itself, not into a box (the pill over other apps). */
   readonly take?: (words: string) => void;
   /** No message box: the words go into this text field, or where you're typing by then. */
-  readonly anywhere?: { readonly field: HTMLElement | undefined };
+  readonly anywhere?: { readonly field: HTMLElement | undefined; /** Into a page in a frame (a plugin's): false when it is gone. */ readonly put?: (words: string) => boolean };
   readonly send: () => void;
   /** The conversation (or project page) it writes into, for your stats. */
   readonly channel: () => string | undefined;
@@ -643,6 +643,16 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
   begin(reach, language);
 }
 
+/** Speak into a page in a frame, whose fields this window can't see (plugins/page-powers.ts). The pill shows it. False: it is listening already. */
+export function dictateInto(put: (words: string) => boolean): boolean {
+  if (state.kind !== 'off' || !client) return false;
+  goInto({ el: () => null, send: () => undefined, channel: () => undefined, key: () => undefined, anywhere: { field: undefined, put } });
+  begin();
+  return true;
+}
+/** What was said so far, the last words still changing. */
+export const wordsSoFar = (): string => (state.kind === 'listening' || state.kind === 'writing' ? joinPhrases(state.phrases.map((x) => x.text)) : '');
+
 /** Listening, into where it was going (`into`). */
 function begin(reach?: Promise<SocketClient>, language?: string): void {
   itsLanguage = language;
@@ -859,7 +869,7 @@ async function land(send: boolean): Promise<void> {
     return target.take(words);
   }
   if (target.anywhere) {
-    if (putAnywhere(words, target.anywhere.field)) return over({ ended: 'field' });
+    if (target.anywhere.put ? target.anywhere.put(words) : putAnywhere(words, target.anywhere.field)) return over({ ended: 'field' });
     const copied = await copyText(words).then(() => true, () => false);
     if (mine !== run) return;
     // Not even there: they're kept in front of you.

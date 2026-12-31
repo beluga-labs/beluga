@@ -47,6 +47,8 @@ export const PLUGINS_API = {
   'plugins.stored': { args: z.tuple([id]) },
   // No value (null): the key goes.
   'plugins.store': { args: z.tuple([id, z.string().min(1).max(200), json.nullish()]) },
+  // A file you dropped on one of its pages (its path comes from the app) → { name, type, base64 }.
+  'plugins.dropped': { args: z.tuple([where]) },
   // Something went wrong in it, seen by the window.
   'plugins.note': { args: z.tuple([id, z.string().max(200), z.string().max(4000)]) },
   // The window didn't come up with its mod: off, and why.

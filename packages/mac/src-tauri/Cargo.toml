@@ -27,6 +27,8 @@ tauri-plugin-global-shortcut = "2"
 window-vibrancy = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Files that aren't text, on their way to the Save panel (src/export.rs).
+base64 = "0.22"
 dirs = "6"
 tokio = { version = "1", features = ["time", "sync"] }
 

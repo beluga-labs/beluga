@@ -58,6 +58,19 @@ export function readPluginFile(dir: string, rel: string): { readonly body: Buffe
   return real && type ? { body: readFileSync(real), type } : undefined;
 }
 
+/** The most a file dropped on a page may be. */
+const MAX_DROP = 12 * 1024 * 1024;
+
+/** A file you dropped on a plugin's page, as the page gets it in a browser: its name and what is in it, never where it is. */
+export function droppedFile(file: string): { readonly name: string; readonly type: string; readonly base64: string } {
+  const real = realpathSync(file);
+  if (isSecretPath(file, real) || isSecretPath(real, real)) throw new Error('That file is private, so no plugin gets it');
+  const st = statSync(real);
+  if (!st.isFile()) throw new Error('Only files can be dropped here');
+  if (st.size > MAX_DROP) throw new Error(`This file is too big: at most ${MAX_DROP / 1024 / 1024} MB`);
+  return { name: path.basename(file), type: MIME[path.extname(file).toLowerCase()]?.split(';')[0] ?? 'application/octet-stream', base64: readFileSync(real).toString('base64') };
+}
+
 /** A picture as a `data:` URL. */
 export function pictureOf(dir: string, rel: string): string | undefined {
   const f = readPluginFile(dir, rel);

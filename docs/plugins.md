@@ -79,6 +79,7 @@ No change to a plugin needs a restart of Beluga.
 | Show an app of your own that has a local server | [Programs](#programs) |
 | Add to ⌘K | `commands` |
 | Keep things: notes, settings, a history | [`beluga.storage`](#what-a-plugin-keeps) |
+| Save a file, copy, take a dropped file, or write down speech | [Files, copy and dictation](#files-copy-and-dictation) |
 | Do something in the background, show a count | `background` |
 | Change anything else | [A mod](#mods-change-anything) |
 
@@ -181,7 +182,7 @@ A place says where it starts out with `at`:
 
 ## Pages and the page API
 
-A page is an HTML file. Beluga adds two things to it: the object `beluga`, and base styles with the user's theme. So a plain `<button>` or `<input>` is Beluga's own to the pixel, and the same variables as in [Styles](#styles) work. A button can have the class `primary`, `quiet` or `large`. Your own CSS always wins.
+A page is an HTML file. Beluga adds two things to it: the object `beluga`, and base styles with the user's theme. So a plain `<button>` or `<input>` is Beluga's own to the pixel, and the same variables as in [Styles](#styles) work. A button can have the class `primary`, `danger`, `quiet` or `large`. Your own CSS always wins.
 
 ```html
 <!doctype html>
@@ -264,6 +265,9 @@ With `setup`, Beluga looks for the files in `missing`. While one is missing, the
 | `beluga.toast(text, tone)` | A short message. `tone`: `info`, `success`, `warn`, `error`. | |
 | `beluga.badge(place, count)` | A count on your place's icon. `0` takes it off. | |
 | `beluga.resize(height)` | How tall your section is. | |
+| `beluga.save(name, contents)` | Saves text or a `Blob` as a file. The user picks the place. See [files, copy and dictation](#files-copy-and-dictation). | a click |
+| `beluga.copy(text)` | Copies text. | a click |
+| `beluga.dictate(options)` | Beluga writes down what the user says. | a click |
 | `beluga.storage.get(key)`, `set(key, value)`, `remove(key)`, `all()` | Keeps JSON on this computer, up to 5 MB for each plugin. | |
 | `beluga.chats.start({ project, text })` | Starts a chat. Without `project`, one in no project. | `chats` |
 | `beluga.chats.send(chat, text)` | Writes in a chat, in your plugin's name. A slash command is only text here. | `chats` |
@@ -360,6 +364,25 @@ const yes = await beluga.confirm({ title: 'Remove it?', message: 'You can’t un
 Beluga says under your message which plugin asks. `confirm` answers `false` at once while something else is open in Beluga, or right after a no.
 
 `menu` opens at an element or at `{ x, y }`. It answers the `id`, or `undefined` when the user closed it.
+
+### Files, copy and dictation
+
+These need a click or a key of the user in your page, a moment before. Without one, the call fails.
+
+- **Save a file.** Use `beluga.save('notes.md', text)`. A click on `<a download>` does the same. The answer is `false` when the user closed the panel.
+- **Copy.** Use `beluga.copy(text)` or `navigator.clipboard.writeText(text)`.
+- **Take a dropped file.** Listen for `drop`, as in a browser. Files from Finder are in `event.dataTransfer.files`: at most 20 files, 12 MB each. Beluga drops no private files, such as `.env`.
+- **Dictation.** `beluga.dictate()` writes into the field that the user is in. The user's own talk shortcut does the same with no code. The user sees Beluga's own sign while it listens.
+
+To put the words somewhere else, ask for them:
+
+```js
+const talk = beluga.dictate({
+  onText: (text) => (preview.textContent = text), // the words so far
+  onEnd: (text, error) => add(text),              // the words at the end
+});
+stopButton.onclick = () => talk.stop();           // or talk.cancel()
+```
 
 ## What a plugin keeps
 

@@ -57,6 +57,8 @@ export const PAGE_SCRIPT = `(() => {
       else emit('context', context);
       return;
     }
+    if (m.event === 'files') return dropped(m.data);
+    if (m.event === 'dictation') return heard(m.data);
     if (m.event === 'chat') return (chatEvents.get(m.data.key) || (() => {}))(m.data.event, m.data.data);
     if (m.event) return emit(m.event, m.data);
     const w = waiting.get(m.id);
@@ -67,12 +69,102 @@ export const PAGE_SCRIPT = `(() => {
   });
   // Beluga's shortcuts (the command menu, Settings…) while the keyboard is here: those the page doesn't use itself.
   window.addEventListener('keydown', (e) => {
+    // Beluga's own talk shortcut, in a field of the page; Esc and Return while it listens there.
+    const t = context.talk;
+    if (e.isTrusted && t && !e.repeat && e.code === t.code && e.metaKey === t.meta && e.ctrlKey === t.ctrl && e.altKey === t.alt && e.shiftKey === t.shift) {
+      e.preventDefault();
+      if (speaking) speaking.stop();
+      else if (field()) dictate();
+      return;
+    }
+    if (speaking && speaking.plain && (e.key === 'Escape' || e.key === 'Enter')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return e.key === 'Escape' ? speaking.cancel() : speaking.stop();
+    }
     if (!e.isTrusted || e.defaultPrevented || !(e.metaKey || e.ctrlKey)) return;
     const { key, code, metaKey, ctrlKey, altKey, shiftKey } = e;
     post({ method: 'key', args: [{ key, code, metaKey, ctrlKey, altKey, shiftKey }] });
   });
   window.addEventListener('error', (e) => report(e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => report(e.reason));
+  /* What a page does in a browser, done by the app: its window has no downloads, no drops from outside and no microphone for a frame. */
+  const bytes = async (blob) => {
+    const url = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    return url.slice(url.indexOf(',') + 1);
+  };
+  const save = async (name, content) => (content instanceof Blob ? call('save', name, await bytes(content), true) : call('save', name, String(content), false));
+  const copy = (text) => call('copy', String(text));
+  try {
+    Object.defineProperty(navigator.clipboard, 'writeText', { value: copy, configurable: true });
+  } catch {}
+  // <a download>: where it goes is asked in the app's Save panel. Read at once: a page lets go of its blob right after the click.
+  const downloads = (a) => {
+    if (!a.hasAttribute('download') || !/^(blob:|data:)/.test(a.href) && new URL(a.href, location.href).origin !== location.origin) return false;
+    const name = a.download || decodeURIComponent(a.href.split(/[?#]/)[0].split('/').pop() || '') || 'file';
+    fetch(a.href).then((r) => r.blob()).then((blob) => save(name, blob)).catch(report);
+    return true;
+  };
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    if (!downloads(this)) click.call(this);
+  };
+  document.addEventListener('click', (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a[download]') : null;
+    if (a && !e.defaultPrevented && downloads(a)) e.preventDefault();
+  });
+  // Files dropped from outside the app, as the drop a browser makes of them.
+  const dropped = ({ x, y, files }) => {
+    const data = new DataTransfer();
+    for (const f of files) data.items.add(new File([Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))], f.name, { type: f.type }));
+    const at = document.elementFromPoint(x, y) || document.body;
+    for (const type of ['dragenter', 'dragover', 'drop']) at.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, dataTransfer: data }));
+  };
+  // Beluga's own dictation: it listens, shows itself and writes down what you say; the page gets the words.
+  let speaking;
+  const field = () => {
+    const el = document.activeElement;
+    return el && !el.readOnly && !el.disabled && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|url|email|tel)$/.test(el.type))) ? el : undefined;
+  };
+  const heard = ({ text, state, error }) => {
+    const s = speaking;
+    if (!s) return;
+    if (state === 'end') speaking = undefined;
+    try {
+      if (state === 'end') s.onEnd(text, error);
+      else s.onText(text, state);
+    } catch (err) {
+      report(err);
+    }
+  };
+  const dictate = (o = {}) => {
+    if (speaking) return speaking;
+    const into = field();
+    const put = (text) => {
+      if (!text || !into || !into.isConnected) return;
+      into.focus();
+      const before = 'value' in into ? into.value.slice(0, into.selectionStart ?? into.value.length) : '';
+      const said = (before && !/\\s$/.test(before) ? ' ' : '') + text;
+      if (!document.execCommand('insertText', false, said) && 'setRangeText' in into) {
+        into.setRangeText(said, into.selectionStart, into.selectionEnd, 'end');
+        into.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    };
+    speaking = Object.freeze({
+      plain: !o.onEnd,
+      onText: o.onText || (() => {}),
+      onEnd: o.onEnd || put,
+      stop: () => call('dictate', 'stop').catch(report),
+      cancel: () => call('dictate', 'cancel').catch(report),
+    });
+    call('dictate', 'start').catch((err) => heard({ state: 'end', text: '', error: err.message }));
+    return speaking;
+  };
   // Beluga's own chat over an element of the page: this says where the element is, and whether the page has something over it.
   let spots = 0;
   const chatEvents = new Map();
@@ -177,6 +269,11 @@ export const PAGE_SCRIPT = `(() => {
       set: (key, value) => call('storage.set', key, value),
       remove: (key) => call('storage.set', key, null),
     }),
+    /** save(name, text or Blob): the Save panel. A click on <a download> does the same. */
+    save,
+    copy,
+    /** dictate(): Beluga's dictation into the field you are in, or, with { onText(text), onEnd(text, error) }, the words for the page. → { stop, cancel } */
+    dictate,
     /** chat(element, { chat, project, note, refs }): Beluga's own chat, over that element. */
     chat,
     /** menu(items, at): Beluga's menu at an element or { x, y }; the id picked, or undefined. */
@@ -218,6 +315,7 @@ export const PAGE_CSS = `@layer beluga {
   button.primary { background: var(--control-accent, var(--accent)); box-shadow: 0 0 0 0.5px var(--control-accent-edge, transparent), var(--control-drop, 0 0 0 transparent); color: var(--on-accent); }
   button.primary:hover { background: var(--control-accent-hover, var(--accent)); }
   button.primary:active { background: var(--control-accent-press, var(--accent)); }
+  button.danger, button.danger:hover { background: var(--error-fill, var(--error)); box-shadow: none; color: var(--on-error-fill, #fff); }
   input, select, textarea { min-height: var(--control-h-large, 28px); padding: 4px 8px; border: 0; border-radius: var(--control-radius-large, 6px); outline: none; background: var(--bg-raised); box-shadow: 0 0 0 0.5px var(--hairline-strong); }
   input:is([type='checkbox'], [type='radio'], [type='range'], [type='color']) { min-height: 0; padding: 0; box-shadow: none; accent-color: var(--accent); }
   input:focus-visible, select:focus-visible, textarea:focus-visible { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }

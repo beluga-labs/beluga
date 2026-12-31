@@ -146,7 +146,8 @@
 }
 /* A page's button in the toolbar: at work, waiting for you, open. */
 .tool {
-  display: inline-flex;
+  /* Not inline: its line would make room under it, and the words sat low. */
+  display: flex;
   align-items: center;
   gap: 6px;
 }

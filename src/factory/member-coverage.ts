@@ -413,6 +413,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'plugins.keepChat': 'refuse',
   'plugins.kept': 'refuse',
   'plugins.clear': 'refuse',
+  'plugins.dropped': 'refuse',
   'plugins.pause': 'refuse',
   'plugins.styles': 'refuse',
   'plugins.startProgram': 'refuse',

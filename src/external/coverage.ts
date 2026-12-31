@@ -434,6 +434,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'plugins.keepChat': { refused: PLUGINS },
   'plugins.kept': { refused: PLUGINS },
   'plugins.clear': { refused: PLUGINS },
+  'plugins.dropped': { refused: PLUGINS },
   'plugins.pause': { refused: PLUGINS },
   'plugins.styles': { refused: PLUGIN_PAGE },
   'plugins.startProgram': { refused: PLUGIN_PAGE },

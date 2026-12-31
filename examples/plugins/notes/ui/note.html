@@ -47,9 +47,15 @@
         return beluga.toolbar({ title: note ? nameOf(note) : 'Notes', buttons: [{ id: 'new', label: 'New Note', icon: 'plus' }, ...(note ? forNote : [])] });
       };
 
+      let turn = 0;
       const show = async () => {
-        id = await opened();
-        note = id ? await read(id) : undefined;
+        const mine = ++turn;
+        const open = await opened();
+        const kept = open ? await read(open) : undefined;
+        // A newer note was picked, or made, in the meantime.
+        if (mine !== turn) return;
+        id = open;
+        note = kept;
         await draw();
       };
       const draw = () => {
@@ -65,6 +71,7 @@
       };
       const fresh = () => {
         // You can write at once: it is kept a moment later.
+        turn += 1;
         id = newId();
         note = { text: '', at: Date.now() };
         draw();

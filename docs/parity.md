@@ -722,6 +722,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plugins.missing` | Mac only: by itself: a screen with a `setup` shows what the project needs, and its button starts a chat there |
 | `plugins.stored` | Mac only: a page's `beluga.storage.get` and `all` |
 | `plugins.store` | Mac only: a page's `beluga.storage.set` and `remove` |
+| `plugins.dropped` | Mac only: a file dropped from Finder on a plugin's page, in the app |
 | `plugins.note` | Mac only: by itself: an error in a page or a mod goes to the plugin's problems in Settings › Plugins |
 | `plugins.modFailed` | Mac only: by itself: a mod the window could not start with is turned off, with why |
 | `plugins.report` | Mac only: Settings › Plugins › Problems and Log; an agent's `plugin_status`; `beluga plugins log <id>` |

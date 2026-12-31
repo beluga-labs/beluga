@@ -3,12 +3,14 @@ import { type AppState } from '@beluga/core/store.js';
 import type { PluginView } from '@beluga/plugins/model.js';
 import { useActions } from '../lib/actions.js';
 import { FrameContext } from '../layout/frame.js';
-import { useBeluga } from '../lib/beluga.js';
+import { toast, useBeluga } from '../lib/beluga.js';
+import { getPrefs } from '../lib/prefs.js';
 import { sameDeep } from '../lib/stable.js';
 import { callsFor, snapshotOf } from './calls.js';
 import { onThemeChange, themeNow } from './theme.js';
 import { type ChatSpot, MAX_CHATS, type OpenMenu, PageParts, readChat, readMenu, readQuestion } from './page-parts.js';
 import { keyFromPage } from './page-keys.js';
+import { copyPage, dropsInto, pageDictation, savePage, talkKeys } from './page-powers.js';
 import { onStored } from './stored.js';
 import { readToolbar, setToolbar } from './toolbar.js';
 import { onCommand, takeCommand } from './use-plugins.js';
@@ -77,6 +79,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
           ...(place.current.screen ? { screen: place.current.screen } : {}),
           ...(project ? { project: { id: project.id, name: project.name, ...(plugin.abilities.includes('read') ? { root: project.root } : {}) } } : {}),
           theme: themeNow(),
+          talk: talkKeys(getPrefs().voiceShortcut),
           // The room the sidebar's bottom card takes, on a screen that goes around it.
           ...(place.current.corner ? { corner: place.current.corner } : {}),
         },
@@ -92,6 +95,12 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       });
     };
     tellChat.current = (key, event, data) => post({ event: 'chat', data: { key, event, data } });
+    const dictation = pageDictation((data) => post({ event: 'dictation', data }));
+    const powers: Readonly<Record<string, (...args: readonly unknown[]) => unknown>> = {
+      save: (name, contents, base64) => savePage(name, contents, base64),
+      copy: (text) => copyPage(text),
+      dictate: (what) => dictation.run(what),
+    };
     const parts: Readonly<Record<string, (...args: readonly unknown[]) => unknown>> = {
       'chat.put': (key, spec) => {
         const next = readChat(spec);
@@ -169,6 +178,8 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
           watching = true;
           return undefined;
         }
+        const power = hidden || !Object.hasOwn(powers, m.method as string) ? undefined : powers[m.method as string];
+        if (power) return power(...args);
         const part = parts[m.method as string];
         if (part) {
           if (!place.current.screen) throw new Error(`Only the page of a screen can use ${String(m.method)}`);
@@ -200,6 +211,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
     const offTheme = onThemeChange(() => tell.current('context'));
     const offCommand = onCommand(plugin.id, (command, of) => (of ? sendHeld() : post({ event: 'command', data: command })));
     const offStored = onStored(plugin.id, me, (key) => post({ event: 'storage', data: { key } }));
+    const offDrops = hidden ? () => undefined : dropsInto(home, () => frame.current, (data) => post({ event: 'files', data }), (why) => toast(home, why, 'warn'));
     const screenThen = place.current.screen;
     return () => {
       clearTimeout(timer);
@@ -208,6 +220,8 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       offTheme();
       offCommand();
       offStored();
+      offDrops();
+      dictation.close();
       if (screenThen) setToolbar(plugin.id, screenThen, undefined);
       setChats([]);
       openMenu.current?.done(undefined);

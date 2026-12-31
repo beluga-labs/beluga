@@ -426,6 +426,7 @@ export const PHONE: Record<Method, Side> = {
   'plugins.keepChat': 'mac',
   'plugins.kept': 'mac',
   'plugins.clear': 'mac',
+  'plugins.dropped': 'mac',
   'plugins.pause': 'mac',
   'plugins.styles': 'mac',
   'plugins.startProgram': 'mac',
