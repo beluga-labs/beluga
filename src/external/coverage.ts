@@ -30,6 +30,7 @@ const REASONS = {
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
     RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
     STOP_BACKGROUND: 'Stopping one background command is the person’s pick, on its row in the chat: its agent is told that the person stopped it.',
+    TEAM_INVITE: 'Who a person works with on a project that has no repository, and which of their projects it is, is theirs to say, in the project’s menu.',
     MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
     // The agent's policy keeps Plastic labels to Beluga (B22-98): a label marks a changeset for everyone on the repository.
     PLASTIC_LABEL: 'A Plastic label marks a changeset for everyone on the repository: the person’s own pick, in History › Label This Changeset….',
@@ -110,7 +111,7 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, STOP_BACKGROUND, MERGE_CHAT, MUTE, HOLD_UPDATES, KEEP_OR_REMOVE, PLASTIC_LABEL } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, STOP_BACKGROUND, TEAM_INVITE, MERGE_CHAT, MUTE, HOLD_UPDATES, KEEP_OR_REMOVE, PLASTIC_LABEL } = REASONS.approval;
 const { GRANTS, CHROME, CONNECTIONS, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_GIVE, FACTORY_MAILBOX, FACTORY_CHATS, FACTORY_START } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
@@ -435,6 +436,12 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'plugins.kept': { refused: PLUGINS },
   'plugins.clear': { refused: PLUGINS },
   'plugins.dropped': { refused: PLUGINS },
+  'plugins.team': { refused: PLUGINS },
+  'plugins.share': { refused: PLUGINS },
+  'plugins.mute': { refused: PLUGINS },
+  'plugins.askFor': { refused: PLUGINS },
+  'plugins.notNow': { refused: PLUGINS },
+  'plugins.answerAsk': { refused: PLUGINS },
   'plugins.pause': { refused: PLUGINS },
   'plugins.styles': { refused: PLUGIN_PAGE },
   'plugins.startProgram': { refused: PLUGIN_PAGE },
@@ -794,6 +801,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'team.answer': 'gated',
   'team.leave': 'gated',
   'team.remove': 'gated',
+  'team.invite': { refused: TEAM_INVITE },
+  'team.join': { refused: TEAM_INVITE },
   'team.befriend': 'gated',
   'team.ackAssignment': 'gated',
   'team.sharePlan': 'gated',
