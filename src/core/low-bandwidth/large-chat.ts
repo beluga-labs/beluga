@@ -6,9 +6,6 @@ import { type ResponseUsage, contextTokens } from '../../shared/context-usage.js
 /** What the end of a session file is read of: its last answer's usage is there. */
 const TAIL_BYTES = 1024 * 1024;
 
-const SEND = 'Send';
-const NOT_NOW = 'Not now';
-
 export const isLargeChat = (tokens: number | undefined): boolean => tokens !== undefined && tokens >= LARGE_CHAT_TOKENS;
 
 /** Asked before a large chat is sent on a slow link. */
@@ -20,14 +17,15 @@ export const largeChatQuestion = (tokens: number): ClaudeQuestion => ({
       header: 'Beluga',
       multiSelect: false,
       options: [
-        { label: SEND, description: '' },
-        { label: NOT_NOW, description: '' },
+        { label: 'Send', description: '' },
+        { label: 'Not now', description: '' },
       ],
     },
   ],
 });
 
-export const largeChatConfirmed = (answer: ClaudeAnswer): boolean => answer.kind === 'answers' && Object.values(answer.answers)[0]?.trim() === SEND;
+/** Send, picked or typed ("yes"). Anything else sends nothing. */
+export const largeChatConfirmed = (answer: ClaudeAnswer): boolean => answer.kind === 'answers' && /^(send|yes|y|ok|okay)\b/i.test(Object.values(answer.answers)[0]?.trim() ?? '');
 
 /** How many tokens a saved Claude Code or Codex conversation has, from the end of its file. Undefined: it doesn't say. */
 export async function savedChatTokens(file: string): Promise<number | undefined> {

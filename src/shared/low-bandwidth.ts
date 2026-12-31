@@ -24,4 +24,4 @@ export const lowBandwidthNow = (prefs: LowBandwidthPrefs, slow: boolean, now: nu
 /** Why a message waits, for its card. */
 export const SLOW_LINK_WAIT = 'Waiting: slow internet, one agent at a time';
 /** The same for one you chose not to send now. */
-export const LARGE_CHAT_WAIT = 'Not sent: this chat is large and the internet is slow';
+export const LARGE_CHAT_WAIT = 'This chat is large and the internet is slow';

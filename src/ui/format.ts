@@ -2,7 +2,7 @@ import { type LogItem, isRunning } from '../core/store.js';
 import { renderMarkdown } from './markdown.js';
 import { type Line, type Seg, formatDuration, lineWidth, pad, plain, truncate, wrapText } from './text.js';
 import { SPINNER, colorFor, glyph, theme } from './theme.js';
-import { SLOT_WAIT_TITLE, slotWaitDetail } from '../shared/run-slots.js';
+import { slotWaitDetail, slotWaitTitle } from '../shared/run-slots.js';
 import { agentLabel } from '../shared/agent-label.js';
 import { pathParts, sepIn } from '../shared/os-path.js';
 
@@ -125,7 +125,7 @@ function agentLines(item: AgentItem, cols: number, opts: RenderOptions): Line[] 
       item.status === 'awaiting_approval'
         ? `${item.ownerName} needs to approve this before their agent starts.`
         : item.status === 'queued' && item.slotWait
-          ? `${SLOT_WAIT_TITLE}. ${slotWaitDetail(item.slotWait)}`
+          ? `${slotWaitTitle(item.slotWait)}. ${slotWaitDetail(item.slotWait)}`
           : item.status === 'queued'
           ? item.owner === opts.selfId
             ? 'Starts when the current task finishes. Run it now or cancel it with the buttons below the box.'

@@ -1,3 +1,4 @@
+import { LARGE_CHAT_WAIT } from '@beluga/shared/low-bandwidth.js';
 import type { LogItem } from '../../../../src/core/store.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
 import { decodeFailure } from '../../../../src/shared/run-failure.js';
@@ -10,7 +11,7 @@ export function statusOf(item: AgentItem): { label: string; tone: 'claude' | 'ok
     case 'awaiting_approval':
       return { label: `Waiting for ${item.ownerName} to approve`, tone: 'warn' };
     case 'queued':
-      return { label: item.slotWait ? `Waiting for a free ${agentName(item.agent)}` : 'Queued', tone: 'muted' };
+      return { label: item.slotWait?.why === LARGE_CHAT_WAIT ? 'Not sent yet' : item.slotWait ? `Waiting for a free ${agentName(item.agent)}` : 'Queued', tone: 'muted' };
     case 'done':
       // The answer itself says it's done: no "Done in 3m" on every message.
       return { label: '', tone: 'ok' };

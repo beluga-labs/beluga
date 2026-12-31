@@ -21,6 +21,9 @@ export interface SlotWait {
 
 export const SLOT_WAIT_TITLE = 'Waiting for a free agent';
 
+/** The card's title: nothing is waited for when you chose not to send. */
+export const slotWaitTitle = (wait: SlotWait): string => (wait.why === LARGE_CHAT_WAIT ? 'Not sent yet' : SLOT_WAIT_TITLE);
+
 /** The queue's one line: "waiting for a free Claude: 10 other conversations are working". */
 export function slotWaitNote(wait: SlotWait): string {
   if (wait.why) return wait.why.charAt(0).toLowerCase() + wait.why.slice(1);
