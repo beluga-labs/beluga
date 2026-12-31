@@ -22,6 +22,7 @@ import { laterUntil, mutedByAgent, mutedByLater, mutedChat } from './triage/fact
 import { isQuietPlan } from './plans/owner.js';
 import { askedByOfChannel, ringsElsewhere } from '../machines/attention.js';
 import { decodeFailure } from '../shared/run-failure.js';
+import { movedOn } from '../shared/joined-turns.js';
 
 /** The groups you can switch on or off in Settings → Notifications. */
 export type NoticeKind = 'done' | 'needsYou' | 'problems' | 'people' | 'pr' | 'mentions' | 'background';
@@ -285,6 +286,8 @@ function finishedRuns(prev: DomainState, next: DomainState): NoticeEvent[] {
     const mine = item.owner === selfId;
     // A friend's Claude matters when it was working for you.
     if (!mine && item.requesterName !== selfName) continue;
+    // It only moved into a worktree: the run there tells you. (A friend's next run isn't told here, so theirs still is.)
+    if (mine && movedOn(item, next.log)) continue;
     const who = mine ? agentName(item.agent ?? defaultAgentOf(next.self)) : agentLabel(item.agent, item.ownerName, false);
     const where = placeName(next, item.channel);
     if (item.status === 'done') out.push({ kind: 'done', title: `${who} finished in ${where}`, body: firstLine(item.text) || 'Done', channel: item.channel, ...(mine && allDone(next, item) ? { watched: true } : {}) });
