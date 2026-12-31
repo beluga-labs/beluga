@@ -31,7 +31,7 @@ export interface SmallPicture extends Size {
  */
 export async function makeSmall(bytes: Uint8Array): Promise<SmallPicture | undefined> {
   const format = detectFormat(bytes);
-  if (!format || format === 'svg' || (format === 'png' && !isPlainPng(bytes)) || (format === 'gif' && !isStillGif(bytes))) return undefined;
+  if (!format || format === 'svg' || !SAFE[format](bytes)) return undefined;
   const full = decodeImage(bytes, '', Infinity);
   const turn = format === 'jpeg' ? exifOrientation(bytes) : 1;
   const small = orient(shrink(full, SMALL_SIDE), turn);
@@ -55,6 +55,14 @@ function isPlainPng(bytes: Uint8Array): boolean {
   return headers === 1 && b[INTERLACE_AT] === 0;
 }
 
+/** Headers of a real picture: jpeg-js makes rows for each component before it finds that there is no picture. */
+function isPlainJpeg(bytes: Uint8Array): boolean {
+  const headers = jpegSegments(bytes).filter((s) => s.kind >= 0xc0 && s.kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(s.kind));
+  const [head] = headers;
+  if (!head || headers.length > 1 || head.data.length < 6) return false;
+  return head.data.readUInt16BE(1) > 0 && head.data.readUInt16BE(3) > 0 && head.data[5]! <= 4;
+}
+
 /** One frame, no larger than the limit: decode.ts checks the size of the screen, and a frame says its own. */
 function isStillGif(bytes: Uint8Array): boolean {
   const gif = new GifReader(Buffer.from(bytes));
@@ -62,6 +70,9 @@ function isStillGif(bytes: Uint8Array): boolean {
   const { width, height } = gif.frameInfo(0);
   return width * height <= MAX_PIXELS;
 }
+
+/** Each format's own check that the picture stands still and is safe to decode: a small file must not take gigabytes. */
+const SAFE = { png: isPlainPng, jpeg: isPlainJpeg, gif: isStillGif } as const;
 
 /** `src` at most `side` on its longest side, never larger. */
 function shrink(src: Bitmap, side: number): Bitmap {
@@ -71,12 +82,21 @@ function shrink(src: Bitmap, side: number): Bitmap {
 
 /** A JPEG's EXIF orientation (1 to 8), 1 when it doesn't say. */
 function exifOrientation(bytes: Uint8Array): number {
+  const exif = jpegSegments(bytes).find((s) => s.kind === 0xe1 && s.data.toString('latin1', 0, 6) === 'Exif\0\0');
+  return exif ? tiffOrientation(exif.data.subarray(6)) : 1;
+}
+
+/** What a JPEG says before its pixels, one marker each. */
+function jpegSegments(bytes: Uint8Array): { readonly kind: number; readonly data: Buffer }[] {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const out: { kind: number; data: Buffer }[] = [];
   for (let at = 2; at + 4 <= b.length && b[at] === 0xff && b[at + 1] !== 0xda; at += 2 + b.readUInt16BE(at + 2)) {
-    if (b[at + 1] !== 0xe1 || b.toString('latin1', at + 4, at + 10) !== 'Exif\0\0') continue;
-    return tiffOrientation(b.subarray(at + 10, at + 2 + b.readUInt16BE(at + 2)));
+    // A marker may have more than one 0xff in front.
+    while (b[at + 1] === 0xff && at + 5 <= b.length) at++;
+    if (b[at + 1] === 0xda) break;
+    out.push({ kind: b[at + 1]!, data: b.subarray(at + 4, at + 2 + b.readUInt16BE(at + 2)) });
   }
-  return 1;
+  return out;
 }
 
 function tiffOrientation(t: Buffer): number {

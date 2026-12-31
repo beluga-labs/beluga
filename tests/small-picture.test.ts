@@ -106,6 +106,10 @@ describe('smaller pictures for agents', () => {
     const hugeFrame = gifWithFrame(60_000, 60_000);
     const tiny = (await makeSmall(good))!.bytes;
     for (const bytes of [huge, gif.subarray(0, g.end()), apng, good.subarray(0, 500), interlaced, hidden, hugeFrame, Buffer.from('hello'), tiny]) expect(await smallPicture(bytes)).toBeUndefined();
+    // Turned down before it is decoded: a header like this (no width, 32 components) takes the decoder 600 MB.
+    const header = Buffer.alloc(8 + 32 * 3, 0x11);
+    header.set([0, header.length, 8, 0xff, 0xff, 0, 0, 32]);
+    expect(await makeSmall(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0]), header, Buffer.from([0xff, 0xd9])]))).toBeUndefined();
     configureSmallPictures(false);
     expect(await smallPicture(good)).toBeUndefined();
   });

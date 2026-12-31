@@ -5,6 +5,8 @@ import { type SmallPicture, makeSmall } from './small-picture-make.js';
 
 /** A picture that takes longer goes as it is, its wait for the ones before it included: no message waits longer than this. */
 const GIVE_UP_MS = 3_000;
+/** A picture that takes the decoder more than this ends the worker, not the daemon, and goes as it is. */
+const MAX_HEAP_MB = 512;
 
 let on = true;
 let worker: Worker | undefined;
@@ -63,7 +65,7 @@ function getWorker(): Worker | undefined {
   const url = new URL('./small-picture-worker.js', import.meta.url);
   // From source (tests, tsx) there is no compiled worker: it is made here instead.
   if (!existsSync(fileURLToPath(url))) return undefined;
-  const w = new Worker(url, { execArgv: [] });
+  const w = new Worker(url, { execArgv: [], resourceLimits: { maxOldGenerationSizeMb: MAX_HEAP_MB } });
   // One that dies between two pictures: the next one starts another.
   w.on('error', () => undefined);
   w.on('exit', () => {
