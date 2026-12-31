@@ -124,7 +124,7 @@ beluga.dictate();                          // Beluga writes what the user says i
 
 Files dropped from Finder come as a normal \`drop\` event, in \`event.dataTransfer.files\`.
 
-A program with "chats" or "beluga" can use Beluga's agents over MCP: \`$BELUGA_MCP_URL\` with the bearer token \`$BELUGA_MCP_TOKEN\`, for the project \`$BELUGA_PROJECT\`.
+A program with "chats" or "beluga" can use Beluga's agents over MCP: \`$BELUGA_MCP_URL\` with the bearer token \`$BELUGA_MCP_TOKEN\`, for the project \`$BELUGA_PROJECT\`. To hear what happens, call its tool \`beluga_watch\` in a loop with the last \`cursor\`: it waits until a task or a chat changes. Never poll the lists on a timer.
 
 ## A mod: code inside the window
 
