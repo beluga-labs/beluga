@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -20,16 +19,13 @@ import { loadTelemetryRecord, saveTelemetryRecord } from '../src/telemetry/recor
 import { TelemetryService } from '../src/telemetry/service.js';
 import { type TurnFacts, belugaToolSpans, turnSpans } from '../src/telemetry/turn.js';
 import { parseArgs } from '../src/ipc/api.js';
+import { isGzip, sentBody, sentBytes } from './otlp-body.js';
 
 /** Usage statistics: the choice and the ask, masking, the spans Ratel reads, sending, and what a run tells it. */
 
 const ID = '7b0c9a52-2d1e-4f5b-9a3c-1e2f3a4b5c6d';
 const ctx = (over: Partial<{ available: boolean; merges: number; now: number }> = {}) => ({ available: true, merges: 0, now: 1_000_000, ...over });
 const attr = (span: { attributes: Array<{ key: string; value: Record<string, unknown> }> }, key: string) => span.attributes.find((a) => a.key === key)?.value;
-const isGzip = (init: RequestInit) => (init.headers as Record<string, string>)['content-encoding'] === 'gzip';
-/** What a request says, whether or not it went compressed. */
-const sentBytes = (init: RequestInit) => (isGzip(init) ? gunzipSync(init.body as Uint8Array) : Buffer.from(init.body as Uint8Array));
-const sentBody = (init: RequestInit) => sentBytes(init).toString();
 
 describe('the choice and the ask', () => {
   const fresh: TelemetryRecord = { installId: ID };

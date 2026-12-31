@@ -1,7 +1,6 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { EnvVars } from '../src/core/env-vars.js';
@@ -11,6 +10,7 @@ import { observedBackend } from '../src/telemetry/observe.js';
 import { tracesProto } from '../src/telemetry/otlp-proto.js';
 import { tracesRequest } from '../src/telemetry/otlp.js';
 import { TelemetryService } from '../src/telemetry/service.js';
+import { sentBytes } from './otlp-body.js';
 import { type TurnFacts, turnSpans } from '../src/telemetry/turn.js';
 import { parseHeaders, sentryTarget, traceTarget } from '../src/shared/trace-destinations.js';
 
@@ -145,7 +145,7 @@ function memoryStore(): DestinationStore & { list: () => readonly unknown[] } {
 const recorder = (status = 200) => {
   const sent: Array<{ url: string; headers: Record<string, string>; body: Uint8Array }> = [];
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
-    sent.push({ url, headers: init.headers as Record<string, string>, body: (init.headers as Record<string, string>)['content-encoding'] === 'gzip' ? gunzipSync(init.body as Uint8Array) : (init.body as Uint8Array) });
+    sent.push({ url, headers: init.headers as Record<string, string>, body: sentBytes(init) });
     return new Response('', { status });
   }) as unknown as typeof globalThis.fetch;
   return { sent, fetch, all: () => sent.map((s) => Buffer.from(s.body).toString('latin1')).join('\n') };
