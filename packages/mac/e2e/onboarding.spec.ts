@@ -90,6 +90,7 @@ test('Settings › Agent offers the macOS permissions, each with its way to Syst
   });
   await page.goto('/');
   test.skip(!(await page.evaluate(() => /Mac/.test(navigator.platform))), 'macOS permissions show on a Mac only');
+  await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('combobox', { name: 'Search settings' }).fill('screen recording');

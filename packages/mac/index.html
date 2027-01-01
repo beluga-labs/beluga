@@ -18,32 +18,7 @@
     <script src="/first-paint.js"></script>
     <!-- What the window shows until its code has loaded: the starting screen's dots (main.tsx, DotMatrix.tsx) at rest, in the
          same place, so a slow computer doesn't look at an empty window. React replaces it. -->
-    <style>
-      .first-paint {
-        display: grid;
-        place-items: center;
-        height: 100%;
-        color: var(--text-2);
-      }
-      .first-paint > div {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 10px;
-      }
-      .first-paint span {
-        display: inline-grid;
-        grid-template: repeat(5, 1fr) / repeat(5, 1fr);
-        gap: 1px;
-        width: 18px;
-        height: 18px;
-      }
-      .first-paint i {
-        border-radius: 50%;
-        background: currentColor;
-        opacity: 0.3;
-      }
-    </style>
+    <link rel="stylesheet" href="/first-paint.css" />
   </head>
   <body>
     <div id="root">
