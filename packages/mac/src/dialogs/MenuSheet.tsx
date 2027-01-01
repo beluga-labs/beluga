@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import type { ComponentType } from 'react';
 import { NATIVE_MENUS, type NativeMenuProps } from './native/index.js';
 import { useEffect, useRef, useState } from 'react';
-import { menuSpec } from '@beluga/ui/menus.js';
+import { type MenuKind, menuSpec } from '@beluga/ui/menus.js';
 import { Icon } from '../components/Icon.js';
 import { Button, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
@@ -20,8 +20,11 @@ export function MenuSheet() {
   const { ui } = useBeluga();
   const actions = useActions();
   const open = useUi((u) => u.menu);
-  const state = useApp((st) => st);
-  const spec = open ? menuSpec(state, open.menu) : undefined;
+  // Nothing open: nothing to follow.
+  const state = useApp((st) => (open ? st : undefined));
+  const spec = open && state ? menuSpec(state, open.menu) : undefined;
+  // Confirmed ones that still check something: out of your way until they're done, or have to ask.
+  const [waiting, setWaiting] = useState<ReadonlyArray<{ readonly menu: MenuKind; readonly away: boolean }>>([]);
   const options = (spec?.options ?? []).map((o, index) => ({ ...o, index })).filter((o) => o.id !== 'close');
   const [selected, setSelected] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -31,17 +34,35 @@ export function MenuSheet() {
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-i="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
-  if (!open) return null;
   const close = (): void => ui.patch({ menu: undefined });
   // Drawn the Mac way when there is one (an alert, a form, a popover).
-  const Native = NATIVE_MENUS[open.menu.kind] as ComponentType<NativeMenuProps> | undefined;
-  if (Native) return <Native menu={open.menu} close={close} />;
-  if (!spec) return null;
+  const native = (menu: MenuKind, props: Omit<NativeMenuProps, 'menu'>) => {
+    const Native = NATIVE_MENUS[menu.kind] as ComponentType<NativeMenuProps> | undefined;
+    // A confirmation keeps what you picked in it as it steps aside and comes back.
+    return Native ? <Native key={menu.kind === 'confirm' ? `${menu.action}:${menu.id}` : 'open'} menu={menu} {...props} /> : undefined;
+  };
+  const same = (a: MenuKind, b: MenuKind): boolean => a === b || (a.kind === 'confirm' && b.kind === 'confirm' && a.action === b.action && a.id === b.id);
+  const put = (menu: MenuKind, away: boolean): void => {
+    setWaiting((was) => (was.some((w) => same(w.menu, menu)) ? was.map((w) => (same(w.menu, menu) ? { ...w, away } : w)) : [...was, { menu, away }]));
+    if (away) close();
+  };
+  // Asked for again while it still checks: that one shows.
+  const all = [...waiting.map((w) => ({ menu: w.menu, away: w.away && !(open && same(open.menu, w.menu)), kept: true })), ...(open && !waiting.some((w) => same(w.menu, open.menu)) ? [{ menu: open.menu, away: false, kept: false }] : [])];
+  const natives = all.flatMap(({ menu, away, kept }) => {
+    const shut = (): void => {
+      if (kept) setWaiting((was) => was.filter((w) => !same(w.menu, menu)));
+      if (!kept || (open && same(open.menu, menu))) close();
+    };
+    return native(menu, { close: shut, away, setAway: (next) => put(menu, next) }) ?? [];
+  });
+  if (!open || NATIVE_MENUS[open.menu.kind] || !spec) return natives.length ? <>{natives}</> : null;
   const pick = (i: number): void => {
     const o = options[i];
     if (o) actions.pick(open.menu, o.index);
   };
   return (
+    <>
+      {natives}
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : close())}>
       <Dialog.Portal>
         <Dialog.Overlay className={s.overlay} />
@@ -102,5 +123,6 @@ export function MenuSheet() {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+    </>
   );
 }

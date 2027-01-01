@@ -13,6 +13,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { type EarningsActivity, type EarningsError, type MoneyTotal, type ProjectEarnings, dayKey } from './earnings-store.js';
 import { STRIPE_KEY, stripeKeyProblem } from '../shared/stripe-keys.js';
+import { FileCache } from './file-cache.js';
 import { belugaHome } from './home.js';
 import type { Store } from './store.js';
 import { activitySince, summarizeActivity } from './stripe-activity.js';
@@ -89,10 +90,15 @@ const EMPTY: StripeFile = { projects: {} };
 
 export const stripePath = (): string => path.join(belugaHome(), 'stripe.json');
 
+/** The file as last read, while it's the same one on the disk: every step a whale runs asks for its key. */
+const lastRead = new FileCache<StripeFile>(4);
+
 export function loadStripeFile(file: string = stripePath()): StripeFile {
   try {
-    const parsed = StripeFileSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
-    return parsed.success ? parsed.data : EMPTY;
+    return lastRead.of(file, () => {
+      const parsed = StripeFileSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+      return parsed.success ? parsed.data : EMPTY;
+    });
   } catch {
     return EMPTY;
   }

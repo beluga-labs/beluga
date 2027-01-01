@@ -13,6 +13,11 @@ const NEWLINE = 10;
 
 const reading = limiter(8);
 
+const FRESH_MS = 2_000;
+const MAX_COUNTED = 20_000;
+/** Counts of files that stay as they are: a worktree's new files are asked for at every look at its changes. */
+const counted = new Map<string, { readonly stamp: string; readonly lines: number }>();
+
 /** The lines a new file adds, as `git diff --numstat` counts them; 0 for a binary file or one that can't be read. */
 async function linesIn(file: string): Promise<number> {
   try {
@@ -20,28 +25,41 @@ async function linesIn(file: string): Promise<number> {
     // Git keeps a link as one line: where it points.
     if (info.isSymbolicLink()) return 1;
     if (!info.isFile() || !info.size || info.size > MAX_BYTES) return 0;
-    const handle = await open(file, 'r');
-    try {
-      const buffer = Buffer.alloc(Math.min(CHUNK, info.size));
-      let lines = 0;
-      let seen = 0;
-      let last = NEWLINE;
-      while (seen < MAX_BYTES) {
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, seen);
-        if (!bytesRead) break;
-        const part = buffer.subarray(0, bytesRead);
-        if (seen < BINARY_PROBE && part.subarray(0, BINARY_PROBE - seen).includes(0)) return 0;
-        for (let at = part.indexOf(NEWLINE); at !== -1; at = part.indexOf(NEWLINE, at + 1)) lines++;
-        last = part[bytesRead - 1]!;
-        seen += bytesRead;
-      }
-      return last === NEWLINE ? lines : lines + 1;
-    } finally {
-      await handle.close();
-    }
+    const stamp = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+    const had = counted.get(file);
+    if (had?.stamp === stamp) return had.lines;
+    const lines = await readLines(file, info.size);
+    // Written just now, it can change again within the same tick of the disk's clock.
+    if (Date.now() - Math.max(info.mtimeMs, info.ctimeMs) < FRESH_MS) return lines;
+    counted.delete(file);
+    if (counted.size >= MAX_COUNTED) counted.delete(counted.keys().next().value!);
+    counted.set(file, { stamp, lines });
+    return lines;
   } catch {
     // Deleted since git listed it, or not ours to read: still listed, without a count.
     return 0;
+  }
+}
+
+async function readLines(file: string, size: number): Promise<number> {
+  const handle = await open(file, 'r');
+  try {
+    const buffer = Buffer.alloc(Math.min(CHUNK, size));
+    let lines = 0;
+    let seen = 0;
+    let last = NEWLINE;
+    while (seen < MAX_BYTES) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, seen);
+      if (!bytesRead) break;
+      const part = buffer.subarray(0, bytesRead);
+      if (seen < BINARY_PROBE && part.subarray(0, BINARY_PROBE - seen).includes(0)) return 0;
+      for (let at = part.indexOf(NEWLINE); at !== -1; at = part.indexOf(NEWLINE, at + 1)) lines++;
+      last = part[bytesRead - 1]!;
+      seen += bytesRead;
+    }
+    return last === NEWLINE ? lines : lines + 1;
+  } finally {
+    await handle.close();
   }
 }
 

@@ -24,6 +24,10 @@ export interface NativeMenuProps<K extends MenuKind['kind'] = MenuKind['kind']> 
   readonly menu: Extract<MenuKind, { kind: K }>;
   /** Close it (what Esc and Cancel do). */
   readonly close: () => void;
+  /** It's out of your way: it draws nothing, and goes on with what you said yes to. */
+  readonly away?: boolean;
+  /** Step out of the way, or (false) come back with something to ask. */
+  readonly setAway?: (away: boolean) => void;
 }
 
 export type NativeMenus = { readonly [K in MenuKind['kind']]?: ComponentType<NativeMenuProps<K>> };

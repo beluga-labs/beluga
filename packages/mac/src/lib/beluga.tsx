@@ -4,6 +4,7 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { type UiState, initialUi } from '@beluga/ui/keymap.js';
 import type { MenuKind } from '@beluga/ui/menus.js';
 import { onWindowActive, windowActive } from './window-active.js';
+import { inputFirst } from './input-first.js';
 import { SAVING_DRAW_MS, powerSaving } from './power.js';
 import type { SettingsPane } from './settings-search.js';
 import { WINDOW_UI_KEYS, scopedKey, splitUiPatch } from '../machines/pane-model.js';
@@ -218,14 +219,17 @@ const views = new WeakMap<object, (listener: () => void) => () => void>();
  * Claude streaming for hours doesn't redraw a window nobody's watching (KLD-40). Looking back
  * catches up at once. The state itself is applied at once (getState is always current); only
  * the views' redraws wait. The Dock, tray and notifications listen to the store itself and never wait.
+ * While you type, what others change waits a moment more (lib/input-first.ts); your own steps don't.
  */
-function viewSubscribe(store: { subscribe: (listener: () => void) => () => void }): (listener: () => void) => () => void {
+function viewSubscribe(store: { subscribe: (listener: () => void) => () => void; getScreen: () => unknown }): (listener: () => void) => () => void {
   const known = views.get(store);
   if (known) return known;
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let frame: number | undefined;
   let soon: ReturnType<typeof setTimeout> | undefined;
+  const yours = inputFirst();
+  let screen = store.getScreen();
   const flush = (): void => {
     clearTimeout(timer);
     timer = undefined;
@@ -245,7 +249,14 @@ function viewSubscribe(store: { subscribe: (listener: () => void) => () => void 
       timer ??= setTimeout(flush, SAVING_DRAW_MS);
       return;
     }
+    const moved = store.getScreen() !== screen;
+    screen = store.getScreen();
     if (frame !== undefined || soon !== undefined) return;
+    const wait = moved ? 0 : yours.wait();
+    if (wait) {
+      timer ??= setTimeout(flush, wait);
+      return;
+    }
     // A hidden page draws no frames (WebKit's "hidden" can be stale while you look, KLD-64): a timer then.
     if (document.hidden) soon = setTimeout(flush, 0);
     else frame = requestAnimationFrame(flush);

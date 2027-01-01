@@ -104,8 +104,8 @@ function where(frames: readonly Frame[]): string {
   const ours = frames.filter((f) => f.url && !f.url.startsWith('node:') && !/\/daemon\/stall\.[jt]s$/.test(f.url));
   const [top] = ours;
   if (!top) return '';
-  // A helper everybody calls (realOf, writeJson) says little without who called it.
-  const caller = top.url.includes('/node_modules/') ? ours.find((f) => !f.url.includes('/node_modules/')) : ours.find((f) => f.name !== top.name || f.url !== top.url);
+  // A helper everybody calls (realOf, writeJson) says little without who called it: the first one in another file.
+  const caller = top.url.includes('/node_modules/') ? ours.find((f) => !f.url.includes('/node_modules/')) : (ours.find((f) => f.url !== top.url) ?? ours.find((f) => f.name !== top.name));
   return caller ? `${place(top)} from ${place(caller)}` : place(top);
 }
 

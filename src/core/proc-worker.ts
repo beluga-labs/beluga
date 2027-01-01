@@ -1,7 +1,7 @@
 import { type ChildProcess, type ExecFileException, type Serializable, execFile, spawn } from 'node:child_process';
 import { parentPort, threadId, workerData } from 'node:worker_threads';
 
-/** The thread that starts processes for proc.ts: CreateProcess holds this one up, not the engine's. */
+/** The thread that starts processes for proc.ts: a start holds this one up, not the engine's. */
 
 export interface ProcWorkerData {
   readonly starting: SharedArrayBuffer;
@@ -97,6 +97,7 @@ const starting = new Int32Array((workerData as ProcWorkerData).starting);
  * command would seem to run until that program ends.
  */
 function alone<T>(start: () => T): T {
+  if (process.platform !== 'win32') return start();
   for (let by; (by = Atomics.compareExchange(starting, 0, 0, threadId)) !== 0; ) Atomics.wait(starting, 0, by);
   try {
     return start();
