@@ -22,6 +22,9 @@ import { MANNERS, PERSONALITY } from './personality.js';
 const TOOL_SOURCE = z.union([z.string().min(1).max(8000), z.looseObject({ kind: z.enum(SOURCE_KINDS).optional() })]);
 const TOOL_METRIC = MetricSpecSchema.extend({ unit: z.string().regex(/^(count|percent|ms|bytes|plain|currency:[A-Za-z]{3})$/).optional() });
 
+/** How a whale's message is written: a person reads it, in a chat or on a phone. */
+const MESSAGE_WORDS =
+  'Write it in Markdown for a person to scan: first one short sentence that says what happened or what it is about, then a blank line, then only what is needed. Steps are a numbered list, each on its own line; bold the one key thing; links by name ([web #211](https://…)), no bare address. Use real line breaks, never one long paragraph.';
 const stepId = z.string().max(40).optional().describe('Keep a step’s id (from sentinel_get) when you keep or edit that step');
 const stepName = z.string().max(80);
 const inProject = z.string().max(200).optional().describe('The name of the project this step works in, when it is not the whale’s own: one whale can work in several (change two repositories, open a pull request in each)');
@@ -56,7 +59,7 @@ const toolModel = {
 const TOOL_STEP = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('claude'), id: stepId, name: stepName, inProject, prompt: z.string().min(1).max(20_000).describe('What the agent does each run; may use {{date}}, {{project}}, {{tasks}}, {{previous}}'), where: z.enum(['project', 'worktree', 'mac']).describe(`project: reads only (briefs, triage); worktree: changes code; mac: about ${THE_COMPUTER} itself`), ...toolModel, fallbacks: z.array(z.object(toolModel)).max(MAX_FALLBACKS).optional().describe('Tried in this order when the model above can’t run (down, signed out, at its limit). For "use Qwen, else Gemma, else my Claude": the step’s own model is Qwen, and these are Gemma and Claude. Each step has its own') }),
   z.object({ kind: z.literal('script'), id: stepId, name: stepName, inProject, command: z.string().min(1).max(4000), cwd: z.enum(['project', 'home']).optional(), timeoutSec: z.number().int().min(1).max(3600).optional() }),
-  z.object({ kind: z.literal('notify'), id: stepId, name: stepName, inProject, title: z.string().max(200).optional(), body: z.string().max(4000).optional(), phone: z.boolean().optional() }),
+  z.object({ kind: z.literal('notify'), id: stepId, name: stepName, inProject, title: z.string().max(200).optional().describe('What happened, in a few plain words'), body: z.string().max(4000).optional().describe('One short plain sentence: a notification shows only its first line, with no formatting'), phone: z.boolean().optional() }),
   z.object({
     kind: z.literal('http'),
     id: stepId,
@@ -70,9 +73,9 @@ const TOOL_STEP = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('pr'), id: stepId, name: stepName, inProject, draft: z.boolean().optional() }).describe('Opens a pull request from the worktree an earlier agent step (where: worktree) made; needs work access'),
   z.object({ kind: z.literal('merge'), id: stepId, name: stepName, inProject, require: z.object({ checks: z.literal(true), approval: z.boolean() }).optional(), method: z.enum(['squash', 'merge']).optional() }).describe('Merges that pull request once the checks pass, a review says ship and the user approves; needs ship access'),
-  z.object({ kind: z.literal('message'), id: stepId, name: stepName, inProject, to: z.string().regex(/^(dm|group):[\w-]{1,80}$/).describe('dm:<peerId> or group:<id>'), text: z.string().min(1).max(8000) }),
+  z.object({ kind: z.literal('message'), id: stepId, name: stepName, inProject, to: z.string().regex(/^(dm|group):[\w-]{1,80}$/).describe('dm:<peerId> or group:<id>'), text: z.string().min(1).max(8000).describe(MESSAGE_WORDS) }),
   z
-    .object({ kind: z.literal('chat'), id: stepId, name: stepName, inProject, to: z.string().min(1).max(400).describe('The chat that gets the prompt. Use "this chat" for the chat you are in. For another chat of the user, use its ref: "<owner>/ws:<id>"'), text: z.string().min(1).max(20_000).describe('The prompt the chat’s agent gets, as if the user sent it') })
+    .object({ kind: z.literal('chat'), id: stepId, name: stepName, inProject, to: z.string().min(1).max(400).describe('The chat that gets the prompt. Use "this chat" for the chat you are in. For another chat of the user, use its ref: "<owner>/ws:<id>"'), text: z.string().min(1).max(20_000).describe(`The prompt the chat’s agent gets, as if the user sent it. The user sees it in the chat too, as a card. ${MESSAGE_WORDS} Put each condition and limit the agent needs (“delete only if the user said yes”) in the step it is about, and leave none out. Don’t write that a whale sent it: Beluga tells the agent, and the card says so`) })
     .describe('Wake one of the user’s own chats. The step sends the prompt to the chat, waits for the answer, and keeps the first line of the answer. The step does not accept a chat that is shared with a contributor.'),
   z.object({ kind: z.literal('friend'), id: stepId, name: stepName, inProject, peerId: z.string().min(1).max(80), prompt: z.string().min(1).max(20_000), project: z.string().max(200).optional() }),
   z.object({ kind: z.literal('trigger'), id: stepId, name: stepName, inProject, sentinelId: z.string().min(1).max(80) }),

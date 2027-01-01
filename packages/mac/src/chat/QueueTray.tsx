@@ -4,6 +4,7 @@ import { channelOf } from '@beluga/core/store.js';
 import { imageLinksAsWords } from '@beluga/shared/attachment-links.js';
 import { chatMentionsAsTitles } from '@beluga/shared/chat-ref.js';
 import { slotWaitNote } from '@beluga/shared/run-slots.js';
+import { withoutWhaleNotice } from '@beluga/shared/whale-message.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { InlineCode } from '../components/views/Inline.js';
 import { Tip, cx } from '../components/ui.js';
@@ -116,17 +117,18 @@ export function QueueTray({ queue, selfName, onEdit, channel: given }: { queue: 
       <ol className={s.list}>
         {queue.map((q, i) => {
           const at = yours.indexOf(q);
+          const words = shown(q.origin?.sentinel ? withoutWhaleNotice(q.prompt) : q.prompt);
           const who = q.by === selfName ? (q.claude === selfName ? '' : `for ${q.claude}'s agent`) : `${q.by}`;
           return (
             <Row key={q.requestId} channel={channel} prompt={q.prompt} mine={q.yours && !q.origin} className={cx(s.row, !q.yours && s.theirs)}>
               <span className={s.n}>{i + 1}</span>
-              <span className={s.text} title={shown(q.prompt)} translate="no">
-                {shown(q.prompt) || 'A message'}
+              <span className={s.text} title={words} translate="no">
+                {words || 'A message'}
               </span>
               {q.origin ? (
                 <span className={s.fromChat} data-queue-from={q.origin.ref}>
                   {q.origin.sentinel ? (
-                    <>From a Whale {q.origin.sentinel.name}</>
+                    <>From a Whale · {q.origin.sentinel.name}</>
                   ) : (
                     <>
                       From <InlineCode text={`chat:${q.origin.ref}`} fallback={q.origin.title} /> · {q.origin.agent.label}, an agent
