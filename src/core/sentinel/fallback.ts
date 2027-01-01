@@ -52,6 +52,10 @@ export function noModelWords(tried: readonly TriedModel[]): string {
 
 export const failedOnModel = (run: { readonly state: string; readonly why?: string }): boolean => run.state === 'failed' && (run.why?.startsWith(NO_MODEL) ?? false);
 
+/** What a step's agent is told when Beluga closed in the middle of that step. */
+export const GO_ON_NOTE =
+  '[Beluga: this step was started before, and Beluga closed before it was finished. Go on from there. Look first at what is already here (earlier messages in this chat, files, commits, tasks made) and do only what is left. Never do a second time what reaches someone or changes something outside: when you can’t tell whether it happened, leave it, and say so in your answer.]';
+
 /** What the next model is told when the one before it stopped in the middle of the step. */
 export const takeOverNote = (label: string): string =>
   `[Beluga: ${label} started this step and stopped before it finished, because its model went away. You do the step now. Look at what is already here (files changed, commits, tasks made) before you repeat anything.]`;
