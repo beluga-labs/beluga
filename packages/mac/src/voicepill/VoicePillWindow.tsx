@@ -33,7 +33,7 @@ import { actionReady, type VoiceAction } from './voice-actions.js';
  */
 
 /** `down:<id>`: with one of your own shortcuts. */
-type Key = 'down' | `down:${string}` | 'up' | 'escape' | 'enter' | `list:${'up' | 'down' | 'copy' | 'stop'}`;
+type Key = 'down' | `down:${string}` | 'up' | 'escape' | 'enter' | `list:${HistoryKey}`;
 type Pasted = 'pasted' | 'unsure' | 'copied' | 'moved';
 const PASTED: Readonly<Record<Exclude<Pasted, 'pasted'>, string>> = {
   unsure: 'Not there? It’s on the clipboard',
@@ -212,6 +212,7 @@ export function VoicePillWindow() {
       if (listed.current) {
         if (k === 'up') return;
         if (k === 'enter') return listKeys.current?.('paste');
+        if (k === 'escape' && listKeys.current) return listKeys.current('escape');
         if (k.startsWith('list:')) return listKeys.current?.(k.slice('list:'.length) as HistoryKey);
         shutList();
         if (k === 'escape') return leave(0);
@@ -352,6 +353,11 @@ export function VoicePillWindow() {
       onClose={() => {
         shutList();
         leave(0);
+      }}
+      onSettings={() => {
+        shutList();
+        leave(0);
+        void native('voice_pill_settings');
       }}
     />
   );

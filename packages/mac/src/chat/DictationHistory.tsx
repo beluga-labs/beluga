@@ -1,13 +1,15 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Icon } from '../components/Icon.js';
 import { Marked } from '../components/Marked.js';
 import { Button, cx, IconButton } from '../components/ui.js';
+import { useFirstRows } from '../components/use-first-rows.js';
 import { useGlide } from '../components/use-glide.js';
 import { useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { accelLabel } from '../lib/dictation-model.js';
-import { closeHistorySheet, forgetDictation, type PasteSpot, useDictationHistory, useHistorySheet } from '../lib/dictation-history.js';
+import { closeHistorySheet, forgetDictation, type PasteSpot, useDictationHistory, useHistorySheet, VOICE_SETTINGS } from '../lib/dictation-history.js';
 import { byDay, clockOf, type Dictated, findDictated, foundIn, lineOf } from '../lib/dictation-history-model.js';
 import { thisComputer } from '../lib/os-words.js';
 import { usePrefs } from '../lib/prefs.js';
@@ -24,7 +26,12 @@ import s from './dictation-history.module.css';
 export function DictationHistory() {
   const open = useHistorySheet();
   const on = usePrefs().voiceHistory;
-  const { client } = useBeluga();
+  const { client, ui } = useBeluga();
+  useEffect(() => {
+    const settings = (): void => ui.patch({ settings: 'voice' });
+    document.addEventListener(VOICE_SETTINGS, settings);
+    return () => document.removeEventListener(VOICE_SETTINGS, settings);
+  }, [ui]);
   const shown = Boolean(open && on);
   // What it opened with stays while it closes.
   const spot = useRef<PasteSpot | undefined>(undefined);
@@ -90,10 +97,11 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
   const input = useRef<HTMLInputElement>(null);
   const words = useRef<HTMLDivElement>(null);
   const found = useMemo(() => findDictated(all, query), [all, query]);
-  const days = useMemo(() => byDay(found, Date.now()), [found]);
+  const { rows: drawn, onScroll, reach } = useFirstRows(found, query);
+  const days = useMemo(() => byDay(drawn, Date.now()), [drawn]);
   const index = Math.max(0, found.findIndex((e) => e.id === on));
   const its = found[index];
-  useGlide(list, mark, its?.id, found);
+  useGlide(list, mark, its?.id, drawn);
 
   useEffect(() => {
     if (copied === undefined) return;
@@ -114,7 +122,10 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
   const go = (to: number): void => {
     const next = found[Math.min(found.length - 1, Math.max(0, to))];
     if (!next) return;
-    setOn(next.id);
+    flushSync(() => {
+      reach(found.indexOf(next) + 1);
+      setOn(next.id);
+    });
     // The first one shows its day too.
     if (next === found[0]) list.current?.scrollTo({ top: 0 });
     else list.current?.querySelector(`[data-row="${CSS.escape(next.id)}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -162,6 +173,8 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
       if (e.key.toLowerCase() === 'c' && !marked) return () => its && copy(its);
       return undefined;
     })();
+    // Typing searches, wherever you are in it.
+    if (!does && !primary && !e.altKey && !e.ctrlKey && !e.metaKey && e.key.length === 1 && e.key !== ' ' && e.target !== input.current) input.current?.focus();
     if (!does) return;
     e.preventDefault();
     does();
@@ -198,7 +211,7 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
       </div>
       {all.length || deleted ? (
         <div className={s.panes}>
-          <div ref={list} id="dictation-history" className={s.list} role="listbox" aria-label="Dictation history">
+          <div ref={list} id="dictation-history" className={s.list} role="listbox" aria-label="Dictation history" onScroll={onScroll}>
             <span ref={mark} className={s.mark} aria-hidden="true" />
             {found.length ? null : <p className={s.none}>{all.length ? 'You didn’t say that here' : 'Nothing left'}</p>}
             {days.map((day) => (

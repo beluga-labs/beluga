@@ -48,7 +48,8 @@ export function stillKept(entries: readonly Dictated[], keep: KeepDays, now: num
 }
 
 const wordsOf = (query: string): readonly string[] => query.split(/\s+/).filter(Boolean);
-const literal = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The word as it is, not a pattern. An i with or without its dot is one letter: a search doesn't tell large from small, and Turkish has both. */
+const literal = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[iıİI]/g, '[iıİI]');
 
 /** The entries with every word of the search in them. */
 export function findDictated(entries: readonly Dictated[], query: string): readonly Dictated[] {
@@ -90,11 +91,16 @@ export function byDay(entries: readonly Dictated[], now: number): readonly Day[]
     const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
     return new Date(at).toLocaleDateString(undefined, ago < 7 ? { weekday: 'long' } : { month: 'long', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
   };
-  return entries.reduce<readonly Day[]>((days, e) => {
-    const its = label(e.at);
-    const last = days.at(-1);
-    return last?.label === its ? [...days.slice(0, -1), { label: its, entries: [...last.entries, e] }] : [...days, { label: its, entries: [e] }];
-  }, []);
+  const days = new Map<number, Dictated[]>();
+  for (const e of entries) {
+    const day = Math.min(today, startOf(e.at));
+    const its = days.get(day);
+    if (its) its.push(e);
+    else days.set(day, [e]);
+  }
+  return [...days].map(([day, its]) => ({ label: label(day), entries: its }));
 }
 
-export const clockOf = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+// Made once: a search draws the rows again at every letter.
+const CLOCK = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+export const clockOf = (at: number): string => CLOCK.format(at);

@@ -21,6 +21,9 @@ mod export;
 mod factory_lock;
 mod focus;
 mod i18n;
+#[cfg(target_os = "macos")]
+mod keyboard_layout;
+mod list_keys;
 mod media_access;
 mod menu;
 mod native_menu;
@@ -229,6 +232,7 @@ fn focus_window(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    daemon::since_opened();
     // Beluga Pre: its own home and channel, before anything reads them (BLG-1649).
     channel::apply_env();
     // The quiet relaunch after an update installed while you were away: no window, no focus.
@@ -341,6 +345,7 @@ pub fn run() {
             voice_pill::voice_pill_copy,
             voice_pill::voice_pill_hide,
             voice_pill::voice_pill_history,
+            voice_pill::voice_pill_settings,
             voice_pill::voice_pill_paste,
             call_overlay::set_call_overlay,
             call_overlay::call_overlay_state,
@@ -468,10 +473,6 @@ pub fn run() {
                     }
                 }
             }
-            // Start Beluga's daemon right away, so the window has something to show.
-            tauri::async_runtime::spawn(async move {
-                let _ = daemon::ensure(&handle, &[]).await;
-            });
             updater::start(app.handle());
             // Start Beluga when you sign in: on by default (once), and kept pointing at this copy.
             std::thread::spawn(sign_in::start);
@@ -493,6 +494,14 @@ pub fn run() {
         })
         .build(context)
         .expect("Beluga couldn't start");
+
+    // Start Beluga's daemon right away, while the window is still being made (`run` makes it, then
+    // calls `setup`): making a web view takes a while on Windows. A second Beluga never gets here,
+    // the single-instance plugin has ended it in `build`.
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = daemon::ensure(&handle, &[]).await;
+    });
 
     app.run(|app, event| match event {
         // Clicking the Dock icon brings the window back.

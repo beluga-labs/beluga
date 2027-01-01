@@ -13485,7 +13485,9 @@
  "Nothing said yet": "还没有说过的话",
  "Hold {0} and talk. Your words wait here to be pasted again.": "按住 {0} 说话。你的话会留在这里，可以再次粘贴。",
  "Click the microphone beside Send and talk. Your words wait here to be pasted again.": "点击发送旁边的麦克风说话。你的话会留在这里，可以再次粘贴。",
- "Paste something you said": "粘贴你说过的话",
  "What you dictate from now on shows here, ready to paste again.": "你之后听写的内容会显示在这里，可以再次粘贴。",
- "Dictation History": "听写历史"
+ "Dictation History": "听写历史",
+ "Type to find": "输入即可查找",
+ "{0} found": "找到 {0} 条",
+ "Paste something you said": "粘贴你说过的话"
 }

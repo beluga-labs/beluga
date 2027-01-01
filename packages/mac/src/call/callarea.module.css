@@ -1,0 +1,572 @@
+/*
+ * The pictures of a call (BLG-1983): cameras and the shared screen in one area you arrange, its bar
+ * of tools, and full screen. Hover buttons lie over the picture and take no room.
+ */
+
+.split {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.splitTop {
+  flex-direction: column;
+}
+.chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+/* Hidden, the chat keeps its size out of sight: where you were reading stays. */
+.chatAway {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+.callSide {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.host {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.line {
+  background: var(--hairline);
+}
+
+.area {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-sunken);
+  container-type: inline-size;
+}
+.canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---- a picture */
+
+.tile {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 8%, var(--bg-sunken));
+  outline: none;
+  touch-action: none;
+  user-select: none;
+}
+.gliding .tile:not(.held) {
+  transition:
+    left 300ms var(--ease-out),
+    top 300ms var(--ease-out),
+    width 300ms var(--ease-out),
+    height 300ms var(--ease-out);
+}
+.main {
+  border-radius: 0;
+  z-index: 1;
+}
+.cell {
+  cursor: grab;
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.float {
+  z-index: 2;
+  cursor: grab;
+  box-shadow: var(--shadow-pop);
+}
+.held {
+  z-index: 3;
+  cursor: grabbing;
+  box-shadow: var(--shadow-pop);
+}
+/* Whoever talks: a flat ring, drawn inside so a full picture shows it too. */
+.tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2.5px solid transparent;
+  pointer-events: none;
+  transition: border-color var(--dur) var(--ease-out);
+}
+.speaking::after {
+  border-color: var(--call);
+}
+.tile:focus-visible::after {
+  border-color: var(--accent);
+}
+.picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.main .picture {
+  object-fit: contain;
+}
+.mirrored {
+  transform: scaleX(-1);
+}
+.noCamera {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+.name {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 14px);
+  padding: 2px 7px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--text);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  pointer-events: none;
+}
+.tileButtons {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.tile:hover .tileButtons,
+.tile:focus-within .tileButtons {
+  opacity: 1;
+}
+.held .tileButtons {
+  opacity: 0;
+}
+.tileButton {
+  all: unset;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+.tileButton:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.tileButton:focus-visible {
+  outline: 2px solid var(--accent);
+}
+/* The corner you pull to resize: two short lines, there while you point at the picture. */
+.corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+  z-index: 1;
+}
+.corner::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 9px;
+  height: 9px;
+  border-right: 2.5px solid #ffffff;
+  border-bottom: 2.5px solid #ffffff;
+  border-bottom-right-radius: 5px;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.55));
+}
+.tile:hover .corner {
+  opacity: 1;
+}
+.waiting {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  z-index: 3;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 14px;
+  transform: translateX(-50%);
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* ---- the bar: what you look at, the tools, the view */
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--hairline);
+  background: var(--bg);
+}
+.what {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+.what strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.what span {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.what strong,
+.what span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.view {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.tools {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--bg-hover);
+}
+.tool {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  transition:
+    background var(--dur-fast),
+    color var(--dur-fast);
+}
+.tool:hover {
+  color: var(--text);
+}
+.tool:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.toolOn {
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.12);
+}
+/* A tool others see: in the call's colour, so it's plain that it's on. */
+.toolLive {
+  background: color-mix(in srgb, var(--call) 24%, var(--bg-raised));
+  color: var(--call-ink);
+}
+/* Narrow: the words get a line of their own, so the tools keep their names. */
+@container (max-width: 760px) {
+  .bar {
+    flex-wrap: wrap;
+    row-gap: 7px;
+  }
+  .what {
+    flex: 1 0 100%;
+  }
+  .what + .tools + .view {
+    margin-left: auto;
+  }
+}
+@container (max-width: 415px) {
+  .tool:not(.toolOn) .toolLabel {
+    display: none;
+  }
+}
+
+/* ---- the tools explained, once */
+
+.coach {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 4;
+  display: flex;
+  gap: 16px;
+  width: min(480px, calc(100% - 28px));
+  padding: 14px;
+  border-radius: 18px;
+  transform: translateX(-50%);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  animation: coachIn 320ms var(--ease-out);
+}
+@keyframes coachIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+}
+.coachScreen {
+  position: relative;
+  display: flex;
+  flex: 0 0 140px;
+  flex-direction: column;
+  gap: 9px;
+  height: 92px;
+  padding: 16px 14px;
+  border-radius: 12px;
+  background: var(--bg-sunken);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.coachScreen > span {
+  width: 70%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-press);
+}
+.coachScreen > span:nth-child(2) {
+  width: 90%;
+}
+.coachScreen > span:nth-child(3) {
+  width: 50%;
+}
+.coachPointer {
+  position: absolute;
+  left: 22px;
+  top: 18px;
+  animation: coachGlide 5s ease-in-out infinite;
+}
+@keyframes coachGlide {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  35%,
+  55% {
+    transform: translate(42px, 24px);
+  }
+  75%,
+  85% {
+    transform: translate(10px, 30px);
+  }
+}
+.coachText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.coachText strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.coachText p {
+  margin: 4px 0 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.coachActions {
+  display: flex;
+  gap: 8px;
+}
+.coachGo,
+.coachLater {
+  all: unset;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.coachGo {
+  background: color-mix(in srgb, var(--call) 26%, var(--bg-raised));
+  color: var(--call-ink);
+}
+.coachGo:hover {
+  background: color-mix(in srgb, var(--call) 36%, var(--bg-raised));
+}
+.coachLater {
+  color: var(--text-2);
+}
+.coachLater:hover {
+  background: var(--bg-hover);
+}
+.coachGo:focus-visible,
+.coachLater:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@container (max-width: 400px) {
+  .coachScreen {
+    display: none;
+  }
+}
+
+/* ---- at the right, over the pictures: your agent's answer, and the chat while it's out of sight */
+
+.rail {
+  position: absolute;
+  right: 20px;
+  bottom: 66px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: min(340px, calc(100% - 40px));
+  pointer-events: none;
+}
+
+/* ---- full screen: dark whatever the theme, as a film is */
+
+.full {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  color-scheme: dark;
+  --bg: #15171b;
+  --bg-sunken: #15171b;
+  --bg-raised: #26292f;
+  --bg-hover: rgba(255, 255, 255, 0.09);
+  --bg-press: rgba(255, 255, 255, 0.16);
+  --text: #f2f2f4;
+  --text-2: #b3b6be;
+  --text-3: #85888f;
+  --hairline: rgba(255, 255, 255, 0.08);
+  --shadow-pop: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 10px 32px rgba(0, 0, 0, 0.5);
+  --call: #74cdb3;
+  --call-ink: #9be0cb;
+  --error: #ef7a72;
+  --claude: #df946a;
+  color: var(--text);
+}
+.full .bar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 4;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  box-sizing: border-box;
+  padding: 8px 10px 8px 16px;
+  border: 0;
+  border-radius: 24px;
+  transform: translateX(-50%);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  transition:
+    opacity 260ms var(--ease-out),
+    transform 260ms var(--ease-out);
+}
+.full .barAway {
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  pointer-events: none;
+}
+.idle,
+.idle * {
+  cursor: none;
+}
+@container (max-width: 1080px) {
+  .full .toolLabel {
+    display: none;
+  }
+}
+.clock {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.exit {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--bg-hover);
+}
+.exit:hover {
+  background: var(--bg-press);
+}
+.exit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.fullHint {
+  position: absolute;
+  left: 50%;
+  bottom: 74px;
+  z-index: 4;
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: 12px;
+  transform: translateX(-50%);
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--text-2);
+  background: var(--bg-raised);
+  pointer-events: none;
+}
+.full .coach {
+  bottom: 84px;
+}
+.full .rail {
+  bottom: 84px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gliding .tile:not(.held),
+  .coach,
+  .coachPointer {
+    transition: none;
+    animation: none;
+  }
+}
+:global(:root[data-motion='reduce']) .gliding .tile:not(.held),
+:global(:root[data-motion='reduce']) .coachPointer {
+  transition: none;
+  animation: none;
+}

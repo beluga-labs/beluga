@@ -11,7 +11,7 @@ import { inApp } from './boot.js';
 import { followVoiceAnswers, getPrefs, setPrefs, usePrefs, type UiPrefs } from './prefs.js';
 import { FORGOTTEN_MS, joinPhrases, PhraseCutter, Recorded, Resampler } from '@beluga/shared/voice-phrases.js';
 import { useDictationAway } from './dictation-away.js';
-import { closeHistorySheet, freshHistory, HISTORY_ID, historySheetOpen, openHistorySheet, type PasteSpot, rememberDictation } from './dictation-history.js';
+import { closeHistorySheet, freshHistory, HISTORY_ID, historySheetOpen, openHistorySheet, type PasteSpot, rememberDictation, VOICE_SETTINGS } from './dictation-history.js';
 import { pillLift, pillScale } from '../voicepill/pill-look.js';
 import { actionReady } from '../voicepill/voice-actions.js';
 import { PhraseDraft } from './dictation-draft.js';
@@ -1079,9 +1079,9 @@ export function useDictationSetup(c: SocketClient): void {
   // While Settings records a shortcut, the computer-wide ones let go: a press of one would never reach it.
   const recording = useRecording();
   const global = everywhere && !recording;
-  // The history's shortcut works where the talk shortcut does: in Beluga, or from any app.
+  // The history's shortcut works from any app, whatever the talk shortcut does.
   const historyKeys = prefs.voiceHistory ? prefs.voiceHistoryShortcut : '';
-  const historyGlobal = prefs.voiceAnyApp && inApp() && Boolean(historyKeys);
+  const historyGlobal = inApp() && Boolean(historyKeys);
   const historyAccel = historyKeys && !historyGlobal ? parseAccel(historyKeys) : undefined;
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
@@ -1196,9 +1196,10 @@ export function useDictationSetup(c: SocketClient): void {
     let off: (() => void) | undefined;
     let gone = false;
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
-      off = await listen<'down' | 'up' | DictationAnswer>('voice-pill-key', ({ payload }) => {
+      off = await listen<'down' | 'up' | 'settings' | DictationAnswer>('voice-pill-key', ({ payload }) => {
         // The history's shortcut, pressed in Beluga.
         if (payload === 'history') return isRecording() ? undefined : toggleHistory();
+        if (payload === 'settings') return void document.dispatchEvent(new Event(VOICE_SETTINGS));
         // Your answer on the pill to what this window asks.
         if (payload !== 'down' && payload !== 'up') return answerDictation(payload);
         if (isRecording()) return;

@@ -1,5 +1,5 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { ProjectsConfig, ScratchEntry, WorkspaceRecord } from './types.js';
@@ -36,6 +36,9 @@ export function writeJson(file: string, value: unknown): void {
 export const nameOfMark = (mark: unknown): string => (typeof mark === 'string' ? mark : 'someone else');
 
 export class WorkspaceStore {
+  /** Each history being put in place now: its temp file. */
+  private readonly writing = new Map<string, string>();
+
   constructor(readonly home: string = belugaHome()) {}
 
   get workspacesDir(): string {
@@ -89,7 +92,22 @@ export class WorkspaceStore {
   }
 
   saveHistory(id: string, items: readonly unknown[]): void {
+    this.letGoOfWrite(id);
     writeJson(this.historyFile(id), items);
+  }
+
+  /** A write still on its way is older than what comes now: without its temp file, it can't land over it. */
+  private letGoOfWrite(id: string): void {
+    const tmp = this.writing.get(id);
+    if (!tmp) return;
+    this.writing.delete(id);
+    rmSync(tmp, { force: true });
+  }
+
+  /** The history of a worktree or chat that is gone. */
+  dropHistory(id: string): void {
+    this.letGoOfWrite(id);
+    rmSync(this.historyFile(id), { force: true });
   }
 
   /**
@@ -102,7 +120,19 @@ export class WorkspaceStore {
     const tmp = `${file}.${process.pid}.${++writes}.tmp`;
     await writeFile(tmp, `${JSON.stringify(items, null, 2)}\n`, { mode: 0o600 });
     if (!current()) return void (await rm(tmp, { force: true }));
-    placeFile(tmp, file);
+    // Windows can refuse while another program has it open: that is place-file's to wait for.
+    if (process.platform === 'win32') return placeFile(tmp, file);
+    this.writing.set(id, tmp);
+    try {
+      // Not on the thread: a busy disk holds even a rename for seconds.
+      await rename(tmp, file);
+    } catch (err) {
+      if (this.writing.get(id) !== tmp && (err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      await rm(tmp, { force: true });
+      throw err;
+    } finally {
+      if (this.writing.get(id) === tmp) this.writing.delete(id);
+    }
   }
 }
 

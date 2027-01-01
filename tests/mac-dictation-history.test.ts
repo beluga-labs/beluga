@@ -28,6 +28,8 @@ it('finds what you said, and a row begins near it', () => {
   expect(ids(findDictated([far, said('no', 0, 'Reset it')], 'LINK reset'))).toEqual(['far']);
   // Signs are signs, not a pattern.
   expect(ids(findDictated([far], '(again?)'))).toEqual(['far']);
+  // Turkish has an i with and one without a dot, in both sizes.
+  expect(ids(findDictated([said('tr', 0, 'ISPARTA’yı ve İzmir’i ekle')], 'ısparta izmir'))).toEqual(['tr']);
   const line = lineOf(far.text, 'reset');
   expect(line.startsWith('…')).toBe(true);
   expect(foundIn(line, 'reset').map(([a, b]) => line.slice(a, b))).toEqual(['reset']);

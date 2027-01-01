@@ -148,7 +148,7 @@ export function VoiceSettings() {
             />
           </Row>
         ) : null}
-        {inApp() && ((prefs.voiceAnyApp && prefs.voicePill) || prefs.voiceActions.length > 0) && keyPlatform() === 'mac' ? <PasteAccess /> : null}
+        {inApp() && ((prefs.voiceAnyApp && prefs.voicePill) || prefs.voiceActions.length > 0 || prefs.voiceHistory) && keyPlatform() === 'mac' ? <PasteAccess /> : null}
         <Row label="Send right away" detail={prefs.voiceSend ? 'Written down, it’s sent. Your words don’t wait in the box.' : `Written down, it waits in the box to read over. ${chordLabel('Cmd+Enter')} sends it at once.`}>
           <Switch label="Send right away" on={prefs.voiceSend} onChange={(v) => setPrefs({ voiceSend: v })} />
         </Row>

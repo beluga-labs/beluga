@@ -2574,7 +2574,7 @@ export class WorkspaceManager {
       }
       if (ws.branch && !foreign && !ws.plasticTask) await g.deleteBranch(ws.projectRoot, ws.branch).catch(() => undefined);
     }
-    rmSync(this.store.historyFile(id), { force: true });
+    this.store.dropHistory(id);
     if (ws.kind === 'worktree' && !ws.plasticTask && existsSync(ws.projectRoot)) await dropSnapshots(ws.projectRoot, id).catch(() => undefined);
     if (ws.archived) await dropArchive(ws.projectRoot, this.archivesOf(ws), id).catch(() => undefined);
     await rm(this.carriedPack(ws), { recursive: true, force: true });

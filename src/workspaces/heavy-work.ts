@@ -1,8 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { belugaHome } from '../core/home.js';
+import { execFile } from '../core/proc.js';
 import { HEAVY_KINDS, HEAVY_WORK_DEFAULT, type HeavyBudget, type HeavyKind, type HeavyRun, type HeavyStatus, type HeavyWaiting, type HeavyWhat, type HeavyWork, type MachineSize, heavyBudget } from '../shared/heavy-work.js';
 import { AMP, keepsRunning, simpleCommands } from './test-procs.js';
 
@@ -396,10 +397,11 @@ export function heavyBashInput(tool: string, input: Readonly<Record<string, unkn
 }
 
 /** Free memory now, in percent (macOS's memory level, Linux's MemAvailable); undefined when unknown. */
-export function freeMemoryPercent(): number | undefined {
+export async function freeMemoryPercent(): Promise<number | undefined> {
   try {
     if (process.platform === 'darwin') {
-      const n = Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_level'], { windowsHide: true, encoding: 'utf8', timeout: 2000 }).trim());
+      const { stdout } = await promisify(execFile)('sysctl', ['-n', 'kern.memorystatus_level'], { windowsHide: true, encoding: 'utf8', timeout: 2000 });
+      const n = Number(stdout.trim());
       return Number.isFinite(n) && n > 0 ? n : undefined;
     }
     if (process.platform === 'linux') {
@@ -490,10 +492,10 @@ export function runHeavyNow(toolUseId: string, dir = slotsDir()): boolean {
 }
 
 /** Heavy work on this computer now, for Settings and the chat. */
-export function heavyStatus(pref: HeavyWork = setting ?? HEAVY_WORK_DEFAULT, home = belugaHome()): HeavyStatus {
+export async function heavyStatus(pref: HeavyWork = setting ?? HEAVY_WORK_DEFAULT, home = belugaHome()): Promise<HeavyStatus> {
   const size = machineSize();
   const budget = heavyBudget(pref, size);
-  const free = freeMemoryPercent();
+  const free = await freeMemoryPercent();
   const dir = slotsDir(home);
   return { size: { memGB: Math.round(size.memGB), cores: size.cores }, ...(budget ? { budget } : {}), ...(free !== undefined ? { freeMemory: free } : {}), running: runningHeavy(dir), waiting: waitingHeavy(dir) };
 }

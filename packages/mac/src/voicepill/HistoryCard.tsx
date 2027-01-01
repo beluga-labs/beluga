@@ -1,94 +1,66 @@
-import { type PointerEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Icon } from '../components/Icon.js';
+import { Marked } from '../components/Marked.js';
 import { cx } from '../components/ui.js';
+import { useFirstRows } from '../components/use-first-rows.js';
 import { useGlide } from '../components/use-glide.js';
-import { useDictationHistory } from '../lib/dictation-history.js';
-import { byDay, clockOf, type Dictated } from '../lib/dictation-history-model.js';
+import { forgetDictation, useDictationHistory } from '../lib/dictation-history.js';
+import { byDay, clockOf, type Dictated, findDictated, foundIn, lineOf } from '../lib/dictation-history-model.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { fullDate } from '../views/history/history-model.js';
 import s from './history-card.module.css';
 
-/** What the keyboard says to it (voice_pill.rs holds the keys while it's open). `stop`: the key was let go. */
-export type HistoryKey = 'up' | 'down' | 'paste' | 'copy' | 'stop';
-/** An arrow held down goes on, as in any list: the system says only that it went down. */
+/**
+ * What the keyboard says to it (src-tauri/src/list_keys.rs holds the keys while it's open). `stop`: the
+ * key was let go. `left`: you went to another app or field. `command`: ⌘ is down.
+ */
+export type HistoryKey = 'up' | 'down' | 'first' | 'last' | 'page-up' | 'page-down' | 'paste' | 'copy' | 'delete' | 'undo' | 'settings' | 'erase' | 'escape' | 'left' | 'command' | 'command-up' | 'stop' | `nth:${string}` | `type:${string}`;
+/** A key held down goes on, as in any list: the system says only that it went down. */
 const REPEATS_AFTER_MS = 380;
-const REPEATS_MS = 70;
+const REPEATS_MS = 60;
+/** Forgotten, it closes: the keys are the app's again. */
+const IDLE_MS = 60_000;
+const UNDO_MS = 6_000;
+/** ⌘1 to ⌘9 paste the first ones. */
+const NUMBERED = 9;
 /** The foot's height (history-card.module.css). */
 const FOOT = 38;
-/** Forgotten, it closes: the arrows are the app's again. */
-const IDLE_MS = 60_000;
 
 interface HistoryCardProps {
   readonly onPaste: (e: Dictated) => void;
   readonly onCopy: (e: Dictated) => void;
   readonly onClose: () => void;
+  readonly onSettings: () => void;
   readonly onTall: (height: number) => void;
   readonly keys: RefObject<((k: HistoryKey) => void) | undefined>;
 }
 
-/** Past dictations on the pill, over any app: a click puts one where you're typing. The keyboard stays with that app, but for the keys it shows. */
-export function HistoryCard({ onPaste, onCopy, onClose, onTall, keys }: HistoryCardProps) {
-  const entries = useDictationHistory();
+/** Past dictations on the pill, over any app, with all that Beluga's own window does with them (chat/DictationHistory.tsx). Your app keeps its text box: only the keys come here. */
+export function HistoryCard({ onPaste, onCopy, onClose, onSettings, onTall, keys }: HistoryCardProps) {
+  const all = useDictationHistory();
+  const [query, setQuery] = useState('');
   const [on, setOn] = useState<string | undefined>();
-  const index = Math.max(0, entries.findIndex((e) => e.id === on));
-  const its = entries[index];
-  const [scrolled, setScrolled] = useState(false);
+  /** Chosen with the keyboard, it opens to all its words. Under the pointer the rows stay where they are. */
+  const [whole, setWhole] = useState(false);
+  const [numbers, setNumbers] = useState(false);
+  const [deleted, setDeleted] = useState<(() => void) | undefined>();
+  const [used, setUsed] = useState(0);
+  const found = useMemo(() => findDictated(all, query), [all, query]);
+  const { rows: drawn, onScroll, reach } = useFirstRows(found, query);
+  const days = useMemo(() => byDay(drawn, Date.now()), [drawn]);
+  const index = Math.max(0, found.findIndex((e) => e.id === on));
+  const its = found[index];
   const list = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
-  useGlide(list, mark, its?.id, entries);
+  useGlide(list, mark, its?.id, whole ? drawn : days);
 
-  const [used, setUsed] = useState(0);
-  const go = (to: number): void => {
-    const next = entries[Math.min(entries.length - 1, Math.max(0, to))];
-    if (!next) return;
-    setOn(next.id);
-    if (next === entries[0]) list.current?.scrollTo({ top: 0 });
-    else list.current?.querySelector(`[data-row="${CSS.escape(next.id)}"]`)?.scrollIntoView({ block: 'nearest' });
-  };
-  const step = useRef<(by: number) => void>(() => undefined);
-  step.current = (by) => go(index + by);
-  const repeating = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const hear = useRef<(k: HistoryKey) => void>(() => undefined);
-  hear.current = (k) => {
-    clearTimeout(repeating.current);
-    setUsed((n) => n + 1);
-    if (k === 'paste' || k === 'copy') return its && (k === 'paste' ? onPaste : onCopy)(its);
-    if (k === 'stop') return;
-    const by = k === 'up' ? -1 : 1;
-    step.current(by);
-    const again = (): void => {
-      step.current(by);
-      repeating.current = setTimeout(again, REPEATS_MS);
-    };
-    repeating.current = setTimeout(again, REPEATS_AFTER_MS);
-  };
-  useEffect(() => {
-    keys.current = (k) => hear.current(k);
-    return () => {
-      keys.current = undefined;
-      clearTimeout(repeating.current);
-    };
-  }, [keys]);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const t = setTimeout(() => close.current(), IDLE_MS);
-    return () => clearTimeout(t);
-  }, [used, on]);
-
-  // The list scrolling under a pointer at rest isn't you pointing at a row.
-  const pointer = useRef({ x: -1, y: -1 });
-  const point = (e: PointerEvent, id: string): void => {
-    const moved = e.clientX !== pointer.current.x || e.clientY !== pointer.current.y;
-    const first = pointer.current.x < 0;
-    pointer.current = { x: e.clientX, y: e.clientY };
-    if (moved && !first) setOn(id);
-  };
-  // As tall as what's in it: the head, and the rows however far they'd go.
+  // As tall as what's in it. A search that finds less doesn't make it jump.
+  const tallest = useRef(0);
   const rows = useCallback(
     (el: HTMLDivElement | null) => {
       if (!el) return;
-      const fit = (): void => onTall(el.offsetTop + el.offsetHeight + FOOT);
+      const fit = (): void => onTall((tallest.current = Math.max(tallest.current, el.offsetTop + el.offsetHeight + FOOT)));
       const watch = new ResizeObserver(fit);
       fit();
       watch.observe(el);
@@ -96,49 +68,165 @@ export function HistoryCard({ onPaste, onCopy, onClose, onTall, keys }: HistoryC
     },
     [onTall],
   );
+
+  const show = (e: Dictated | undefined): void => {
+    if (!e) return;
+    flushSync(() => {
+      reach(found.indexOf(e) + 1);
+      setOn(e.id);
+      setWhole(true);
+    });
+    if (e === found[0]) list.current?.scrollTo({ top: 0 });
+    else list.current?.querySelector(`[data-row="${CSS.escape(e.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
+  const go = (to: number): void => show(found[Math.min(found.length - 1, Math.max(0, to))]);
+  // Drawn at once: ↩ right after the last letter pastes what that letter found.
+  const search = (next: (q: string) => string): void => {
+    flushSync(() => {
+      setQuery(next);
+      setOn(undefined);
+      setWhole(false);
+    });
+    list.current?.scrollTo({ top: 0 });
+  };
+  const remove = (e: Dictated): void => {
+    setOn((found[index + 1] ?? found[index - 1])?.id);
+    const back = forgetDictation(e.id);
+    setDeleted(() => () => (back(), setOn(e.id)));
+  };
+  const undo = (): void => {
+    deleted?.();
+    setDeleted(undefined);
+  };
+  const escape = (): void => (query ? search(() => '') : onClose());
+
+  const repeating = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hear = useRef<(k: HistoryKey) => void>(() => undefined);
+  const does = (k: HistoryKey): void => {
+    if (k.startsWith('type:')) return search((q) => (q + k.slice('type:'.length)).trimStart());
+    if (k.startsWith('nth:')) {
+      const nth = found[Number(k.slice('nth:'.length)) - 1];
+      return nth && onPaste(nth);
+    }
+    if (k === 'up' || k === 'down') return go(index + (k === 'up' ? -1 : 1));
+    if (k === 'first' || k === 'last') return go(k === 'first' ? 0 : found.length - 1);
+    if (k === 'page-up' || k === 'page-down') return void list.current?.scrollBy({ top: (k === 'page-up' ? -0.85 : 0.85) * list.current.clientHeight, behavior: 'smooth' });
+    if (k === 'erase') return search((q) => [...q].slice(0, -1).join(''));
+    if (k === 'paste') return its && onPaste(its);
+    if (k === 'copy') return its && onCopy(its);
+    if (k === 'delete') return its && remove(its);
+    if (k === 'undo') return undo();
+    if (k === 'settings') return onSettings();
+    if (k === 'escape') return escape();
+    if (k === 'left') return onClose();
+    if (k === 'command' || k === 'command-up') setNumbers(k === 'command');
+  };
+  hear.current = does;
+  useEffect(() => {
+    keys.current = (k) => {
+      clearTimeout(repeating.current);
+      setUsed((n) => n + 1);
+      hear.current(k);
+      if (k !== 'up' && k !== 'down' && k !== 'erase') return;
+      const again = (): void => {
+        hear.current(k);
+        repeating.current = setTimeout(again, REPEATS_MS);
+      };
+      repeating.current = setTimeout(again, REPEATS_AFTER_MS);
+    };
+    return () => {
+      keys.current = undefined;
+      clearTimeout(repeating.current);
+    };
+  }, [keys]);
+
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const t = setTimeout(() => close.current(), IDLE_MS);
+    return () => clearTimeout(t);
+  }, [used, on]);
+  useEffect(() => {
+    if (!deleted) return;
+    const t = setTimeout(() => setDeleted(undefined), UNDO_MS);
+    return () => clearTimeout(t);
+  }, [deleted]);
+
+  // The list moving under a pointer at rest isn't you pointing at a row.
+  const pointer = useRef<{ readonly x: number; readonly y: number } | undefined>(undefined);
+  const point = (e: PointerEvent, id: string): void => {
+    const was = pointer.current;
+    pointer.current = { x: e.clientX, y: e.clientY };
+    if (!was || (was.x === e.clientX && was.y === e.clientY) || id === its?.id) return;
+    setOn(id);
+    setWhole(false);
+  };
   return (
     <div className={s.card} role="group" aria-label="Dictation history">
-      <div className={cx(s.head, scrolled && s.scrolled)}>
-        <strong>{entries.length ? 'Paste something you said' : 'Nothing said yet'}</strong>
-      </div>
-      <div ref={list} className={s.list} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+      {query ? (
+        <div className={s.search} role="status">
+          <Icon name="search" size={14} />
+          <span translate="no">{query}</span>
+          <i aria-hidden="true" />
+        </div>
+      ) : null}
+      <div ref={list} className={s.list} onScroll={onScroll}>
         <div ref={rows} className={s.rows}>
           <span ref={mark} className={s.mark} aria-hidden="true" />
-          {entries.length ? null : <p className={s.empty}>What you dictate from now on shows here, ready to paste again.</p>}
-          {byDay(entries, Date.now()).map((day) => (
+          {found.length ? null : <p className={s.empty}>{all.length ? 'You didn’t say that here' : 'What you dictate from now on shows here, ready to paste again.'}</p>}
+          {days.map((day) => (
             <section key={day.label}>
               <h4>{day.label}</h4>
-              {day.entries.map((e) => (
-                <div key={e.id} data-row={e.id} className={cx(s.row, e === its && s.on)} onPointerMove={(ev) => point(ev, e.id)}>
-                  <button type="button" className={s.words} onClick={() => onPaste(e)}>
-                    <span translate="no">{e.text}</span>
-                  </button>
-                  <time title={fullDate(e.at)}>{clockOf(e.at)}</time>
-                  <button type="button" className={s.copy} aria-label="Copy" title="Copy" onClick={() => onCopy(e)}>
-                    <Icon name="copy" size={14} />
-                  </button>
-                </div>
-              ))}
+              {day.entries.map((e) => {
+                const chosen = e === its;
+                // Its two lines begin near what was found; open, it has all its words.
+                const text = query && !(chosen && whole) ? lineOf(e.text, query) : e.text;
+                const nth = numbers ? found.indexOf(e) + 1 : 0;
+                return (
+                  <div key={e.id} data-row={e.id} className={cx(s.row, chosen && s.on, chosen && whole && s.whole, numbers && s.numbered)} onPointerMove={(ev) => point(ev, e.id)}>
+                    <button type="button" className={s.words} onClick={() => onPaste(e)}>
+                      <span translate="no">{query ? <Marked text={text} ranges={foundIn(text, query)} /> : text}</span>
+                    </button>
+                    <time title={fullDate(e.at)}>{nth > 0 && nth <= NUMBERED ? chordLabel(`Cmd+${nth}`) : clockOf(e.at)}</time>
+                    <button type="button" className={s.copy} aria-label="Copy" title="Copy" onClick={() => onCopy(e)}>
+                      <Icon name="copy" size={14} />
+                    </button>
+                  </div>
+                );
+              })}
             </section>
           ))}
         </div>
       </div>
       <div className={s.foot}>
+        {deleted ? (
+          <>
+            <span role="status">Deleted</span>
+            <button type="button" onClick={undo}>
+              <kbd>{chordLabel('Cmd+Z')}</kbd> Undo
+            </button>
+          </>
+        ) : all.length ? (
+          <span>{query ? `${found.length} found` : 'Type to find'}</span>
+        ) : null}
+        <span className={s.gap} />
         {its ? (
           <>
-            <span>
-              <kbd>↑↓</kbd> Choose
-            </span>
             <button type="button" onClick={() => onPaste(its)}>
               <kbd>↩</kbd> Paste
             </button>
             <button type="button" onClick={() => onCopy(its)}>
               <kbd>{chordLabel('Cmd+C')}</kbd> Copy
             </button>
+            {deleted ? null : (
+              <button type="button" onClick={() => remove(its)}>
+                <kbd>{chordLabel('Cmd+Backspace')}</kbd> Delete
+              </button>
+            )}
           </>
         ) : null}
-        <button type="button" className={s.close} onClick={onClose}>
-          <kbd>esc</kbd> Close
+        <button type="button" onClick={escape}>
+          <kbd>esc</kbd> {query ? 'Clear' : 'Close'}
         </button>
       </div>
     </div>

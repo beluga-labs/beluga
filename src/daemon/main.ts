@@ -38,6 +38,7 @@ import { publicWords } from './reach/public.js';
 import { tailscaleWords } from './reach/tailscale.js';
 import { dropAppImageEnv } from '../core/appimage-env.js';
 import { dropGitLocalEnv } from '../core/git-env.js';
+import { startCommandsAside } from '../core/proc.js';
 import { gitOntoPath } from '../workspaces/git.js';
 import { isFactoryHome, startFactoryRuns } from '../factory/runs-here.js';
 import { runningIn, stopStaleDaemons, systemDeps } from '../core/stale-daemons.js';
@@ -135,6 +136,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     return stopping;
   };
 
+  const loadedAt = performance.now();
   const core = await buildCore(config, {
     // The clipboard tool on this computer first; else the screen that asked.
     copy: async (text) => {
@@ -202,6 +204,8 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   }
   writeDaemonInfo({ pid: process.pid, port, token, version: opts.version, ipc: IPC_VERSION, room: core.room, roomKey: roomKeyOf(config), startedAt: Date.now(), keepAlive: opts.keepAlive, ...(belugaEnv('SERVICE') === '1' ? { service: true } : {}), workspaces: core.workspacesHome });
   log(`listening on 127.0.0.1:${port} for ${core.room}${opts.keepAlive ? ' (kept alive)' : ''}`);
+  // Since this process began: what a slow start on someone's computer was waiting on.
+  log(`start: code loaded after ${Math.round(loadedAt)} ms, listening after ${Math.round(performance.now())} ms`);
 
   let linger: NodeJS.Timeout | undefined;
   let firstClient: NodeJS.Timeout | undefined;
@@ -255,6 +259,7 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
   dropAppImageEnv();
   // Git is installed but not on the PATH Beluga was started with: the agents it runs find it too.
   if (process.platform === 'win32') gitOntoPath();
+  startCommandsAside();
   const write = (line: string): void => {
     if (opts.log) opts.log(line);
     else process.stderr.write(`${new Date().toISOString()} ${line}\n`);

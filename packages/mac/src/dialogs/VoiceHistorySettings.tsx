@@ -38,7 +38,7 @@ export function VoiceHistorySettings() {
           <Row label="Keep for" detail="Older ones are deleted by themselves. The newest 500 are kept at most.">
             <Select label="Keep for" value={String(prefs.voiceHistoryKeep)} onChange={(v) => setPrefs({ voiceHistoryKeep: KEEP_DAYS.find((d) => String(d) === v)! })} options={KEEP_DAYS.map((d) => ({ value: String(d), label: KEEP_LABELS[d] }))} />
           </Row>
-          <Row label="Open it with" detail={`${inApp() && prefs.voiceAnyApp ? 'Works from any app.' : 'Works in Beluga.'} The clock beside the message box while you speak opens it too, and so does History after esc.`}>
+          <Row label="Open it with" detail={`${inApp() ? 'Works from any app.' : 'Works in Beluga.'} The clock beside the message box while you speak opens it too, and so does History after esc.`}>
             <ShortcutField id={HISTORY_ID} label="Dictation history" value={prefs.voiceHistoryShortcut} usual={DEFAULT_HISTORY_SHORTCUT} onChange={(voiceHistoryShortcut) => setPrefs({ voiceHistoryShortcut })} />
           </Row>
         </>

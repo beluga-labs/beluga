@@ -285,7 +285,7 @@ export function CallFloat() {
               // You're sharing: the card says so for as long as it lasts, whoever talks.
               <span className={s.onShow}>
                 <span className={s.liveDot} aria-hidden="true" />
-                Sharing your screen
+                {state.yourCamera ? 'Your screen and camera' : 'Sharing your screen'}
               </span>
             )}
           </span>
@@ -294,6 +294,12 @@ export function CallFloat() {
           <button type="button" className={s.stop} aria-label="Stop Sharing" tabIndex={tab} onClick={() => act('stop-sharing', state.conversation)}>
             <Icon name="screenShare" size={13} />
             Stop
+          </button>
+        ) : null}
+        {/* Your camera is on while you look at another app: it says so, and one click stops it. */}
+        {state.yourCamera ? (
+          <button type="button" className={cx(s.round, s.cameraOn)} aria-label="Stop Camera" title="Stop Camera" tabIndex={tab} onClick={() => act('camera-off', state.conversation)}>
+            <Icon name="video" size={15} />
           </button>
         ) : null}
         <button type="button" className={cx(s.round, state.muted && s.off)} aria-label={state.muted ? 'Unmute' : 'Mute'} tabIndex={tab} onClick={() => act(state.muted ? 'unmute' : 'mute', state.conversation)}>

@@ -11,6 +11,8 @@ import { getPrefs } from './prefs.js';
 const KEY = 'beluga.dictation-history.v1';
 /** The history's own shortcut, among the talk shortcuts (shortcut-owners.ts, voice_pill.rs). */
 export const HISTORY_ID = 'history';
+/** The pill asks Beluga's window for Settings › Voice. */
+export const VOICE_SETTINGS = 'beluga:voice-settings';
 export const DEFAULT_HISTORY_SHORTCUT = 'Alt+Shift+Space';
 
 let entries: readonly Dictated[] = [];

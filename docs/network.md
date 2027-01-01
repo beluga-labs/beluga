@@ -874,7 +874,7 @@ conversation, and it's the same chat.
   friends stopped hearing each other since: until a call between two Macs proves its Web Audio
   track reaches the other side, the line sends the microphone itself. If the audio engine won't
   start, or stops and won't resume, the plain microphone goes on instead and the menu says it can't run.
-- **The chat where it can't be seen.** Full Screen and Face to Face cover the chat, so what the
+- **The chat where it can't be seen.** Full Screen covers the chat and Hide the Chat puts it away, so what the
   others write from then on pops up on the right, dissolves once there was time to read it, and a
   line under it answers in the same chat (call/ChatPops.tsx). Messages that were already there
   never pop up; timing counts from when each message reached this Mac, not its sender's clock.
@@ -882,7 +882,7 @@ conversation, and it's the same chat.
   window, or one whole display, any of them with several monitors. A whole app (all its windows)
   isn't something WebKit's capture offers.
 - **The sharer.** Sharing, you're likely looking at another app, not Beluga. While you are, the
-  floating card says you're sharing, in the call's colour, with Stop, and tucks away for the rest
+  floating card says you're sharing (and that your camera is on), in the call's colour, with Stop for each, and tucks away for the rest
   of that share (˄), leaving only the frame; a click-through window
   covers the shared screen (src-tauri/src/call_overlay.rs) with a soft frame around it, the
   others' sketches, pointers and clicks where they made them, and what they write in the chat
@@ -899,18 +899,31 @@ conversation, and it's the same chat.
   nothing. Found, the overlay covers just that window and follows it (looked up again every 400
   ms); not found, the frame and the ink stay off and the chat still pops up. A window's capture
   never has the overlay in it, so there's nothing to probe. In Beluga, the strip, the stage and the sidebar's pill say
-  you're sharing, and the pill can stop it. In full screen the stage's bar floats over the
+  you're sharing, and the pill can stop it. In full screen the bar, with the call's buttons, floats over the
   bottom and steps aside after a couple of seconds without the pointer moving.
 - **Calls of 5–10.** Each Mac measures what it can send (WebRTC's own estimate per line) and says so
   with `here`; the share tree puts the best uploads closest to the sharer, each feeding as many as
   its upload carries (one to five), and weak connections only watch (`shareTreeBy`). Each window
-  says how big it shows each camera (face to face or a small collage: big; a tile: small; not on
-  screen: none), and each sender splits its upload by that, sending nothing to whoever doesn't look.
+  says how big it shows each camera (420 px wide or more, four at most: big; else small; call
+  not on screen: none), and each sender splits its upload by that, sending nothing to whoever doesn't look.
 - **Cameras** (BLG-714). Each camera goes to everyone in the call, smaller as it grows (full size
   for two, about a third of the bitrate past four). A line says once on the data channel which of
-  its streams is the camera and which the screen. Faces show as a band under the strip, or a
-  filmstrip over a shared screen. Face to Face puts the call over the whole window, like FaceTime:
-  one other person fills it, a group is a collage, and you're a picture you drag to any corner.
+  its streams is the camera and which the screen.
+- **The pictures** (BLG-1983, call/CallArea.tsx). Cameras and the shared screen are tiles in one
+  area: one big with the rest floating over it, or a grid. Drag a floating one anywhere and pull
+  its corner to resize it; drag one onto another in the grid to swap them; click any, your own too,
+  to make it big. Places are fractions of the area (call/arrange.ts), kept while the call lasts. The
+  line between the area and the chat drags, and is remembered (`callChatWidth`, `callScreenPart`,
+  `callFacesPart`): a shared screen sits beside the chat, cameras alone or a narrow window above it.
+  Hide the Chat leaves the pop-ups below. Full Screen moves the area's element to the page itself:
+  the conversation's pane is a layer under the sidebar, and nothing inside it can cover them.
+- **Two sharers** (BLG-1986). Whoever started last has the stage. The roster doesn't say who did, so
+  each window goes by what it sees: someone starting while you share stops yours (`yieldsShare`).
+- **Pointing and drawing** (BLG-1988, call/StageTools.tsx). Look, Point, Draw and Box, by name, with
+  a line that says what the one in your hand does and who sees it. It starts on Look: nothing is sent
+  or drawn. V, P, D and B pick one while the mouse is over the pictures, Esc goes back to Look. A
+  card explains them once to a viewer and once to a sharer (More › How Pointing Works shows it
+  again). The sharer's overlay says who can point for the first seconds of a share.
 - **Notes** (BLG-715, BLG-718). Only once someone else is in the call: a call nobody picked up is
   never written down and leaves no notes. Nobody records anyone else: each Mac records only its own
   microphone (the call's echo-cancelled stream), cut at its pauses into phrases, keeping no sound
