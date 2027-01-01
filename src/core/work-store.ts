@@ -2,7 +2,7 @@ import { type RuntimeChoice, runtimeChoices } from '../shared/agent-runtimes.js'
 import type { PromptState } from '../shared/editable-prompts.js';
 import type { AwayThread } from '../shared/threads.js';
 import type { AgentMutes } from '../shared/agent-mute.js';
-import type { NoticeKind, NoticeTag } from './notify.js';
+import type { NoticeAbout, NoticeKind, NoticeTag } from './notify.js';
 import type { ArchivePhase } from '../workspaces/archive.js';
 import type { Settings } from './settings.js';
 import type { SubscriptionState } from '../shared/subscriptions.js';
@@ -31,6 +31,8 @@ export interface Notice {
   readonly need?: string;
   /** What happened, once (see NoticeEvent.key). */
   readonly key?: string;
+  /** What it tells of, when that can be over before you look (see NoticeEvent.about). */
+  readonly about?: NoticeAbout;
   /** Work another device of yours asked for (BLG-1341): who asked, and the computer it runs on, for any screen to say. */
   readonly askedBy?: AskedBy;
   readonly runsOn?: string;
@@ -280,7 +282,7 @@ export interface WorkState {
 export type WorkAction =
   /** `ts` is stamped before reducing (see stampAction in store.ts). */
   | { type: 'notice_add'; notice: Omit<Notice, 'id' | 'ts' | 'read'>; ts?: number; read?: boolean }
-  /** By `channel`: you opened that conversation (its messages' notices leave the inbox, the rest are read). By `id`, or all: marked read. */
+  /** By `channel`: you opened that conversation (its notices leave the inbox; what needs you is read). By `id`, or all: marked read. */
   | { type: 'notice_read'; channel?: string; id?: number }
   /** Which askers are around (BLG-1341, src/machines/asker-presence.ts). */
   | { type: 'askers'; askers: Readonly<Record<string, boolean>> }
@@ -364,11 +366,14 @@ const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<st
   return rest;
 };
 
-/** Someone wrote to you or mentioned you: once you open that conversation the notice has nothing left to say. */
+/** Someone wrote to you or mentioned you. */
 const isMessageNotice = (n: Pick<Notice, 'kind'>): boolean => n.kind === 'mentions';
 
-/** Opening this conversation changes the inbox: something of it is unread, or a message's notice is still listed. */
-export const opensNotices = (inbox: readonly Notice[], channel: string): boolean => inbox.some((n) => n.channel === channel && (!n.read || isMessageNotice(n)));
+/** Once you open its conversation it has nothing left to say. What needs you stays till it's settled, and what a friend ran here stays listed. */
+const leavesOnceOpened = (n: Pick<Notice, 'kind' | 'tag'>): boolean => n.kind !== 'needsYou' && n.tag !== 'ran';
+
+/** Opening this conversation changes the inbox: something of it is unread, or leaves the list. */
+export const opensNotices = (inbox: readonly Notice[], channel: string): boolean => inbox.some((n) => n.channel === channel && (!n.read || leavesOnceOpened(n)));
 
 /** What to read when you open a notice: a message's whole conversation, or just this one. */
 export const openedNotice = (n: Pick<Notice, 'id' | 'kind' | 'channel'>): { readonly channel: string } | { readonly id: number } => (isMessageNotice(n) && n.channel !== undefined ? { channel: n.channel } : { id: n.id });
@@ -376,7 +381,8 @@ export const openedNotice = (n: Pick<Notice, 'id' | 'kind' | 'channel'>): { read
 export function reduceWork(state: WorkState, action: WorkAction): WorkState {
   switch (action.type) {
     case 'notice_add': {
-      const id = (state.inbox[0]?.id ?? 0) + 1;
+      // Never one used before, not even by a notice you cleared or before a restart: a screen hides a cleared one by its id.
+      const id = Math.max((state.inbox[0]?.id ?? 0) + 1, action.ts ?? 0);
       return { ...state, inbox: [{ ...action.notice, id, ts: action.ts ?? 0, read: action.read ?? false }, ...state.inbox].slice(0, INBOX_LIMIT) };
     }
     case 'askers':
@@ -389,7 +395,7 @@ export function reduceWork(state: WorkState, action: WorkAction): WorkState {
       return { ...state, awayThreads: action.threads };
     case 'notice_read': {
       const { id, channel } = action;
-      const kept = id === undefined && channel !== undefined ? state.inbox.filter((n) => n.channel !== channel || !isMessageNotice(n)) : state.inbox;
+      const kept = id === undefined && channel !== undefined ? state.inbox.filter((n) => n.channel !== channel || !leavesOnceOpened(n)) : state.inbox;
       return {
         ...state,
         inbox: kept.map((n) => (n.read || (id !== undefined ? n.id !== id : channel !== undefined && n.channel !== channel) ? n : { ...n, read: true })),

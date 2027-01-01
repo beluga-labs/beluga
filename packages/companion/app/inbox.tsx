@@ -40,6 +40,8 @@ export default function Inbox() {
   const [held, setHeld] = useState<ShownNotice | undefined>();
   const { today, earlier } = byDay(notices, Date.now());
   const unread = notices.filter((n) => !n.read);
+  // What only tells you something (its one way out is Got It or Not Now) goes with Clear all, as on the computer.
+  const news = needs.filter((n) => n.actions.some((a) => a.method === 'needs.dismiss'));
   const heldKey = held ? keyOfNotice(held) : undefined;
   const list = (title: string, items: readonly ShownNotice[]) =>
     items.length ? (
@@ -100,7 +102,7 @@ export default function Inbox() {
         onClose={() => setMore(false)}
         options={[
           { Icon: CheckCheck, label: 'Mark all read', hidden: !unread.length, onPress: () => inbox.readAll(notices) },
-          { Icon: Trash2, label: 'Clear all', sub: 'What waits for an answer stays', hidden: !notices.length, onPress: () => inbox.clearAll(notices) },
+          { Icon: Trash2, label: 'Clear all', sub: 'What waits for an answer stays', hidden: !notices.length && !news.length, onPress: () => (inbox.clearAll(notices), news.forEach((n) => store.dismiss(n))) },
           { Icon: Bell, label: 'Notification settings', onPress: () => router.push('/notifications') },
         ]}
       />

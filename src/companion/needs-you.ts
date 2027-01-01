@@ -12,6 +12,8 @@ import { changeWords } from '../core/sentinel/mend.js';
 import { type TeamAssignment, givenNeedId, knockWords, offerDetail as teamUpDetail, offerWords as teamUpWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { Notice } from '../core/work-store.js';
+import { workspaceOf } from '../core/workspace-gone.js';
+import { isOpen } from '../core/board/model.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import { type TaskView as GwTask, originalOf } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
@@ -526,10 +528,17 @@ function teamOfferItems(state: DomainState): NeedsYou[] {
 /** Tasks named in a teammate's one card; the rest are a count (opening it lists them all). */
 const GIVEN_NAMED = 5;
 
+/** The tasks teammates gave you that are still to do: one Done or Canceled meanwhile has nothing left to tell. */
+export const givenStillOpen = (state: Pick<DomainState, 'team' | 'board'>): readonly TeamAssignment[] =>
+  state.team.assigned.filter((a) => {
+    const issue = state.board.issues.find((i) => i.id === a.issueId);
+    return !issue || isOpen(issue.status);
+  });
+
 /** The tasks teammates gave you (BLG-223), one item per teammate however many they gave: it waits until you've seen it. */
 function assignedItems(state: DomainState): NeedsYou[] {
   const byGiver = new Map<string, TeamAssignment[]>();
-  for (const a of state.team.assigned) byGiver.set(a.byId, [...(byGiver.get(a.byId) ?? []), a]);
+  for (const a of givenStillOpen(state)) byGiver.set(a.byId, [...(byGiver.get(a.byId) ?? []), a]);
   return [...byGiver].map(([byId, given]) => {
     const last = given.at(-1)!;
     const one = given.length === 1;
@@ -901,8 +910,16 @@ export function allNeeds(state: DomainState): NeedsYou[] {
   return dismissed.length ? all.filter((n) => !dismissed.includes(n.id)) : all;
 }
 
+/** About a chat or worktree you archived: it asks nothing any more. */
+function putAwayPlace(state: DomainState, n: NeedsYou): boolean {
+  const id = /^(?:conv|chat):ws:(.+)$/.exec(n.topic ?? '')?.[1];
+  return id !== undefined && workspaceOf(state, id) === 'archived';
+}
+
 /** Everything waiting for you, dismissed or not. */
-export function waitingNeeds(state: DomainState): NeedsYou[] {
+export const waitingNeeds = (state: DomainState): NeedsYou[] => askedOfYou(state).filter((n) => !putAwayPlace(state, n));
+
+function askedOfYou(state: DomainState): NeedsYou[] {
   // A paused or archived plan asks nothing (BLG-75): its conversations' asks wait there, quietly.
   const quiet = quietPlanChannels(state);
   const loud = (channel: string | undefined): boolean => channel === undefined || !quiet.has(channel);

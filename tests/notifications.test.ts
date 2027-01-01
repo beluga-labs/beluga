@@ -94,7 +94,7 @@ describe('Notifier settings', () => {
     expect(desktop).toHaveBeenCalledTimes(1);
   });
 
-  it('answering an approval reads its notice', () => {
+  it('answering an approval takes its notice out of the inbox', () => {
     start(base());
     store.dispatch({ type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Run npm test?', detail: '' } });
     store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'me', channel: 'ws:w1', picked: {}, question: { kind: 'plan', plan: 'x' } } });
@@ -105,11 +105,46 @@ describe('Notifier settings', () => {
     store.dispatch({ type: 'approval_remove', id: 'a1' });
     expect(store.getState().inbox.map((n) => [n.ref, n.read])).toEqual([
       ['q1', false],
-      ['a1', true],
     ]);
   });
 
-  it('opening a conversation takes its messages’ notices out of the inbox, and no other’s', () => {
+  it('a notice leaves the inbox once its chat, pull request or run is over, and no other’s', () => {
+    start(base());
+    const channels = (): unknown[] => store.getState().inbox.map((n) => n.title);
+    const add = (title: string, over: object = {}): void => store.dispatch({ type: 'notice_add', notice: { kind: 'problems', title, body: '', channel: 'ws:w1', ...over } });
+    const pr = (state: 'OPEN' | 'MERGED'): void => store.dispatch({ type: 'pr', id: 'w1', pr: { number: 7, state, title: 'x', url: '', checks: 'failing' } as never });
+    add('elsewhere', { channel: 'room' });
+    // Running again: the last run's end is old news.
+    finish('r1');
+    expect(channels()).toEqual(['Claude finished in add-auth', 'elsewhere']);
+    store.dispatch({ ...(run('started') as Extract<Action, { type: 'agent_event' }>), requestId: 'r2' });
+    expect(channels()).toEqual(['elsewhere']);
+    pr('OPEN');
+    add('Checks failing', { about: 'checks' });
+    expect(channels()).toHaveLength(2);
+    pr('MERGED');
+    expect(channels()).toEqual(['elsewhere']);
+    add('Setup failed');
+    store.dispatch({ type: 'projects', projects: [{ ...project, workspaces: [{ ...project.workspaces[0]!, archived: true }] }] });
+    expect(channels()).toEqual(['elsewhere']);
+    // Nothing settled it: it leaves by age.
+    vi.setSystemTime(Date.now() + 8 * 86_400_000);
+    store.dispatch({ type: 'projects', projects: [] });
+    expect(channels()).toEqual([]);
+  });
+
+  it('a new notice never takes the id of one you cleared (screens hide those by id)', () => {
+    start(base());
+    const add = (): void => store.dispatch({ type: 'notice_add', notice: { kind: 'problems', title: 'x', body: '', channel: 'room' } });
+    add();
+    const first = store.getState().inbox[0]!.id;
+    store.dispatch({ type: 'notice_clear' });
+    vi.advanceTimersByTime(5);
+    add();
+    expect(store.getState().inbox[0]!.id).toBeGreaterThan(first);
+  });
+
+  it('opening a conversation takes its notices out of the inbox, and no other’s', () => {
     start(base());
     const add = (kind: 'mentions' | 'done', channel: string, read = false): void => store.dispatch({ type: 'notice_add', notice: { kind, title: channel, body: '', channel }, read });
     const listed = (): unknown[] => store.getState().inbox.map((n) => [n.kind, n.channel, n.read]);
@@ -119,7 +154,6 @@ describe('Notifier settings', () => {
     add('done', 'dm:bob');
     screen.dispatch({ type: 'view', view: { kind: 'conversation', id: 'dm:bob' } });
     expect(listed()).toEqual([
-      ['done', 'dm:bob', true],
       ['mentions', 'dm:cat', false],
     ]);
     // Mark as Read keeps it in the list.
