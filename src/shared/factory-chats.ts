@@ -25,6 +25,8 @@ export const FactoryChatSend = z.object({
   /** The sender's id for it: the same one sends one time, and `factory.chats.wait` takes it. */
   id: z.string().uuid(),
   steer: z.boolean().optional(),
+  /** Stop the running turn for it. Sent with `steer`: an older factory drops this one and steers. */
+  interrupt: z.boolean().optional(),
   replyWanted: z.boolean().optional(),
   /** The chat it comes from. Whose that is, the factory takes from the link. */
   from: z.object({ channel: z.string().refine(isAddressableChannel), title: z.string().max(200), agent: AgentRef, chainId: z.string().min(1).max(200), hop: z.number().int().min(1).max(1000) }),
@@ -49,8 +51,8 @@ export const FactoryChatPage = z.object({ title: z.string().max(1000).optional()
 export type FactoryChatPage = z.infer<typeof FactoryChatPage>;
 export const FactoryChatHits = z.object({ chats: z.array(Row.extend({ matches: z.number().int(), excerpts: z.array(Excerpt).max(10) })).max(200) });
 export type FactoryChatHits = z.infer<typeof FactoryChatHits>;
-/** A refusal is an answer, so the sender knows for sure that nothing went. */
-export const FactoryChatSent = z.union([z.object({ delivery: z.enum(['started', 'queued', 'steered']) }), z.object({ refused: z.string().max(60), retryAt: z.number().optional() })]);
+/** A refusal is an answer, so the sender knows for sure that nothing went. 'interrupted' answers only an `interrupt`, which an older sender never asks for. */
+export const FactoryChatSent = z.union([z.object({ delivery: z.enum(['started', 'queued', 'steered', 'interrupted']) }), z.object({ refused: z.string().max(60), retryAt: z.number().optional() })]);
 export type FactoryChatSent = z.infer<typeof FactoryChatSent>;
 /** 'unknown': the factory has no such message of this member (it never came, or the factory started again since). */
 export const FactoryChatOutcome = z.object({ state: z.enum(['queued', 'working', 'answered', 'failed', 'lost', 'unknown']), answer: z.string().optional() });

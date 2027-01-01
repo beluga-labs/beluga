@@ -115,7 +115,7 @@ function factoryChatCalls(session: ChatsSession) {
         requestId: ask.id,
         channel,
         text: ask.text,
-        steer: ask.steer === true,
+        mode: ask.interrupt ? 'interrupt' : ask.steer ? 'steer' : 'queue',
         from: { ...ask.from, ref: `${member.id}/${ask.from.channel}`, title },
         replyWanted: ask.replyWanted === true,
         own: alone,

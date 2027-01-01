@@ -48,7 +48,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}, chats = new Map<string, Wo
     setAgent: () => undefined,
     followPick: () => undefined,
     setEffort: () => undefined,
-    ask: (_prompt, channel, id) => void asks.push({ channel, id }),
+    ask: async (_prompt, channel, id) => (asks.push({ channel, id }), 'started'),
     stopRun: (channel) => void stops.push(channel),
     runsAgent: () => true,
     canSteer: () => true,

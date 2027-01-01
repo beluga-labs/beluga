@@ -43,7 +43,7 @@ function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?
   const inputs = new Map<string, AgentRunInput>();
   const finish = new Map<string, (text: string) => void>();
   const steered: FollowUp[] = [];
-  const live: { status: LiveStatus } = { status: { lastEventAt: Date.now(), between: false } };
+  const live: { status: LiveStatus; refuses?: boolean } = { status: { lastEventAt: Date.now(), between: false } };
   const places = new Map<string, Partial<AgentPlace>>();
   const agent: AgentBackend = {
     run: (input: AgentRunInput) => {
@@ -57,6 +57,7 @@ function setup(opts: { sentinel?: (channel: string) => { inRun: boolean; access?
         input.signal.addEventListener('abort', () => reject(new Error('aborted')));
         const steer: Steer = Object.assign(
           (f: FollowUp) => {
+            if (live.refuses) return false;
             steered.push(f);
             return true;
           },
@@ -158,8 +159,8 @@ describe('send_to_chat: the state of the target', () => {
     const t = setup();
     const from = await t.working(SOURCE);
     await t.working(TARGET);
-    const one = parsed(await from.send(refOf(TARGET), 'one', {}));
-    const two = parsed(await from.send(refOf(TARGET), 'two', {}));
+    const one = parsed(await from.send(refOf(TARGET), 'one', { mode: 'queue' }));
+    const two = parsed(await from.send(refOf(TARGET), 'two', { mode: 'queue' }));
     expect(one).toMatchObject({ state: 'queued', delivery: 'queued' });
     expect(t.card(one.message_id)).toMatchObject({ status: 'queued', prompt: 'one' });
     expect(t.h.cancelQueued(one.message_id)).toBe(true);
@@ -171,14 +172,74 @@ describe('send_to_chat: the state of the target', () => {
     await t.end(SOURCE, TARGET);
   });
 
-  it('steer: goes into the turn when it can', async () => {
+  it('steer is the default: into the running turn, whose answer the sender waits for', async () => {
     const t = setup();
     const from = await t.working(SOURCE);
     await t.working(TARGET);
-    const receipt = parsed(await from.send(refOf(TARGET), 'now', { mode: 'steer' }));
-    expect(receipt.delivery).toBe('steered');
+    const receipt = parsed(await from.send(refOf(TARGET), 'now', {}));
+    expect(receipt).toMatchObject({ delivery: 'steered' });
+    expect(receipt.note).toBeUndefined();
     expect(t.steered).toHaveLength(1);
     expect(t.steered[0]!.prompt).toContain('now');
+    t.steered[0]!.onFolded?.();
+    expect(parsed(await from.wait(receipt.message_id, 0)).state).toBe('working');
+    t.finish.get(TARGET)!('did both');
+    expect(parsed(await from.wait(receipt.message_id, 5))).toMatchObject({ state: 'answered', answer: 'did both' });
+    await t.end(SOURCE, TARGET);
+  });
+
+  it('a steered message not read when the turn ends is not answered by that turn', async () => {
+    const t = setup();
+    const from = await t.working(SOURCE);
+    await t.working(TARGET);
+    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'now', {}));
+    t.finish.get(TARGET)!('the old answer');
+    await waitFor(() => t.card(`r-${TARGET}`)?.status === 'done');
+    expect(parsed(await from.wait(id, 0)).state).toBe('working');
+    await t.end(SOURCE);
+  });
+
+  it('steer, when the turn cannot take it: queues one time, and the receipt says so', async () => {
+    const t = setup();
+    const from = await t.working(SOURCE);
+    await t.working(TARGET);
+    t.live.refuses = true;
+    const receipt = parsed(await from.send(refOf(TARGET), 'now', {}));
+    expect(receipt).toMatchObject({ state: 'queued', delivery: 'queued' });
+    expect(receipt.note).toMatch(/could not/);
+    t.finish.get(TARGET)!('first');
+    await waitFor(() => t.runsIn(TARGET).length === 2 && t.finish.has(TARGET));
+    expect(t.runsIn(TARGET)[1]).toContain('now');
+    await t.end(SOURCE, TARGET);
+    expect(t.runsIn(TARGET)).toHaveLength(2);
+  });
+
+  it('interrupt: stops the turn, the message is next, and what waited still runs after it', async () => {
+    const t = setup();
+    const from = await t.working(SOURCE);
+    await t.working(TARGET);
+    await t.say(TARGET, 'mine', 'my words');
+    const receipt = parsed(await from.send(refOf(TARGET), 'stop that', { mode: 'interrupt' }));
+    expect(receipt.delivery).toBe('interrupted');
+    await waitFor(() => t.runsIn(TARGET).length === 2 && t.finish.has(TARGET));
+    expect(t.runsIn(TARGET)[1]).toContain('stop that');
+    t.finish.get(TARGET)!('stopped it');
+    await waitFor(() => t.runsIn(TARGET).length === 3);
+    expect(t.runsIn(TARGET)[2]).toContain('my words');
+    expect(parsed(await from.wait(receipt.message_id, 5))).toMatchObject({ state: 'answered', answer: 'stopped it' });
+    await t.end(SOURCE, TARGET);
+  });
+
+  it('interrupt never stops a chat that waits for your answer: the card stays, the message is steered', async () => {
+    const t = setup();
+    const from = await t.working(SOURCE);
+    await t.working(TARGET);
+    t.store.dispatch({ type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Run it?', detail: '', channel: TARGET } } as never);
+    const receipt = parsed(await from.send(refOf(TARGET), 'stop that', { mode: 'interrupt' }));
+    expect(receipt.delivery).toBe('steered');
+    expect(receipt.note).toMatch(/did not stop/);
+    expect(t.store.getState().approvals.map((a) => a.id)).toEqual(['a1']);
+    expect(t.card(`r-${TARGET}`)?.status).not.toBe('error');
     await t.end(SOURCE, TARGET);
   });
 
@@ -542,7 +603,7 @@ describe('a chain at a limit asks you (BLG-150)', () => {
     const from = await t.working(SOURCE, 'r1', { origin: { ref: refOf('ws:other'), title: 'x', agent: { runtime: 'claude', label: 'Claude' }, chainId: 'c1', hop: 3, messageId: 'm0' } });
     await t.working(TARGET);
     await t.say(TARGET, 'mine', 'from you');
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'one', {}));
+    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'one', { mode: 'queue' }));
     const stale = await t.working('ws:other', 'r2', { origin: { ref: refOf(SOURCE), title: 'x', agent: { runtime: 'claude', label: 'Claude' }, chainId: 'c1', hop: 4, messageId: 'm1' } });
     await expect(stale.send(refOf(TARGET), 'x', {})).rejects.toThrow(/^hop_limit:/);
     t.h.answerApproval('no', questions(t)[0]!.id);
@@ -561,7 +622,7 @@ describe('a message from a chat in the queue (BLG-277)', () => {
     const t = setup();
     const from = await t.working(SOURCE);
     await t.working(TARGET);
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'agent words', {}));
+    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'agent words', { mode: 'queue' }));
     await t.say(TARGET, 'mine', 'my words');
     expect(t.h.stopRun(TARGET).returned).toEqual(['my words']);
     expect(parsed(await from.wait(id, 0)).state).toBe('lost');
@@ -573,7 +634,7 @@ describe('a message from a chat in the queue (BLG-277)', () => {
     const t = setup();
     const from = await t.working(SOURCE);
     await t.working(TARGET);
-    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'agent words', {}));
+    const { message_id: id } = parsed(await from.send(refOf(TARGET), 'agent words', { mode: 'queue' }));
     await t.say(TARGET, 'mine', 'my words');
     expect(await t.h.takeOver(TARGET)).toEqual(['my words']);
     await waitFor(() => t.runsIn(TARGET).some((p) => p.includes('agent words')));
