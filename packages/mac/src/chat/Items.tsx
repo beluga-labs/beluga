@@ -418,39 +418,68 @@ function FromChatCard({ origin, text }: { origin: ChatOrigin; text: string }) {
       <div className={s.gutter} />
       <div className={s.body}>
         <div className={s.fromChat} data-from-chat={origin.ref}>
-          {origin.sentinel ? (
-            <div className={s.fromChatHead}>
-              <Icon name="sentinel" size={11} />
-              <span>From a Whale</span>
-              <span aria-hidden="true">·</span>
-              <span className={s.fromWhaleName}>{origin.sentinel.name}</span>
-            </div>
-          ) : (
-            <div className={s.fromChatHead}>
-              <Icon name="chat" size={11} />
-              From <InlineCode text={`chat:${origin.ref}`} fallback={origin.title} /> · {origin.agent.label}, an agent
-            </div>
-          )}
-          {origin.sentinel ? <WhaleWords text={text} /> : <Markdown text={text} />}
+          <div className={s.fromChatHead}>
+            <Icon name="chat" size={11} />
+            From <InlineCode text={`chat:${origin.ref}`} fallback={origin.title} /> · {origin.agent.label}, an agent
+          </div>
+          <Markdown text={text} />
         </div>
       </div>
     </div>
   );
 }
 
-/** What a whale sent: a long one is its lead until you open it. The agent got it as it was written. */
-function WhaleWords({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const message = useMemo(() => whaleMessage(text), [text]);
-  return (
+/**
+ * What a whale sent (the agent got it as it was written). A long one is its lead: a click anywhere on
+ * the card opens the rest under it, and its head closes it again (the words stay free to select).
+ */
+function FromWhaleCard({ origin, name, text, id }: { origin: ChatOrigin; name: string; text: string; id: string }) {
+  const { lead, rest, steps, text: whole } = useMemo(() => whaleMessage(text), [text]);
+  const fold = useDisclosure(`whale/${id}`);
+  const open = fold.shown;
+  const head = (
     <>
-      <Markdown text={open ? message.text : (message.lead ?? message.text)} />
-      {message.lead !== undefined ? (
-        <button type="button" className={s.showAll} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show all'}
-        </button>
-      ) : null}
+      <Icon name="sentinel" size={11} />
+      <span>From a Whale</span>
+      <span aria-hidden="true">·</span>
+      <span className={s.fromWhaleName}>{name}</span>
     </>
+  );
+  return (
+    <div className={s.message}>
+      <div className={s.gutter} />
+      <div className={s.body}>
+        {rest === undefined ? (
+          <div className={s.fromChat} data-from-chat={origin.ref}>
+            <div className={s.fromChatHead}>{head}</div>
+            <Markdown text={whole} />
+          </div>
+        ) : (
+          <div
+            className={cx(s.fromChat, s.fromWhale)}
+            data-from-chat={origin.ref}
+            data-open={open || undefined}
+            onClick={(e) => {
+              if (!open && !(e.target as HTMLElement).closest('a, button') && !window.getSelection()?.toString()) fold.setShown(true);
+            }}
+          >
+            <button type="button" className={cx(s.fromChatHead, s.fromWhaleHead)} aria-expanded={open} onClick={() => fold.setShown(!open)}>
+              {head}
+              <span className={s.fromWhaleMore}>
+                {steps ? `${steps} steps` : open ? 'Less' : 'More'}
+                <Icon name="chevronDown" size={12} />
+              </span>
+            </button>
+            <Markdown text={lead ?? whole} />
+            <div className={s.fromWhaleRest} inert={!open}>
+              <div>
+                <Markdown text={rest} />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -532,7 +561,7 @@ export const AgentCard = memo(function AgentCard({
   if (part?.side === 'live') return <LivePart item={item} working={working} />;
   // A turn drawn in parts shows the message once, above its first part (a head with no step draws nothing).
   const hasHead = item.steps.some((x) => !HIDDEN_STEPS.test(x));
-  const from = item.origin && (part?.side === 'head' || !part || !hasHead) ? <FromChatCard origin={item.origin} text={item.prompt ?? ''} /> : null;
+  const from = item.origin && (part?.side === 'head' || !part || !hasHead) ? (item.origin.sentinel ? <FromWhaleCard origin={item.origin} name={item.origin.sentinel.name} text={item.prompt ?? ''} id={`${item.channel}/${item.id}`} /> : <FromChatCard origin={item.origin} text={item.prompt ?? ''} />) : null;
   return (
     <>
       {from}

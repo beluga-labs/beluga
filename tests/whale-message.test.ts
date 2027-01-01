@@ -6,7 +6,10 @@ const FLAT =
 
 describe('whaleMessage', () => {
   it('opens up one flat paragraph: a lead, its steps as a list, every condition kept', () => {
-    expect(whaleMessage(FLAT)).toEqual({
+    const got = whaleMessage(FLAT);
+    expect(got.steps).toBe(3);
+    expect(`${got.lead}\n\n${got.rest}`).toBe(got.text);
+    expect(got).toMatchObject({
       lead: 'A PR merged in web.',
       text: [
         'A PR merged in web.',
@@ -31,6 +34,11 @@ describe('whaleMessage', () => {
 
   it('folds long Markdown to its first paragraph', () => {
     const text = `**The deploy is out.**\n1. ${'Check the page. '.repeat(20).trim()}`;
-    expect(whaleMessage(text)).toEqual({ text, lead: '**The deploy is out.**' });
+    expect(whaleMessage(text)).toMatchObject({ text, lead: '**The deploy is out.**' });
+  });
+
+  it('never cuts a long first paragraph inside bold', () => {
+    const text = `**The deploy is out. ${'It took a while this time. '.repeat(20)}Look at it.**`;
+    expect(whaleMessage(text)).toEqual({ text });
   });
 });

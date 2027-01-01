@@ -928,3 +928,59 @@
 .fromWhaleName {
   font-weight: 600;
 }
+
+/* A whale's long message: the whole card opens it, the rest unrolls under the lead. */
+.fromWhale {
+  transition: background-color var(--dur) var(--ease-out);
+}
+.fromWhale:not([data-open]) {
+  cursor: pointer;
+}
+.fromWhale:not([data-open]):hover {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.fromWhaleHead {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fromWhaleMore {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.fromWhaleMore svg {
+  transition: transform calc(var(--dur) * 2) var(--ease-out);
+}
+.fromWhale[data-open] .fromWhaleMore svg {
+  transform: rotate(180deg);
+}
+.fromWhaleRest {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows calc(var(--dur) * 2) var(--ease-out),
+    opacity calc(var(--dur) * 2) var(--ease-out);
+}
+.fromWhaleRest > div {
+  min-height: 0;
+  overflow: hidden;
+}
+/* Inside what is clipped, so nothing of it shows while closed. */
+.fromWhaleRest > div::before {
+  content: '';
+  display: block;
+  height: 8px;
+}
+.fromWhale[data-open] .fromWhaleRest {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}

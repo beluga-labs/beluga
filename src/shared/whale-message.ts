@@ -9,6 +9,10 @@ export interface WhaleMessage {
   readonly text: string;
   /** What to show of a long one until it is opened (absent: it is short, show it all). */
   readonly lead?: string;
+  /** What comes after the lead (with `lead` only). */
+  readonly rest?: string;
+  /** How many numbered steps `rest` has, from two. */
+  readonly steps?: number;
 }
 
 /** "Automatic wake-up from a whale, not a message from the owner.": the card's header says it. Only that exact kind of sentence. */
@@ -24,7 +28,10 @@ export function whaleMessage(raw: string): WhaleMessage {
   const said = withoutWhaleNotice(raw);
   const text = said.includes('\n') ? said : unflattened(said);
   const lead = leadOf(text);
-  return lead !== undefined && text.length - lead.length > FOLD_OVER ? { text, lead } : { text };
+  if (lead === undefined || text.length - lead.length <= FOLD_OVER) return { text };
+  const rest = text.slice(lead.length).trim();
+  const steps = rest.match(/^\d{1,2}[.)]\s/gm)?.length ?? 0;
+  return { text, lead, rest, ...(steps > 1 ? { steps } : {}) };
 }
 
 /** One long line: its first sentence on its own, its "1. … 2. …" as a list, its GitHub links by name. */
@@ -46,8 +53,13 @@ function stepStarts(line: string): number[] {
   return starts.length > 1 ? starts : [];
 }
 
-/** The first sentence, when another follows it. */
-const sentenceOf = (text: string): string | undefined => /^.{8,}?(?<!\b(?:e\.g|i\.e|vs|etc|approx|No))[.!?](?=\s+[^\sa-z])/u.exec(text)?.[0];
+/** The first sentence, when another follows it. None when the cut is inside bold, code or a link: neither half would read right. */
+function sentenceOf(text: string): string | undefined {
+  const said = /^.{8,}?(?<!\b(?:e\.g|i\.e|vs|etc|approx|No))[.!?](?=\s+[^\sa-z])/u.exec(text)?.[0];
+  if (said === undefined) return undefined;
+  const count = (mark: string): number => said.split(mark).length - 1;
+  return ['**', '__', '`'].every((m) => count(m) % 2 === 0) && count('[') === count(']') ? said : undefined;
+}
 
 const namedLinks = (text: string): string =>
   text.replace(/(?<![(\[<"=\w])https:\/\/github\.com\/[\w.-]+\/([\w.-]+)\/(?:pull|issues)\/(\d+)(?![\w/#?-])/g, (url, repo: string, n: string) => `[${repo} #${n}](${url})`);

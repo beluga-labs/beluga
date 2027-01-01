@@ -2,7 +2,7 @@ import { Ends } from '../../components/Ends';
 import { useLocalSearchParams } from 'expo-router';
 import { resetWords } from '../../../../src/shared/run-failure';
 import { KeyboardLift } from '../../components/KeyboardLift';
-import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Container, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2, X } from 'lucide-react-native';
+import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronDown, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Container, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2, X } from 'lucide-react-native';
 import { AgentList, Breathe, LivePanel, StepsFold } from '../../components/Live';
 import { ThreadsSheet, threadsSummary } from '../../components/ThreadsSheet';
 import { SchedulesSheet } from '../../components/ChatSchedules';
@@ -14,7 +14,7 @@ import { chatMentionsAsTitles, parseChatRef } from '../../lib/render';
 import { openOnMac } from '../../lib/mac';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Composer, QueueTray } from '../../components/Composer';
 import { AgentChips, Prose, convHref } from '../../components/Conv';
@@ -654,30 +654,33 @@ function FromChatCard({ origin, topic, turn, chats }: { origin: NonNullable<Turn
   const on = useSupports('chatLinks');
   const ref = parseChatRef(origin.ref);
   const [open, setOpen] = useState(false);
+  const long = origin.lead !== undefined;
   return (
-    <View style={{ gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: color.hairline, backgroundColor: color.code }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        <T v="caption" style={{ fontWeight: '600' }}>
-          {origin.sentinel ? 'From a Whale' : 'From'}
-        </T>
-        {origin.sentinel ? (
-          <T v="caption">· {origin.sentinel}</T>
-        ) : (
-          <>
-            {on && ref ? <InlineThing el={{ kind: 'chat', ref }} /> : <T v="caption">{origin.title}</T>}
-            <T v="caption">· {origin.agent}, an agent</T>
-          </>
-        )}
-      </View>
-      <Prose prose={open ? origin.prose : (origin.lead ?? origin.prose)} at={{ topic, turn }} chats={chats} />
-      {origin.lead ? (
-        <Press onPress={() => setOpen(!open)} hitSlop={10} accessibilityState={{ expanded: open }} style={{ alignSelf: 'flex-start' }}>
-          <T v="caption" c={color.text} style={{ fontWeight: '600' }}>
-            {open ? 'Show less' : 'Show all'}
+    <Animated.View layout={LinearTransition.duration(260)} style={{ overflow: 'hidden', borderRadius: 12 }}>
+      <Press haptics={long} scaleTo={1} disabled={!long} onPress={() => setOpen(!open)} accessibilityState={long ? { expanded: open } : undefined} style={{ gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: color.hairline, backgroundColor: color.code }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+          <T v="caption" style={{ fontWeight: '600' }}>
+            {origin.sentinel ? 'From a Whale' : 'From'}
           </T>
-        </Press>
-      ) : null}
-    </View>
+          {origin.sentinel ? (
+            <T v="caption">· {origin.sentinel}</T>
+          ) : (
+            <>
+              {on && ref ? <InlineThing el={{ kind: 'chat', ref }} /> : <T v="caption">{origin.title}</T>}
+              <T v="caption">· {origin.agent}, an agent</T>
+            </>
+          )}
+          {long ? (
+            <View style={{ marginLeft: 'auto', transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+              <ChevronDown color={color.text2} size={16} />
+            </View>
+          ) : null}
+        </View>
+        <Animated.View key={open ? 'all' : 'lead'} entering={open ? FadeIn.duration(220) : undefined}>
+          <Prose prose={open ? origin.prose : (origin.lead ?? origin.prose)} at={{ topic, turn }} chats={chats} />
+        </Animated.View>
+      </Press>
+    </Animated.View>
   );
 }
 
