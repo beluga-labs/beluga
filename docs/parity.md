@@ -713,7 +713,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plugins.create` | Mac only: Settings › Plugins › Make a Plugin…, or ⌘K › Make a Plugin…, then Only Me; an agent's `plugin_new` |
 | `plugins.copy` | Mac only: the wand in a plugin's toolbar, or Settings › Plugins › Change…, then Make My Copy (one from a zip, or the example) |
 | `plugins.keepChat` | Mac only: by itself: the chat beside a plugin's page is the same one the next time |
-| `plugins.allow` | Mac only: Settings › Plugins: a plugin's switch, then Turn On in the sheet that says what it can do. Yours alone: no agent tool, no command |
+| `plugins.allow` | Mac only: Settings › Plugins: a plugin's switch, then Turn On in the sheet that says what it can do, with a tick for Update automatically; Look… › Update for a new version that wants to do more. Yours alone: no agent tool, no command |
+| `plugins.setUpdates` | Mac only: Settings › Plugins: a plugin's Update automatically switch. Yours alone: no agent tool, no command |
 | `plugins.turnOff` | Mac only: Settings › Plugins: a plugin's switch; `beluga plugins off <id>` |
 | `plugins.reload` | Mac only: Settings › Plugins › ⋯ › Reload; ⌘K › Reload Plugins; an agent's `plugin_reload`; `beluga plugins reload <id>` |
 | `plugins.remove` | Mac only: Settings › Plugins › ⋯ › Remove…, with a tick to delete what it keeps too |
