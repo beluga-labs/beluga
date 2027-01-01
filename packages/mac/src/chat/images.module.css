@@ -90,6 +90,23 @@
   font-size: 0.9rem;
   cursor: default;
 }
+/* Pictures in an answer (part-pictures.ts). One whose file is gone leaves; a row with none left isn't there. */
+.pictures {
+  position: relative;
+}
+.alone {
+  display: block;
+}
+.pictures:not([data-closing]):not(:has(> :not(br))) {
+  display: none;
+}
+.pictures[data-closing] {
+  overflow: clip;
+}
+.pictures [data-parting] {
+  pointer-events: none;
+  animation: none;
+}
 .video {
   display: inline-flex;
   align-items: center;
