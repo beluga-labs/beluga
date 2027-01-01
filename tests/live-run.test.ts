@@ -191,6 +191,16 @@ describe('live runs', () => {
     expect(send).toBeUndefined(); // closed again
   });
 
+  it('work that ended while Claude was writing is still reported, in a turn after that answer; idle, the run ends', async () => {
+    const state = (s: string) => ({ type: 'system', subtype: 'session_state_changed', state: s });
+    script.prompts = [];
+    script.turns = [() => [state('running'), tasks('a', 'b'), text('started'), result('started'), tasks('b'), text('a is in'), tasks(), result('a is in'), text('b is in'), result('b is in'), state('idle')]];
+    // With a suggestion still to come, a run that is over returns at once and reads no more answers.
+    const input = runInput({ onSuggestion: () => undefined });
+    expect(await createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge }).run(input)).toBe('started\n\na is in\n\nb is in');
+    expect(script.options?.env).toMatchObject({ CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' });
+  });
+
   it('a follow-up for another model switches Claude Code to it before it reads the message; the same model, nothing', async () => {
     let send: ((f: FollowUp) => boolean) | undefined;
     script.prompts = [];
