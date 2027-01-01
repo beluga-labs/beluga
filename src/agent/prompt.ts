@@ -1,6 +1,7 @@
 import { type AgentRef, CLAUDE_AGENT } from '../protocol.js';
 import { agentLabel } from '../shared/agent-label.js';
 import type { AgentRunInput, MergedHere, MergedPr, OpenPr } from './types.js';
+import { forkName, forkRefusal } from '../shared/fork-push.js';
 import { underPart } from '../shared/path-inside.js';
 import { chatLinkOf, formatChatRef, parseChatRef } from '../shared/chat-ref.js';
 import { shellName } from '../shared/shells.js';
@@ -503,10 +504,22 @@ function buildOwnCommitAppend(pr?: OpenPr, landsOn?: string, merged?: MergedPr |
     ].join('\n');
   }
   const where = `PR #${pr.number}${pr.url ? ` (${pr.url})` : ''}`;
+  if (pr.fork?.command) {
+    return [
+      ...lines,
+      `This branch follows ${where}, from ${forkName(pr.fork)}, which lets maintainers push to it.`,
+      'Never push, merge, rebase or open another pull request unless asked. When a request asks you to push (also when it only says',
+      '`git push`, which does not reach the fork from here), use exactly this command, never --force:',
+      `\`${pr.fork.command}\``,
+      "When it is rejected because the fork has commits you don't, or the fork refuses it, stop and say so instead of forcing or rebasing.",
+      `When you committed, your last answer says where the work is: on PR #${pr.number} once pushed, or else committed here and not on PR #${pr.number}.`,
+    ].join('\n');
+  }
   if (pr.fork) {
     return [
       ...lines,
-      `This branch follows ${where}, from someone else's fork: you can't push to it. Never push, merge or rebase.`,
+      `This branch follows ${where}, from ${forkName(pr.fork)}. You can't push to it: ${forkRefusal(pr.fork)}.`,
+      'Never push, even when a request says to: say why you could not. Never merge or rebase unless asked; merging the base in here when asked is fine.',
       `When you committed, your last answer says the work is committed here and not on PR #${pr.number}.`,
     ].join('\n');
   }

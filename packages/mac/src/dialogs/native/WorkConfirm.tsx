@@ -1,5 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { agentCanPush } from '@beluga/core/branch-state.js';
 import type { AppState } from '@beluga/core/store.js';
 import { findWorkspace, nameAmongWorktrees } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
@@ -130,7 +131,7 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
       const pr = state.prs[ws.id];
       return {
         title: 'Ask your agent to fix the failing checks?',
-        message: <p>Your agent reads why {pr ? `pull request #${pr.number}’s` : 'the pull request’s'} checks failed, fixes the code, runs the tests, then commits and pushes to the pull request.</p>,
+        message: <p>Your agent reads why {pr ? `pull request #${pr.number}’s` : 'the pull request’s'} checks failed, fixes the code, runs the tests, then commits{!pr || agentCanPush(pr) ? ' and pushes to the pull request' : ` here. ${pr.fork?.owner}’s fork doesn’t let maintainers push to it`}.</p>,
         confirm: 'Fix Checks',
         icon: 'wand',
       };
@@ -141,8 +142,8 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
         title: 'Ask your agent to resolve the merge conflicts?',
         message: (
           <>
-            <p>{pr ? `Pull request #${pr.number}` : 'The pull request'} conflicts with its base, so GitHub can’t merge it. In this chat, your agent merges the latest base into <strong>{branch}</strong>, resolves each conflict keeping both sides’ intent, runs the tests, then commits and pushes.</p>
-            <p className={s.quiet}>Once it’s pushed, the checks run again and you can merge.</p>
+            <p>{pr ? `Pull request #${pr.number}` : 'The pull request'} conflicts with its base, so GitHub can’t merge it. In this chat, your agent merges the latest base into <strong>{branch}</strong>, resolves each conflict keeping both sides’ intent, runs the tests, then commits{!pr || agentCanPush(pr) ? ' and pushes' : ' here'}.</p>
+            <p className={s.quiet}>{!pr || agentCanPush(pr) ? 'Once it’s pushed, the checks run again and you can merge.' : `${pr.fork?.owner}’s fork doesn’t let maintainers push to it: Open Your Own PR puts the result on a new pull request.`}</p>
           </>
         ),
         confirm: 'Resolve Conflicts',

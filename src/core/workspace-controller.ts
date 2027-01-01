@@ -22,7 +22,7 @@ import { formatBytes } from '../workspaces/disk.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
 import type { PrTouch } from '../agent/pr-commands.js';
 import { repoOfTouch, withLink } from './chat-prs.js';
-import { pullOfBranch, repoSlug } from '../workspaces/github.js';
+import { repoSlug } from '../workspaces/github.js';
 import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -42,7 +42,7 @@ import { agentName } from '../shared/agent-label.js';
 import { MOVED_TRANSCRIPT, carriedPrompt, movedPrompt, transcriptOf } from './agent-switch.js';
 import { type ArrangeTarget, CHATS_PROJECT, type WorkspaceManager, projectId, real } from '../workspaces/manager.js';
 import { defaultProjectsHome, scratchHome } from '../workspaces/new-project.js';
-import { runGh } from '../workspaces/pr.js';
+import { forkPushOf, runGh } from '../workspaces/pr.js';
 import { moveToTrash as moveFolderToTrash } from '../workspaces/trash.js';
 import { type ScratchSweepInput, insideFolder, makeScratchProject, scratchName, scratchSweep } from '../workspaces/scratch-projects.js';
 import type { ThreadRecord } from '../shared/threads.js';
@@ -1470,8 +1470,8 @@ export class WorkspaceController {
     const state = this.deps.store.getState();
     const pr = state.prs[ws.id];
     if (ws.kind !== 'worktree' || ws.askOnly || !ws.branch || pr?.state !== 'OPEN') return {};
-    const fork = pullOfBranch(ws.path, ws.branch) !== undefined;
-    return { openPr: { number: pr.number, url: pr.url, branch: ws.branch, push: state.prefs.pushToPr !== false, ...(fork ? { fork: true } : {}) } };
+    const fork = forkPushOf(ws.path, ws.branch, pr);
+    return { openPr: { number: pr.number, url: pr.url, branch: ws.branch, push: state.prefs.pushToPr !== false, ...(fork ? { fork } : {}) } };
   }
 
   /**

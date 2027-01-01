@@ -33,7 +33,7 @@ vi.mock('node:child_process', async (orig) => {
 const { ghRepoEnv, originRepo, prTargetOf, pullOfBranch, remoteUrlIn } = await import('../src/workspaces/github.js');
 const { Workbench } = await import('../src/core/workbench.js');
 const { branchStep } = await import('../src/companion/branch-steps.js');
-const { createPr, findPr, forgetGh, listPrs, mergePr, prHead, runGh, setPrTarget } = await import('../src/workspaces/pr.js');
+const { createPr, findPr, fixChecksPrompt, forgetGh, forkPushOf, listPrs, mergePr, prHead, resolvePrConflictsPrompt, runGh, setPrTarget } = await import('../src/workspaces/pr.js');
 
 const git = (cwd: string, ...args: string[]): void => void execFileSync('git', args, { cwd, stdio: 'ignore' });
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'beluga-fork-'));
@@ -154,5 +154,23 @@ describe("a fork's pull request checked out here", () => {
     expect(exec.calls.at(-1)?.args.slice(0, 3)).toEqual(['pr', 'view', '366']);
     await findPr(worktree, 'beluga/fix');
     expect(exec.calls.at(-1)?.args.slice(0, 3)).toEqual(['pr', 'view', 'beluga/fix']);
+  });
+
+  it('its agent is given the push to the fork, its branch name quoted, and no push when the fork takes none', () => {
+    const { worktree } = forkClone('https://github.com/kayraucklnc/kestral-app.git');
+    git(worktree, 'config', 'branch.their-branch.merge', 'refs/pull/366/head');
+    const fork = { owner: 'them', repo: 'kestral-app', branch: 'fix;$(id)', canPush: true };
+    const pr = { number: 366, url: 'u', state: 'OPEN', title: '', draft: false, checks: 'failing' } as const;
+    const takes = forkPushOf(worktree, 'their-branch', { fork });
+    expect(takes?.command).toContain("push 'https://github.com/them/kestral-app.git' 'HEAD:refs/heads/fix;$(id)'");
+    const refuses = forkPushOf(worktree, 'their-branch', { fork: { ...fork, canPush: false } });
+    expect(refuses).toEqual({ owner: 'them' });
+    expect(forkPushOf(worktree, 'beluga/fix', {})).toBeUndefined();
+    for (const ask of [(f: typeof takes) => resolvePrConflictsPrompt(pr, 'main', undefined, f), (f: typeof takes) => fixChecksPrompt(pr, f)]) {
+      expect(ask(takes)).toContain(takes!.command);
+      expect(ask(takes)).not.toContain('`git push`');
+      expect(ask(refuses)).not.toContain('git push');
+      expect(ask(undefined)).toContain('`git push`');
+    }
   });
 });

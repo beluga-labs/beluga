@@ -24,7 +24,7 @@ import { worktreeOrigin } from '../workspaces/origin.js';
 import { folderSize, formatBytes, measureAll, ownSize } from '../workspaces/disk.js';
 import { contentIn, resetTo } from '../workspaces/git.js';
 import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
-import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitMessages, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, deleteRemoteBranch, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergeHow, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
+import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitMessages, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, deleteRemoteBranch, explainMergeError, findPr, fixChecksPrompt, forgetGh, forkPushOf, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergeHow, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { ensurePromptFile, promptStates, promptText, resetPrompt, showBuiltIn } from '../workspaces/prompts.js';
 import { type EditablePromptId, editablePrompt } from '../shared/editable-prompts.js';
 import { originRepo, prTargetOf, pullOfBranch } from '../workspaces/github.js';
@@ -42,6 +42,7 @@ import { belugaHomeDir } from './shares.js';
 import { type ReuseResult, reuseDependencies, scrubCopiedDeps, undoReuse } from '../workspaces/dep-reuse.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from '../agent/setup-fixer.js';
 import type { SetupTools } from '../agent/types.js';
+import type { ForkPush } from '../shared/fork-push.js';
 import { buildSetupAppend } from '../agent/prompt.js';
 import { mentionsSecret } from '../agent/policy.js';
 import { autopilotIn } from './autopilot/model.js';
@@ -1037,7 +1038,7 @@ export class Workbench {
     if (!ws || !pr) return;
     this.deps.controller.open(id);
     const fork = prOnOriginal(this.manager.list.find((p) => p.id === ws.projectId)?.fork, pr);
-    this.deps.askClaude(resolvePrConflictsPrompt(pr, this.prBase(ws), fork ? { url: fork.url, branch: fork.branch } : undefined), `ws:${id}`);
+    this.deps.askClaude(resolvePrConflictsPrompt(pr, this.prBase(ws), fork ? { url: fork.url, branch: fork.branch } : undefined, this.forkPush(ws, pr)), `ws:${id}`);
     this.deps.toast(`${this.agent()} is resolving PR #${pr.number}’s conflicts…`);
   }
 
@@ -1108,8 +1109,14 @@ export class Workbench {
   fixChecks(id: string): void {
     const pr = this.deps.store.getState().prs[id];
     if (!pr) return;
+    const ws = this.worktree(id);
     this.deps.controller.open(id);
-    this.deps.askClaude(fixChecksPrompt(pr), `ws:${id}`);
+    this.deps.askClaude(fixChecksPrompt(pr, ws && this.forkPush(ws, pr)), `ws:${id}`);
+  }
+
+  /** How its agent pushes to the fork's pull request a worktree follows (undefined: it follows none). */
+  private forkPush(ws: Workspace, pr: PullRequest): ForkPush | undefined {
+    return ws.branch ? forkPushOf(ws.path, ws.branch, pr) : undefined;
   }
 
   /**

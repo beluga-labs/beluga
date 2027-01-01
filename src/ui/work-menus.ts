@@ -2,7 +2,7 @@ import { GH_SETUP } from '../shared/agent-installs.js';
 import type { AppState } from '../core/store.js';
 import { describePr } from '../shared/format.js';
 import type { MenuSpec } from './menus.js';
-import { prsWithoutGh } from '../core/branch-state.js';
+import { agentCanPush, prsWithoutGh } from '../core/branch-state.js';
 
 export type WorkMenuKind =
   /** The PR button: create one with Claude, or work with the one that exists. */
@@ -32,7 +32,7 @@ function prMenu(state: AppState, id: string): MenuSpec | undefined {
   const options = pr
     ? [
         { id: 'pr-open', label: `Open PR #${pr.number} in the browser`, hint: pr.url },
-        ...(pr.state === 'OPEN' && pr.checks === 'failing' ? [{ id: 'pr-fix', label: 'Fix the failing checks', hint: 'your agent reads the CI logs, fixes and pushes' }] : []),
+        ...(pr.state === 'OPEN' && pr.checks === 'failing' ? [{ id: 'pr-fix', label: 'Fix the failing checks', hint: agentCanPush(pr) ? 'your agent reads the CI logs, fixes and pushes' : 'your agent reads the CI logs and fixes them here' }] : []),
         ...(pr.state === 'OPEN' ? [{ id: 'pr-update', label: 'Push new work and update the description', hint: 'with your PR instructions' }] : []),
         { id: 'pr-refresh', label: 'Refresh status', hint: '' },
       ]

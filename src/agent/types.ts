@@ -14,6 +14,7 @@ import type { Effort } from '../shared/settings-schema.js';
 import type { StepRecord } from '../shared/steps.js';
 import type { ArgsRuntime } from '../shared/agent-args.js';
 import type { LocalTarget } from './runtime/local.js';
+import type { ForkPush } from '../shared/fork-push.js';
 
 /** How far a request may reach on the owner's computer. */
 export type AccessScope = 'folder' | 'full';
@@ -779,8 +780,8 @@ export interface OpenPr {
   readonly branch: string;
   /** Push to it at the end of a turn that committed (Settings › Workspaces, on by default). */
   readonly push: boolean;
-  /** Someone's fork's pull request, checked out here (BLG-756): nothing here can push to it. */
-  readonly fork?: boolean;
+  /** Someone's fork's pull request, checked out here (BLG-756): its branch lives there, not on origin. */
+  readonly fork?: ForkPush;
 }
 
 /** A worktree's merged pull request, for its run (BLG-1451). `method` unset: GitHub didn't say. */

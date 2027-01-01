@@ -160,7 +160,7 @@ function unpushedOnPr(st: AppState, wsId: string, pr: PullRequest): number {
 /** GitHub can't merge a PR that conflicts with its base: Claude resolves it in the chat (asks first). */
 export function ResolveConflictsButton({ wsId, size }: { wsId: string; size?: 'small' }) {
   return (
-    <Tip label="Your agent merges the latest base into this branch, resolves the conflicts in the chat, and pushes">
+    <Tip label="Your agent merges the latest base into this branch and resolves the conflicts in the chat">
       <Button variant="danger" icon="merge" size={size ?? 'regular'} data-pr-next="resolve" onClick={() => askBeforeWork(wsId, 'resolve_pr')}>
         Resolve Merge Conflicts…
       </Button>
