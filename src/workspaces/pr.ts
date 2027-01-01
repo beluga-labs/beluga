@@ -47,6 +47,8 @@ export interface PrContext {
   readonly extra?: string;
   /** The title rule in force (shared/naming.ts: the project's, else Settings'; BLG-1033). */
   readonly titleRule?: string;
+  /** It goes to the repository this fork was made from: where that is, and the fork's owner (its branch is named owner:branch there). */
+  readonly original?: { readonly to: Pick<GitHubRepo, 'host' | 'owner' | 'repo' | 'url'> & { readonly branch: string }; readonly from: string };
 }
 
 /** The full prompt Claude gets for one PR. */
@@ -56,7 +58,17 @@ export function buildPrPrompt(ctx: PrContext, template = customPrPrompt() ?? DEF
   const project = ctx.projectPrompt?.trim() ? `\n\nProject guidelines for pull requests (from the project's beluga.json):\n${ctx.projectPrompt.trim()}` : '';
   const title = ctx.titleRule?.trim() ? `\n\n${prTitleRuleText(ctx.titleRule)}` : '';
   const extra = ctx.extra?.trim() ? `\n\nFor this pull request, also: ${ctx.extra.trim()}` : '';
-  return `${filled}${project}${title}${extra}`;
+  return `${filled}${ctx.original ? originalPrText(ctx.branch, ctx.original) : ''}${project}${title}${extra}`;
+}
+
+/** Said after the instructions (yours may be your own text, written for origin): this one goes to the fork's original. */
+function originalPrText(branch: string, { to, from }: NonNullable<PrContext['original']>): string {
+  const name = `${to.owner}/${to.repo}`;
+  return `\n\nThis pull request goes to ${name}, the repository this fork was made from, not to origin. Where the steps above differ, do this instead:
+- Compare with its ${to.branch}: git fetch ${to.url}.git ${to.branch} (no new remote), then git log FETCH_HEAD..HEAD and git diff FETCH_HEAD...HEAD.
+- Push ${branch} to origin (the fork) only, never to ${name}.
+- Create it with: gh pr create --repo ${repoSlug(to)} --base ${to.branch} --head ${from}:${branch} --title "<title>" --body-file <file>
+- Give gh pr view and gh pr edit the same --repo.`;
 }
 
 /**
@@ -725,20 +737,27 @@ export function titleOfBranch(branch: string): string {
   return words ? `${words[0]!.toUpperCase()}${words.slice(1)}` : branch;
 }
 
+/** A message's last paragraph when it is only trailers (Co-Authored-By, Signed-off-by, Tested-on…). */
+const TRAILERS = /(?:^|\n\s*\n)(?:[a-z]+(?:-[a-z]+)+: .*(?:\n|$))+$/i;
+
 /**
- * A pull request's title and description without Claude, from the branch's commits (newest first,
- * as `git log` gives them): one commit is its subject, several are the branch's name with each listed.
+ * A pull request's title and description without Claude, from the branch's commit messages (newest
+ * first, as `git log` gives them): one commit is its subject and the rest of its message, several are
+ * the branch's name with each subject listed.
  */
-export function prFromCommits(branch: string, subjects: readonly string[]): { title: string; body: string } {
-  const list = subjects.map((s) => s.trim()).filter(Boolean);
-  if (list.length === 1) return { title: list[0]!, body: '' };
-  return { title: titleOfBranch(branch), body: list.length ? list.reverse().map((s) => `- ${s}`).join('\n') : '' };
+export function prFromCommits(branch: string, messages: readonly string[]): { title: string; body: string } {
+  const list = messages.map((m) => m.replace(/\r/g, '').trim()).filter(Boolean).map((m) => {
+    const [subject = ''] = m.split(/\n\s*\n/, 1);
+    return { subject: subject.replace(/\s*\n\s*/g, ' '), rest: m.slice(subject.length).trim().replace(TRAILERS, '').trim() };
+  });
+  const body = list.length === 1 && list[0]!.rest ? list[0]!.rest : [...list].reverse().map((c) => `- ${c.subject}`).join('\n');
+  return { title: list.length === 1 ? list[0]!.subject : titleOfBranch(branch), body };
 }
 
-/** The subjects of the commits on HEAD that aren't in `base`, newest first. */
-export async function commitSubjects(dir: string, base: string): Promise<string[]> {
-  const out = await run('git', ['log', '--format=%s', `${base}..HEAD`], dir);
-  return out.split('\n').filter((l) => l.trim());
+/** The messages of the commits on HEAD that aren't in `base`, newest first. */
+export async function commitMessages(dir: string, base: string): Promise<string[]> {
+  const out = await run('git', ['log', '--format=%B%x00', `${base}..HEAD`], dir);
+  return out.split('\0').filter((m) => m.trim());
 }
 
 /** GitHub's pull requests for a commit (`repos/{o}/{r}/commits/<sha>/pulls`): whether one merged with `sha` as its head. */
