@@ -4,94 +4,100 @@ import { motion } from 'motion/react';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { BelugaProvider } from '../lib/beluga.js';
-import { apply } from '../lib/prefs.js';
-import { EASE_OUT, Rise, Words } from '../onboarding/fx.js';
-import { Mark } from '../onboarding/Mark.js';
-import { Archive } from '../onboarding/scenes/Archive.js';
+import { apply, setPrefs } from '../lib/prefs.js';
+import { EASE_OUT } from '../onboarding/fx.js';
+import { LookStep } from '../onboarding/LookStep.js';
+import type { Step } from '../onboarding/onboarding-model.js';
 import { Earnings } from '../onboarding/scenes/Earnings.js';
 import { Friends } from '../onboarding/scenes/Friends.js';
 import { Machines } from '../onboarding/scenes/Machines.js';
 import { Parallel } from '../onboarding/scenes/Parallel.js';
 import { Sentinel } from '../onboarding/scenes/Sentinel.js';
 import { Scratch } from '../onboarding/scenes/Scratch.js';
+import { Tables } from '../onboarding/scenes/Tables.js';
 import { Together } from '../onboarding/scenes/Together.js';
 import o from '../onboarding/onboarding.module.css';
+import { type Act, Pointer } from './Pointer.js';
+import { Sea } from './Sea.js';
 import { STAGING, Staged } from './staging.js';
-import { TablesTour } from './TablesTour.js';
 import '../styles/tokens.css';
 import '../styles/base.css';
+import './showcase.css';
 
 /**
- * The onboarding's scenes, one at a time on a plain page, for the README's GIFs
- * (scripts/readme-scenes.mjs): `/showcase.html?scene=parallel&theme=dark&bg=%230d1117`.
- * The flat ones are tilted in 3D for it (./staging), like the Parallel scene.
- * The background matches GitHub's, so the GIF looks cut out on the page. Only in development.
+ * The onboarding's scenes on a page of their own. The README's Make it yours is recorded from here (scripts/readme-scenes.mjs):
+ * `/showcase.html?scene=look&theme=dark&bg=%230d1117&w=880&h=600`.
+ *
+ * It alone has the onboarding's sea behind it. Only in development.
  */
 
-/** The welcome's mark, name and promise, without its button: the README's banner (a still). */
-function Hello() {
+const params = new URLSearchParams(location.search);
+const theme = params.get('theme') === 'light' ? 'light' : 'dark';
+
+const choice = (group: string, name: string) => (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(`[role="radiogroup"][aria-label="${group}"] [role="radio"]`)].find((el) => (el.getAttribute('aria-label') ?? el.textContent)?.trim() === name);
+
+/** Make it yours: an accent, the fire, the other look, and back to where it began. */
+const other = theme === 'dark' ? 'Light' : 'Dark';
+const LOOK_ACTS: readonly Act[] = [
+  { at: 1900, find: choice('Accent', 'Teal'), then: 'click' },
+  { at: 3700, find: choice('Fire', 'Pixel'), then: 'click' },
+  { at: 6000, find: choice('Look', other), then: 'click' },
+  { at: 8800, find: choice('Look', theme === 'dark' ? 'Dark' : 'Light'), then: 'click' },
+];
+
+function Look() {
   return (
-    <div className={o.hello}>
-      <Mark size={104} />
-      <Rise delay={1} className={o.wordmark}>
-        Beluga
-      </Rise>
-      <h1 className={o.heroTitle} style={{ fontSize: 52 }}>
-        <Words text="An agent for every task," delay={1.25} />
-        <br />
-        <motion.span className={o.heroSoft} initial={{ opacity: 0, y: '0.25em', filter: 'blur(10px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: 0.9, ease: EASE_OUT, delay: 1.55 }}>
-          all running at once.
-        </motion.span>
-      </h1>
+    <div style={{ position: 'relative', width: '100%', padding: '0 44px' }}>
+      <LookStep />
+      <Pointer acts={LOOK_ACTS} from={{ x: 420, y: 420 }} />
     </div>
   );
 }
 
-const SCENES: Record<string, () => ReactNode> = {
-  hello: () => <Hello />,
-  parallel: () => <Parallel />,
-  scratch: () => <Scratch />,
-  tables: () => <TablesTour />,
-  friends: () => <Friends />,
-  sentinel: () => <Sentinel />,
-  machines: () => <Machines />,
-  together: () => <Together />,
-  earnings: () => <Earnings />,
-  archive: () => <Archive />,
+interface Scene {
+  readonly draw: () => ReactNode;
+  /** On the sea: the step whose place the beluga takes. */
+  readonly sea?: Step;
+}
+
+const SCENES: Record<string, Scene> = {
+  look: { draw: () => <Look />, sea: 'look' },
+  friends: { draw: () => <Friends /> },
+  tables: { draw: () => <Tables /> },
+  parallel: { draw: () => <Parallel /> },
+  scratch: { draw: () => <Scratch /> },
+  whale: { draw: () => <Sentinel /> },
+  machines: { draw: () => <Machines /> },
+  together: { draw: () => <Together /> },
+  earnings: { draw: () => <Earnings /> },
 };
 
-const params = new URLSearchParams(location.search);
-const name = params.get('scene') ?? 'parallel';
-const scene = SCENES[name] ?? SCENES.parallel!;
+const asked = params.get('scene') ?? '';
+const name = asked in SCENES ? asked : 'look';
+const scene = SCENES[name]!;
 const staging = STAGING[name];
-const width = Number(params.get('w') ?? 640);
-const height = Number(params.get('h') ?? 440);
+const width = Number(params.get('w') ?? 880);
+const height = Number(params.get('h') ?? 560);
 
+setPrefs({ appearance: theme });
 apply();
-document.documentElement.dataset.theme = params.get('theme') === 'light' ? 'light' : 'dark';
 document.body.style.cssText = `margin:0;background:${params.get('bg') ?? 'transparent'}`;
 
-// Nothing here talks to Beluga: the scenes only need the providers for buttons nobody presses.
-const client = {} as SocketClient;
+// Nothing here talks to Beluga: the scenes only need the providers, and what they ask for is never there.
+const missing = (): unknown => new Proxy(() => Promise.reject(new Error('no daemon')), { get: (_, key) => (key === 'then' ? undefined : missing()) });
+const client = { api: missing() } as SocketClient;
+
+const act = (
+  <motion.main className={`${o.page} act`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, ease: EASE_OUT }}>
+    {staging ? <Staged staging={staging}>{scene.draw()}</Staged> : scene.draw()}
+  </motion.main>
+);
 
 createRoot(document.getElementById('root')!).render(
   <BelugaProvider client={client}>
     <Tooltip.Provider>
-      <div style={{ width, height, display: 'grid', placeItems: 'center', overflow: 'hidden' }}>
-        <motion.div
-          style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center' }}
-          initial={{ opacity: 0, scale: 0.94, filter: 'blur(12px)' }}
-          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-          transition={{ duration: 0.9, ease: EASE_OUT, delay: 0.1 }}
-        >
-          {staging ? (
-            <Staged staging={staging}>
-              {scene()}
-            </Staged>
-          ) : (
-            scene()
-          )}
-        </motion.div>
+      <div className="frame" data-scene={name} style={{ width, height }}>
+        {scene.sea ? <Sea step={scene.sea}>{act}</Sea> : act}
       </div>
     </Tooltip.Provider>
   </BelugaProvider>,

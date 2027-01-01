@@ -1,0 +1,31 @@
+/* The onboarding's scenes on a page of their own (main.tsx). */
+.frame {
+  position: relative;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+.frame .act {
+  position: absolute;
+  inset: 0;
+  z-index: 85;
+  margin: 0;
+  max-width: none;
+}
+/* On the sea: cut like a card. */
+.frame[data-scene='look'] {
+  border-radius: 18px;
+}
+/* The sea lies lower than the window's foot, so the scene has more air (the page is as much taller: readme-scenes.mjs, DROP). */
+.frame[data-scene='look'] .act {
+  bottom: 164px;
+}
+.frame[data-scene='look'] [class*='_voyage_'] {
+  bottom: -44px;
+}
+
+.frame :is([class*='glass'], [class*='_mac_']) {
+  background: var(--bg-raised);
+  backdrop-filter: none;
+}

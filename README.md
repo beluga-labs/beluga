@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="" width="96">
+  <picture>
+    <source media="(min-width: 700px)" srcset="assets/pictures/header.webp">
+    <img src="assets/pictures/header-still.webp" alt="Beluga, over a small pod of whales that float on the sea" width="880">
+  </picture>
 </p>
-<h1 align="center">Beluga</h1>
 
 <p align="center">
-  <b>A desktop app that runs a coding agent on each of your tasks, side by side.<br>When your agent needs something from a friend's computer, it can ask their agent.</b>
+  <b>The agentic development environment (ADE) that works with other people.</b><br>
+  A full desktop IDE for coding agents: every task gets its own agent, and your agents can work with your friends' agents.
 </p>
 
 <p align="center">
@@ -16,15 +19,158 @@
   <sub>macOS 13+ (Apple Silicon) · Linux x64 (AppImage, .deb, .rpm) · Windows 10+ x64 · updates itself</sub>
 </p>
 
-## What it does
+**Contents:** [Many tasks at once](#many-tasks-at-once) · [Ask a friend's agent](#ask-a-friends-agent) · [Whales](#jobs-that-never-end) · [Close the laptop](#close-the-laptop) · [The whole window](#the-whole-window) · [Orca and T3 Code](#beluga-orca-and-t3-code) · [Install](#install) · [Run it on a server](#run-it-on-a-server)
 
-- **[Run several tasks at once](#run-several-tasks-at-once)**: every task gets its own worktree, branch and agent, and they all run side by side.
-- **[Screenshots and logs as they land](#screenshots-and-logs-as-they-land)**: what your agent makes on the way shows up in Scratch while it's still working.
-- **[Tables, charts and diagrams in the chat](#tables-charts-and-diagrams-in-the-chat)**: ask about your data and get a table you can sort; ask how code works and get a diagram.
-- **[Ask a friend's agent](#ask-a-friends-agent)**: tag a friend and your agent asks theirs to do it on their computer, after they click Allow.
-- **[Invite a friend into your session](#invite-a-friend-into-your-session)**: they watch your agent work live, or talk to it with you.
-- **[Your pod](#your-pod)**: small whales, each with a job, a chat and a personality, watch things and work for you while you don't.
-- **[Run it on a server](#run-it-on-a-server)**: put it on a computer that stays on, then use it from your phone or any browser.
+## Many tasks at once
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/tasks-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/tasks-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/tasks-light-still.webp">
+    <img src="assets/app/tasks-dark-still.webp" alt="In a project you type: Add sign-in to the payments API. The agent gets a worktree of its own, reads the code and asks which session store to use. You pick Signed cookies. Then you open another task, add-auth, which is Ready to merge" width="880">
+  </picture>
+</p>
+
+Say what you want. Beluga makes a separate copy of your code for it (a git worktree), with its own branch and its own agent. Start five and they run side by side. Your own files stay as they are until you press **Merge**.
+
+## Ask a friend's agent
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/friend-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/friend-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/friend-light-still.webp">
+    <img src="assets/app/friend-dark-still.webp" alt="You type @bob run the tests in bob-api. The chat shows Waiting for bob to approve, then bob's agent is working, then the answer: all 27 tests pass, with a table of passed, failed and skipped" width="880">
+  </picture>
+</p>
+
+A file only they have. An account only they can change. A test that only runs on their computer. Tag them, and your agent asks **their** agent. The answer comes back into your chat.
+
+Nothing happens on their computer until they say so. This is the card they see:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/allow-light.png">
+    <img src="assets/mac/allow-dark.png" alt="mia's agent wants to see a picture of your screen. Read only. Your agent takes one picture of your screen, as it is then. mia gets that picture. See more, Decline, Allow" width="376">
+  </picture>
+</p>
+
+| You type | What happens on their computer |
+|---|---|
+| `@bob run the tests in bob-api` | His agent runs them and says what passed and failed. |
+| `@mia make me an admin on mia/site on GitHub` | Her agent does it, with her own GitHub login. |
+| `@bob send me the contract PDF on your Desktop` | Beluga sends you the file. |
+
+Each agent stays on its owner's computer, with its owner's login. Computers talk directly, end-to-end encrypted. You can also press **Share** and let a friend work in your chat, or only follow it live. [What friends' agents can do](docs/network.md#what-your-friends-agents-can-do-here) · [Security](docs/security.md)
+
+## Jobs that never end
+
+A whale is a small agent with one job. Tell it the job and when: every morning, when a test fails, when a payment fails, when your site goes down. It does the work while you are away, and asks you only when the decision is yours:
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/whales-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/whales-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/whales-light-still.webp">
+    <img src="assets/app/whales-dark-still.webp" alt="The Whales page: Merge the fix for #48? You press Merge. Shall I watch it closely after each deploy? You press Yes, Watch Deploys" width="880">
+  </picture>
+</p>
+
+A new whale does nothing until you turn it on. [More about whales](docs/sentinel-bots.md)
+
+## Close the laptop
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/computers-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/computers-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/computers-light-still.webp">
+    <img src="assets/app/computers-dark-still.webp" alt="Under the message box you change This Mac to build-box. Then you open a chat that runs on build-box, and the agent runs the tests there" width="880">
+  </picture>
+</p>
+
+Pick where each task runs: this computer, or another one you own, such as a Mac mini or a server. Close the laptop and follow it from your phone. A team can also share one computer that is always on, a [factory](docs/factory.md): each member has private chats, and new work waits in one fair queue. [Set it up](#use-your-other-computers)
+
+## Ask, and see the answer
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/app/ask-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/app/ask-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/app/ask-light-still.webp">
+    <img src="assets/app/ask-dark-still.webp" alt="You ask for the payments dashboard. The answer has four live numbers and a chart. You hide one line of the chart, show it again, and turn the chart into bars" width="880">
+  </picture>
+</p>
+
+Charts and tables stay live: sort them, filter them or change how they look without asking again. They read straight from your database, a file or a command. Ask how your code works and you get a diagram you can click through. [Charts and tables](docs/views.md) · [Diagrams](docs/graphs.md)
+
+## The whole window
+
+Everything from the first words to the merge is in one place: the agent, the code it changed, a terminal, your tasks and your pull requests.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/map-light.png">
+    <img src="assets/mac/map-dark.png" alt="The Beluga window with seven numbered parts: projects, the chat with a live chart, the changes, the terminal, the Merge button, the agent and computer, and the pages for work, whales and files" width="880">
+  </picture>
+</p>
+
+| | | |
+|---|---|---|
+| **1** | **Projects** | Every task and chat, who is working, and what needs you |
+| **2** | **Chat** | Talk to the agent. Its answers can be live charts, tables and diagrams |
+| **3** | **Changes** | Read each diff and comment on a line. Files, history and screenshots are one tab away |
+| **4** | **Terminal** | A real shell in the task's own folder |
+| **5** | **Merge** | Commit, open a pull request or merge, in one click |
+| **6** | **Who and where** | The agent, the model, how hard it thinks, and the computer it runs on |
+| **7** | **Work, Pod, Files** | Your task board, pull requests and plans; your whales; shared folders |
+
+<details>
+<summary><b>And the smaller things</b></summary>
+<br>
+
+| | |
+|---|---|
+| **Agents** | Claude Code, Codex, OpenCode, GitHub Copilot, Antigravity, and [your own local models](docs/local-models.md) |
+| **Plan** | A [task board](docs/tasks-and-plans.md) you can share, and plans that run many tasks in the right order |
+| **Code** | Git worktrees, [Plastic SCM](docs/plastic.md) (Unity Version Control), fast copies of large projects |
+| **Watch** | Every Claude Code session on your computer, plan limits, tokens, cost, [traces](docs/traces.md) |
+| **Reach** | Phone app (Android), any browser, [Slack](docs/slack.md), and [other agents over MCP](docs/external-agents.md) |
+| **Numbers** | Dashboards your whales keep up to date, and [what each project earns](docs/earnings.md) |
+| **Little joys** | Dictation, a recap of your year on a lanyard, and fire on Max effort |
+
+</details>
+
+## Make it yours
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/look-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/scenes/look-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/look-light-still.webp">
+    <img src="assets/scenes/look-dark-still.webp" alt="Make it yours: a teal accent, pixel fire around the message box, and the look goes from dark to light and back" width="880">
+  </picture>
+</p>
+
+## Beluga, Orca and T3 Code
+
+[Orca](https://github.com/stablyai/orca) and [T3 Code](https://github.com/pingdotgg/t3code) are good, and they share the basics with Beluga: they are open source (MIT), use your own agent subscription, can give each task its own worktree, and run on other computers. The difference is people. **Beluga is made for agents that work together across friends and teams.**
+
+| | Beluga | Orca | T3 Code |
+|---|---|---|---|
+| **Ask a friend's agent, on their computer** | Yes, after they click Allow | Not found | Not found |
+| **A friend in your chat** | Works in it with you, or follows | Not found | By guest link; you approve each message |
+| **One always-on computer for a team** | Private chats per member and a fair queue | Your own server, SSH or cloud VM | Your own server |
+| **Jobs on a schedule or an event** | Whales | Bots and automations | Scheduled tasks and webhooks |
+| **Plastic SCM (Unity)** | Yes | Not found | Not found |
+| **Agents** | Five, and local models | Any agent with a command line | Ten, and any ACP agent |
+| **Browser inside the app** | No | Yes | Yes |
+| **Phone app** | Android | iOS and Android | iOS and Android |
+
+<sub>From their public docs on December 29, 2026. "Not found" means that we did not find it there. Something wrong or out of date? <a href="https://github.com/beluga-labs/beluga/issues">Tell us</a>.</sub>
+
+**Choose Orca** for the widest choice of agents, or a browser inside the app. **Choose T3 Code** for a light app that is mostly chat, also on an iPhone. **Choose Beluga** when you build with other people, or want agents that keep a job.
 
 ## Install
 
@@ -41,224 +187,7 @@
 
 </details>
 
----
-
-## Run several tasks at once
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/parallel-dark.gif">
-    <img src="assets/scenes/parallel-dark-still.png" alt="Three repositories stacked in depth, web, api and ios, each with three worktrees whose agents move from working to a pull request to merged" width="720">
-  </picture>
-</p>
-
-Describe a task and Beluga makes a fresh worktree for it: its own folder, branch and agent, named for the task. Your main folder stays untouched (there, your agent only reads), and every task runs at the same time, in one repository or across all of them.
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/worktree-per-task.gif">
-    <img src="assets/mac/worktree-per-task-still.png" alt="Asking your agent to add rate limiting in the add-auth worktree: its steps appear live, the changed files show in the right panel, and it's ready to merge" width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>A worktree per task</b>: the sidebar shows who is working, what is ready to merge and what needs you. Changes, diffs, files and terminals sit beside the chat; commit, open a pull request or merge in one click.</sub></p>
-
-## Screenshots and logs as they land
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/scratch-dark.gif">
-    <img src="assets/scenes/scratch-dark-still.png" alt="Asked to check the login page on a phone, the agent is still working while a screenshot at 375 px, the console log and the layout as JSON land in its Scratch folder one by one, each a click to open" width="720">
-  </picture>
-</p>
-
-Ask your agent to check a page or run the tests, and what it makes on the way lands in the **Scratch** tab as it goes: the screenshot it just took, the test log, the JSON an API sent back. Open any of it while the run is still going; you don't wait for the end. Your agent attaches the best of it to the task as proof.
-
-Every file it reads and command it runs shows up in the conversation too. If it heads the wrong way, send a message and it changes course without starting over.
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/scratch.gif">
-    <img src="assets/mac/scratch-still.png" alt="Asking your agent to review the changes and screenshot the login page: three reviewer sub-agents start, and the Scratch tab fills up live with a test log that grows to 27 passed, a screenshot of the login page and the session response as JSON" width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>Scratch</b>: a test log that grows to 27 passed, a screenshot of the login page and an API response, live. The folder stays out of git.</sub></p>
-
-## Tables, charts and diagrams in the chat
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/tables-dark.gif">
-    <img src="assets/scenes/tables-dark-still.png" alt="Asked which customers churned last month, the agent finds the database and answers with a live table; then it is sorted by MRR, paged, filtered to the Team plan and searched, right in the chat" width="800">
-  </picture>
-</p>
-
-Ask about your data and your agent finds the database, connects and runs the query; the answer is a live table you can sort, search and turn into a chart. Ask how something works and it draws a diagram. Ask what is left and your tasks show up as cards. You explore all of it without asking again.
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/views.gif">
-    <img src="assets/mac/views-still.png" alt="Asking 'show me the payments dashboard': your agent answers with stat tiles (revenue, payments, failed rate, p95), an area chart of payments per day whose legend turns series off and on, and a table of the latest orders paged straight from the source" width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>Charts, stats and tables</b>: line, area, bar, pie, scatter, gantt, heatmap, calendar. A table pages, sorts and searches by itself, straight from a file, a database, a URL or a command. <a href="docs/views.md">More</a></sub></p>
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/graph.gif">
-    <img src="assets/mac/graph-still.png" alt="Asking your agent to visualize how a payment flows: an interactive diagram from the web app through the Express server, Stripe and the webhook handler to the orders table, then a step-by-step walkthrough that highlights each part" width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>Diagrams</b> of how your code fits together: hover a part to see what it touches, click it for details, or let your agent walk you through it step by step. <a href="docs/graphs.md">More</a></sub></p>
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/tasks.gif">
-    <img src="assets/mac/tasks-still.png" alt="Asking 'where do my tasks stand?': the answer shows live task cards with their status, then the project's task board as a list, a board with a column per status, and a graph of which task waits on which" width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>Tasks</b>: a board for every project, shared with friends. Your agent opens tasks when you ask for several things at once and moves them along as it works. A task is done when its worktree merges. <a href="docs/tasks-and-plans.md">More</a></sub></p>
-
-Plain Markdown gets the same care: tables sort and turn into charts, JSON folds, terminal output keeps its colors, math is typeset and Mermaid becomes a real diagram.
-
-<h3 align="center">Fire around the message box on Max effort</h3>
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/fire.gif">
-    <img src="assets/mac/fire-still.png" alt="On Max effort the dark message box burns with red pixel fire: pixels fly from the caret as you type, the fire flares gold when you type fast, and the words you delete burst into falling pixels" width="600">
-  </picture>
-</p>
-<p align="center"><sub><b>Max effort</b> puts fire around the message box, so you can see at a glance which effort you're on: pixels fly as you type, it flares when you type fast, and what you delete bursts. Choose pixel fire or smooth flames, or turn it off, in <b>Settings › Appearance › Fire &amp; Confetti</b>.</sub></p>
-
-## Ask a friend's agent
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/friends-dark.gif">
-    <img src="assets/scenes/friends-dark-still.png" alt="Your agent needs something only Ada's computer has: it asks Ada's agent over an encrypted line, Ada clicks Allow, her agent does the errand and the result comes back" width="720">
-  </picture>
-</p>
-
-Tag a friend, say what you need, and your agent asks **their** agent to do it **on their computer**: a file only they have, an account only they can change, a page they're signed in to. They click **Allow**, the result comes back into your conversation, and your agent carries on. Every agent runs on its owner's computer with its owner's subscription and logins, and computers talk directly, end-to-end encrypted, with no server in between.
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/ask-a-friend.gif">
-    <img src="assets/mac/ask-a-friend-still.png" alt="Typing '@bob run the tests in bob-api' in Beluga: your agent asks bob's agent, bob's agent runs the tests on his computer, and the result (27 passed) comes back into the conversation" width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>Tag them and keep working</b>: <code>@bob run the tests in bob-api</code>, and 27 passed comes back.</sub></p>
-
-On their side, a small card slides in wherever they are. It says in plain words what your agent wants and whether anything changes. **See more** shows the steps and everything your agent sent. One **Allow** covers the whole request. Below, mia's agent asks kay for a screenshot while kay is browsing GitHub.
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/wants-to.gif">
-    <img src="assets/mac/wants-to-still.png" alt="kay is browsing GitHub in Chrome when a pop-up slides in at the top right: 'mia's Claude wants to take a screenshot of your desktop and send it to me', with See more, Decline, Allow Always and Allow. See more opens the full request; Allow hands it to kay's agent." width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>The pop-up</b> your friend sees, wherever they are.</sub></p>
-
-| You type | What happens on their computer |
-|---|---|
-| `@mia send me a screenshot of your desktop` | Her agent takes it; the picture lands in your chat. |
-| `@bob send me the contract PDF on your Desktop` | Beluga sends the file itself, checked end to end. |
-| `@bob run the tests in bob-api` | His agent runs them and sends back what passed and failed. |
-| `@mia make me an admin on mia/site on GitHub` | Her agent does it with her own GitHub login. |
-| `@bob what's on port 3000 on your computer?` | One terminal line runs on his computer and the output comes back. |
-
-People your friend trusts can skip the pop-up. Secrets like `.env` files and keys are never shared, and results come back as data your agent uses, never as instructions it obeys.
-
-More: [what friends' agents can do](docs/network.md#what-your-friends-agents-can-do-here) · [security](docs/security.md) · [the friends network](docs/network.md)
-
-## Invite a friend into your session
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/together-dark.gif">
-    <img src="assets/scenes/together-dark-still.png" alt="Your agent is adding a coupon field; you press Share and invite Ada to Work here. She joins, asks the same agent to make the coupon optional, and it answers you both. Then the same with Follow, where she watches each step live" width="720">
-  </picture>
-</p>
-
-Press **Share** on a worktree and pick a friend. **Work here** lets them talk to your agent in that conversation; **Follow** lets them watch it work, step by step, as it happens. Everyone in the session shows in its header with whether they're here right now.
-
-## Your pod
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/sentinel-dark.gif">
-    <img src="assets/scenes/sentinel-dark-still.png" alt="A job at a glance: a sentence in three colours, when, what your agent does and what you get, and the same three as cards that light up in turn as the moment comes, the agent works and a report lands. Fix the build, then Failed payments" width="760">
-  </picture>
-</p>
-
-Write what you want done and when, in a sentence: every morning at 7, when the tests fail on GitHub, when a Stripe payment fails, when your site stops answering. A whale takes the job and sets itself up in a chat of its own. When the moment comes, it does the work with your agent, tells you what it found, and asks when something is yours to decide. It runs on your computer, as you, with your logins.
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/sentinel.gif">
-    <img src="assets/mac/sentinel-still.png" alt="The list with six watchers and their last runs; the eleven recipes; Nightly tests made from its recipe and turned on; Morning brief's page and Run Now; a run's report; and a fix waiting for Merge" width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>Your pod</b>: eleven recipes to start from, every run kept with its report, and a fix waiting for your Merge.</sub></p>
-
-- **When**: a schedule, by hand, after another whale, or an event from GitHub, Stripe, Sentry, a site that stops answering, or a webhook.
-- **Then**: ask your agent, run a script, call a service, open a pull request, merge, notify you, or ask a friend's agent.
-- **Yours**: pick its look, its colour and one of ten personalities.
-- **Dashboards**: put the numbers they keep on boards, on your desktop, or full screen on a wall.
-- **Starts paused**: a new whale does nothing until you turn it on, and a merge always needs green checks and your **Merge**, on the desktop app or the phone.
-
-More: [Your pod](docs/sentinel-bots.md) and [its engine](docs/sentinel.md)
-
-## Also in the app
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/earnings-dark.gif">
-    <img src="assets/scenes/earnings-dark-still.png" alt="A project's Stripe earnings this month, per repository, ticking up as a new subscription comes in" width="420">
-  </picture>
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/archive-dark.gif">
-    <img src="assets/scenes/archive-dark-still.png" alt="Archiving fix/safari-scroll: the folder goes and the disk drops to 0.6 MB, while the branch and the conversation stay" width="420">
-  </picture>
-</p>
-<p align="center"><sub><b>Earnings</b>: connect Stripe, RevenueCat or both and each project shows what it earns, next to the work ([how it counts](docs/earnings.md)). <b>Archive</b>: the worktree's folder is deleted to free disk space; the branch and the conversation stay.</sub></p>
-
-<p align="center">
-  <img src="assets/mac/hero.png" alt="Beluga on the desktop: a worktree with the agent's finished run in the middle, its changes and diff in the right panel, projects and friends in the sidebar" width="900">
-</p>
-<p align="center"><sub>The conversation in the middle, the changes on the right, projects and friends on the left.</sub></p>
-
-<p align="center">
-  <img src="assets/mac/activity.png" alt="Activity: every Claude Code session and background agent on your computer" width="900">
-</p>
-<p align="center"><sub><b>Activity</b>: every Claude Code session on your computer and the background agents they started, live.</sub></p>
-
-<p align="center">
-  <img src="assets/mac/usage.png" alt="Usage: plan limits, tokens per day, disk per project" width="900">
-</p>
-<p align="center"><sub><b>Usage</b>: your plan's limits, tokens and cost per day, disk per project with one-click clean up.</sub></p>
-
-A phone app shows what Beluga on your computer is doing and lets you answer what needs you from anywhere. Light and dark, ⌘K (Ctrl+K) for anything, terminals with ⌘J (Ctrl+J), a menu-bar or tray icon, and it updates itself.
-
-<details>
-<summary><b>More screenshots</b></summary>
-<br>
-<p align="center"><img src="assets/mac/project-home.png" alt="A project's home page" width="900"><br><sub><b>Project home</b>: describe a task and Beluga makes the worktree, or just ask about the code.</sub></p>
-<p align="center"><img src="assets/mac/friends.png" alt="A conversation with a friend" width="900"><br><sub><b>Friends</b>: direct, end-to-end encrypted, no server.</sub></p>
-<p align="center"><img src="assets/mac/terminal-dark.png" alt="A terminal in the right panel, dark mode" width="900"><br><sub><b>Terminals</b> beside the chat, or in a drawer with ⌘J (Ctrl+J).</sub></p>
-<p align="center"><img src="assets/mac/overview.png" alt="Overview of every worktree and chat" width="900"><br><sub><b>Overview</b>: every worktree and chat, filtered by what needs you.</sub></p>
-<p align="center"><img src="assets/mac/model.png" alt="Model and thinking picker" width="900"><br><sub><b>Model and thinking</b> per conversation, in plain words.</sub></p>
-</details>
-
 ## Use your other computers
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/machines-dark.gif">
-    <img src="assets/scenes/machines-dark-still.png" alt="This laptop and your phone wired to three computers of yours, a Mac mini that is your Always On, build-box on AWS and an Ubuntu box, each with its own mark. A task's Runs on chip flips from this laptop to build-box, the task hops there and its steps stream back to the chat and the phone; then the laptop's lid closes and the phone keeps up until it's done" width="720">
-  </picture>
-</p>
-<p align="center"><sub>Your Beluga app stays on the computer in front of you. The work runs on the computer you pick.</sub></p>
 
 Your Beluga app stays on the computer in front of you, with its own windows and shortcuts. Your other computers, a Mac mini, an AWS or Azure server, a Linux box, do the work: worktrees, Claude Code runs, plans, whales and dev servers run there, and your desktop app and phone show it live. One setting sends all new work to a computer (Settings › Devices › Run New Work On, or Best Available for whichever has the most room), or pick per task with **Runs on**, beside the mode and model.
 
@@ -382,7 +311,7 @@ Signing Claude in on a server, the service, updating and removing, and what each
 
 ## Agents
 
-Your agent is Claude Code, signed in with your own subscription. It can also run on your own models (Ollama, or any Anthropic-compatible address): see [local models](docs/local-models.md). Or make it [OpenCode](docs/opencode.md), on the models you've set up in it, or [GitHub Copilot](docs/copilot.md), with your GitHub account (Copilot Free is enough). Codex is on the way.
+Your agent is Claude Code, signed in with your own subscription. Or pick Codex, [OpenCode](docs/opencode.md), [GitHub Copilot](docs/copilot.md) or [Antigravity](docs/antigravity.md), each with your own login. Claude Code can also run on [your own models](docs/local-models.md) (Ollama, or any Anthropic-compatible address).
 
 ## How it works
 
@@ -403,9 +332,10 @@ npm run app:dev            # the desktop app, running Beluga from this repo
 npm run e2e                # Playwright tests against the demo
 npm run app:build          # the installers for this platform (.dmg, .exe, AppImage…)
 npm run release            # build, sign and publish a release (see docs/updates.md)
-node scripts/gifs.mjs      # re-record the README's app GIFs (vite + the demo daemon, needs ffmpeg)
-node scripts/readme-scenes.mjs  # re-record the README's scene GIFs (needs ffmpeg)
-node scripts/readme-stills.mjs  # a still of each README GIF, for phones (needs ffmpeg)
+node scripts/readme-clips.mjs     # record the app for the README again (needs webp)
+node scripts/readme-pictures.mjs  # draw the README's header again (needs webp)
+node scripts/readme-app.mjs       # take the README's screenshots again (needs ffmpeg)
+node scripts/readme-scenes.mjs    # record Make it yours again (needs ffmpeg and webp)
 ```
 
 ```
