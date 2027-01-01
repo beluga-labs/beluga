@@ -69,7 +69,7 @@ export function ActionsView() {
   const named = (path: string): string => known.find((f) => f.path === path)?.name ?? fileName(path);
   return (
     <Ticking live={live}>
-      <div className={t.view}>
+      <div className={cx(t.view, t.viewColumn)}>
         <div className={t.bar}>
           <div className={t.barGroup}>
             <PickMenu<string>

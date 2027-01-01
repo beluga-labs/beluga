@@ -157,7 +157,7 @@ export const PullRow = memo(function PullRow({ projectId, pull }: { projectId: s
             ) : null}
             {review ? <MarkIcon mark={review} /> : null}
             {checks ? <MarkIcon mark={checks} /> : null}
-            <span className={pr.when}>{ago(pull.updatedAt)}</span>
+            <span className={cx(pr.when, s.pullWhen)}>{ago(pull.updatedAt)}</span>
           </span>
           {ws ? null : (
             <span className={pr.act} onClick={(e) => e.stopPropagation()}>

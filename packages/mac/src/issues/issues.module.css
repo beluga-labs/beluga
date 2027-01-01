@@ -72,7 +72,7 @@
   }
 }
 .list {
-  padding: 4px 0 24px;
+  padding: 4px calc(var(--gutter, 12px) - 12px) 24px;
 }
 .row {
   display: flex;
@@ -156,6 +156,29 @@
 .rowMore:has([data-state='open']) {
   opacity: 1;
 }
+/* In a page's column: the row's content meets the column's edges, its hover reaches 12px past them. */
+.list .row {
+  position: relative;
+  padding-inline: 12px;
+}
+.list .row:hover,
+.list .row:focus-visible {
+  border-radius: 8px;
+}
+/* Its ••• takes no room of its own: it shows where the time was (a touch screen keeps both, side by side). */
+@media (hover: hover) {
+  .list {
+    --row-more: 30px;
+  }
+  .list .rowMore {
+    position: absolute;
+    right: 6px;
+  }
+  .list .row:is(:hover, :focus-within, :has(.rowMore [data-state='open'])) :is(.when, .pullWhen) {
+    visibility: hidden;
+  }
+}
+
 /* ---------- An issue's page ---------- */
 
 .pageTitle {

@@ -43,7 +43,7 @@ export function PullsView() {
   const onGitHub = (url: string): void => actions.openLink({ kind: 'url', url });
   const openList = (id: string): void => actions.run({ type: 'view', view: { kind: 'pulls', projectId: id } });
   return (
-    <div className={t.view}>
+    <div className={cx(t.view, t.viewColumn)}>
       <div className={t.bar}>
         <div className={t.barGroup}>
           <PickMenu<string>

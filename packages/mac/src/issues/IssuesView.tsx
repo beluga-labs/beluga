@@ -78,7 +78,7 @@ export function IssuesView() {
 
   const repo = list && list.kind !== 'none' ? list.repo : undefined;
   return (
-    <div className={t.view}>
+    <div className={cx(t.view, t.viewColumn)}>
       <div className={t.bar}>
         <div className={t.barGroup}>
           <PickMenu<string>

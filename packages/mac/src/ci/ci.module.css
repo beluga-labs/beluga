@@ -68,7 +68,7 @@
 /* ---------- The list ---------- */
 
 .list {
-  padding: 4px 0 24px;
+  padding: 4px calc(var(--gutter, 12px) - 12px) 24px;
 }
 .row {
   display: flex;
@@ -164,6 +164,29 @@
   opacity: 1;
 }
 
+/* In a page's column: the row's content meets the column's edges, its hover reaches 12px past them. */
+.list .row {
+  position: relative;
+  padding-inline: 12px;
+}
+.list .row:hover,
+.list .row:focus-visible {
+  border-radius: 8px;
+}
+/* Its ••• takes no room of its own: it shows where the time was (a touch screen keeps both, side by side). */
+@media (hover: hover) {
+  .list {
+    --row-more: 30px;
+  }
+  .list .rowMore {
+    position: absolute;
+    right: 6px;
+  }
+  .list .row:is(:hover, :focus-within, :has(.rowMore [data-state='open'])) .when {
+    visibility: hidden;
+  }
+}
+
 /* ---------- The bar ---------- */
 
 .filter {
@@ -179,6 +202,16 @@
   color: var(--text-2);
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  white-space: nowrap;
+  overflow: hidden;
+}
+/* In a narrow column it gives way (cut off), so it never runs under the buttons on the right. */
+button.filter {
+  flex-shrink: 1;
+  min-width: 30px;
+}
+.filter > svg {
+  flex: none;
 }
 .filter:hover {
   background: var(--bg-hover);
@@ -215,7 +248,7 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 16px 18px 32px;
+  padding: 16px var(--gutter, 18px) 32px;
 }
 .flow {
   display: flex;
