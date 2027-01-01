@@ -305,6 +305,9 @@ In…** beside it (Settings › Agent › **MCP servers**, or the plug under the
   with no key in its settings. A program stays where it is, and so does a project's server. What a computer has
   or refuses in its own settings comes first there.
 - **When Beluga can't reach a server,** your agent uses its own sign-in, and the list says so.
+- **••• › Sign In Again…** signs in to that one server with another account or workspace. A sign-in that Beluga or Codex
+  keeps stays until the new one is there. Claude Code drops its own when the page opens. If you don't finish, click
+  **Sign In…** to start again. For a server that needs no sign-in, Beluga says so.
 - **••• › Sign Out** signs you out in all your agents and on all your computers, also on one that was off.
 - **Before a computer renews a sign-in,** it asks the others that are on, as many services take a refresh token
   only once. If a computer renews one and goes to sleep before another hears of it, the others may need you to

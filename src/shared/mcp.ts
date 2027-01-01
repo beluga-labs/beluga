@@ -17,6 +17,8 @@ export interface McpServerRow {
   readonly error?: string;
   /** Needs a sign-in Beluga can start, or may (connected, but it listed no tools) (a web server; claude.ai's own are signed in on claude.ai). */
   readonly canSignIn: boolean;
+  /** Connected with a sign-in that can be made again, with another account. Claude Code doesn't say whether a web server has one: a server without says so when asked. */
+  readonly canSignInAgain?: boolean;
   /** How many tools it offers, when its agent says (Codex does). */
   readonly tools?: number;
   /** It goes through Beluga in your own runs. `account`: Beluga's sign-in. `resting`: Beluga can't reach it now, so the agent uses its own copy. */
