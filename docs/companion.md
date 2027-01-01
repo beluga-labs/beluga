@@ -353,7 +353,7 @@ simpler than patches and can't drift. A conversation view carries its last 40 tu
 with `call companion.older`.
 
 **Pictures and videos in the words (1.95, `src/companion/shown-files.ts`).** `![Home](/…/home.png)` goes as
-`![Home](out:…)`, and so does the copy an answer in a shared chat names (`klaud-attachment:`,
+`![Home](out:…)`, and so does the copy an answer in a shared chat names (`beluga-attachment:`,
 `src/core/answer-images.ts`): only a file right in Beluga's folder of copies. A video goes as the link
 `[Clip](out:…)`, which an older phone reads as its words. `ProseView.files` says what each ref is, and
 which inline code names an output (a tap opens it). What may not go says so in words, never its path.

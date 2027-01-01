@@ -8,7 +8,7 @@ import { belugaHome } from './home.js';
 import { isOnlyBelugaPrivate, isSecretPath, realOf } from './shares.js';
 import { gitBashToWindows } from '../shared/os-path.js';
 export { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
-import { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
+import { ATTACHMENT_SHARE, ATTACHMENT_SCHEME, ATTACHMENT_SCHEME_PATTERN } from './attachment-share.js';
 
 /**
  * Images pasted into the box you type in. Each becomes a chip like "[image 1]" in the
@@ -95,7 +95,7 @@ export function expandChips(text: string, selfId: string, publish: (a: Attachmen
   return { text: out, attachments: used };
 }
 
-const IMAGE_LINK = /klaud-attachment:[^/\s)]+\/([^/\s)]+)/g;
+const IMAGE_LINK = new RegExp(`${ATTACHMENT_SCHEME_PATTERN}[^/\\s)]+/([^/\\s)]+)`, 'g');
 
 /** Images on this computer linked from a prompt (only files in the attachments folder count). */
 export function linkedImages(prompt: string, dir = attachmentsDir()): string[] {
