@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { type GhPull, type PullsList, readyFirst } from '@beluga/core/issues/model.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { type ActionItem, ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
@@ -9,6 +9,8 @@ import { copyText } from '../../lib/copy.js';
 import { keepSeen, lastSeen } from '../../lib/last-seen.js';
 import { makeAhead } from '../../lib/make-ahead.js';
 import { ago } from '../../tasks/tasks-model.js';
+import { PullDetails } from './PullDetails.js';
+import { type PullAsk, canFixChecks, pullAskText } from './pull-asks.js';
 import s from '../../issues/issues.module.css';
 import pr from './pull-row.module.css';
 
@@ -94,8 +96,10 @@ function MarkIcon({ mark }: { mark: Mark }) {
 /**
  * One open pull request: its title, then its number, author and branch (Draft first when it is
  * one); marks for its review and checks, and when it last moved. One on a branch of the project's
- * worktrees opens that worktree; any other opens on GitHub, and its Open in Worktree (BLG-633),
- * there in place of the marks while you're on the row, checks its branch out in a new worktree.
+ * worktrees opens that worktree; any other unfolds in place (PullDetails.tsx: what it says, and
+ * what to do with it), as checking it out runs the project's setup on someone else's branch, which
+ * a click to look must not do. Its Open in Worktree (BLG-633), there in place of the marks while
+ * you're on the row, checks its branch out in a new worktree; ⌘-click opens it on GitHub.
  */
 export const PullRow = memo(function PullRow({ projectId, pull }: { projectId: string; pull: GhPull }) {
   const actions = useActions();
@@ -105,76 +109,89 @@ export const PullRow = memo(function PullRow({ projectId, pull }: { projectId: s
   const mine = (branch: string | undefined): boolean => branch === pull.branch || (Boolean(pull.fork) && branch === `pr-${pull.number}`);
   const ws = useApp((st) => st.projects.find((p) => p.id === projectId)?.workspaces.find((w) => w.kind === 'worktree' && !w.archived && mine(w.branch))?.id);
   const onGitHub = (): void => actions.openLink({ kind: 'url', url: pull.url });
-  const open = (): void => (ws ? actions.run({ type: 'open_ws', id: ws }) : onGitHub());
+  const [unfolded, setUnfolded] = useState(false);
+  const detailsId = useId();
+  const open = (): void => (ws ? actions.run({ type: 'open_ws', id: ws }) : setUnfolded((v) => !v));
   // Its worktree's row and page show the moment you click (BLG-942), before the daemon has asked GitHub
   // anything; git fetches the branch behind them. A failure takes them away and says why in a toast.
-  const checkOut = (): void => {
-    const ahead = makeAhead(client, projectId, `pr-${pull.number}`, pull.base ? { base: `origin/${pull.base}` } : {});
-    void api.issues.openPull(projectId, pull.number, ahead ? { id: ahead.id } : undefined).catch((err: unknown) => {
+  // `ask`: your agent's first message there, which waits in the chat until git has made the folder.
+  const checkOut = (ask?: PullAsk): void => {
+    const words = ask ? pullAskText(ask, pull) : undefined;
+    const ahead = makeAhead(client, projectId, `pr-${pull.number}`, { ...(pull.base ? { base: `origin/${pull.base}` } : {}), ...(words ? { asked: words } : {}) });
+    const failed = (err: unknown): void => toast(client, `Couldn’t ask your agent about #${pull.number}: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    const made = api.issues.openPull(projectId, pull.number, ahead ? { id: ahead.id } : undefined);
+    if (words && ahead) void api.session.submit(words, { channel: `ws:${ahead.id}` }).catch(failed);
+    void made.catch((err: unknown) => {
       ahead?.drop();
       toast(client, `Couldn’t open #${pull.number} in a worktree: ${err instanceof Error ? err.message : String(err)}`, 'error');
     });
   };
   const menu = (): ActionItem[] => [
-    ws ? { label: 'Open the Worktree', icon: 'branch', onSelect: open } : { label: 'Open in Worktree', icon: 'branch', onSelect: checkOut },
+    ws ? { label: 'Open the Worktree', icon: 'branch', onSelect: open } : { label: 'Open in Worktree', icon: 'branch', onSelect: () => checkOut() },
+    ...(ws ? [] : [{ label: 'Review with Agent', icon: 'review' as const, onSelect: () => checkOut('review') }]),
+    ...(!ws && canFixChecks(pull) ? [{ label: 'Fix Checks', icon: 'wand' as const, onSelect: () => checkOut('fix_checks') }] : []),
     { label: 'Open on GitHub', icon: 'external', separate: true, onSelect: onGitHub },
     { label: 'Copy Link', icon: 'copy', onSelect: () => void copyText(pull.url).then(() => toast(client, `Copied the link to #${pull.number}`, 'success')) },
   ];
   const checks = pull.checks === 'none' ? undefined : CHECKS[pull.checks];
   const review = pull.draft || !pull.review ? undefined : REVIEW[pull.review];
   return (
-    <ActionsContext items={menu}>
-      <div
-        role="listitem"
-        tabIndex={0}
-        className={cx(s.row, s.rowCompact, !ws && pr.canCheckOut)}
-        onClick={open}
-        onKeyDown={(e) => e.key === 'Enter' && open()}
-        aria-label={`#${pull.number} ${pull.title}${pull.draft ? ', draft' : ''}${ws ? ', in a worktree' : ''}`}
-        data-pull={pull.number}
-      >
-        <span className={cx(s.state, !pull.draft && s.state_open)} role="img" aria-label={pull.draft ? 'Draft' : 'Open'}>
-          <Icon name="pr" size={15} />
-        </span>
-        <span className={s.rowMain}>
-          <span className={s.rowTop}>
-            <span className={s.rowTitle}>{pull.title}</span>
+    <>
+      <ActionsContext items={menu}>
+        <div
+          role="listitem"
+          tabIndex={0}
+          className={cx(s.row, s.rowCompact, !ws && !unfolded && pr.canCheckOut, unfolded && !ws && pr.unfolded)}
+          onClick={(e) => (e.metaKey || e.ctrlKey ? onGitHub() : open())}
+          onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
+          aria-details={unfolded && !ws ? detailsId : undefined}
+          aria-label={`#${pull.number} ${pull.title}${pull.draft ? ', draft' : ''}${ws ? ', in a worktree' : ''}`}
+          data-pull={pull.number}
+        >
+          <span className={cx(s.state, !pull.draft && s.state_open)} role="img" aria-label={pull.draft ? 'Draft' : 'Open'}>
+            <Icon name="pr" size={15} />
           </span>
-          <span className={s.rowSub}>
-            {pull.draft ? 'Draft · ' : ''}#{pull.number}
-            {pull.author ? ` · ${pull.author}` : ''}
-            {pull.branch ? ` · ${pull.branch}` : ''}
-          </span>
-        </span>
-        <span className={pr.tail}>
-          <span className={pr.info}>
-            {ws ? (
-              <Tip label="You have a worktree on this branch: a click opens it">
-                <span className={cx(pr.mark, pr.mark_branch)} role="img" aria-label="In a worktree">
-                  <Icon name="branch" size={13} />
-                </span>
-              </Tip>
-            ) : null}
-            {review ? <MarkIcon mark={review} /> : null}
-            {checks ? <MarkIcon mark={checks} /> : null}
-            <span className={cx(pr.when, s.pullWhen)}>{ago(pull.updatedAt)}</span>
-          </span>
-          {ws ? null : (
-            <span className={pr.act} onClick={(e) => e.stopPropagation()}>
-              <Tip label={pull.fork ? 'Check it out from the fork in a new worktree (pushing there won’t change it)' : `Check out ${pull.branch} in a new worktree: pushing there updates the pull request`}>
-                <Button size="small" variant="quiet" icon="branch" onClick={checkOut} aria-label={`Open #${pull.number} in a worktree`}>
-                  Open in Worktree
-                </Button>
-              </Tip>
+          <span className={s.rowMain}>
+            <span className={s.rowTop}>
+              <span className={s.rowTitle}>{pull.title}</span>
             </span>
-          )}
-        </span>
-        <span className={s.rowMore} onClick={(e) => e.stopPropagation()}>
-          <ActionsDropdown items={menu()}>
-            <IconButton size="small" icon="more" label={`What to do with #${pull.number}`} />
-          </ActionsDropdown>
-        </span>
-      </div>
-    </ActionsContext>
+            <span className={s.rowSub}>
+              {pull.draft ? 'Draft · ' : ''}#{pull.number}
+              {pull.author ? ` · ${pull.author}` : ''}
+              {pull.branch ? ` · ${pull.branch}` : ''}
+            </span>
+          </span>
+          <span className={pr.tail}>
+            <span className={pr.info}>
+              {ws ? (
+                <Tip label="You have a worktree on this branch: a click opens it">
+                  <span className={cx(pr.mark, pr.mark_branch)} role="img" aria-label="In a worktree">
+                    <Icon name="branch" size={13} />
+                  </span>
+                </Tip>
+              ) : null}
+              {review ? <MarkIcon mark={review} /> : null}
+              {checks ? <MarkIcon mark={checks} /> : null}
+              <span className={cx(pr.when, s.pullWhen)}>{ago(pull.updatedAt)}</span>
+            </span>
+            {ws || unfolded ? null : (
+              <span className={pr.act} onClick={(e) => e.stopPropagation()}>
+                <Tip label={pull.fork ? 'Check it out from the fork in a new worktree (pushing there won’t change it)' : `Check out ${pull.branch} in a new worktree: pushing there updates the pull request`}>
+                  <Button size="small" variant="quiet" icon="branch" onClick={() => checkOut()} aria-label={`Open #${pull.number} in a worktree`}>
+                    Open in Worktree
+                  </Button>
+                </Tip>
+              </span>
+            )}
+          </span>
+          <span className={s.rowMore} onClick={(e) => e.stopPropagation()}>
+            <ActionsDropdown items={menu()}>
+              <IconButton size="small" icon="more" label={`What to do with #${pull.number}`} />
+            </ActionsDropdown>
+          </span>
+        </div>
+      </ActionsContext>
+      {unfolded && !ws ? <PullDetails id={detailsId} pull={pull} onOpen={checkOut} onGitHub={onGitHub} /> : null}
+    </>
   );
 });

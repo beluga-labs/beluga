@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { onPlastic } from '@beluga/core/branch-state.js';
 import { repoSlug } from '@beluga/core/issues/model.js';
 import { Icon } from '../components/Icon.js';
@@ -11,7 +11,8 @@ import { ago } from '../tasks/tasks-model.js';
 import { useTasksPrefs } from '../tasks/use-tasks.js';
 import { ConnectGitHub } from '../views/project/GitHubRow.js';
 import { PullRow, usePulls } from '../views/project/PullRow.js';
-import { issuesProject } from './issues-model.js';
+import { FindBox } from './FindBox.js';
+import { issuesProject, matchingPulls } from './issues-model.js';
 import t from '../tasks/tasks.module.css';
 import s from './issues.module.css';
 import arr from '../lib/arrive.module.css';
@@ -20,8 +21,9 @@ import { NoProjects } from '../work/NoProjects.js';
 
 /**
  * Pull Requests: one project's open pull requests on GitHub at a time (anyone's, the switcher
- * changes the project), the most recently active first. Each is the row Project Home shows: one
- * on a worktree's branch opens that worktree, any other checks out in a new one or opens on GitHub.
+ * changes the project), the most recently active first; the search box narrows them as you type.
+ * Each is the row Project Home shows: one on a worktree's branch opens that worktree, any other
+ * unfolds into what it says and what to do with it (PullDetails.tsx).
  */
 export function PullsView() {
   const view = useApp((st) => st.view);
@@ -33,6 +35,8 @@ export function PullsView() {
   const projectId = issuesProject(projects, view.kind === 'pulls' ? view.projectId : undefined, tasksPrefs.project);
   const here = projects.find((p) => p.id === projectId);
   const [connect, setConnect] = useState(false);
+  const [words, setWords] = useState('');
+  useEffect(() => setWords(''), [projectId]);
   const { list, loading, error, refresh } = usePulls(projectId ?? '');
   // Nothing kept from last time: the list settles in once GitHub answers.
   const late = useLateArrival(projectId ?? '', list !== undefined);
@@ -40,6 +44,7 @@ export function PullsView() {
   if (!projects.length || !here || !projectId) return <NoProjects icon="pr" detail="Pull requests come from a project’s GitHub repository. Add a project to see them here." />;
 
   const repo = list && list.kind !== 'none' ? list.repo : undefined;
+  const shown = list?.kind === 'github' ? matchingPulls(list.pulls, words) : [];
   const onGitHub = (url: string): void => actions.openLink({ kind: 'url', url });
   const openList = (id: string): void => actions.run({ type: 'view', view: { kind: 'pulls', projectId: id } });
   return (
@@ -60,6 +65,7 @@ export function PullsView() {
           </PickMenu>
         </div>
         <div className={cx(t.barGroup, t.barActions)}>
+          {list?.kind === 'github' && list.pulls.length ? <FindBox value={words} onChange={setWords} placeholder="Search pull requests" label="Search these pull requests" /> : null}
           <IconButton size="small" icon="refresh" label={loading ? 'Asking GitHub…' : 'Ask GitHub Again'} className={cx(loading && s.spinning)} onClick={refresh} disabled={!repo} />
           {repo ? (
             <Tip label={`${repo.url}/pulls`}>
@@ -94,9 +100,11 @@ export function PullsView() {
           <Empty icon="alert" title="Couldn’t read the pull requests" detail={list.message} action={<Button size="small" onClick={refresh}>Try Again</Button>} />
         ) : !list.pulls.length ? (
           <Empty icon="pr" title="No open pull requests" detail={`Nothing waiting for review in ${repoSlug(list.repo)}.`} />
+        ) : !shown.length ? (
+          <Empty icon="pr" title="Nothing matches" detail="Try a title, a name, a branch or a number." />
         ) : (
           <div className={cx(s.list, late && arr.arrive)} role="list" aria-label={`${here.name}’s open pull requests`}>
-            {list.pulls.map((pull) => (
+            {shown.map((pull) => (
               <PullRow key={pull.number} projectId={projectId} pull={pull} />
             ))}
           </div>
@@ -104,6 +112,7 @@ export function PullsView() {
       </div>
       {list?.kind === 'github' && list.pulls.length ? (
         <div className={t.foot}>
+          {words.trim() ? `${shown.length} of ` : ''}
           {list.pulls.length} open · {repoSlug(list.repo)} · from GitHub {ago(list.fetchedAt)}
           {list.total > list.pulls.length ? (
             <>

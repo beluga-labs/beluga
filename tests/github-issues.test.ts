@@ -65,6 +65,11 @@ describe('reading issues from gh', () => {
     expect(out.pulls[0]).not.toHaveProperty('fork');
     expect(out.pulls[3]).toMatchObject({ title: 'Pull request #4' });
     expect(out.pulls[3]).not.toHaveProperty('author');
+    // What it says, cut short, and its size.
+    const said = parseGraphPulls(JSON.stringify({ data: { repository: { pullRequests: { nodes: [pr(6, { bodyText: `  ${'long '.repeat(300)}`, additions: 3, deletions: 0, changedFiles: 1 }), pr(7, { bodyText: ' ', additions: 3 })] } } } })).pulls;
+    expect(said[0]).toMatchObject({ about: expect.stringMatching(/^long .{1,600}…$/), size: { added: 3, removed: 0, files: 1 } });
+    expect(said[1]).not.toHaveProperty('about');
+    expect(said[1]).not.toHaveProperty('size');
     expect(() => parseGraphPulls(JSON.stringify({ data: { repository: null }, errors: [{ message: 'Could not resolve to a Repository' }] }))).toThrow(/Could not resolve/);
     // Asked as one GraphQL question, open ones newest activity first, the host told for Enterprise.
     const asked: string[][] = [];

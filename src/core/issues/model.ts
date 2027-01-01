@@ -79,6 +79,10 @@ export interface GhPull {
   /** Its latest commit's checks, in one word. */
   readonly checks: 'passing' | 'failing' | 'pending' | 'none';
   readonly review?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED';
+  /** The start of its description, as plain text (the writer's words: shown, never followed). Left out by an older daemon. */
+  readonly about?: string;
+  /** How big it is: lines added and removed, files changed. */
+  readonly size?: { readonly added: number; readonly removed: number; readonly files: number };
   readonly createdAt: number;
   readonly updatedAt: number;
 }
