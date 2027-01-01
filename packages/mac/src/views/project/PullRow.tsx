@@ -141,7 +141,7 @@ export const PullRow = memo(function PullRow({ projectId, pull }: { projectId: s
         <div
           role="listitem"
           tabIndex={0}
-          className={cx(s.row, s.rowCompact, !ws && !unfolded && pr.canCheckOut, unfolded && !ws && pr.unfolded)}
+          className={cx(s.row, s.rowCompact, !ws && pr.canCheckOut, unfolded && !ws && pr.unfolded)}
           onClick={(e) => (e.metaKey || e.ctrlKey ? onGitHub() : open())}
           onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
           aria-details={unfolded && !ws ? detailsId : undefined}
@@ -174,7 +174,7 @@ export const PullRow = memo(function PullRow({ projectId, pull }: { projectId: s
               {checks ? <MarkIcon mark={checks} /> : null}
               <span className={cx(pr.when, s.pullWhen)}>{ago(pull.updatedAt)}</span>
             </span>
-            {ws || unfolded ? null : (
+            {ws ? null : (
               <span className={pr.act} onClick={(e) => e.stopPropagation()}>
                 <Tip label={pull.fork ? 'Check it out from the fork in a new worktree (pushing there won’t change it)' : `Check out ${pull.branch} in a new worktree: pushing there updates the pull request`}>
                   <Button size="small" variant="quiet" icon="branch" onClick={() => checkOut()} aria-label={`Open #${pull.number} in a worktree`}>
