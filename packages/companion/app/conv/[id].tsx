@@ -30,6 +30,7 @@ import { agentMark, markIcon, markOfName, runtimeMark } from '../../components/A
 import { Avatar, Button, Card, IconBadge, More, Press, T, type Tone, haptic } from '../../components/ui';
 import { Creature } from '../../components/Creature';
 import { sentinelHref } from '../../components/Sentinels';
+import { WhaleFiles } from '../../components/WhaleFiles';
 import { ago, useComputer, useComputerWords, useSupports, useView, useVisibleNeeds } from '../../lib/hooks';
 import { OnComputer, useOn } from '../../lib/scope';
 import { calls } from '../../lib/link/calls';
@@ -276,10 +277,10 @@ function Conversation() {
                   <YourTurn t={t} time={showTime(turns, i)} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} onLongPress={t.steer?.waiting === 'next_step' ? () => setUnread(t) : t.edit && canEdit ? () => setEditing(t) : reactPress(t)} />
                 ) : t.who === 'friend' && reactPress(t) ? (
                   <Press onLongPress={reactPress(t)} haptics={false} scaleTo={0.99}>
-                    <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} />
+                    <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} whale={c?.bot?.id} />
                   </Press>
                 ) : (
-                  <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} />
+                  <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} whale={c?.bot?.id} />
                 )}
               </Animated.View>
             ))}
@@ -722,7 +723,7 @@ function PutBack({ id }: { id: string }) {
   );
 }
 
-function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: { bot?: BotView | undefined; t: TurnView; all: OutputView[]; onAgent: (a: SubAgentView) => void; topic: Topic; runtime?: string | undefined; chatLinks: boolean; chips?: React.ReactNode }) {
+function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot, whale }: { bot?: BotView | undefined; whale?: string | undefined; t: TurnView; all: OutputView[]; onAgent: (a: SubAgentView) => void; topic: Topic; runtime?: string | undefined; chatLinks: boolean; chips?: React.ReactNode }) {
   // A chat it names by its ref is the chat's chip, as on the Mac; with the Mac's chat links off, words as before.
   const chats = useSupports('chatLinks') && chatLinks;
   const working = t.status === 'working';
@@ -750,6 +751,7 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: 
         </T>
       ) : null}
       {t.prose.text ? <Prose prose={t.prose} at={{ topic, turn: t.id }} tasks chats={chats} /> : null}
+      {whale && t.made?.length ? <WhaleFiles files={t.made} sentinelId={whale} /> : null}
       {t.mended ? <PutBack id={t.mended} /> : null}
       {t.ends?.length ? <Ends ends={t.ends} bare /> : null}
       {chips}

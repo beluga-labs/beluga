@@ -2443,7 +2443,9 @@ export class Sentinels {
     // stays stopped, and the runs waiting their turn are stopped.
     for (const a of this.active.values()) {
       const run = toSummary(a.run);
-      this.recordSummary(a.abort.signal.aborted ? { ...run, state: 'stopped', headline: 'Stopped by you', endedAt: this.now(), steps: unfinished(run.steps) } : run);
+      // What it made by now is kept with it, also when it never goes on.
+      const made = a.filesBefore ? this.madeSince(a.sentinel.id, a.filesBefore) : {};
+      this.recordSummary(a.abort.signal.aborted ? { ...run, state: 'stopped', headline: 'Stopped by you', endedAt: this.now(), steps: unfinished(run.steps), ...made } : { ...run, ...made });
       a.abort.abort(BELUGA_CLOSES);
     }
     for (const q of this.queued.values()) {
@@ -2500,7 +2502,8 @@ export class Sentinels {
     // One that goes on after Beluga closed: the step it was in, and what its agent had noted by then.
     const cut = run.steps.find((st) => st.state === 'running')?.id;
     const measured = run.resumed ? this.jsonOf<Measured[]>(run.id, 'measured.json') : undefined;
-    const active: ActiveRun = { run: { ...run, left }, sentinel: s, abort: new AbortController(), deadline: this.now() + left, places: {}, ...(cut ? { cut } : {}), ...(measured ? { measured } : {}) };
+    const filesBefore = this.whaleFiles.seen(s.id, run.resumed ? run.startedAt : undefined);
+    const active: ActiveRun = { run: { ...run, left }, sentinel: s, abort: new AbortController(), deadline: this.now() + left, places: {}, filesBefore, ...(cut ? { cut } : {}), ...(measured ? { measured } : {}) };
     this.active.set(s.id, active);
     // Stopped: it doesn't go on, also when Beluga closes before its step has ended.
     active.abort.signal.addEventListener('abort', () => {
@@ -2510,14 +2513,13 @@ export class Sentinels {
       this.record(rest);
       this.file.flush();
     });
-    const before = this.whaleFiles.seen(s.id, run.resumed ? run.startedAt : undefined);
     this.folders.write(run.id, 'trigger.json', `${JSON.stringify(run.trigger, null, 2)}\n`);
     this.record(active.run);
     // A run is the sentinel's, not the call's that started it (Run Now from a member's app): nothing in it asks as them.
     void (this.deps.care?.before(s, this.pastOf(s.id)).catch(() => undefined) ?? Promise.resolve(undefined))
       .then((why) => (why === undefined || active.abort.signal.aborted ? runAsAsker(undefined, () => this.runner.execute(active, (r) => !this.closed && this.record(r))) : this.waitsFor(active, active.run, why)))
       .catch((err: unknown) => ({ ...active.run, state: 'failed' as const, why: this.clean(active.sentinel.id, err instanceof Error ? err.message : String(err)), headline: 'Something went wrong', endedAt: this.now() }))
-      .then((final) => this.finished(active, { ...final, ...this.madeSince(s.id, before) }));
+      .then((final) => this.finished(active, { ...final, ...this.madeSince(s.id, filesBefore) }));
     return active.run;
   }
 
@@ -2537,8 +2539,8 @@ export class Sentinels {
     const turn = this.turnFiles.get(a.requestId);
     if (!turn || !['done', 'error', 'denied'].includes(a.event)) return;
     this.turnFiles.delete(a.requestId);
-    // While it runs too, what is new is the run's to show.
-    const s = this.active.has(turn.id) ? undefined : this.items.find((x) => x.id === turn.id);
+    // While it runs too: the run may show them again at its end, which is hours away or never comes.
+    const s = this.items.find((x) => x.id === turn.id);
     const { made } = s ? this.madeSince(s.id, turn.seen) : {};
     // After its answer, which this event is putting in the chat right now.
     if (s && made) queueMicrotask(() => !this.closed && this.voice.says(s, made.length === 1 ? `Here is ${baseName(made[0]!.name)}.` : `Here are ${made.length} files.`, { kind: 'note', made }));

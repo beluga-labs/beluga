@@ -1,6 +1,7 @@
+import { soundMime } from '../../../src/shared/typed-cells';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { FileJson, Files, FileText, FileType, Film, ImageIcon, Play, ScrollText } from 'lucide-react-native';
+import { FileJson, Files, FileText, FileType, Film, ImageIcon, Music, Play, ScrollText } from 'lucide-react-native';
 import { createContext, useContext, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 import { useFile } from '../lib/hooks';
@@ -44,13 +45,14 @@ export function openOutput(o: OutputView, group: readonly OutputView[], origin?:
   store.toast({ text: `${o.name}: open it on ${store.words().your}.`, tone: 'info' });
 }
 
-const iconOf = (o: OutputView) => (o.kind === 'json' ? FileJson : o.kind === 'markdown' ? FileType : o.kind === 'video' ? Film : o.name.endsWith('.log') ? ScrollText : FileText);
+const isSound = (o: OutputView): boolean => soundMime(o.name) !== undefined;
+const iconOf = (o: OutputView) => (isSound(o) ? Music : o.kind === 'json' ? FileJson : o.kind === 'markdown' ? FileType : o.kind === 'video' ? Film : o.name.endsWith('.log') ? ScrollText : FileText);
 export const sizeOf = (n?: number): string => (n === undefined ? '' : n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 export function Thumb({ o, group, w, h, style }: { readonly o: OutputView; readonly group: readonly OutputView[]; readonly w: number; readonly h: number; readonly style?: ViewStyle }) {
   const ref = useRef<React.ComponentRef<typeof View>>(null);
   const image = o.kind === 'image';
-  const video = o.kind === 'video';
+  const video = o.kind === 'video' && !isSound(o);
   // A video's thumbnail is its first frame (a Mac that can't make one says so: then it's a tile).
   const file = useFile(image || video ? o.ref : undefined, 'thumb');
   const Icon = iconOf(o);

@@ -1,7 +1,8 @@
-import { ArrowUp, Bot, Check, CircleAlert, Film, Hourglass, ImageIcon, MessageSquare } from 'lucide-react-native';
+import { ArrowUp, Bot, Check, CircleAlert, Film, Hourglass, ImageIcon, MessageSquare, Music } from 'lucide-react-native';
 import { Fragment, type ReactNode, useContext, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { ActivityIndicator, Linking, type StyleProp, Text, type TextStyle, View } from 'react-native';
+import { soundMime } from '../../../src/shared/typed-cells';
 import { OutputsTopic, PlayMark, openOutput, sizeOf } from './Outputs';
 import { Block } from './render/Block';
 import { CodeChip } from './render/CodeChip';
@@ -256,12 +257,14 @@ const TALL_HEIGHT = 440;
 /**
  * A picture or video Claude showed (`out:…`, src/companion/shown-files.ts), at its own shape: a small
  * copy first (a video's is its first frame, with a play mark), and a tap opens it in the viewer. What
- * can move needs its whole file to play. One that can't be shown says why in a few words.
+ * can move needs its whole file to play. One that can't be shown says why in a few words. A sound is
+ * a row with its name: a tap opens it in the same player.
  */
 function ShownFile({ file, alt, group }: { readonly file: OutputView; readonly alt: string; readonly group: readonly OutputView[] }) {
   const topic = useContext(OutputsTopic);
   const video = file.kind === 'video';
-  const thumb = useFile(file.ref, 'thumb');
+  const sound = soundMime(file.name) !== undefined;
+  const thumb = useFile(sound ? undefined : file.ref, 'thumb');
   const small = (file.size ?? 0) <= PLAYS_UP_TO;
   const moves = !video && /\.(gif|webp)$/i.test(file.name);
   // A computer that can't make a small copy of this kind says so: then the picture itself is fetched.
@@ -272,6 +275,17 @@ function ShownFile({ file, alt, group }: { readonly file: OutputView; readonly a
   const failed = whole?.status === 'error' && !uri ? whole.error : thumb?.status === 'error' && !noThumb && !uri ? thumb.error : undefined;
   const words = [alt || (video || failed ? file.name : ''), failed ?? (!small && (moves || noThumb) ? `${sizeOf(file.size)}, tap to open` : '')].filter(Boolean).join(' · ');
   const waits = !uri && !failed && !(noThumb && (video || !small));
+  if (sound) {
+    return (
+      <Press haptics={false} onPress={() => openOutput(file, group, undefined, topic)} accessibilityLabel={`${alt || file.name}, sound`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14, backgroundColor: color.sunken }}>
+        <Music color={color.text2} size={18} />
+        <T v="callout" c={color.text} style={{ flex: 1, fontWeight: '600' }} numberOfLines={1}>
+          {alt || file.name}
+        </T>
+        {file.size ? <T v="caption">{sizeOf(file.size)}</T> : null}
+      </Press>
+    );
+  }
   return (
     <Press haptics={false} disabled={Boolean(failed)} onPress={() => openOutput(file, group, undefined, topic)} accessibilityLabel={`${alt || file.name}${video ? ', video' : ''}`} style={{ width: uri && aspect < TALL_UNDER ? TALL_HEIGHT * aspect : '100%', borderRadius: 14, overflow: 'hidden', backgroundColor: color.sunken }}>
       {uri ? (

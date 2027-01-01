@@ -3,6 +3,7 @@ import path from 'node:path';
 import { isSecretPath } from '../shares.js';
 import { redactSecrets } from '../../shared/steps.js';
 import { AGENT_SCRATCH_DIR, agentScratchName } from '../../shared/scratch-dir.js';
+import { soundMime } from '../../shared/typed-cells.js';
 import type { CcOutput, CcOutputFile } from './model.js';
 import { MAX_OUTPUTS, type OutputRef, outputKind } from './outputs.js';
 
@@ -138,7 +139,7 @@ export function readOutput(o: CcOutput): CcOutputFile {
       return got && got.size <= MAX_IMAGE ? { ...o, mime, data: got.buf.toString('base64') } : o;
     }
     if (o.kind === 'video') {
-      const mime = VIDEO_MIME[path.extname(o.path).toLowerCase()];
+      const mime = VIDEO_MIME[path.extname(o.path).toLowerCase()] ?? soundMime(o.path);
       const got = mime && o.size <= MAX_VIDEO ? head(real, MAX_VIDEO + 1) : undefined;
       return got && got.size <= MAX_VIDEO ? { ...o, mime, data: got.buf.toString('base64') } : o;
     }

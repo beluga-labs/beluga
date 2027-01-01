@@ -1257,7 +1257,7 @@ class Store {
   /** A URL the video player streams this output from, or why it can't (the demo, the Mac away). */
   async mediaUrl(o: Pick<OutputView, 'ref' | 'name'>): Promise<string> {
     const t = this.transport;
-    if (!t?.mediaBase) throw new Error(`Videos play when the phone is linked to ${this.words().your}.`);
+    if (!t?.mediaBase) throw new Error(`Videos and sounds play when the phone is linked to ${this.words().your}.`);
     if (this.state.phase !== 'open') throw new Error(`${this.words().Your} is away.`);
     return `${await t.mediaBase()}${mediaPath(o.ref, o.name)}`;
   }

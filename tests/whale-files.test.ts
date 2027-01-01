@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type PolicyContext, decideTool } from '../src/agent/policy.js';
 import { belugaHome } from '../src/core/home.js';
+import { botChannel } from '../src/core/sentinel/bot.js';
 import { WhaleFiles } from '../src/core/sentinel/whale-files.js';
 import { setup, until } from './sentinel-fakes.js';
 
@@ -69,6 +70,23 @@ describe('a whale’s own folder', () => {
     expect(await run()).toBeUndefined();
     s.sentinels.remove(made.id);
     expect(readFileSync(path.join(home, 'Downloads', 'Beluga', 'Pages', 'Files', 'Report.md'), 'utf8')).toBe('Hello');
+  });
+
+  it('what it makes in its chat shows there while a run goes too, and a run Beluga closed on keeps what it made', async () => {
+    const s = setup({ dir, shell: () => new Promise(() => undefined) });
+    const made = s.sentinels.create({ name: 'Sounds', steps: [{ kind: 'script', name: 'Make', command: 'make', cwd: 'home', timeoutSec: 5 }] });
+    const run = s.sentinels.start(made.id, 'you');
+    const turn = (event: string): void => s.store.dispatch({ type: 'agent_event', owner: 'p-me', requester: 'p-me', requestId: 'rq-chat', event, text: '', ts: 1, channel: botChannel(made.id) } as never);
+    turn('started');
+    // What is there is looked at just after the turn starts.
+    await Promise.resolve();
+    s.sentinels.whaleFiles.write(made.id, 'New sounds/0 All in order.wav', bytes('RIFF'));
+    turn('done');
+    const file = { name: 'New sounds/0 All in order.wav', size: 4 };
+    await until(() => s.store.getState().log.some((l) => l.type === 'chat' && l.bot?.made !== undefined));
+    expect(s.store.getState().log.flatMap((l) => (l.type === 'chat' && l.bot?.made ? [l.bot.made] : []))).toEqual([[file]]);
+    s.sentinels.stopAll();
+    expect(s.store.getState().sentinel.runs.find((r) => r.id === run.id)).toMatchObject({ state: 'running', made: [file] });
   });
 });
 

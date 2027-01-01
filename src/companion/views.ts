@@ -39,6 +39,7 @@ import { worktreeSharedWith } from '../ui/worktree-share.js';
 import { type BotMark, type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, awayWords, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
 import { type Dashboard, type Tile, autoTiles, metricOf, outputLook, tileColumns, tileCompare, tileDays, tileLines, tileMetrics, tileParts, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
 import { documentMime, isDocumentKind, storageName, storageSources } from '../core/sentinel/columns.js';
+import { MADE_KEPT, type RunMade, baseName } from '../core/sentinel/whale-file-model.js';
 import { sentinelGraph } from '../core/sentinel/workflow.js';
 import { livesWords } from '../core/friend-share/whale-model.js';
 import { widgetSnapshot } from '../core/sentinel/widgets.js';
@@ -101,6 +102,7 @@ import {
   type TurnView,
   type UsageView,
   VIEW_TURNS,
+  type WhaleFileView,
   type WorkView,
 } from './protocol.js';
 import { fileShower } from './shown-files.js';
@@ -522,7 +524,7 @@ function othersChat(state: DomainState, channel: string, member: string | undefi
   return by?.kind === 'member' && by.id !== member;
 }
 
-function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, shows: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps'], member?: string): TurnView | undefined {
+function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, shows: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps'], member?: string, refs?: ViewContext['refs']): TurnView | undefined {
   const me = myId(state);
   // A task-run notice saved as your message before BLG-1258: Beluga's line, not yours.
   const oldNotice = item.type === 'chat' ? oldTaskRunNotice(item, me) : undefined;
@@ -534,7 +536,7 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     const edit = who === 'you' && !steer && !item.via && !item.fromApp && !item.outside ? editOf(state, item.channel, item.text, prose) : undefined;
     const reactions = reactableChannel(item.channel) ? chipsView(state, chatReactions(item), me) : undefined;
     const bot = item.bot ? sentinelOfBotChannel(state.sentinel.items, item.channel) : undefined;
-    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : item.outside ? { via: clip(`${OUTSIDE_NAMES[item.outside.app]}${item.outside.where ? ` (${item.outside.where})` : ''}`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}), ...(item.bot?.thought ? { thought: clip(item.bot.thought, 300) } : {}), ...(item.bot?.mended && bot && bot.updatedAt <= item.ts ? { mended: clip(bot.id, 200) } : {}), ...(bot ? endsOf(state, bot, item) : {}) };
+    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : item.outside ? { via: clip(`${OUTSIDE_NAMES[item.outside.app]}${item.outside.where ? ` (${item.outside.where})` : ''}`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}), ...(item.bot?.thought ? { thought: clip(item.bot.thought, 300) } : {}), ...(item.bot?.mended && bot && bot.updatedAt <= item.ts ? { mended: clip(bot.id, 200) } : {}), ...(bot ? endsOf(state, bot, item) : {}), ...(bot && !member ? madeOf(state, bot, item.bot, refs) : {}) };
   }
   if (item.type === 'system') {
     // Earlier lines of a shared workspace's conversation ("bob: …") read as that person's turn.
@@ -945,7 +947,7 @@ export function convTurns(state: DomainState, ctx: ViewContext, named: string, o
   const cc = ccAgents(state, channel);
   const cwd = 'cwd' in conv ? conv.cwd : undefined;
   const shows = fileShower({ refs: ctx.refs, outputs: task ? [] : (ctx.outputs?.(channel) ?? []), ...(state.selfId ? { selfId: myId(state) } : {}), ...(cwd ? { cwd } : {}) });
-  const turned = task ? taskTurns(state, ctx, task) : withLateOutputs(withSteers(state, itemsOf(state, channel)).flatMap(({ item, steer }) => (turnOf(state, item, outputs, cc, steer, shows, ctx.appSteps, ctx.member) ?? [])), outputs);
+  const turned = task ? taskTurns(state, ctx, task) : withLateOutputs(withSteers(state, itemsOf(state, channel)).flatMap(({ item, steer }) => (turnOf(state, item, outputs, cc, steer, shows, ctx.appSteps, ctx.member, ctx.refs) ?? [])), outputs);
   // A run stopped by your usage limit: when it continues on its own (1.42).
   const resume = task ? undefined : resumeOf(state, channel, Date.now());
   // A joined turn goes by its first run's id; the limit stopped its last one.
@@ -1532,6 +1534,20 @@ function endsOf(state: DomainState, bot: Sentinel, item: { readonly text: string
   const { runId, endId, kind } = item.bot;
   const about = mine.filter((e) => named.has(e.key) || named.has(e.id) || e.id === endId || (kind === 'run' && runId !== undefined && e.runId === runId && e.state !== 'closed'));
   return about.length ? { ends: about.slice(0, 10).map(endView) } : {};
+}
+
+/** A file a whale made for you, by ref. A kind that isn't a document may be source: it stays on the computer. */
+export function whaleFileView(docRef: (doc: DocKey) => string, sentinelId: string, f: RunMade): WhaleFileView | undefined {
+  const mime = documentMime(f.name);
+  return mime === 'application/octet-stream' ? undefined : { name: f.name, label: baseName(f.name).slice(0, 256), size: f.size, ref: docRef({ file: f.name, sentinelId }), mime };
+}
+
+/** The files a whale's message is about, as the Mac shows them under it: its own, or those of the run it reports. */
+function madeOf(state: DomainState, bot: Sentinel, mark: BotMark | undefined, refs: ViewContext['refs'] | undefined): Pick<TurnView, 'made'> {
+  const files = mark?.made ?? (mark?.kind === 'run' ? state.sentinel.runs.find((r) => r.id === mark.runId)?.made : undefined);
+  const docRef = refs?.docRef?.bind(refs);
+  const made = docRef ? (files ?? []).slice(0, MADE_KEPT).flatMap((f) => whaleFileView(docRef, bot.id, f) ?? []) : [];
+  return made.length ? { made } : {};
 }
 
 /** The friend it is shared with, or whose it is. */

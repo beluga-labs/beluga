@@ -228,7 +228,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `files.downloadSpec` | ✓ |
 | `files.closeViewer` | ✓ |
 | `files.readImage` | ✓ |
-| `files.readImageFile` | ✓ images in the Markdown reader (`![](diagram.png)` next to the file); PDFs drawn page by page in Files, Changes and the reader; videos (MP4, M4V, MOV, WebM, up to 64 MB) played inline in the reader with play, pause and seek |
+| `files.readImageFile` | ✓ images in the Markdown reader (`![](diagram.png)` next to the file); PDFs drawn page by page in Files, Changes and the reader; videos (MP4, M4V, MOV, WebM, up to 64 MB) and sounds (MP3, WAV, OGG, M4A, FLAC, AAC) played inline in the reader with play, pause and seek; a sound an agent shows in its answer plays there |
 | `files.version` | ✓ (no surface of its own) a picture in a chat answer or the Markdown reader is read again when its file was rewritten since it was kept, so a screenshot re-taken to the same name shows the new one |
 | `files.localImage` | ✓ (no surface of its own) a picture a chat answer names by its path on this Mac is read in one trip, and not read again while it has not changed |
 | `workspaces.scratch` | ✓ the panel's Scratch tab: the workspace's `.beluga/scratch/` and `.context/` folders, newest first, live, with how many files there are and how much they hold; what its Claude saved in the system's temp folder instead is listed with them, marked tmp, read where it is (`temp`: the files its own tool calls name, and new pictures beside those; [temp-outputs.ts](../src/core/claude-code/temp-outputs.ts)); the preview shows the newest until you pick one, and a file scrolled to its end (or Follow the End) follows what's written to it; drawn in outline (moving while the agent works) until something lands; the sort menu puts what can be looked at first (pictures, videos, PDFs, web pages; BLG-111), web pages are drawn in a sandboxed frame (no scripts), and full size ← → steps through the viewable files in that order, stopping at the ends; the images and files you sent the agent are copied into `.beluga/scratch/sent/` as it gets the message, and listed apart under From Your Agent · Sent by You (BLG-771; never on the new-file dot or the phone's outputs; an archive throws them away, deleting a chat its own `sent/<chat>/`) |
@@ -700,7 +700,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `network.files.open` | ✓ click a file card or a picture; right-click › Open |
 | `network.files.reveal` | ✓ a file card's folder button; right-click › Show in Finder |
 | `network.files.saveTo` | ✓ right-click a file › Save As… (the Save panel) |
-| `network.files.preview` | ✓ pictures shown in the chat |
+| `network.files.preview` | ✓ pictures shown in the chat, and sounds played on their file card |
 | `stripe.connect` | ✓ Connect Earnings… (a project's right-click and ⋯ menus, the Overview's hint and Earnings card), then Connect Stripe in the sheet: it checks the key with Stripe and shows the account |
 | `stripe.disconnect` | ✓ the Earnings sheet › Stripe › Disconnect |
 | `stripe.refresh` | ✓ Refresh in the sheet and the Overview's Earnings card (the daemon also looks for new payments every 10 minutes by itself) |
@@ -980,10 +980,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.signStorage` | a kept table's storage chip (bucket and path columns): a Supabase link signed on click for 60 s, never kept; the phone asks the Mac to sign it · Mac: the storage sheet's Open Link in Browser, for a file too big to fetch (BLG-381) |
 | `sentinel.storageDocument` | a kept table's storage chip on the Mac: the object fetched now through a signed link (nothing kept) and shown in the document sheet; a kind Beluga can't show gets its kind, size, bucket and path (BLG-381) |
 | `sentinel.storageOpen` | the storage sheet's Open in Default App and Show in Finder: a copy saved in its run's files (readable only by you, swept with its documents) (BLG-381) · phone: Open on your Mac (BLG-386) |
-| `sentinel.dataList` | a sentinel's page › Kept data (BLG-392): each metric with how much it keeps and since when, each run's files, and the files of its own folder (About › My files) · phone: a sentinel's page › Files it made, and Kept data |
+| `sentinel.dataList` | a sentinel's page › Kept data (BLG-392): each metric with how much it keeps and since when, each run's files, and the files of its own folder (About › My files) · phone: a sentinel's page › Files it made, and Kept data; the files also come under its message in its chat (`TurnView.made`) |
 | `sentinel.runFile` | Kept data › a run's file chip (its report, a step's output, a document) opens in the document sheet, text redacted (BLG-392) |
 | `sentinel.runFileOpen` | the document sheet's Open in Default App and Show in Finder for a run's file (BLG-392) · phone: Open on your Mac |
-| `sentinel.file` | ✓ a whale's own files: their preview cards under its message, on its run's page and in About › My files, and the document sheet a card opens (text redacted; a CSV as a table) |
+| `sentinel.file` | ✓ a whale's own files: their preview cards (a sound: its play button) under its message, on its run's page and in About › My files, and the document sheet a card opens (text redacted; a CSV as a table) |
 | `sentinel.fileOpen` | ✓ that sheet's Open in Default App and Show in Finder; for a whale on a factory, Save to Downloads · phone: Open on your computer |
 | `sentinel.filesReveal` | ✓ About › My files › the folder button (its own folder, on this computer) |
 | `sentinel.dataExport` | Kept data › a metric's sheet › Export CSV / Export JSON, and a run's ••• › Save Its Files to Downloads: written to ~/Downloads/Beluga/<sentinel>/ and shown in Finder (BLG-392) |

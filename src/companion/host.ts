@@ -59,8 +59,7 @@ import {
   parsePhoneFrame,
   type VoiceMacView,
 } from './protocol.js';
-import { documentMime, runFileMime } from '../core/sentinel/columns.js';
-import { baseName } from '../core/sentinel/whale-file-model.js';
+import { runFileMime } from '../core/sentinel/columns.js';
 import type { SentinelData } from '../core/sentinel/sentinels.js';
 import { type MirrorStatus, PhoneControl, type PhoneLinkHandle, type PhoneTouch, type TunnelEnd, type TunnelSide, type VideoPiece, phoneErrorText } from './phone-control.js';
 import { type Macro, PhoneMacros } from './phone-macros.js';
@@ -68,7 +67,7 @@ import { type SystemPort, realSystem } from '../core/gateway/device.js';
 import { chatTopic, freshNeeds, pushNeeds } from './needs-you.js';
 import { NudgeBox, nudgeNeed } from './nudge-box.js';
 import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
-import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
+import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf, whaleFileView } from './views.js';
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { kindHereNow } from '../machines/kind.js';
 import type { PhoneMember } from '../machines/machines.js';
@@ -1036,9 +1035,11 @@ export class CompanionHost {
       keepsDays: data.keepsDays,
       // Its own scripts and notes stay on the computer, and so does a kind that isn't a document (it may be source).
       files: (data.files ?? [])
-        .filter((f) => !f.work && documentMime(f.name) !== 'application/octet-stream')
-        .slice(0, 200)
-        .map((f) => ({ name: f.name, label: baseName(f.name).slice(0, 256), size: f.size, at: f.at, ref: this.refs.docRef({ file: f.name, sentinelId }), mime: documentMime(f.name) })),
+        .flatMap((f) => {
+          const view = f.work ? undefined : whaleFileView((doc) => this.refs.docRef(doc), sentinelId, f);
+          return view ? [{ ...view, at: f.at }] : [];
+        })
+        .slice(0, 200),
     };
   }
 

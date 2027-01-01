@@ -8,6 +8,7 @@ import { Markdown } from '../../chat/Markdown.js';
 import { Icon } from '../../components/Icon.js';
 import { useApi } from '../../lib/beluga.js';
 import { openSheet } from '../../lib/sheets.js';
+import { SoundCard } from './SoundCard.js';
 import s from './files.module.css';
 
 /** A preview takes the start of a text, and a picture up to about 6 MB. */
@@ -21,11 +22,20 @@ const isTable = (mime: string): boolean => mime === 'text/csv' || mime === 'text
 
 export const openWhaleFile = (sentinelId: string, name: string): void => openSheet({ kind: 'sentinel_document', source: 'whale', sentinelId, metric: '', column: '', name });
 
-/**
- * A file a whale made for you, as it looks: the picture, the table's first rows, the first lines of
- * the text, the page. A click opens it whole. `stamp`: read again when it changed.
- */
-export function FileCard({ item, file, stamp }: { item: Sentinel; file: RunMade; stamp?: number }) {
+interface CardProps {
+  readonly item: Sentinel;
+  readonly file: RunMade;
+  /** Read again when it changed. */
+  readonly stamp?: number;
+}
+
+/** A file a whale made for you: a sound with its play button, anything else as it looks. */
+export function FileCard(p: CardProps) {
+  return documentLook(documentMime(p.file.name)) === 'audio' ? <SoundCard {...p} onOpen={() => openWhaleFile(p.item.id, p.file.name)} /> : <LookCard {...p} />;
+}
+
+/** As it looks: the picture, the table's first rows, the first lines of the text, the page. A click opens it whole. */
+function LookCard({ item, file, stamp }: CardProps) {
   const api = useApi();
   const mime = documentMime(file.name);
   const look = documentLook(mime);

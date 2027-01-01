@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { isUnder } from '../../shared/path-inside.js';
+import { soundMime } from '../../shared/typed-cells.js';
 import { homeDir } from '../home-path.js';
 
 /**
@@ -37,13 +38,14 @@ const TEXT = /\.(log|txt|out|json|jsonl|ndjson|md|markdown|csv|tsv|xml|html?)$/i
 const OUTPUT_DIRS = /[\\/](\.(?:beluga|klaud)[\\/]scratch|test-results|playwright-report|coverage|\.context|screenshots|tmp)[\\/]/;
 const NEVER = /[\\/](node_modules|\.git)[\\/]/;
 
-const isMedia = (p: string): boolean => MEDIA.test(p) || TRACE.test(p);
+const isMedia = (p: string): boolean => MEDIA.test(p) || TRACE.test(p) || soundMime(p) !== undefined;
 const inside = isUnder;
 
 export function outputKind(p: string): OutputKind {
   if (IMAGE.test(p)) return 'image';
   if (/\.pdf$/i.test(p)) return 'pdf';
-  if (/\.(mp4|m4v|webm|mov)$/i.test(p)) return 'video';
+  // A sound counts as a video: the same players play it, and a phone from before knows no other kind.
+  if (/\.(mp4|m4v|webm|mov)$/i.test(p) || soundMime(p)) return 'video';
   if (/\.(json|jsonl|ndjson)$/i.test(p)) return 'json';
   if (/\.(md|markdown)$/i.test(p)) return 'markdown';
   if (TEXT.test(p)) return 'text';
@@ -147,7 +149,7 @@ export function refsOfTool(name: string, input: Readonly<Record<string, unknown>
 const QUOTED = /["'`](\/[^"'`\n]{1,1000}?)["'`]/g;
 const BARE = /(?:^|[\s(=:,])(\/[^\s"'`<>()]{1,1000})/g;
 
-/** Full paths of pictures, PDFs, videos and traces a tool's result mentions, in order. */
+/** Full paths of pictures, PDFs, videos, sounds and traces a tool's result mentions, in order. */
 export function pathsInText(text: string): string[] {
   const t = text.slice(0, TEXT_SCAN);
   const hits: Array<{ at: number; p: string }> = [];
