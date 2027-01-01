@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 96 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 97 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -244,7 +244,9 @@ export const COMPANION_PROTO = { major: 1, minor: 96 } as const;
  * 1.95 (BLG-1975): `ProseView.files`: the pictures and videos Claude's words show, and the outputs its inline code names. A video
  * is a link to its ref in the text, which an older phone reads as its words. `ConvView.folders`: the worktrees a chat works in, for
  * Files. An older phone drops both; an older computer sends neither (pictures still come as refs, and Files opens the one folder).
- * 1.96: `TurnView.origin.lead`: what a whale's long message shows until it is opened. An older phone
+ * 1.96: `TurnView.made`: the files a whale made with this message, as refs the phone streams. An older phone drops them; an older
+ * computer sends none (they are on the whale's page).
+ * 1.97: `TurnView.origin.lead`: what a whale's long message shows until it is opened. An older phone
  * shows all of it, and so does a newer one when an older computer sends no lead.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92 } as const;
@@ -336,6 +338,10 @@ export type OutputView = z.infer<typeof OutputView>;
 export const DocRefView = z.object({ ref: OutputView.shape.ref, name: z.string().max(256), mime: z.string().max(100) });
 export type DocRefView = z.infer<typeof DocRefView>;
 
+/** A file a whale made for you in its own folder, by ref: `name` is its path there, `label` the last part. */
+export const WhaleFileView = z.object({ name: z.string().max(500), label: z.string().max(256), size: z.number().int().min(0), ref: OutputView.shape.ref, mime: z.string().max(100) }).passthrough();
+export type WhaleFileView = z.infer<typeof WhaleFileView>;
+
 /**
  * 1.29 (BLG-392): what a sentinel keeps (`sentinel.dataList` from the phone): each metric with how
  * much it keeps, its whole history as a ref (CSV, made when it's fetched); each run's files as refs.
@@ -345,7 +351,7 @@ export const DataListView = z.object({
   runs: z.array(z.object({ runId: z.string().max(200), at: ts, headline: z.string().max(2000), state: z.string().max(20), files: z.array(z.object({ name: z.string().max(220), label: z.string().max(200), kind: z.string().max(10), size: z.number().int().min(0), ref: OutputView.shape.ref, mime: z.string().max(100) }).passthrough()).max(60) }).passthrough()).max(200),
   keepsDays: z.number().int().min(0),
   /** 1.86: the files in its own folder that it made for you, newest first. */
-  files: z.array(z.object({ name: z.string().max(500), label: z.string().max(256), size: z.number().int().min(0), at: ts, ref: OutputView.shape.ref, mime: z.string().max(100) }).passthrough()).max(200).optional(),
+  files: z.array(WhaleFileView.extend({ at: ts })).max(200).optional(),
 });
 export type DataListView = z.infer<typeof DataListView>;
 
@@ -592,7 +598,7 @@ export const TurnView = z.object({
    * 1.45 (BLG-149): the agent in another chat, not you, asked for this turn: its chat's ref and
    * title, the agent, and its words. Drawn above the turn as a card, never as your message.
    */
-  /** `sentinel`: one of your sentinels sent it (its name); the card says "From a Whale · <name>". An older phone shows the title. `lead` (1.96): what a long one shows until it is opened; `prose` is always all of it. */
+  /** `sentinel`: one of your sentinels sent it (its name); the card says "From a Whale · <name>". An older phone shows the title. `lead` (1.97): what a long one shows until it is opened; `prose` is always all of it. */
   origin: z.object({ ref: z.string().max(400), title: z.string().max(200), agent: z.string().max(64), sentinel: z.string().max(200).optional(), prose: ProseView, lead: ProseView.optional() }).optional(),
   /** 1.3: what it's doing now (a running turn), and its steps in words with their tools, newest last. */
   live: LiveView.optional(),
@@ -624,6 +630,8 @@ export const TurnView = z.object({
   mended: z.string().max(200).optional(),
   /** 1.89: the loose ends this message is about, as they stand now. */
   ends: z.array(z.lazy(() => EndView)).max(10).optional(),
+  /** 1.96: the files a whale made for you with this message (never on a factory member's phone: only their owner reads them). */
+  made: z.array(z.lazy(() => WhaleFileView)).max(12).optional(),
   /**
    * 1.34 (BLG-466): where a dialogue between agents begins (core/dialogues view.ts, in words): its
    * topic, who talks, turn n of the cap, the budget left, and whether Stop / Continue apply now.

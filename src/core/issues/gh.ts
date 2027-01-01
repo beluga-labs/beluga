@@ -135,10 +135,18 @@ export function parseGraphIssues(json: string): { readonly issues: GhIssue[]; re
 export const PULLS_PAGE = 50;
 
 /** A repository's open pull requests, newest activity first, with their latest commit's checks. */
-export const PULLS_QUERY = `query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { pullRequests(first: ${PULLS_PAGE}, states: [OPEN], orderBy: { field: UPDATED_AT, direction: DESC }) { totalCount nodes { number title url isDraft headRefName baseRefName isCrossRepository createdAt updatedAt reviewDecision author { login } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }`;
+export const PULLS_QUERY = `query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { pullRequests(first: ${PULLS_PAGE}, states: [OPEN], orderBy: { field: UPDATED_AT, direction: DESC }) { totalCount nodes { number title url isDraft headRefName baseRefName isCrossRepository createdAt updatedAt reviewDecision bodyText additions deletions changedFiles author { login } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }`;
 
 const CHECKS: Record<string, GhPull['checks']> = { SUCCESS: 'passing', FAILURE: 'failing', ERROR: 'failing', PENDING: 'pending', EXPECTED: 'pending' };
 const REVIEWS = new Set(['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']);
+
+/** How much of a pull request's description the list carries. */
+export const ABOUT_MAX = 600;
+
+const aboutOf = (raw: unknown): string => {
+  const text = typeof raw === 'string' ? raw.replace(/\n{3,}/g, '\n\n').trim() : '';
+  return text.length > ABOUT_MAX ? `${text.slice(0, ABOUT_MAX).trimEnd()}…` : text;
+};
 
 /** One pull request of the GraphQL answer, in Beluga's words; undefined for nonsense. */
 export function parseGraphPull(raw: unknown): GhPull | undefined {
@@ -149,6 +157,8 @@ export function parseGraphPull(raw: unknown): GhPull | undefined {
   const rollup = commits?.at(-1)?.commit?.statusCheckRollup?.state;
   const author = login(r.author);
   const review = typeof r.reviewDecision === 'string' && REVIEWS.has(r.reviewDecision) ? (r.reviewDecision as GhPull['review']) : undefined;
+  const about = aboutOf(r.bodyText);
+  const { additions: added, deletions: removed, changedFiles: files } = r;
   return {
     number: r.number,
     title: r.title.trim() || `Pull request #${r.number}`,
@@ -160,6 +170,8 @@ export function parseGraphPull(raw: unknown): GhPull | undefined {
     draft: r.isDraft === true,
     checks: (typeof rollup === 'string' && CHECKS[rollup]) || 'none',
     ...(review ? { review } : {}),
+    ...(about ? { about } : {}),
+    ...(typeof added === 'number' && typeof removed === 'number' && typeof files === 'number' ? { size: { added, removed, files } } : {}),
     createdAt: at(r.createdAt),
     updatedAt: at(r.updatedAt),
   };

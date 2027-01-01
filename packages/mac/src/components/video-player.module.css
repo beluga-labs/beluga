@@ -13,3 +13,6 @@
   background: #000;
   box-shadow: 0 0 0 0.5px var(--hairline);
 }
+.audio {
+  width: min(480px, 100%);
+}

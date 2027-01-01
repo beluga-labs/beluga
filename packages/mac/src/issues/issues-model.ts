@@ -1,4 +1,4 @@
-import type { GhIssue, GhIssueState } from '../../../../src/core/issues/model.js';
+import type { GhIssue, GhIssueState, GhPull } from '../../../../src/core/issues/model.js';
 import type { LogItem } from '../../../../src/core/store.js';
 import { ago } from '../tasks/tasks-model.js';
 
@@ -46,6 +46,16 @@ export const comments = (n: number): string => `${n} comment${n === 1 ? '' : 's'
 
 /** Text to search GitHub with: words only, trimmed (empty: none). */
 export const searchWords = (raw: string): string => raw.replace(/\s+/g, ' ').trim().slice(0, 200);
+
+/** The pull requests every word you typed is in: their title, number, author or branch. */
+export function matchingPulls(pulls: readonly GhPull[], typed: string): readonly GhPull[] {
+  const words = searchWords(typed).toLowerCase().split(' ').filter(Boolean);
+  if (!words.length) return pulls;
+  return pulls.filter((p) => {
+    const text = `${p.title} #${p.number} ${p.author ?? ''} ${p.branch}${p.draft ? ' draft' : ''}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
 
 /** When, inside a sentence: "3 h ago", "yesterday", "Oct 3". */
 export const agoWords = (ts: number, now = Date.now()): string => ago(ts, now).replace(/^Yesterday$/, 'yesterday');

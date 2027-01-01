@@ -12,6 +12,7 @@ import { sizeInFile } from '../image/size.js';
 import { PREVIEW_PX, smallPicture } from '../machines/previews.js';
 import { MAX_IMAGE_BYTES, isImagePath } from '../image/decode.js';
 import { decodeImageAsync } from '../image/decode-async.js';
+import { soundMime } from '../shared/typed-cells.js';
 
 export interface RoomFilesDeps {
   readonly store: Store;
@@ -35,7 +36,7 @@ const DIR_CACHE_MS = 5_000;
 /**
  * Files the Mac app shows as themselves, by extension: images a document shows inline (SVG goes
  * in an <img>, where scripts never run), PDFs its reader draws page by page, and videos it plays
- * (BLG-100).
+ * (BLG-100). Sounds play too (shared/typed-cells.ts `soundMime`).
  */
 const DOC_IMAGE_TYPES: Readonly<Record<string, string>> = {
   '.png': 'image/png',
@@ -53,7 +54,7 @@ const DOC_IMAGE_TYPES: Readonly<Record<string, string>> = {
 export const MAX_DOC_IMAGE_BYTES = 10 * 1024 * 1024;
 /** PDFs are often bigger than a diagram (scans, slides). */
 export const MAX_DOC_PDF_BYTES = 40 * 1024 * 1024;
-/** A video plays from memory in the reader (a screen recording, a demo). */
+/** A video or a sound plays from memory in the reader (a screen recording, a demo). */
 export const MAX_DOC_VIDEO_BYTES = 64 * 1024 * 1024;
 
 export const dirKey = (at: Location): string => `${at.owner}:${at.share}/${at.path}`;
@@ -289,9 +290,9 @@ export class RoomFiles {
    * `small`: a friend's picture may come as a small preview (`preview` says it did).
    */
   async readImageFile(at: Location, small = false): Promise<{ mediaType: string; bytes: Buffer; preview?: PicturePreview }> {
-    const mediaType = DOC_IMAGE_TYPES[path.extname(at.path).toLowerCase()];
+    const mediaType = DOC_IMAGE_TYPES[path.extname(at.path).toLowerCase()] ?? soundMime(at.path);
     if (!mediaType) throw new Error('Not an image');
-    const max = mediaType === 'application/pdf' ? MAX_DOC_PDF_BYTES : mediaType.startsWith('video/') ? MAX_DOC_VIDEO_BYTES : MAX_DOC_IMAGE_BYTES;
+    const max = mediaType === 'application/pdf' ? MAX_DOC_PDF_BYTES : /^(video|audio)\//.test(mediaType) ? MAX_DOC_VIDEO_BYTES : MAX_DOC_IMAGE_BYTES;
     const { bytes, preview } = await this.picture(at, max, small && mediaType.startsWith('image/'));
     return { mediaType: preview?.mime ?? mediaType, bytes, ...(preview ? { preview } : {}) };
   }

@@ -23,7 +23,7 @@ export const AUTO_BYTES = 50 * 1024 * 1024;
 const PARALLEL = 3;
 /** How often progress reaches the screens. */
 const PROGRESS_MS = 150;
-/** The biggest picture a screen may ask for as data (to show it in the chat). */
+/** The biggest picture or sound a screen may ask for as data (to show it in the chat). */
 export const MAX_PREVIEW = 16 * 1024 * 1024;
 
 export interface ChatFilesOptions {
@@ -148,9 +148,9 @@ export class ChatFiles {
     const s = this.shared.get(sha);
     const stat = await fs.stat(at);
     if (stat.size > MAX_PREVIEW) throw new Error('Too big to preview');
-    // Not posted yet (waiting in your message box): its type from its name.
-    const mime = s ? first(s).mime : kindOf(at).mime;
-    if (!mime?.startsWith('image/')) throw new Error('Not a picture');
+    // Not posted yet (waiting in your message box), or from a Beluga that didn't know its type: by its name.
+    const mime = (s ? first(s).mime : undefined) ?? kindOf(at).mime;
+    if (!mime || !/^(image|audio)\//.test(mime)) throw new Error('Not a picture or a sound');
     return { mime, b64: (await fs.readFile(at)).toString('base64') };
   }
 

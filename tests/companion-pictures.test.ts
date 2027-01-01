@@ -6,6 +6,8 @@ import { FileServer, RefTable } from '../src/companion/files.js';
 import { outputFolders } from '../src/companion/output-cache.js';
 import { ConvView } from '../src/companion/protocol.js';
 import { type ConvOutput, type ViewContext, viewOf } from '../src/companion/views.js';
+import { botChannel } from '../src/core/sentinel/bot.js';
+import type { BotMark, Sentinel } from '../src/core/sentinel/model.js';
 import { type DomainState, initialState } from '../src/core/store.js';
 
 /**
@@ -88,6 +90,16 @@ describe('what an agent shows, on the phone', () => {
     expect(prose.files?.[ref!]).toMatchObject({ ref, kind: 'video', name: 'clip.mp4', size: 900 });
   });
 
+  it('a sound goes as a video does, with its own type', async () => {
+    const at = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'phone-sound-'))), 'my rain.ogg');
+    dirs.push(path.dirname(at));
+    writeFileSync(at, 'OggS');
+    const { prose, refs } = shown(`![Rain](<${at}>)`);
+    const ref = /^\[Rain\]\((out:[\w-]+)\)$/.exec(prose.text)?.[1];
+    expect(prose.files?.[ref!]).toMatchObject({ kind: 'video', name: 'my rain.ogg' });
+    expect(await new FileServer({ refs, thumbsDir: os.tmpdir() }).piece(ref!, 'full', 0)).toMatchObject({ mime: 'audio/ogg', size: 4 });
+  });
+
   it('a path in code opens the output it names, by its full path or from its folder; other code stays code', () => {
     const { prose } = shown(`\`.beluga/scratch/clip.mp4\` and \`${notes}\`, not \`src/app.ts\` or \`clip.mp4\``);
     expect(Object.keys(prose.files ?? {}).sort()).toEqual(['.beluga/scratch/clip.mp4', notes].sort());
@@ -100,6 +112,31 @@ describe('what an agent shows, on the phone', () => {
     const why = await new FileServer({ refs, thumbsDir: os.tmpdir() }).piece(ref, 'full', 0).catch((e: Error) => e.message);
     expect(why).toMatch(/no longer/);
     expect(why).not.toContain('gone.png');
+  });
+});
+
+describe('what a whale made, under its message on the phone', () => {
+  const whale = { id: 's1', name: 'Sounds', icon: 'bell', projectId: 'p1', trigger: { kind: 'manual' }, steps: [], access: 'look', limits: { minutes: 30, pauseAfter: 3 }, notify: 'both', paused: false, createdAt: T0, updatedAt: T0 } as unknown as Sentinel;
+  const said = (id: string, bot: BotMark) => ({ type: 'chat', id, channel: botChannel('s1'), from: ME, name: 'k', byAgent: true, text: 'Here you go.', ts: T0, bot });
+  const base = initialState('r');
+  const state = {
+    ...base,
+    selfId: ME,
+    sentinel: { ...base.sentinel, items: [whale], runs: [{ id: 'r1', sentinelId: 's1', made: [{ name: 'day/Report.pdf', size: 9 }] }] },
+    log: [said('m1', { kind: 'note', made: [{ name: 'New sounds/0 All in order.ogg', size: 7 }, { name: 'make.xyz', size: 1 }] }), said('m2', { kind: 'run', runId: 'r1' })],
+  } as unknown as DomainState;
+  const view = (refs: RefTable, member?: string) => ConvView.parse(viewOf(state, { refs, mac: { name: 'm', version: '1' }, ...(member ? { member } : {}) }, `conv:${botChannel('s1')}`));
+
+  it('goes as refs the phone fetches, its own and those of the run it reports; never a kind that may be source', () => {
+    const refs = new RefTable();
+    const [own, run] = view(refs).turns.map((t) => t.made);
+    expect(own).toMatchObject([{ name: 'New sounds/0 All in order.ogg', label: '0 All in order.ogg', mime: 'audio/ogg', size: 7 }]);
+    expect(run).toMatchObject([{ name: 'day/Report.pdf', label: 'Report.pdf' }]);
+    expect(refs.resolve(own![0]!.ref)?.doc).toEqual({ file: 'New sounds/0 All in order.ogg', sentinelId: 's1' });
+  });
+
+  it('only its owner reads them: a factory member’s phone gets none', () => {
+    expect(view(new RefTable(), 'm'.repeat(32)).turns.some((t) => t.made)).toBe(false);
   });
 });
 

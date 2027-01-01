@@ -1435,6 +1435,7 @@
 .file {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   width: 280px;
   max-width: 100%;
@@ -1442,6 +1443,10 @@
   background: var(--bg-raised);
   box-shadow: 0 0 0 0.5px var(--hairline-strong);
   overflow: hidden;
+}
+.fileSound {
+  width: 100%;
+  padding: 2px 12px 10px 10px;
 }
 .fileFailed {
   box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--error) 50%, transparent);

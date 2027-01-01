@@ -7,6 +7,7 @@ import { isArtifact, outputKind } from '../core/claude-code/outputs.js';
 import { isAttachmentName, isOwnImageFile, roomAttachmentsDir } from '../core/attachments.js';
 import { isSecretPath, namesSecret } from '../core/shares.js';
 import { redactSecrets } from '../shared/steps.js';
+import { soundMime } from '../shared/typed-cells.js';
 import { COMPANION_PIECE, type OutputView } from './protocol.js';
 import { THE_COMPUTER, YOUR_COMPUTER } from '../shared/assistant.js';
 
@@ -72,7 +73,7 @@ const MIME: Readonly<Record<string, string>> = {
   '.htm': 'text/html',
   '.xml': 'application/xml',
 };
-export const mimeOf = (p: string): string => MIME[path.extname(p).toLowerCase()] ?? (outputKind(p) === 'text' ? 'text/plain' : 'application/octet-stream');
+export const mimeOf = (p: string): string => MIME[path.extname(p).toLowerCase()] ?? soundMime(p) ?? (outputKind(p) === 'text' ? 'text/plain' : 'application/octet-stream');
 
 /** Where a path really is (links resolved), or the path itself when it's gone. */
 const realOf = (p: string): string => {
@@ -260,7 +261,7 @@ export class FileServer {
     if (!existsSync(entry.path)) throw new Error(`That file is no longer on ${YOUR_COMPUTER}`);
     const kind = outputKind(entry.path);
     if (variant === 'thumb') {
-      if (kind !== 'image' && kind !== 'video') throw new Error('Only pictures and videos have thumbnails');
+      if ((kind !== 'image' && kind !== 'video') || soundMime(entry.path)) throw new Error('Only pictures and videos have thumbnails');
       const here = thumbnailersFor();
       const thumb = await this.thumb(entry.path, kind === 'video' ? (this.opts.poster ?? here.poster) : (this.opts.thumbnail ?? here.thumbnail));
       const { bytes, size } = await readPiece(thumb, off, COMPANION_PIECE);

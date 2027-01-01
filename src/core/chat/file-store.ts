@@ -2,6 +2,7 @@ import { constants, promises as fs, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { MAX_CHAT_FILE, cleanFileName } from '../../net/mesh/extras.js';
 import { COMPUTER } from '../../shared/assistant.js';
+import { soundMime } from '../../shared/typed-cells.js';
 import type { ChatFile } from '../../net/mesh/views.js';
 import { sha256File } from '../gateway/transfer.js';
 
@@ -23,8 +24,6 @@ const OTHER_TYPES: Readonly<Record<string, string>> = {
   html: 'text/html',
   mp4: 'video/mp4',
   mov: 'video/quicktime',
-  mp3: 'audio/mpeg',
-  wav: 'audio/wav',
   svg: 'image/svg+xml',
   heic: 'image/heic',
 };
@@ -33,7 +32,8 @@ const OTHER_TYPES: Readonly<Record<string, string>> = {
 export function kindOf(name: string): { mime?: string; image?: boolean } {
   const ext = path.extname(name).slice(1).toLowerCase();
   if (IMAGE_TYPES[ext]) return { mime: IMAGE_TYPES[ext], image: true };
-  return OTHER_TYPES[ext] ? { mime: OTHER_TYPES[ext] } : {};
+  const mime = OTHER_TYPES[ext] ?? soundMime(name);
+  return mime ? { mime } : {};
 }
 
 const SHA = /^[0-9a-f]{64}$/;

@@ -1,3 +1,4 @@
+import { soundMime } from '@beluga/shared/typed-cells.js';
 import { useState } from 'react';
 import type { Location } from '@beluga/core/store.js';
 import { formatBytes } from '@beluga/shared/format.js';
@@ -37,5 +38,5 @@ function OnClick({ at, file }: { at: Location; file: ScratchEntry }) {
   const [wanted, setWanted] = useState(false);
   if (wanted) return <ChangedFileView at={at} variant="panel" version={file.mtime} />;
   const video = fileKind(file.path) === 'video';
-  return <Empty icon={video ? 'play' : 'file'} title={video ? 'A video on their computer' : 'A PDF on their computer'} detail="It loads when you ask for it." action={<Button size="small" icon="download" onClick={() => setWanted(true)}>{`Load It (${formatBytes(file.size)})`}</Button>} />;
+  return <Empty icon={video ? 'play' : 'file'} title={soundMime(file.path) ? 'A sound on their computer' : video ? 'A video on their computer' : 'A PDF on their computer'} detail="It loads when you ask for it." action={<Button size="small" icon="download" onClick={() => setWanted(true)}>{`Load It (${formatBytes(file.size)})`}</Button>} />;
 }

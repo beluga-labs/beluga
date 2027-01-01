@@ -324,7 +324,9 @@ The Home screen widgets are the same pictures: the app works them out as plain s
 only paints them (`SeaPaint.kt`), once for light and once for dark, so they also change over at night.
 1.86 brings a whale's own files: `DataListView.files` (`sentinel.dataList`), what it made for you in its folder, as refs the phone
 streams, and `sentinel.fileOpen` (Open on your computer). Its scripts, its notes and any file of an unknown kind are never listed.
-An older Mac sends none; an older phone drops them.
+An older Mac sends none; an older phone drops them. A sound plays on the phone in the player videos use (`src/companion/media.ts`).
+1.96 shows them in its chat too: `TurnView.made`, the files a whale made with that message (or in the run it reports), by the same
+rules and refs. A factory member's phone gets none: only their owner reads them.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its
@@ -355,7 +357,8 @@ with `call companion.older`.
 **Pictures and videos in the words (1.95, `src/companion/shown-files.ts`).** `![Home](/…/home.png)` goes as
 `![Home](out:…)`, and so does the copy an answer in a shared chat names (`beluga-attachment:`,
 `src/core/answer-images.ts`): only a file right in Beluga's folder of copies. A video goes as the link
-`[Clip](out:…)`, which an older phone reads as its words. `ProseView.files` says what each ref is, and
+`[Clip](out:…)`, which an older phone reads as its words. A sound goes the same way, as the kind `video`: the same
+player plays it, and an older phone says it can't. `ProseView.files` says what each ref is, and
 which inline code names an output (a tap opens it). What may not go says so in words, never its path.
 
 **Files** travel only as refs the Mac handed out in a view (`out:<random>`), resolved on the Mac,
