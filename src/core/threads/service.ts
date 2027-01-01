@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { ThreadStartInput, ThreadTools } from '../../agent/types.js';
+import type { ChatSendMode, ThreadStartInput, ThreadTools } from '../../agent/types.js';
 import type { AgentRef } from '../../protocol.js';
 import { ASSISTANT_TITLE, isAssistant, THIS_COMPUTER } from '../../shared/assistant.js';
+import type { Delivered } from '../chat-links/service.js';
 import { isSentinelChat } from '../sentinel/model.js';
 import { autoContinueFor, limitResumeAt } from '../../shared/auto-continue.js';
 import { limitStops } from '../auto-continue.js';
@@ -22,7 +23,7 @@ import { EFFORTS, chosenAgent } from '../settings.js';
 import type { ModelChoice } from '../sentinel/model.js';
 import { HERE_ONLY, awayPlace, awayStartedWords, elsewhere, awayStatusLines, startAwayThread } from './away.js';
 import { AwayFollower } from './away-follow.js';
-import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
+import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadMessageSent, threadTaskPrompt } from './model.js';
 
 /**
  * Child threads: what the thread tools do, with limits, scope and harness choice enforced here.
@@ -50,8 +51,8 @@ export interface ThreadServiceDeps {
   /** The subscription picked in the parent chat, for the thread too (a fork keeps its source's the same way). */
   readonly followPick: (id: string, parent: string) => void;
   readonly setEffort: (id: string, effort: Effort) => void;
-  /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. */
-  readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string; /** On a factory: the member the thread's turn acts for. */ readonly member: string | undefined }) => void;
+  /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. → how it went in; undefined: refused, and its card says why. */
+  readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly mode: ChatSendMode; readonly shown: string; /** On a factory: the member the thread's turn acts for. */ readonly member: string | undefined }) => Promise<Delivered['delivery'] | undefined>;
   /** One chat's words as another can use them: the scratch files they name, kept for it (handed-files.ts). `asks`: they say what to do, so they stay as written. */
   readonly handed?: (text: string, from: string, to: string, asks?: boolean) => string;
   readonly stopRun: (channel: string) => void;
@@ -361,7 +362,7 @@ export class ThreadService {
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);
     const channel = `${WS}${child.id}`;
     if (plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
-    this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, false, input.task, member);
+    void this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, 'queue', input.task, member);
     const harness = agent?.label ?? 'your default agent';
     return `Started thread "${child.id}" (${harness}, ${where.kind === 'read' ? 'read-only chat' : `worktree ${child.branch ?? child.name}`}${plan ? ', plan mode' : ''}). Its result comes back to this chat when its turn ends${base && !input.base ? `, and its commits are merged into this chat's branch ${base}` : ''}. You can end your turn now.`;
   }
@@ -537,7 +538,7 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_message
 
-  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }, member: string | undefined, view?: RunView): string | Promise<string> {
+  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: ChatSendMode }, member: string | undefined, view?: RunView): string | Promise<string> {
     const n = this.need(caller, input.id, view, 'session.submit');
     const ws = this.deps.find(n.id);
     // Archived: Beluga restores it first (with the threads that went with it), as the app's Restore does.
@@ -545,14 +546,15 @@ export class ThreadService {
       this.need(caller, input.id, view, 'workspaces.restore');
       return this.restoreThen(n.id, () => this.message(caller, input, member, view));
     }
-    const steer = input.mode === 'steer';
-    if (steer && !this.deps.canSteer(ws?.agent?.runtime)) throw new Error(`${ws?.agent?.label ?? 'This agent'} cannot steer. Use mode "queue": it reads the message when its turn ends.`);
+    const mode = input.mode ?? 'steer';
     const requestId = randomUUID();
     this.deps.markSentinel?.(n.id);
     const { stopped: _stopped, ...thread } = n.thread;
     this.deps.setThread(n.id, { ...thread, owed: [...n.thread.owed, requestId] });
-    this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text, member);
-    return steer ? `Steered into thread "${n.id}": its agent gets the message now.` : `Queued for thread "${n.id}": its agent reads the message when its current turn ends. The result comes back to this chat.`;
+    return this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), mode === 'interrupt'), n.channel, requestId, mode, input.text, member).then((went) => {
+      if (!went) throw new Error(`Thread "${n.id}" did not take the message. Its chat says why.`);
+      return threadMessageSent(n.id, mode, went);
+    });
   }
 
   private handed(text: string, from: string, to: string, asks = false): string {
@@ -642,9 +644,9 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ helpers
 
-  private send(prompt: string, channel: string, requestId: string, urgent: boolean, shown: string, member: string | undefined): void {
+  private send(prompt: string, channel: string, requestId: string, mode: ChatSendMode, shown: string, member: string | undefined): Promise<Delivered['delivery'] | undefined> {
     this.sent.add(requestId);
-    this.deps.ask(prompt, channel, requestId, { urgent, shown, member });
+    return this.deps.ask(prompt, channel, requestId, { mode, shown, member });
   }
 
   /**

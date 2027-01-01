@@ -16,7 +16,7 @@ import { isWorkChat } from '../shared/chat-work.js';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
-import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
+import type { AgentBackend, AgentPlace, AgentRunInput, BoardTools, ChatSendMode, FollowUp, LiveStatus, MacTools, RunProcess, Steer, TerminalLaunch, TerminalSink } from '../agent/types.js';
 import { readChatsOnly } from '../agent/ask-run.js';
 import { SHARE_CHANGE_TOOLS } from '../agent/share-tools.js';
 import { shareToolsFor } from './share-tools.js';
@@ -427,6 +427,8 @@ const QUIT_SETTLE_MS = 2_000;
 /** Said when a run that wouldn't take an interrupt was stopped for your message. */
 /** A message in a conversation its terminal is driving (BLG-534). */
 export const TERMINAL_DRIVING = 'The terminal is driving this conversation: type there, or Take over to talk here.';
+/** What an agent reads before another agent's message that stopped its turn. */
+const GO_ON_AFTER = '[Beluga: after you handle the message below, go on with the work that it stopped, unless the message changes that work.]\n\n';
 const STOPPED_FOR_YOU = 'Your agent didn’t stop when asked, so its run was stopped for your message';
 /** Why a tool call stopped when Beluga didn't stop it: Claude Code or the system did, and gave no reason. */
 const UNKNOWN_CUT = 'Unknown: Beluga didn’t stop it, and the tool gave no reason';
@@ -624,6 +626,8 @@ export class AgentHost {
   private readonly compactor: Compactor;
   /** Side questions (/btw), answered beside conversations (see btw.ts). */
   readonly btw: BtwDesk;
+  /** Messages read mid-turn, and the request whose turn read each (see noteReadIn). */
+  private readonly readIn = new Map<string, string>();
   /** Chat links (core/chat-links/host.ts): the one seam to messages, chains and tools between chats. */
   private readonly links: HostChatLinks;
 
@@ -650,7 +654,8 @@ export class AgentHost {
       ...(deps.factoryChats ? { factories: deps.factoryChats } : {}),
       history: (channel) => (channel.startsWith('ws:') ? deps.workspaces?.savedHistory(channel.slice(3)) : undefined),
       queuedFromChats: (channel) => this.lanes.get(channel)?.waiting.filter((w) => w.body.origin).length ?? 0,
-      deliver: (body, steer, member) => this.deliverFromChat(body, steer, member),
+      deliver: (body, mode, member) => this.deliverFromChat(body, mode, member),
+      readIn: (id) => this.readIn.get(id),
       send: (body, to) => this.send(body, { to }),
       askChain: (title, detail, channel) => this.pose('chain', title, detail, undefined, channel, { once: true }).then((answer) => answer !== 'no'),
       cancelChain: (chainId, why) => this.cancelChain(chainId, why),
@@ -1172,9 +1177,10 @@ export class AgentHost {
    * gone quiet has its turn interrupted, the message answered next. An agent that can't take a
    * message mid-turn has its turn stopped for it. No run to steer, or a dead one: the message
    * goes first in line and the current run stops, so a fresh turn starts with it. The card says
-   * which; nothing is lost when a step fails (it goes back in line).
+   * which; nothing is lost when a step fails (it goes back in line). `'now'` (an agent's message that
+   * must not wait): the turn is interrupted whatever its step.
    */
-  private rush(lane: Lane, item: Waiting, interrupt = false): void {
+  private rush(lane: Lane, item: Waiting, interrupt: boolean | 'now' = false): void {
     // Another steer is interrupting the run: this one goes after it, so they're answered in the order you sent them.
     if (lane.interrupting) {
       void lane.interrupting.then(() => this.rush(lane, item, interrupt));
@@ -1189,15 +1195,17 @@ export class AgentHost {
     const steer = live && lane.steer && lane.runFrom === from && !body.plan && !body.project && !item.compact && !this.missesPlanTools(lane, from, body.channel) ? lane.steer : undefined;
     const plan = steer ? planSteer(steer.status?.(), Date.now()) : undefined;
     const emit = (event: BodyOf<'agent_event'>['event'], text = ''): void => this.emitAgent(body.requestId, from, event, text, body.channel);
-    const into = plan?.kind === 'steer' || (plan?.kind === 'interrupt' && !interrupt);
+    const now = interrupt === 'now' && plan !== undefined && plan.kind !== 'restart';
+    const into = !now && (plan?.kind === 'steer' || (plan?.kind === 'interrupt' && !interrupt));
     if (steer && into && this.steerIn(lane, item, steer)) return;
     // An agent that can't take a message into its running turn (OpenCode: one prompt at a time) stops the turn for it instead.
-    const note = plan?.kind === 'interrupt' && interrupt ? plan.note : into && steer?.interrupt && !steer.status?.().between ? STOPPED_TO_READ : undefined;
+    const tool = steer?.status?.().tool;
+    const note = now ? `Interrupted${tool ? `: ${tool.label}` : ''} to read a message from another agent` : plan?.kind === 'interrupt' && interrupt ? plan.note : into && steer?.interrupt && !steer.status?.().between ? STOPPED_TO_READ : undefined;
     if (steer?.interrupt && note) {
       const run = lane.current;
       // Its running tool call is cut for this message: the agent reads why first.
       const plain = this.followUp(lane, item);
-      const followUp = { ...plain, prompt: midStepNote(note) + plain.prompt };
+      const followUp = { ...plain, prompt: midStepNote(note) + (now ? GO_ON_AFTER : '') + plain.prompt };
       this.joinsRun(lane, body);
       this.raiseHop(lane, body);
       // Sent, not read yet: Claude's step is being stopped for it (its turn starts once it is).
@@ -1587,11 +1595,16 @@ export class AgentHost {
   }
 
   /**
-   * A message from another of your chats (chat-links/service.ts). Steer only goes into the running
-   * turn, the way Send Now does, and never stops the turn: when the turn can't take it, it queues.
+   * A message from another of your chats (chat-links/service.ts), or to a thread. `steer` only goes
+   * into the running turn and never stops it: when the turn can't take it, it queues. `interrupt`
+   * stops the turn (see rush), but never one that waits for your answer, one that another person
+   * asked for, or one just starting: there it goes in as a steer. What waits in line stays in line.
    * `member`: on a factory, whose agent sent it. The run is on their account, as for their own message.
    */
-  private async deliverFromChat(body: BodyOf<'agent_request'>, steer: boolean, member?: { readonly id: string; readonly name: string }): Promise<Delivered | undefined> {
+  private async deliverFromChat(asked: BodyOf<'agent_request'>, mode: ChatSendMode, member?: { readonly id: string; readonly name: string }): Promise<Delivered | undefined> {
+    const body = this.inConversation(asked);
+    // Another message is stopping the turn: this one goes after it.
+    if (mode !== 'queue') for (let going = this.lane(body.channel).interrupting; going; going = this.lane(body.channel).interrupting) await going;
     // What onAgentRequest and enqueue would deny: its card comes back too late to answer the send with.
     const waiting = [...this.lanes.values()].reduce((n, l) => n + l.waiting.filter((w) => w.from === this.selfId).length, 0);
     if (!this.agent || waiting >= MAX_QUEUED_PER_PERSON) return undefined;
@@ -1600,13 +1613,41 @@ export class AgentHost {
     const item: Waiting = { from: this.selfId, body };
     this.links.noteCard(body);
     this.noteSender(body);
-    const live = lane.current && !lane.current.signal.aborted && !lane.interrupting;
-    const run = live && lane.steer && lane.runFrom === this.selfId && !body.plan && !body.project ? lane.steer : undefined;
-    const steeredIn = (): Delivered => ({ delivery: 'steered', ...(lane.currentRequest ? { readBy: lane.currentRequest.id } : {}) });
-    if (steer && run && this.steerIn(lane, item, run)) return steeredIn();
-    await this.onAgentRequest(this.selfId, body);
-    if (lane.steered?.has(body.requestId)) return steeredIn();
+    const open = lane.current && !lane.current.signal.aborted && !lane.interrupting && lane.runFrom === this.selfId ? lane.steer : undefined;
+    const between = open?.status?.().between === true;
+    if (mode === 'interrupt' && open && !between && !this.othersTurn(lane, body.requestId) && !this.waitsForYou(body.channel)) {
+      this.rush(lane, item, 'now');
+      return { delivery: 'interrupted' };
+    }
+    const run = !body.plan && !body.project && !this.missesPlanTools(lane, this.selfId, body.channel) ? open : undefined;
+    if (mode !== 'queue' && run && this.steerIn(lane, item, run)) return { delivery: 'steered' };
+    // Asked to wait for the turn: also one that a background job started again (see sendFollowUp).
+    await this.acceptRequest(this.selfId, this.links.received(this.selfId, body), mode === 'queue' && open !== undefined && !between);
+    if (lane.steered?.has(body.requestId)) return { delivery: 'steered' };
     return { delivery: lane.waiting.some((w) => w.body.requestId === body.requestId) ? 'queued' : 'started' };
+  }
+
+  /** A card or a question in this chat waits for you: another agent's message never takes it away. */
+  private waitsForYou(channel: string): boolean {
+    const { approvals, questions } = this.store.getState();
+    return approvals.some((a) => a.channel === channel) || questions.some((q) => q.channel === channel);
+  }
+
+  /** A thread's task or message from its parent's agent, in its chat under `requestId`. Undefined: refused, and its card says why. */
+  async deliverToThread(channel: string, prompt: string, requestId: string, mode: ChatSendMode): Promise<Delivered['delivery'] | undefined> {
+    const via = actingVia();
+    const body: BodyOf<'agent_request'> = { kind: 'agent_request', requestId, prompt: prompt.slice(0, MAX_TEXT), viaAgent: false, channel, urgent: false, plan: this.store.getState().planMode[channel] === true, ...(via ? { via } : {}) };
+    this.deps.questions.track(requestId, this.selfId, channel);
+    const delivered = await this.deliverFromChat(body, mode);
+    if (!delivered) await this.onAgentRequest(this.selfId, body);
+    return delivered?.delivery;
+  }
+
+  /** A message read mid-turn: the request whose turn read it holds its answer (see chat-links/service.ts). */
+  private noteReadIn(lane: Lane, requestId: string): void {
+    if (!lane.turn || lane.turn.id === requestId) return;
+    this.readIn.set(requestId, lane.turn.id);
+    this.forgetOldest(this.readIn);
   }
 
   /**
@@ -1696,7 +1737,10 @@ export class AgentHost {
       onEvent: (kind, text) => emit(kind, text),
       onStep: (record) => this.putStep(body.requestId, record, lane.runCwd, body.channel),
       // Sent close behind another, Claude Code may answer both in one turn.
-      onFolded: () => emit('done', STEERED_IN),
+      onFolded: () => {
+        this.noteReadIn(lane, body.requestId);
+        emit('done', STEERED_IN);
+      },
       onDone: (final) => {
         this.steps.flush(runKey(body.requestId));
         emit('done', final || '(done)');
@@ -1760,6 +1804,7 @@ export class AgentHost {
       onFolded: () => {
         read = true;
         settled();
+        this.noteReadIn(lane, body.requestId);
         emit('done', STEERED_IN);
       },
       onDone: (final) => {

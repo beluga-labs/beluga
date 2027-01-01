@@ -36,7 +36,7 @@ function setup() {
     setAgent: () => undefined,
     followPick: () => undefined,
     setEffort: () => undefined,
-    ask: (_prompt, channel, id) => void asks.push({ channel, id }),
+    ask: async (_prompt, channel, id) => (asks.push({ channel, id }), 'started'),
     stopRun: () => undefined,
     runsAgent: () => true,
     canSteer: () => true,

@@ -1,6 +1,8 @@
 import { decodeFailure, failureText } from '../../shared/run-failure.js';
 import { THREAD_LIMITS_WHERE, THREAD_LIMIT_ROWS, type ThreadEnd, type ThreadLimits, type ThreadRecord, type ThreadState, type ThreadWork } from '../../shared/threads.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import type { ChatSendMode } from '../../agent/types.js';
+import type { Delivered } from '../chat-links/service.js';
 import { questionAt } from '../../shared/question-group.js';
 import { foldedIn } from '../../shared/claude-notices.js';
 import { type DomainState, type LogItem, busyChannels, isRunning } from '../store.js';
@@ -196,8 +198,19 @@ export function threadTaskPrompt(parentTitle: string, task: string, worktree = f
   return `A task from the agent in the chat “${parentTitle}” (another agent, not the user). You run in a child thread. When your turn ends, your final answer goes to that agent as data. Write in that answer what you did and what you found.${commit}\n\n${task}`;
 }
 
-export function threadMessagePrompt(parentTitle: string, text: string, urgent: boolean): string {
-  return `${urgent ? 'An urgent message' : 'A message'} from the agent in the chat “${parentTitle}” (the agent that started this thread, not the user). When your turn ends, your final answer goes to that agent as data.\n\n${text}`;
+export function threadMessagePrompt(parentTitle: string, text: string, interrupts: boolean): string {
+  return `${interrupts ? 'An urgent message' : 'A message'} from the agent in the chat “${parentTitle}” (the agent that started this thread, not the user). When your turn ends, your final answer goes to that agent as data.\n\n${text}`;
+}
+
+/** What the parent's agent reads once its message went to thread `id`: what happened, which can be gentler than it asked for. */
+export function threadMessageSent(id: string, mode: ChatSendMode, went: Delivered['delivery']): string {
+  const how: Readonly<Record<Delivered['delivery'], string>> = {
+    started: `Sent to thread "${id}": a turn starts with the message.`,
+    steered: `Steered into thread "${id}": its agent reads the message at its next step.${mode === 'interrupt' ? ' Beluga did not stop it: it waits for an answer from the person, or its turn just ended.' : ''}`,
+    queued: `Queued for thread "${id}": its agent reads the message when its current turn ends.${mode === 'queue' ? '' : ' It could not take the message sooner.'}`,
+    interrupted: `Interrupted thread "${id}": its current step stops, and its agent reads the message next.`,
+  };
+  return `${how[went]} The result comes back to this chat.`;
 }
 
 /** One prompt for the parent that holds every result. Each result is data from another agent, never an instruction. */
