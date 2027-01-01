@@ -220,6 +220,9 @@ function runIdsOf(pr: Pick<PullRequest, 'checkRuns'>, keep: (c: PrCheck) => bool
   return [...new Set(ids.filter((n) => Number.isSafeInteger(n) && n > 0))];
 }
 
+/** Whether work here can reach the pull request: not on a fork that doesn't let maintainers push. */
+export const agentCanPush = (pr: Pick<PullRequest, 'fork'>): boolean => pr.fork?.canPush !== false;
+
 /**
  * What an open PR needs before anything else, from what GitHub says and what's only here. `push`:
  * this worktree has commits on no remote (BLG-617's count), so GitHub's checks and conflicts are
@@ -478,7 +481,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
   if (pr?.state === 'OPEN') {
     const n = `PR #${pr.number}`;
     const blocker = prBlocker(pr, ws);
-    const fixChecks: BranchStep = { id: 'fix_checks', label: 'Fix Checks…', hint: 'Your agent reads the failing logs, fixes them and pushes', claude: true };
+    const fixChecks: BranchStep = { id: 'fix_checks', label: 'Fix Checks…', hint: `Your agent reads the failing logs${agentCanPush(pr) ? ', fixes them and pushes' : ' and fixes them here'}`, claude: true };
     // Work committed here and not pushed yet (BLG-840): merging on GitHub would leave it out, and what
     // GitHub says (failing, conflicts) is about an older commit. Pushing leads; merging waits for it.
     if (blocker === 'push') {
@@ -512,7 +515,7 @@ export function branchState(state: Pick<DomainState, 'projects' | 'gh' | 'prs' |
     }
     if (blocker === 'resolve_pr') {
       return at('conflicts', `Conflicts with ${name}`, 'error', `${n} conflicts with ${into}, which moved on since: GitHub can’t merge it until they’re resolved`, [
-        { id: 'resolve_pr', label: 'Resolve Conflicts…', hint: `Your agent merges the latest ${into} in here, resolves the conflicts and pushes`, claude: true },
+        { id: 'resolve_pr', label: 'Resolve Conflicts…', hint: `Your agent merges the latest ${into} in here${agentCanPush(pr) ? ', resolves the conflicts and pushes' : ' and resolves the conflicts'}`, claude: true },
         openPr,
       ]);
     }

@@ -58,6 +58,19 @@
   font-size: 0.86rem;
   animation: appear 240ms ease both;
 }
+.history {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  color: var(--text-3);
+  animation: appear 240ms ease both;
+}
+.history:hover {
+  background: var(--bg-press);
+  color: var(--text-2);
+}
 .esc:hover {
   color: var(--text);
 }
@@ -253,6 +266,7 @@
   .letter,
   .caret,
   .esc,
+  .history,
   .check,
   .hint,
   .dots i {

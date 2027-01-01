@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { GO_ON_NOTE } from '../src/core/sentinel/fallback.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
 /** The review's findings on Sentinel's first part (BLG-237), each held by a test. */
@@ -102,21 +103,116 @@ describe('sweeping run folders', () => {
 });
 
 describe('closing Beluga', () => {
-  it('nothing reads running after a restart; a run waiting for you still does', async () => {
+  /** A script, then two agent steps, the last one with what the script left. */
+  const work = {
+    name: 'Juice',
+    steps: [
+      { kind: 'script' as const, name: 'Collect', command: 'collect', cwd: 'home' as const, timeoutSec: 60 },
+      { kind: 'claude' as const, name: 'Press', where: 'mac' as const, prompt: 'press {{previous}}' },
+      { kind: 'claude' as const, name: 'Pour', where: 'mac' as const, prompt: 'pour {{steps.Collect}} and {{previous}}' },
+    ],
+  };
+  const collected = async () => ({ exitCode: 0, output: 'five oranges', truncated: false, timedOut: false, ms: 1 });
+  /** Only what a step's start writes is on the disk: as after a crash. */
+  const crashes = { saveDelayMs: 3_600_000 };
+
+  it.each(['close', 'crash'])('a run goes on from the step a %s cut, and the time away is not its time', async (how) => {
+    const dir = tmp();
+    const a = setup({ dir, shell: collected, ...crashes });
+    const made = a.sentinels.create(work);
+    a.sentinels.pause(made.id, false);
+    const run = a.sentinels.start(made.id, 'you');
+    await until(() => a.asked.length === 1);
+    if (how === 'close') a.sentinels.stopAll();
+
+    const scripts: string[] = [];
+    const b = setup({ dir, now: () => Date.now() + 5 * 3_600_000, shell: async (command) => (scripts.push(command), collected()), reply: (q) => (b.asked.length === 1 ? 'the juice' : `poured ${q.channel}`) });
+    b.sentinels.tick();
+    await until(() => b.sentinels.runGet(run.id).run.state === 'done');
+    expect(scripts).toEqual([]);
+    expect(b.asked).toHaveLength(2);
+    // In the chat it was in, told to look first; the step after it has both outputs.
+    expect(b.asked[0]!.channel).toBe(a.asked[0]!.channel);
+    expect(b.asked[0]!.prompt).toContain(GO_ON_NOTE);
+    expect(b.asked[1]!.prompt).not.toContain(GO_ON_NOTE);
+    expect(b.asked[1]!.prompt).toMatch(/five oranges[\s\S]*the juice/);
+    expect(b.sentinels.runsOf(made.id)).toHaveLength(1);
+    b.sentinels.stopAll();
+  });
+
+  it('a step that may have reached someone is not done again, and you hear of it', async () => {
+    const dir = tmp();
+    let posts = 0;
+    const a = setup({ dir, fetch: () => (posts++, new Promise<Response>(() => undefined)), ...crashes });
+    const made = a.sentinels.create({ name: 'Post', steps: [{ kind: 'http', name: 'Post it', method: 'POST', url: 'https://example.com/hook', headers: {}, timeoutSec: 30 }, { kind: 'notify', name: 'Tell me', phone: false }] });
+    a.sentinels.pause(made.id, false);
+    const run = a.sentinels.start(made.id, 'you');
+    await until(() => posts === 1);
+
+    const b = setup({ dir, fetch: async () => (posts++, new Response('ok')) });
+    b.sentinels.tick();
+    b.sentinels.tick();
+    expect(b.sentinels.runGet(run.id).run).toMatchObject({ state: 'failed', steps: [{ state: 'failed' }, { state: 'skipped' }] });
+    expect(posts).toBe(1);
+    expect(b.notices).toHaveLength(1);
+    expect(b.notices[0]!.body).toContain('Post it');
+    b.sentinels.stopAll();
+  });
+
+  it('a run you stopped, and one of a whale paused or deleted since, do not go on', async () => {
+    for (const how of ['stopped', 'paused', 'deleted'] as const) {
+      const dir = tmp();
+      const a = setup({ dir, ...crashes });
+      const made = a.sentinels.create({ name: 'Long', steps: [{ kind: 'claude', name: 'Think', where: 'mac', prompt: 'think' }] });
+      a.sentinels.pause(made.id, false);
+      const run = a.sentinels.start(made.id, 'you');
+      await until(() => a.asked.length === 1);
+      if (how === 'stopped') a.sentinels.stop(run.id);
+
+      const b = setup({ dir });
+      if (how === 'paused') b.sentinels.pause(made.id, true);
+      if (how === 'deleted') b.sentinels.remove(made.id);
+      b.sentinels.tick();
+      await new Promise((r) => setImmediate(r));
+      expect(b.asked).toEqual([]);
+      if (how !== 'deleted') expect(b.sentinels.runGet(run.id).run.state).toBe('failed');
+      b.sentinels.stopAll();
+    }
+  });
+
+  it('a run that is cut again and again ends after three more tries', async () => {
+    const dir = tmp();
+    const a = setup({ dir, shell: collected, ...crashes });
+    const made = a.sentinels.create(work);
+    a.sentinels.pause(made.id, false);
+    const run = a.sentinels.start(made.id, 'you');
+    await until(() => a.asked.length === 1);
+    for (let i = 0; i < 3; i++) {
+      const again = setup({ dir, ...crashes });
+      again.sentinels.tick();
+      await until(() => again.asked.length === 1);
+    }
+    const last = setup({ dir });
+    last.sentinels.tick();
+    expect(last.sentinels.runGet(run.id).run).toMatchObject({ state: 'failed', resumed: 3 });
+    expect(last.asked).toEqual([]);
+    expect(last.notices).toHaveLength(1);
+    last.sentinels.stopAll();
+  });
+
+  it('a run waiting its turn ends; a run waiting for you still does', async () => {
     const dir = tmp();
     const a = setup({ dir });
     const made = a.sentinels.create(brief);
-    const run = a.sentinels.start(made.id, 'you');
+    a.sentinels.start(made.id, 'you');
     await until(() => a.asked.length === 1);
     const queued = a.sentinels.start(made.id, 'you');
     expect(queued.state).toBe('queued');
     a.sentinels.stopAll();
     const saved = JSON.parse(readFileSync(path.join(dir, 'sentinel.json'), 'utf8')) as { runs: Array<{ id: string; state: string; steps: Array<{ state: string }> }> };
-    const going = saved.runs.find((r) => r.id === run.id)!;
     const waited = saved.runs.find((r) => r.id === queued.id)!;
-    expect(going.state).toBe('stopped');
     expect(waited.state).toBe('stopped');
-    for (const r of [going, waited]) expect(r.steps.map((st) => st.state).filter((st) => st === 'running' || st === 'waiting')).toEqual([]);
+    expect(waited.steps.map((st) => st.state).filter((st) => st === 'running' || st === 'waiting')).toEqual([]);
 
     // A merge waiting for you (needs-you) is left alone on the next start.
     const other = tmp();

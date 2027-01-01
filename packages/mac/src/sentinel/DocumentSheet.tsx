@@ -12,6 +12,7 @@ import { useActions } from '../lib/actions.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import { ago } from '../tasks/tasks-model.js';
 import { jsonFence } from './numbers-model.js';
+import { mediaUrl, playsAlone } from '../components/SoundPlayer.js';
 import { useSentinelActions } from './use-sentinel.js';
 import n from './numbers.module.css';
 import { fileManager, revealLabel } from '../lib/os-words.js';
@@ -55,7 +56,7 @@ export function DocumentSheet({ source, sentinelId, metric, column, name, close 
   const title = doc?.name ?? name.split('/').pop() ?? name;
   const look = doc && !doc.tooBig ? documentLook(doc.mime) : undefined;
   // A video or a sound from its bytes, while the sheet is open.
-  const blob = useMemo(() => (doc?.base64 && (look === 'video' || look === 'audio') ? URL.createObjectURL(new Blob([Uint8Array.from(atob(doc.base64), (c) => c.charCodeAt(0))], { type: doc.mime })) : undefined), [doc, look]);
+  const blob = useMemo(() => (doc?.base64 && (look === 'video' || look === 'audio') ? mediaUrl(doc.mime, doc.base64) : undefined), [doc, look]);
   useEffect(() => () => (blob ? URL.revokeObjectURL(blob) : undefined), [blob]);
   const open = (how: 'open' | 'reveal'): void => void a.act(() => (source === 'storage' ? api.sentinel.storageOpen(sentinelId, metric, column, name, how) : source === 'run' ? api.sentinel.runFileOpen(metric, name, how) : source === 'whale' ? api.sentinel.fileOpen(sentinelId, name, how) : api.sentinel.documentOpen(sentinelId, metric, column, name, how)));
   const inBrowser = (): void =>
@@ -163,7 +164,7 @@ function body(doc: Read, theirs: boolean, look: ReturnType<typeof documentLook> 
     case 'video':
       return blob ? <video className={n.docImage} src={blob} controls /> : undefined;
     case 'audio':
-      return blob ? <audio className={n.docAudio} src={blob} controls /> : undefined;
+      return blob ? <audio className={n.docAudio} src={blob} controls onPlay={(e) => playsAlone(e.currentTarget)} /> : undefined;
     default:
       return undefined;
   }

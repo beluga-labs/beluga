@@ -6,6 +6,7 @@ import { HIDDEN_STEPS, isRunning } from '@beluga/ui/format.js';
 import { formatDuration } from '@beluga/shared/text.js';
 import { splitImages } from '@beluga/shared/attachment-links.js';
 import { splitStarters } from '@beluga/shared/starters.js';
+import { whaleMessage } from '@beluga/shared/whale-message.js';
 import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, type SteeredMessage, isLimitNotice } from '@beluga/shared/claude-notices.js';
 import { CONTINUE_PROMPT, type RunFailure, decodeFailure, failureTitle, resetWords } from '@beluga/shared/run-failure.js';
 import { autoContinueFor, chatsOff, limitResumeAt, sessionSkip } from '@beluga/shared/auto-continue.js';
@@ -21,6 +22,7 @@ import { cancelSteer, sendSteerNow, stopClaude } from '../lib/commands.js';
 import { copyText } from '../lib/copy.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useApp, useBeluga, useUi } from '../lib/beluga.js';
+import { SignInHere } from '../onboarding/AgentSignIn.js';
 import { usePrefs } from '../lib/prefs.js';
 import { useClock } from '../lib/window-active.js';
 import { countRender } from '../lib/render-count.js';
@@ -270,7 +272,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
               </div>
             ) : null}
             {/* A Slack brief shows its photos with the posts they came from. */}
-            {slack ? null : <ImageGrid images={images} />}
+            {slack || editing ? null : <ImageGrid images={images} />}
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : read ? <SteerRead /> : null}
             {item.request && item.channel ? <Delivery request={item.request} channel={item.channel} /> : null}
@@ -416,19 +418,66 @@ function FromChatCard({ origin, text }: { origin: ChatOrigin; text: string }) {
       <div className={s.gutter} />
       <div className={s.body}>
         <div className={s.fromChat} data-from-chat={origin.ref}>
-          {origin.sentinel ? (
-            <div className={s.fromChatHead}>
-              <Icon name="sentinel" size={11} />
-              From a Whale {origin.sentinel.name}
-            </div>
-          ) : (
-            <div className={s.fromChatHead}>
-              <Icon name="chat" size={11} />
-              From <InlineCode text={`chat:${origin.ref}`} fallback={origin.title} /> · {origin.agent.label}, an agent
-            </div>
-          )}
+          <div className={s.fromChatHead}>
+            <Icon name="chat" size={11} />
+            From <InlineCode text={`chat:${origin.ref}`} fallback={origin.title} /> · {origin.agent.label}, an agent
+          </div>
           <Markdown text={text} />
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What a whale sent (the agent got it as it was written). A long one is its lead: a click anywhere on
+ * the card opens the rest under it, and its head closes it again (the words stay free to select).
+ */
+function FromWhaleCard({ origin, name, text, id }: { origin: ChatOrigin; name: string; text: string; id: string }) {
+  const { lead, rest, steps, text: whole } = useMemo(() => whaleMessage(text), [text]);
+  const fold = useDisclosure(`whale/${id}`);
+  const open = fold.shown;
+  const head = (
+    <>
+      <Icon name="sentinel" size={11} />
+      <span>From a Whale</span>
+      <span aria-hidden="true">·</span>
+      <span className={s.fromWhaleName}>{name}</span>
+    </>
+  );
+  return (
+    <div className={s.message}>
+      <div className={s.gutter} />
+      <div className={s.body}>
+        {rest === undefined ? (
+          <div className={s.fromChat} data-from-chat={origin.ref}>
+            <div className={s.fromChatHead}>{head}</div>
+            <Markdown text={whole} />
+          </div>
+        ) : (
+          <div
+            className={cx(s.fromChat, s.fromWhale)}
+            data-from-chat={origin.ref}
+            data-open={open || undefined}
+            onClick={(e) => {
+              if (!open && !(e.target as HTMLElement).closest('a, button') && !window.getSelection()?.toString()) fold.setShown(true);
+            }}
+          >
+            <button type="button" className={cx(s.fromChatHead, s.fromWhaleHead)} aria-expanded={open} onClick={() => fold.setShown(!open)}>
+              {head}
+              <span className={s.fromWhaleMore}>
+                {steps ? `${steps} steps` : open ? 'Less' : 'More'}
+                <Icon name="chevronDown" size={12} />
+              </span>
+            </button>
+            <Markdown text={lead ?? whole} />
+            <div className={s.fromWhaleRest} inert={!open}>
+              <div>
+                <Markdown text={rest} />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -512,7 +561,7 @@ export const AgentCard = memo(function AgentCard({
   if (part?.side === 'live') return <LivePart item={item} working={working} />;
   // A turn drawn in parts shows the message once, above its first part (a head with no step draws nothing).
   const hasHead = item.steps.some((x) => !HIDDEN_STEPS.test(x));
-  const from = item.origin && (part?.side === 'head' || !part || !hasHead) ? <FromChatCard origin={item.origin} text={item.prompt ?? ''} /> : null;
+  const from = item.origin && (part?.side === 'head' || !part || !hasHead) ? (item.origin.sentinel ? <FromWhaleCard origin={item.origin} name={item.origin.sentinel.name} text={item.prompt ?? ''} id={`${item.channel}/${item.id}`} /> : <FromChatCard origin={item.origin} text={item.prompt ?? ''} />) : null;
   return (
     <>
       {from}
@@ -705,11 +754,11 @@ function TurnCard({
               </ActionsDropdown>
             </div>
           ) : limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime === 'opencode' || failure.runtime === 'copilot' || failure.runtime === 'antigravity') ? (
-            // OpenCode's model provider said no (a key expired, none set up), Copilot's GitHub sign-in did, or Antigravity's Google one: sign in in Terminal (`opencode auth login`, `copilot login`, `agy`), then Continue.
+            // OpenCode's model provider said no (a key expired, none set up), Copilot's GitHub sign-in did, or Antigravity's Google one: sign in (Antigravity's here, the others' in Terminal: `opencode auth login`, `copilot login`), then Continue.
             <div className={s.limitActions}>
-              <Button size="small" icon="person" onClick={() => void client.api.workbench.agentSignIn(failure.runtime!).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'))} title={failure.runtime === 'copilot' ? 'Sign in to GitHub in Terminal (copilot login), then Continue' : failure.runtime === 'antigravity' ? 'Sign in to Google in Terminal (agy), then Continue' : 'Add or renew a model provider in Terminal (opencode auth login), then Continue'}>
+              {failure.runtime === 'antigravity' ? <SignInHere runtime={failure.runtime} /> : <Button size="small" icon="person" onClick={() => void client.api.workbench.agentSignIn(failure.runtime!).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'))} title={failure.runtime === 'copilot' ? 'Sign in to GitHub in Terminal (copilot login), then Continue' : 'Add or renew a model provider in Terminal (opencode auth login), then Continue'}>
                 Sign In
-              </Button>
+              </Button>}
               <Button size="small" icon="play" onClick={resume} title={`Send “continue”: ${agentName(item.agent)} picks up where it stopped`}>
                 Continue
               </Button>

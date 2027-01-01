@@ -810,6 +810,10 @@ export interface Run {
   readonly prHead?: string;
   /** When it went needs-you (the 24 hours count from here). */
   readonly waitingSince?: number;
+  /** What its last step had left of its time limit as it started (ms): what it goes on with after Beluga closed. None: it was stopped, so it never does. */
+  readonly left?: number;
+  /** How often it went on after Beluga closed in the middle of it. */
+  readonly resumed?: number;
   /** Keys of the tasks it made. */
   /** It ran on the factory's accounts (Sentinel.team): the team may read all of it while it's unlocked. */
   readonly team?: true;
@@ -1813,14 +1817,14 @@ export function stepSentence(step: Step, nameOf: (id: string) => string | undefi
 }
 
 /**
- * One line from a report or an output: its first line, without Markdown marks. An underscore inside a
+ * One line from a report or an output: its first line, without Markdown marks, a link as its name. An underscore inside a
  * word stays (`$DATABASE_URL`, snake_case): only emphasis around words goes.
  */
 export function firstLine(text: string, max = 140): string {
   const line =
     text
       .split('\n')
-      .map((l) => l.replace(/^#+\s*|^[-*>]\s+/, '').replace(/[*`]/g, '').replace(/(^|[^A-Za-z0-9])_+/g, '$1').replace(/_+(?![A-Za-z0-9])/g, '').trim())
+      .map((l) => l.replace(/^#+\s*|^[-*>]\s+/, '').replace(/!?\[([^\]]*)\]\(https?:[^)\s]*\)/g, '$1').replace(/[*`]/g, '').replace(/(^|[^A-Za-z0-9])_+/g, '$1').replace(/_+(?![A-Za-z0-9])/g, '').trim())
       .find(Boolean) ?? '';
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }

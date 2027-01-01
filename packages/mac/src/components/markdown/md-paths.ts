@@ -4,6 +4,8 @@
  * Plain data, no DOM: the reader decides what to do with the answer.
  */
 
+import { soundMime } from '../../../../../src/shared/typed-cells.js';
+
 /** What a link in a document opens. Paths are relative to the share (no leading slash). */
 export type DocLink =
   | { readonly kind: 'anchor'; readonly hash: string }
@@ -27,8 +29,8 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|svg|webp)$/i;
 
 export const isMarkdownPath = (p: string): boolean => MARKDOWN_FILE.test(p);
 export const isImageFile = (p: string): boolean => IMAGE_FILE.test(p);
-/** A video the reader and Outputs play (BLG-100). */
-export const isVideoFile = (p: string): boolean => /\.(mp4|m4v|mov|webm)$/i.test(p);
+/** A video or a sound: the reader and Outputs play it (BLG-100). */
+export const isVideoFile = (p: string): boolean => /\.(mp4|m4v|mov|webm)$/i.test(p) || soundMime(p) !== undefined;
 
 /** The folder a share-relative file is in ('' at the top). */
 export const dirOf = (file: string): string => {

@@ -1,4 +1,4 @@
-import type { ConvView, NeedsYou, SentinelPageView, SentinelRunView, SentinelSummary, SentinelsView, Topic } from '../protocol';
+import type { ConvView, NeedsYou, SentinelPageView, SentinelRunView, SentinelSummary, SentinelsView, Topic, WhaleFileView } from '../protocol';
 import { type DemoNumbers, firstNumber, makeNumbers, numbersOf, ownTiles } from './dashboard';
 import { faceOf } from './faces';
 
@@ -101,6 +101,12 @@ export function makeSentinels(): DemoSentinels {
 
 const isLive = (state: string): boolean => state === 'queued' || state === 'running' || state === 'needs-you';
 
+const TABLE = 'Number,Title,Days open\n54,Webhook retries back off,1\n53,Refund emails in German,2\n51,Checkout refuses expired sessions,3\n';
+
+/** What a demo whale that writes reports made in its own folder (1.86), with its words. */
+export const ownFiles = (s: DemoSentinel): Array<WhaleFileView & { text: string }> =>
+  s.runs.some((r) => r.text) ? [{ name: 'Open pull requests.csv', label: 'Open pull requests.csv', size: TABLE.length, mime: 'text/csv', ref: `out:demo-own-${s.summary.id}`, text: TABLE }] : [];
+
 /** Each one's own conversation (1.84): what its last runs brought back, as it says it. */
 export function botConvs(d: DemoSentinels): ConvView[] {
   return d.items.map((s): ConvView => {
@@ -118,7 +124,8 @@ export function botConvs(d: DemoSentinels): ConvView[] {
         .filter((r) => r.headline)
         .slice(0, 5)
         .reverse()
-        .map((r) => ({ id: `said-${r.id}`, who: 'claude' as const, name: bot.name, ts: r.endedAt ?? r.startedAt, prose: { text: r.text ?? r.headline, code: [] } })),
+        // The newest one came with the file it made (1.96).
+        .map((r, i, all) => ({ id: `said-${r.id}`, who: 'claude' as const, name: bot.name, ts: r.endedAt ?? r.startedAt, prose: { text: r.text ?? r.headline, code: [] }, ...(i === all.length - 1 && r.text ? { made: ownFiles(s).map(({ text: _, ...f }) => f) } : {}) })),
     };
   });
 }

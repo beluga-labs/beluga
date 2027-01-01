@@ -1967,3 +1967,14 @@ export class Store {
     return () => this.listeners.delete(listener);
   };
 }
+
+/** Run `then` once, when the projects are in. → stop. */
+export function whenProjectsLoaded(store: Store, then: () => void): () => void {
+  if (store.getState().projectsLoaded) return then(), () => undefined;
+  const off = store.subscribe(() => {
+    if (!store.getState().projectsLoaded) return;
+    off();
+    then();
+  });
+  return off;
+}

@@ -6,6 +6,7 @@ import { type ChatPop, PopClock, popsNow } from './chat-pops.js';
 import type { CallEngine } from './engine.js';
 import { type Ink, NO_INK, applyInk, hasInk, tidyInk } from './ink.js';
 import { CornerReader, NEW_PROBE, type ProbeState, judge, probeColor } from './leak-probe.js';
+import { namesOf } from './names.js';
 import { repeat } from './repeat.js';
 
 /**
@@ -39,6 +40,8 @@ export interface OverlayState {
    * (BLG-912). Sent only when they change (and as the overlay shows): the overlay keeps them.
    */
   readonly faces?: Readonly<Record<string, OverlayFace>>;
+  /** As a share starts: who can point here, in words (BLG-1988). */
+  readonly hello?: string;
 }
 
 export interface OverlayFace {
@@ -54,6 +57,8 @@ const PROBE_SETTLE_MS = 600;
 const SEND_MS = 33;
 /** The faces go along at least this often (see `faces` in OverlayState). */
 const FACES_EVERY_MS = 3_000;
+/** How long the overlay says who can point on this screen, once a share. */
+const HELLO_MS = 7_000;
 /** Sharing one window: how often its place is checked again, in case it moved. */
 const FOLLOW_MS = 400;
 
@@ -117,6 +122,10 @@ export function startOverlay(engine: CallEngine, client: SocketClient, conversat
     return out;
   };
   let followedAt = 0;
+  /** The share the overlay already said hello for, until when, and whether it's up now. */
+  let greeted: MediaStreamTrack | undefined;
+  let helloUntil = 0;
+  let helloUp = false;
   const stop = repeat(() => {
     const now = performance.now();
     ink = tidyInk(ink, now);
@@ -163,6 +172,16 @@ export function startOverlay(engine: CallEngine, client: SocketClient, conversat
       followedAt = now;
       dirty = true;
     }
+    // Once a share, as you first look at what you share: who can point here.
+    const others = engine.people().filter((p) => !p.me);
+    if (others.length && greeted !== shareTrack && !(wholeScreen && probe.verdict === 'unknown')) {
+      greeted = shareTrack;
+      helloUntil = now + HELLO_MS;
+    }
+    if (helloUp !== now < helloUntil) {
+      helloUp = now < helloUntil;
+      dirty = true;
+    }
     // Moving ink keeps it up to date; nothing new, nothing sent.
     if (!dirty && !hasInk(ink) && shown) return;
     dirty = false;
@@ -182,6 +201,7 @@ export function startOverlay(engine: CallEngine, client: SocketClient, conversat
       ...(checking ? { probe: probeColor(probe) } : {}),
       pops: checking ? [] : pops.map((p) => ({ ...p, age: wall - p.at })),
       ...(newFaces ? { faces: newFaces } : {}),
+      ...(helloUp ? { hello: `${namesOf(others)} can see this and point at it. Their pointers show here` } : {}),
     };
     void send(state, settings.width ?? 0, settings.height ?? 0, wholeScreen ? 'monitor' : 'window', shareTrack.label);
   }, SEND_MS);

@@ -291,6 +291,32 @@ describe('it couldn’t be written down', () => {
   });
 });
 
+describe('past dictations', () => {
+  const kept = (): string[] => (JSON.parse(localStorage.getItem('beluga.dictation-history.v1') ?? '[]') as Array<{ text: string }>).map((e) => e.text);
+  it('aren’t kept unless you turn that on', async () => {
+    const w = await world({ prefs: LOCAL });
+    await speak(w);
+    await w.d.finishDictation();
+    expect(w.put).toEqual(['Written here']);
+    expect(kept()).toEqual([]);
+  });
+
+  it('are kept with it on, also when esc stopped them', async () => {
+    const w = await world({ prefs: { ...LOCAL, voiceHistory: true } });
+    await speak(w);
+    await w.d.finishDictation();
+    expect(kept()).toEqual(['Written here']);
+    w.api.transcribe.mockImplementation(async () => ({ text: 'Never mind' }));
+    await speak(w);
+    w.d.stopDictation();
+    await until(w.d, 'kept');
+    later();
+    w.d.stopDictation();
+    expect(w.d.getDictation().kind).toBe('off');
+    expect(kept()).toEqual(['Never mind', 'Written here']);
+  });
+});
+
 it('asks with the same words and answers in the message box and the pill', async () => {
   const { questionOf } = await load<Questions>('dictation-question');
   const answers = (d: object): string[] | undefined => questionOf(d)?.choices.map((c) => c.answer);

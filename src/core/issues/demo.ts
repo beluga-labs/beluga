@@ -107,10 +107,10 @@ type PullSeed = Omit<GhPull, 'url' | 'createdAt' | 'updatedAt'> & { readonly ago
 const PULL_SEEDS: Readonly<Record<string, readonly PullSeed[]>> = {
   'bob-api': [
     { number: 52, title: 'Retry webhooks with backoff', author: 'you', branch: 'beluga/webhook-retries', draft: false, checks: 'pending', ago: 40 * 60_000 },
-    { number: 51, title: 'Decode emails safely in the user lookup', author: 'sam-r', branch: 'fix/plus-in-email', base: 'main', draft: false, checks: 'passing', review: 'APPROVED', ago: 2 * H },
-    { number: 49, title: 'Read-only API keys', author: 'jules', branch: 'feat/read-only-keys', draft: true, checks: 'failing', ago: 2 * D },
-    { number: 46, title: 'Bump express from 4.19.2 to 4.21.0', author: 'dependabot', branch: 'dependabot/npm_and_yarn/express-4.21.0', draft: false, checks: 'passing', review: 'REVIEW_REQUIRED', ago: 4 * D },
-    { number: 44, title: 'Explain refunds in the README', author: 'dev-ana', branch: 'docs/refunds', fork: true, draft: false, checks: 'none', ago: 6 * D },
+    { number: 51, title: 'Decode emails safely in the user lookup', author: 'sam-r', branch: 'fix/plus-in-email', base: 'main', draft: false, checks: 'passing', review: 'APPROVED', about: 'The user lookup decoded the email twice, so a plus sign became a space and the login failed.\n\nIt is decoded once now, where the request is read. Adds a test with a plus address.', size: { added: 34, removed: 9, files: 3 }, ago: 2 * H },
+    { number: 49, title: 'Read-only API keys', author: 'jules', branch: 'feat/read-only-keys', draft: true, checks: 'failing', about: 'Keys can be limited to reading. Still to do: the settings page, and what an old key means.', size: { added: 212, removed: 18, files: 9 }, ago: 2 * D },
+    { number: 46, title: 'Bump express from 4.19.2 to 4.21.0', author: 'dependabot', branch: 'dependabot/npm_and_yarn/express-4.21.0', draft: false, checks: 'passing', review: 'REVIEW_REQUIRED', about: 'Bumps express from 4.19.2 to 4.21.0.', size: { added: 12, removed: 12, files: 2 }, ago: 4 * D },
+    { number: 44, title: 'Explain refunds in the README', author: 'dev-ana', branch: 'docs/refunds', fork: true, draft: false, checks: 'none', size: { added: 21, removed: 2, files: 1 }, ago: 6 * D },
   ],
   landing: [{ number: 13, title: 'Keep the pricing cards still when switching to yearly', author: 'mia', branch: 'fix/pricing-jump', draft: false, checks: 'passing', ago: 3 * H }],
 };

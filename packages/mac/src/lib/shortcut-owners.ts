@@ -1,10 +1,11 @@
+import { HISTORY_ID } from './dictation-history.js';
 import { getPrefs, setPrefs } from './prefs.js';
 import { getBindings } from './shortcuts.js';
 import { chordOfAccel, clashesWith, shortcutDef, type ShortcutOverrides, TALK_ID, unassign } from './shortcuts-model.js';
 
 /**
- * Who has a key already, for a shortcut that works in the whole computer (talking, and your own talk
- * shortcuts): each of Beluga's shortcuts, and each of those. Two can't have the same one.
+ * Who has a key already, for a shortcut that works in the whole computer (talking, your own talk
+ * shortcuts, and the dictation history): each of Beluga's shortcuts, and each of those. Two can't have the same one.
  */
 
 export interface KeyOwner {
@@ -20,7 +21,9 @@ export function ownersOf(id: string, chord: string): readonly KeyOwner[] {
   // The talk shortcut works everywhere, so what clashes with it clashes with one of yours too.
   const beluga = [...clashesWith(bindings, TALK_ID, chord), ...(id !== TALK_ID && bindings[TALK_ID]?.includes(chord) ? [TALK_ID] : [])];
   const mine = getPrefs().voiceActions.filter((a) => actionKeyId(a.id) !== id && a.shortcut && chordOfAccel(a.shortcut) === chord);
-  return [...beluga.map((o) => ({ id: o, label: shortcutDef(o)?.label ?? o })), ...mine.map((a) => ({ id: actionKeyId(a.id), label: a.name }))];
+  const p = getPrefs();
+  const history = id !== HISTORY_ID && p.voiceHistory && p.voiceHistoryShortcut && chordOfAccel(p.voiceHistoryShortcut) === chord ? [{ id: HISTORY_ID, label: 'Dictation history' }] : [];
+  return [...beluga.map((o) => ({ id: o, label: shortcutDef(o)?.label ?? o })), ...mine.map((a) => ({ id: actionKeyId(a.id), label: a.name })), ...history];
 }
 
 /** Take the chord from whoever has it. */
@@ -34,6 +37,7 @@ export function takeFrom(owners: readonly KeyOwner[], chord: string): void {
   setPrefs({
     shortcuts,
     ...(ids.has(TALK_ID) ? { voiceShortcut: '' } : {}),
+    ...(ids.has(HISTORY_ID) ? { voiceHistoryShortcut: '' } : {}),
     voiceActions: p.voiceActions.map((a) => (ids.has(actionKeyId(a.id)) ? { ...a, shortcut: '' } : a)),
   });
 }

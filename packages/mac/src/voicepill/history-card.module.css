@@ -1,0 +1,275 @@
+/* Past dictations on the pill (HistoryCard.tsx), in the pill's own colours. */
+.card {
+  /* As wide as it gets from the start: the words don't wrap anew while the pill opens and closes around them. */
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  width: 420px;
+  margin-left: -210px;
+  flex-direction: column;
+  color: var(--pill-ink);
+  animation: arrive 180ms ease 40ms backwards;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+.search {
+  display: flex;
+  height: 40px;
+  flex: none;
+  padding: 0 18px;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 0.5px solid color-mix(in srgb, var(--pill-ink) 16%, transparent);
+  font-size: 14.5px;
+  animation: drop 200ms var(--ease-out);
+}
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+/* Each letter rises into the line, as your words do while you speak. */
+.search b {
+  display: inline-block;
+  font-weight: inherit;
+  white-space: pre;
+  animation: rise 160ms var(--ease-out);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+.row time span {
+  display: inline-block;
+  animation: rise 150ms var(--ease-out);
+}
+.turns {
+  display: inline-block;
+  animation: rise 150ms var(--ease-out);
+}
+.comes {
+  animation: come 190ms var(--ease-out);
+}
+@keyframes come {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+.search svg {
+  flex: none;
+  opacity: 0.55;
+}
+/* The newest letters stay in sight. */
+.search span {
+  display: flex;
+  min-width: 0;
+  justify-content: flex-end;
+  overflow: hidden;
+  white-space: pre;
+}
+.search i {
+  width: 1.5px;
+  height: 17px;
+  margin-left: -7px;
+  border-radius: 1px;
+  background: var(--pill-ink);
+}
+.list {
+  min-height: 0;
+  flex: 1;
+  position: relative;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.rows {
+  position: relative;
+  padding: 9px 8px 8px;
+}
+.mark {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  left: 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--pill-ink) 11%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 200ms var(--ease-out),
+    height 200ms var(--ease-out),
+    opacity 120ms ease;
+}
+.rows h4 {
+  margin: 0;
+  padding: 8px 10px 3px;
+  color: color-mix(in srgb, var(--pill-ink) 50%, transparent);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 15px;
+}
+.rows section:first-of-type h4 {
+  padding-top: 0;
+}
+.empty {
+  margin: 0;
+  padding: 0 10px 8px;
+  color: color-mix(in srgb, var(--pill-ink) 64%, transparent);
+  font-size: 13px;
+  line-height: 18px;
+}
+.row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+}
+.words {
+  min-width: 0;
+  flex: 1;
+  padding: 7px 6px 7px 10px;
+  color: var(--pill-ink);
+  font-size: 13.5px;
+  line-height: 19px;
+  text-align: left;
+}
+.words span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.whole .words span {
+  display: block;
+  white-space: pre-wrap;
+}
+.words mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--pill-ink) 26%, transparent);
+  color: inherit;
+}
+.words:active span {
+  opacity: 0.7;
+}
+.row time {
+  /* The same width with ⌘1 in it. */
+  min-width: 78px;
+  box-sizing: border-box;
+  flex: none;
+  text-align: right;
+  padding: 7px 10px 0 8px;
+  color: color-mix(in srgb, var(--pill-ink) 50%, transparent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+/* Copy takes the time's place on the row you're on. */
+.copy {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--pill-ink);
+  opacity: 0;
+  transform: scale(0.8);
+  transition:
+    opacity 120ms ease,
+    background 120ms ease,
+    transform 180ms var(--ease-out);
+}
+.on:not(.numbered) .copy,
+.copy:focus-visible {
+  opacity: 1;
+}
+.on:not(.numbered) time {
+  opacity: 0;
+}
+.copy:hover {
+  background: color-mix(in srgb, var(--pill-ink) 14%, transparent);
+}
+.foot {
+  display: flex;
+  height: 38px;
+  box-sizing: border-box;
+  flex: none;
+  padding: 0 8px 0 18px;
+  align-items: center;
+  gap: 2px;
+  border-top: 0.5px solid color-mix(in srgb, var(--pill-ink) 16%, transparent);
+  color: color-mix(in srgb, var(--pill-ink) 62%, transparent);
+  font-size: 12px;
+}
+.foot span {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.foot .gap {
+  flex: 1;
+}
+.foot button {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  color: inherit;
+  white-space: nowrap;
+  font-size: inherit;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    transform 120ms var(--ease-out);
+}
+.foot button:active,
+.copy:active {
+  transform: scale(0.94);
+}
+.foot button:hover {
+  background: color-mix(in srgb, var(--pill-ink) 10%, transparent);
+  color: var(--pill-ink);
+}
+.foot kbd {
+  margin-right: 3px;
+  color: var(--pill-ink);
+  font: inherit;
+}
+:is(.on:not(.numbered) .copy, .copy:focus-visible) {
+  transform: none;
+}
+.on:not(.numbered) .copy:active {
+  transform: scale(0.9);
+}
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .search,
+  .search b,
+  .row time span,
+  .turns,
+  .comes {
+    animation: none;
+  }
+  .mark,
+  .copy,
+  .foot button {
+    transition: none;
+  }
+}
+:global([data-motion='reduce']) :is(.card, .search, .search b, .row time span, .turns, .comes) {
+  animation: none;
+}
+:global([data-motion='reduce']) :is(.mark, .copy, .foot button) {
+  transition: none;
+}

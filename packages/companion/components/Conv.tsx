@@ -1,7 +1,8 @@
-import { ArrowUp, Bot, Check, CircleAlert, Film, Hourglass, ImageIcon, MessageSquare } from 'lucide-react-native';
+import { ArrowUp, Bot, Check, CircleAlert, Film, Hourglass, ImageIcon, MessageSquare, Music } from 'lucide-react-native';
 import { Fragment, type ReactNode, useContext, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { ActivityIndicator, Linking, type StyleProp, Text, type TextStyle, View } from 'react-native';
+import { soundMime } from '../../../src/shared/typed-cells';
 import { OutputsTopic, PlayMark, openOutput, sizeOf } from './Outputs';
 import { Block } from './render/Block';
 import { CodeChip } from './render/CodeChip';
@@ -11,7 +12,7 @@ import { ViewCard } from './render/ViewCard';
 import { TASK_LINK_SCHEME, codeChatRefs, codeWorktreeRefs, linkTaskKeys, readInline, splitInlineMath, tableView } from '../lib/render';
 import { TaskChip, type TaskRef, useTaskIndex } from './render/TaskChip';
 import { InlineMath, type MathMap } from './render/MathBlock';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useFile, useComputerWords } from '../lib/hooks';
 import type { ConvSummary, OutputView, ProseView, SubAgentView, Topic } from '../lib/link/protocol';
 import { color, tint, type } from '../lib/theme';
@@ -165,7 +166,7 @@ export function Prose({ prose, color: tone = color.text, size = 15.5, at, tasks:
   const media = blocks.flatMap((b) => (b.kind === 'img' && prose.files?.[b.src] ? [prose.files[b.src]!] : []));
   const shown = blocks.filter((b) => b.kind !== 'p' || b.lines.length);
   return (
-    <View style={{ gap: 9 }}>
+    <View style={{ gap: PROSE_GAP }}>
       {shown.map((b, bi) => {
         if (b.kind === 'code') {
           const c = prose.code[b.n];
@@ -253,15 +254,43 @@ const PLAYS_UP_TO = 12 * 1024 * 1024;
 const TALL_UNDER = 0.8;
 const TALL_HEIGHT = 440;
 
+/** Between two blocks of Claude's words. */
+const PROSE_GAP = 9;
+/** The computer's answer for a file that was deleted or moved (src/companion/files.ts). */
+const isMissing = (error: string | undefined): boolean => /^That file is no longer on /.test(error ?? '');
+
+/** What it holds leaves the words: it fades while its room closes, and what's below moves up (as on the Mac). */
+function Leaving({ onGone, children }: { readonly onGone: () => void; readonly children: ReactNode }) {
+  const still = useReducedMotion();
+  const tall = useSharedValue(0);
+  const p = useSharedValue(0);
+  const leave = (height: number): void => {
+    if (tall.value) return;
+    if (still || !height) return onGone();
+    tall.value = height;
+    p.value = withTiming(1, { duration: 560, easing: Easing.bezier(0.5, 0, 0.1, 1) }, (finished) => {
+      if (finished) runOnJS(onGone)();
+    });
+  };
+  const style = useAnimatedStyle(() => (tall.value ? { height: tall.value * (1 - p.value), marginBottom: -PROSE_GAP * p.value, opacity: Math.max(0, 1 - p.value * 1.8), transform: [{ scale: 1 - 0.035 * p.value }] } : {}));
+  return (
+    <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={(e) => leave(e.nativeEvent.layout.height)} style={[{ overflow: 'hidden' }, style]}>
+      {children}
+    </Animated.View>
+  );
+}
+
 /**
  * A picture or video Claude showed (`out:…`, src/companion/shown-files.ts), at its own shape: a small
  * copy first (a video's is its first frame, with a play mark), and a tap opens it in the viewer. What
- * can move needs its whole file to play. One that can't be shown says why in a few words.
+ * can move needs its whole file to play. One that can't be shown says why in a few words. A sound is
+ * a row with its name: a tap opens it in the same player.
  */
 function ShownFile({ file, alt, group }: { readonly file: OutputView; readonly alt: string; readonly group: readonly OutputView[] }) {
   const topic = useContext(OutputsTopic);
   const video = file.kind === 'video';
-  const thumb = useFile(file.ref, 'thumb');
+  const sound = soundMime(file.name) !== undefined;
+  const thumb = useFile(sound ? undefined : file.ref, 'thumb');
   const small = (file.size ?? 0) <= PLAYS_UP_TO;
   const moves = !video && /\.(gif|webp)$/i.test(file.name);
   // A computer that can't make a small copy of this kind says so: then the picture itself is fetched.
@@ -271,8 +300,23 @@ function ShownFile({ file, alt, group }: { readonly file: OutputView; readonly a
   const [aspect, setAspect] = useState(16 / 10);
   const failed = whole?.status === 'error' && !uri ? whole.error : thumb?.status === 'error' && !noThumb && !uri ? thumb.error : undefined;
   const words = [alt || (video || failed ? file.name : ''), failed ?? (!small && (moves || noThumb) ? `${sizeOf(file.size)}, tap to open` : '')].filter(Boolean).join(' · ');
-  const waits = !uri && !failed && !(noThumb && (video || !small));
-  return (
+  // A picture that's gone isn't worth a tile that says so: it leaves, and stays out when it's drawn again.
+  const missing = !video && isMissing(failed);
+  const [away, setAway] = useState(missing);
+  const waits = missing || (!uri && !failed && !(noThumb && (video || !small)));
+  if (away && !uri) return null;
+  if (sound) {
+    return (
+      <Press haptics={false} onPress={() => openOutput(file, group, undefined, topic)} accessibilityLabel={`${alt || file.name}, sound`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14, backgroundColor: color.sunken }}>
+        <Music color={color.text2} size={18} />
+        <T v="callout" c={color.text} style={{ flex: 1, fontWeight: '600' }} numberOfLines={1}>
+          {alt || file.name}
+        </T>
+        {file.size ? <T v="caption">{sizeOf(file.size)}</T> : null}
+      </Press>
+    );
+  }
+  const tile = (
     <Press haptics={false} disabled={Boolean(failed)} onPress={() => openOutput(file, group, undefined, topic)} accessibilityLabel={`${alt || file.name}${video ? ', video' : ''}`} style={{ width: uri && aspect < TALL_UNDER ? TALL_HEIGHT * aspect : '100%', borderRadius: 14, overflow: 'hidden', backgroundColor: color.sunken }}>
       {uri ? (
         <View>
@@ -280,13 +324,14 @@ function ShownFile({ file, alt, group }: { readonly file: OutputView; readonly a
           {video ? <PlayMark size={52} /> : null}
         </View>
       ) : (
-        <View style={{ width: '100%', aspectRatio: failed ? 4 : 16 / 10, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: '100%', aspectRatio: failed && !missing ? 4 : 16 / 10, alignItems: 'center', justifyContent: 'center' }}>
           {waits ? <ActivityIndicator color={color.text3} /> : video && !failed ? <PlayMark size={52} /> : video ? <Film color={color.text3} size={22} /> : <ImageIcon color={color.text3} size={22} />}
         </View>
       )}
-      {words ? <T v="caption" style={{ padding: 8 }}>{words}</T> : null}
+      {words && !missing ? <T v="caption" style={{ padding: 8 }}>{words}</T> : null}
     </Press>
   );
+  return missing ? <Leaving onGone={() => setAway(true)}>{tile}</Leaving> : tile;
 }
 
 /** The live step: a calm dot and the step's words, changed in place (no rolling, nothing jumps). */

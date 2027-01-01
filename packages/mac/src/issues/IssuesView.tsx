@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { onPlastic } from '@beluga/core/branch-state.js';
 import type { GhIssueState } from '@beluga/core/issues/model.js';
 import { repoSlug } from '@beluga/core/issues/model.js';
@@ -6,11 +6,11 @@ import { Icon } from '../components/Icon.js';
 import { ProjectIcon } from '../components/ProjectIcon.js';
 import { Button, Empty, EmptyActions, IconButton, Segmented, Tip, cx } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
-import { currentSheet } from '../lib/sheets.js';
 import { PickMenu } from '../tasks/PickMenu.js';
 import { ago } from '../tasks/tasks-model.js';
 import { useTasksPrefs } from '../tasks/use-tasks.js';
 import { ConnectGitHub } from '../views/project/GitHubRow.js';
+import { FindBox } from './FindBox.js';
 import { issuesProject, searchWords } from './issues-model.js';
 import { IssueRow } from './parts.js';
 import { setIssuesPrefs, useIssueActions, useIssueList, useIssuesPrefs } from './use-issues.js';
@@ -19,7 +19,6 @@ import s from './issues.module.css';
 import arr from '../lib/arrive.module.css';
 import { useLateArrival } from '../lib/last-seen.js';
 import { NoProjects } from '../work/NoProjects.js';
-import { primaryKey } from '../lib/shortcuts-model.js';
 
 const STATES: ReadonlyArray<{ readonly value: GhIssueState; readonly label: string; readonly hint: string }> = [
   { value: 'open', label: 'Open', hint: 'Issues still open on GitHub' },
@@ -45,7 +44,6 @@ export function IssuesView() {
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
   const [connect, setConnect] = useState(false);
-  const find = useRef<HTMLInputElement>(null);
   const { list, loading, error, refresh } = useIssueList(projectId, prefs.state, search);
   // Nothing kept from last time: the list settles in once GitHub answers.
   const late = useLateArrival(projectId ?? '', list !== undefined);
@@ -62,23 +60,12 @@ export function IssuesView() {
     setTyped('');
     setSearch('');
   }, [projectId]);
-  // ⌘F searches.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.defaultPrevented || currentSheet() || !primaryKey(e) || e.key.toLowerCase() !== 'f') return;
-      e.preventDefault();
-      find.current?.focus();
-      find.current?.select();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
 
   if (!projects.length || !here || !projectId) return <NoProjects icon="issue" detail="Issues come from a project’s GitHub repository. Add a project to see them here." />;
 
   const repo = list && list.kind !== 'none' ? list.repo : undefined;
   return (
-    <div className={t.view}>
+    <div className={cx(t.view, t.viewColumn)}>
       <div className={t.bar}>
         <div className={t.barGroup}>
           <PickMenu<string>
@@ -96,25 +83,16 @@ export function IssuesView() {
           <Segmented<GhIssueState> size="small" label="Show" value={prefs.state} onChange={(state) => setIssuesPrefs({ state })} options={STATES} />
         </div>
         <div className={cx(t.barGroup, t.barActions)}>
-          <label className={cx(t.find, s.find)}>
-            <Icon name="search" size={12} />
-            <input
-              ref={find}
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              placeholder="Search issues"
-              aria-label="Search issues on GitHub"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') setSearch(searchWords(typed));
-                if (e.key === 'Escape') (setTyped(''), setSearch(''), (e.target as HTMLInputElement).blur());
-              }}
-            />
-            {typed ? (
-              <button type="button" className={t.findClear} aria-label="Clear the search" onClick={() => (setTyped(''), setSearch(''))}>
-                <Icon name="x" size={10} />
-              </button>
-            ) : null}
-          </label>
+          <FindBox
+            value={typed}
+            onChange={(words) => {
+              setTyped(words);
+              if (!words) setSearch('');
+            }}
+            onEnter={() => setSearch(searchWords(typed))}
+            placeholder="Search issues"
+            label="Search issues on GitHub"
+          />
           <IconButton size="small" icon="refresh" label={loading ? 'Asking GitHub…' : 'Ask GitHub Again'} className={cx(loading && s.spinning)} onClick={refresh} disabled={!repo} />
           {repo ? (
             <Tip label={`${repo.url}/issues`}>

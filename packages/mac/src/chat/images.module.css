@@ -90,6 +90,23 @@
   font-size: 0.9rem;
   cursor: default;
 }
+/* Pictures in an answer (part-pictures.ts). One whose file is gone leaves; a row with none left isn't there. */
+.pictures {
+  position: relative;
+}
+.alone {
+  display: block;
+}
+.pictures:not([data-closing]):not(:has(> :not(br))) {
+  display: none;
+}
+.pictures[data-closing] {
+  overflow: clip;
+}
+.pictures [data-parting] {
+  pointer-events: none;
+  animation: none;
+}
 .video {
   display: inline-flex;
   align-items: center;
@@ -104,6 +121,15 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.sound {
+  width: 300px;
+  max-width: 100%;
+  margin: 4px 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--bg-sunken);
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
 }
 .playing {
   max-width: min(480px, 100%);

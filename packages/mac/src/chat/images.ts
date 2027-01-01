@@ -418,6 +418,11 @@ export function holdImage(api: Api, image: Loadable, size: ImageSize): { url: Pr
 /** Whether a failed read means the file is gone (an agent deleted or moved it since it linked it). */
 export const imageGone = (error: string): boolean => /ENOENT|no such file|is not there|is gone/i.test(error);
 
+/** Pictures this window found missing (by computer and path): they're left out from the start when their message is drawn again. */
+const missing = new Set<string>();
+export const knownMissing = (api: Api, image: Pick<ChatImage, 'href'>): boolean => missing.has(pathKey(api, image.href));
+export const setMissing = (api: Api, image: Pick<ChatImage, 'href'>, gone: boolean): void => void (gone ? missing.add(pathKey(api, image.href)) : missing.delete(pathKey(api, image.href)));
+
 /**
  * What a picture that can't show says in its place: never the raw error for a missing file. Missing
  * doesn't mean moved (BLG-1299): an agent may have named it by a wrong path, so it says what it knows.
@@ -427,7 +432,7 @@ export const unavailableText = (error: string, file?: string): { text: string; d
     ? { text: 'Image not found', detail: `Nothing is at ${file ?? 'this path'}. The path may be wrong, or the file was moved or deleted.` }
     : { text: 'Image unavailable', detail: error };
 
-export type ImageState ={ readonly status: 'loading' } | { readonly status: 'ready'; readonly url: string } | { readonly status: 'error'; readonly error: string };
+export type ImageState = { readonly status: 'loading' } | { readonly status: 'ready'; readonly url: string } | { readonly status: 'error'; readonly error: string };
 
 /** The image while it's on screen (kept that long): `thumb` in a message, `full` in the lightbox. */
 export function useImage(api: Api, image: ChatImage, size: ImageSize = 'thumb', again = 0): ImageState {

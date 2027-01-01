@@ -52,10 +52,10 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       session.host.noteActs(requestId, o.member);
       controller.ensureLoaded(channel.slice(3));
       // Shown as an agent's message. The run stays viaAgent false: that flag means a friend's agent, and Codex then gives it a friend's sandbox.
-      session.sendChat(o.shown, true, channel, requestId, o.urgent && session.host.runningIn(channel));
+      const takes = o.mode === 'interrupt' || (o.mode === 'steer' && session.canSteer(manager.find(channel.slice(3))?.agent?.runtime) && session.store.getState().planMode[channel] !== true);
+      session.sendChat(o.shown, true, channel, requestId, takes && session.host.runningIn(channel));
       // Into its lane at once (not on the next turn, as requestAgent is), so a Stop on its queued row always finds it.
-      if (o.urgent) session.requestAgent(session.selfId, prompt, false, channel, true, undefined, requestId);
-      else session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
+      return session.host.deliverToThread(channel, prompt, requestId, o.mode);
     },
     handed: (text, from, to, asks) => handBetween(manager.list, text, from, to, asks),
     stopRun: (channel) => void session.host.stopRun(channel, { quiet: true }),

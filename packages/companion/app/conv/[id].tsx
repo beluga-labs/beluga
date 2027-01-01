@@ -2,7 +2,7 @@ import { Ends } from '../../components/Ends';
 import { useLocalSearchParams } from 'expo-router';
 import { resetWords } from '../../../../src/shared/run-failure';
 import { KeyboardLift } from '../../components/KeyboardLift';
-import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Container, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2, X } from 'lucide-react-native';
+import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronDown, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Container, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2, X } from 'lucide-react-native';
 import { AgentList, Breathe, LivePanel, StepsFold } from '../../components/Live';
 import { ThreadsSheet, threadsSummary } from '../../components/ThreadsSheet';
 import { SchedulesSheet } from '../../components/ChatSchedules';
@@ -14,7 +14,7 @@ import { chatMentionsAsTitles, parseChatRef } from '../../lib/render';
 import { openOnMac } from '../../lib/mac';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Composer, QueueTray } from '../../components/Composer';
 import { AgentChips, Prose, convHref } from '../../components/Conv';
@@ -30,6 +30,7 @@ import { agentMark, markIcon, markOfName, runtimeMark } from '../../components/A
 import { Avatar, Button, Card, IconBadge, More, Press, T, type Tone, haptic } from '../../components/ui';
 import { Creature } from '../../components/Creature';
 import { sentinelHref } from '../../components/Sentinels';
+import { WhaleFiles } from '../../components/WhaleFiles';
 import { ago, useComputer, useComputerWords, useSupports, useView, useVisibleNeeds } from '../../lib/hooks';
 import { OnComputer, useOn } from '../../lib/scope';
 import { calls } from '../../lib/link/calls';
@@ -276,10 +277,10 @@ function Conversation() {
                   <YourTurn t={t} time={showTime(turns, i)} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} onLongPress={t.steer?.waiting === 'next_step' ? () => setUnread(t) : t.edit && canEdit ? () => setEditing(t) : reactPress(t)} />
                 ) : t.who === 'friend' && reactPress(t) ? (
                   <Press onLongPress={reactPress(t)} haptics={false} scaleTo={0.99}>
-                    <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} />
+                    <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} whale={c?.bot?.id} />
                   </Press>
                 ) : (
-                  <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} />
+                  <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} whale={c?.bot?.id} />
                 )}
               </Animated.View>
             ))}
@@ -653,23 +654,34 @@ function DialogueTurn({ d }: { d: NonNullable<TurnView['dialogue']> }) {
 function FromChatCard({ origin, topic, turn, chats }: { origin: NonNullable<TurnView['origin']>; topic: Topic; turn: string; chats: boolean }) {
   const on = useSupports('chatLinks');
   const ref = parseChatRef(origin.ref);
+  const [open, setOpen] = useState(false);
+  const long = origin.lead !== undefined;
   return (
-    <View style={{ gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: color.hairline, backgroundColor: color.code }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        <T v="caption" style={{ fontWeight: '600' }}>
-          From
-        </T>
-        {origin.sentinel ? (
-          <T v="caption">Pod {origin.sentinel}</T>
-        ) : (
-          <>
-            {on && ref ? <InlineThing el={{ kind: 'chat', ref }} /> : <T v="caption">{origin.title}</T>}
-            <T v="caption">· {origin.agent}, an agent</T>
-          </>
-        )}
-      </View>
-      <Prose prose={origin.prose} at={{ topic, turn }} chats={chats} />
-    </View>
+    <Animated.View layout={LinearTransition.duration(260)} style={{ overflow: 'hidden', borderRadius: 12 }}>
+      <Press haptics={long} scaleTo={1} disabled={!long} onPress={() => setOpen(!open)} accessibilityState={long ? { expanded: open } : undefined} style={{ gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: color.hairline, backgroundColor: color.code }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+          <T v="caption" style={{ fontWeight: '600' }}>
+            {origin.sentinel ? 'From a Whale' : 'From'}
+          </T>
+          {origin.sentinel ? (
+            <T v="caption">· {origin.sentinel}</T>
+          ) : (
+            <>
+              {on && ref ? <InlineThing el={{ kind: 'chat', ref }} /> : <T v="caption">{origin.title}</T>}
+              <T v="caption">· {origin.agent}, an agent</T>
+            </>
+          )}
+          {long ? (
+            <View style={{ marginLeft: 'auto', transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+              <ChevronDown color={color.text2} size={16} />
+            </View>
+          ) : null}
+        </View>
+        <Animated.View key={open ? 'all' : 'lead'} entering={open ? FadeIn.duration(220) : undefined}>
+          <Prose prose={open ? origin.prose : (origin.lead ?? origin.prose)} at={{ topic, turn }} chats={chats} />
+        </Animated.View>
+      </Press>
+    </Animated.View>
   );
 }
 
@@ -722,7 +734,7 @@ function PutBack({ id }: { id: string }) {
   );
 }
 
-function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: { bot?: BotView | undefined; t: TurnView; all: OutputView[]; onAgent: (a: SubAgentView) => void; topic: Topic; runtime?: string | undefined; chatLinks: boolean; chips?: React.ReactNode }) {
+function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot, whale }: { bot?: BotView | undefined; whale?: string | undefined; t: TurnView; all: OutputView[]; onAgent: (a: SubAgentView) => void; topic: Topic; runtime?: string | undefined; chatLinks: boolean; chips?: React.ReactNode }) {
   // A chat it names by its ref is the chat's chip, as on the Mac; with the Mac's chat links off, words as before.
   const chats = useSupports('chatLinks') && chatLinks;
   const working = t.status === 'working';
@@ -750,6 +762,7 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: 
         </T>
       ) : null}
       {t.prose.text ? <Prose prose={t.prose} at={{ topic, turn: t.id }} tasks chats={chats} /> : null}
+      {whale && t.made?.length ? <WhaleFiles files={t.made} sentinelId={whale} /> : null}
       {t.mended ? <PutBack id={t.mended} /> : null}
       {t.ends?.length ? <Ends ends={t.ends} bare /> : null}
       {chips}

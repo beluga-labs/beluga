@@ -10,7 +10,7 @@ import { shared } from './history.js';
  * (by id), in time order. A deleted task is a field too (`deleted`), so a delete wins or loses
  * like any other change.
  *
- * What travels is the task's words and state only: worktrees, branches, pull requests, proof
+ * What travels is the task's words and state only: worktrees, branches, pull requests,
  * files and run details stay on the Mac they belong to. "Ata is working on this" is a field of
  * Ata's own (`working.<peerId>`), true while one of Ata's worktrees does it; `running.<peerId>`
  * is true while Ata's Claude is at work there right now (BLG-278: the card shows it moving).
@@ -171,11 +171,19 @@ export function onBoard(name: string, v: unknown, has: (id: string) => boolean):
   return v ?? null;
 }
 
+/** Both are links to the same issue in the same tracker, whatever its key and address read now. */
+export function sameTrackerIssue(a: { readonly provider: string; readonly id: string }, b: unknown): b is { readonly provider: string; readonly id: string; readonly key: string; readonly url: string } {
+  const o = b as { readonly provider?: unknown; readonly id?: unknown; readonly key?: unknown; readonly url?: unknown } | null | undefined;
+  return Boolean(o) && typeof o!.id === 'string' && o!.id === a.id && o!.provider === a.provider && typeof o!.key === 'string' && typeof o!.url === 'string';
+}
+
 /** My value of a field as the team should have it: the links I can't see are kept as they were. */
 export function fromBoard(name: string, mine: unknown, team: unknown, has: (id: string) => boolean): unknown {
   if ((name === 'blockedBy' || name === 'related') && Array.isArray(team) && Array.isArray(mine)) return [...new Set([...mine, ...team.filter((id) => typeof id === 'string' && !has(id))])];
   if (name === 'parent' && mine === null && typeof team === 'string' && !has(team)) return team;
   // Unlinked here only (sync turned off on this Mac): the team's link, or a teammate's claim to send it, stays.
   if (name === 'tracker' && mine === null && team) return team;
+  // The same issue, read the same: which team there it's in (an older link leaves it out) is no news.
+  if (name === 'tracker' && mine && sameTrackerIssue(mine as { provider: string; id: string }, team) && (mine as { key?: string }).key === team.key && (mine as { url?: string }).url === team.url) return team;
   return mine;
 }

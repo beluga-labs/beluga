@@ -29,6 +29,23 @@
     opacity: 0;
   }
 }
+/* As a share starts: who can point here, for a few seconds. */
+.hello {
+  position: absolute;
+  left: 50%;
+  top: 44px;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 16px;
+  transform: translateX(-50%);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  animation: frameIn 400ms var(--ease-out);
+}
 /* The chat, bottom right, clear of the Dock's usual middle. */
 .pops {
   position: absolute;

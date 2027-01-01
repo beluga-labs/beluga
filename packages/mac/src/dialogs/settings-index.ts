@@ -514,6 +514,10 @@ export const SETTINGS: readonly Entry[] = [
     ['Send right away', 'Written down, it’s sent.', 'auto send message'],
   ]),
 
+  ...rows('voice', 'History', [
+    ['Keep what you dictate', 'Find past dictations, and copy or paste them again. Off by default.', 'dictation history past log clipboard recent privacy'],
+    ['Keep for', 'How long past dictations stay before they’re deleted.', 'dictation history retention delete days expire'],
+  ]),
   group('voice', 'Your own shortcuts', 'Talk, and a model changes your words before they’re pasted.', 'custom shortcut prompt haiku translate dictation format email clean up rewrite model'),
   ...rows('voice', 'On-screen pill', [
     ['Where it sits', 'Top or bottom, left, middle or right of the screen.', 'position place corner indicator overlay widget'],

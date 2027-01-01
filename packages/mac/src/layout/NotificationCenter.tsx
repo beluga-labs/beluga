@@ -6,7 +6,6 @@ import { onMachine } from '../machines/pane-model.js';
 import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useState } from 'react';
 import type { View } from '@beluga/core/store.js';
-import type { ApiProxy } from '@beluga/ipc/client.js';
 import type { Method } from '@beluga/ipc/api.js';
 import { type Notice, openedNotice } from '@beluga/core/work-store.js';
 import { dndActive, dndLabel } from '@beluga/shared/quiet.js';
@@ -26,6 +25,7 @@ import { openSheet } from '../lib/sheets.js';
 import { sameFields } from '../lib/stable.js';
 import { PartBoundary } from '../lib/part-boundary.js';
 import { type Waiting, type WaitingAction, bellCount, isCovered, noticeNeedView, sameWaiting, waitingList } from './waiting-model.js';
+import { clearAhead, lessCleared, useCleared } from './cleared.js';
 import s from './notifications.module.css';
 
 /** A few marks the shared icon set doesn't have, drawn the same way (16 grid, 1.5 strokes). */
@@ -75,7 +75,8 @@ function useNow(): number {
 
 function Row({ n, now, onOpen }: { n: Notice; now: number; onOpen: (n: Notice) => void }) {
   const api = useApi();
-  const { ui } = useBeluga();
+  const { ui, client } = useBeluga();
+  const clear = (): void => clearAhead(client, { notices: [n.id] }, () => api.inbox.clear({ id: n.id }));
   const { look, tone } = noticeLook(n);
   const shown = brandNotice(n);
   // The switch in Settings › Notifications that stops this kind (none: no link).
@@ -87,7 +88,7 @@ function Row({ n, now, onOpen }: { n: Notice; now: number; onOpen: (n: Notice) =
     { label: n.read ? 'Mark as Unread' : 'Mark as Read', onSelect: () => void (n.read ? api.inbox.unread(n.id) : api.inbox.read({ id: n.id })) },
     { label: 'Copy', icon: 'copy', separate: true, onSelect: () => void copyText(n.body ? `${n.title}\n${n.body}` : n.title) },
     ...(turnOff ? [{ label: 'Turn Off Notifications Like This…', separate: true, onSelect: turnOff }] : []),
-    { label: 'Clear', danger: true, onSelect: () => void api.inbox.clear({ id: n.id }) },
+    { label: 'Clear', danger: true, onSelect: clear },
   ];
   return (
     <ActionsContext items={items}>
@@ -116,7 +117,7 @@ function Row({ n, now, onOpen }: { n: Notice; now: number; onOpen: (n: Notice) =
           </Tip>
         ) : null}
         <Tip label="Clear">
-          <button type="button" className={s.rowAction} aria-label="Clear" onClick={() => void api.inbox.clear({ id: n.id })}>
+          <button type="button" className={s.rowAction} aria-label="Clear" onClick={clear}>
             <Icon name="x" size={11} />
           </button>
         </Tip>
@@ -181,6 +182,9 @@ function useGo(): (view: View) => void {
   };
 }
 
+/** The same notices, in the same order. */
+const sameItems = (a: readonly Notice[], b: readonly Notice[]): boolean => a === b || (a.length === b.length && a.every((n, i) => n === b[i]));
+
 /** Something waiting for you: who and where, answered right here, or opened where it lives. */
 /** `on`: one of your computers' (BLG-790), drawn with its client: its name in the line, opened there. */
 function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () => void; on?: { readonly name: string; readonly open: (view: View) => void } }) {
@@ -191,7 +195,9 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
   /** How many of its tasks are listed (0: closed). */
   const [listed, setListed] = useState(0);
   const { item, tasks } = w;
+  const dismiss = (): void => clearAhead(client, { needs: [item.id] }, () => api.needs.dismiss(item.id));
   const answer = (a: WaitingAction): void => {
+    if (a.method === 'needs.dismiss') return dismiss();
     setBusy(true);
     (client.call as (m: Method, ...args: unknown[]) => Promise<unknown>)(a.method as Method, ...a.args).then(
       () => setBusy(false),
@@ -226,7 +232,7 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
     ...(w.view ? [{ label: w.place ? `Open in ${w.place}` : 'Open', onSelect: goTo }] : []),
     ...[...surface, ...more].map((a, i) => ({ label: a.label, ...(a.tone === 'danger' ? { danger: true } : {}), ...(i === 0 ? { separate: true } : {}), onSelect: () => answer(a) })),
     // Off every list (here and the phone) without answering it (BLG-359).
-    { label: 'Dismiss', separate: true, onSelect: () => void api.needs.dismiss(item.id) },
+    { label: 'Dismiss', separate: true, onSelect: dismiss },
   ];
   // A question that takes words or several picks is answered where it was asked.
   const typed = !sheet && !w.surface.length;
@@ -296,7 +302,7 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
 
 function Empty({ filter, any }: { filter: NoticeFilter; any: boolean }) {
   const title = !any ? 'You’re all caught up' : filter === 'unread' ? 'Nothing unread' : filter === 'needsYou' ? 'Nothing waiting for you' : 'No mentions';
-  const detail = !any ? 'Beluga lists here when your agent finishes or needs you, and when friends come and go.' : 'The rest are under All.';
+  const detail = !any ? 'Beluga lists here what needs you, what went wrong and what your agents finished, until it’s settled.' : 'The rest are under All.';
   return (
     <div className={s.empty}>
       <Icon name="bell" size={20} />
@@ -311,10 +317,11 @@ function Center({ close }: { close: () => void }) {
   const api = useApi();
   const actions = useActions();
   const { ui, client } = useBeluga();
-  const inbox = useApp((st) => st.inbox);
+  const cleared = useCleared(client);
+  const inbox = useApp((st) => lessCleared(st, cleared).inbox, sameItems);
   const notify = useApp((st) => st.prefs.notify);
   // What waits for you, drawn again only when it changes (not on every streamed step).
-  const waiting = useApp(waitingList, sameWaiting);
+  const waiting = useApp((st) => waitingList(lessCleared(st, cleared)), sameWaiting);
   const [filter, setFilter] = useState<NoticeFilter>('all');
   const now = useNow();
   const unread = inbox.filter((n) => !n.read).length;
@@ -327,9 +334,17 @@ function Center({ close }: { close: () => void }) {
   const factories = useFactories();
   const others = useRemoteAttention().filter((r) => !factories.some((f) => f.id.startsWith(r.machine.id)));
   const shown = [...waiting, ...others.flatMap((r) => r.waiting)];
-  const everywhere = (act: (there: ApiProxy) => Promise<unknown>): void => {
-    const all = [api, ...others.flatMap((r) => machineClientOf(r.machine.id)?.api ?? [])];
-    for (const there of all) act(there).catch((e: unknown) => toast(client, e instanceof Error ? e.message : String(e), 'error'));
+  // Notices on your other computers count on the bell, so these reach them too.
+  const newThere = others.some((r) => r.bell > r.waiting.length);
+  const everywhere = [{ client, waiting }, ...others.flatMap((r) => ((there) => (there ? [{ client: there, waiting: r.waiting }] : []))(machineClientOf(r.machine.id)))];
+  const readAll = (): void => {
+    for (const there of everywhere) void there.client.api.inbox.read();
+  };
+  const clearAll = (): void => {
+    for (const there of everywhere) {
+      const gone = { notices: there.client.store.getState().inbox.map((n) => n.id), needs: there.waiting.filter((w) => canPutAway(w.item)).map((w) => w.item.id) };
+      clearAhead(there.client, gone, () => there.client.api.inbox.clear());
+    }
   };
 
   const open = (n: Notice): void => {
@@ -355,10 +370,10 @@ function Center({ close }: { close: () => void }) {
     <>
       <header className={s.head}>
         <h2 className={s.heading}>Notifications</h2>
-        <button type="button" className={s.link} disabled={!unread && !shown.some((w) => isOnlyNews(w.item))} onClick={() => everywhere((there) => there.inbox.read())}>
+        <button type="button" className={s.link} disabled={!unread && !newThere && !shown.some((w) => isOnlyNews(w.item))} onClick={readAll}>
           Mark all read
         </button>
-        <button type="button" className={s.link} disabled={!inbox.length && !shown.some((w) => canPutAway(w.item))} onClick={() => everywhere((there) => there.inbox.clear())}>
+        <button type="button" className={s.link} disabled={!inbox.length && !newThere && !shown.some((w) => canPutAway(w.item))} onClick={clearAll}>
           Clear all
         </button>
         <IconButton
@@ -459,7 +474,9 @@ export function NotificationBell() {
   const { ui, client } = useBeluga();
   const open = useUi((u) => u.notices);
   // Just the two counts: the bell is drawn again only when one of them changes.
-  const { waiting, unread } = useApp((st) => {
+  const cleared = useCleared(client);
+  const { waiting, unread } = useApp((all) => {
+    const st = lessCleared(all, cleared);
     const list = waitingList(st);
     return { waiting: list.length, unread: bellCount(st, list) - list.length };
   }, sameFields);
@@ -467,7 +484,9 @@ export function NotificationBell() {
   // Every computer's too (BLG-790): what waits there and its new notices, added once each.
   const remote = useRemoteAttention();
   const waitingThere = remote.reduce((n, r) => n + r.waiting.length, 0);
-  const newThere = remote.reduce((n, r) => n + r.bell - r.waiting.length, 0);
+  // A factory's inbox is its whole team's: it isn't listed or cleared here, so it doesn't count either.
+  const factories = useFactories();
+  const newThere = remote.filter((r) => !factories.some((f) => f.id.startsWith(r.machine.id))).reduce((n, r) => n + r.bell - r.waiting.length, 0);
   const label = `Notifications${waiting + waitingThere ? ` · ${waiting + waitingThere} waiting for you` : ''}${unread + newThere ? ` · ${unread + newThere} new` : ''}${quiet ? ' · Do Not Disturb' : ''}`;
   return (
     <Popover.Root open={open} onOpenChange={(o) => ui.patch({ notices: o })}>

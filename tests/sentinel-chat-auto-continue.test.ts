@@ -60,6 +60,7 @@ function world(end: (prompt: string) => TurnEnd = () => ({ kind: 'done', text: '
       turn(body.requestId, body.prompt, { fromChat: { origin: body.origin, text: body.prompt } });
       return { delivery: 'started' };
     },
+    readIn: () => undefined,
     deliverTo: () => false,
     agentIn: () => ({ runtime: 'claude', label: 'Claude' }),
     terminalDriving: () => false,

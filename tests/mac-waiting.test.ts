@@ -24,7 +24,7 @@ const teamUp = (s: AppState): AppState => ({ ...s, team: { ...s.team, offers: [{
 
 describe('the bell’s Waiting for you', () => {
   it('Clear All takes what only needs a Got It, never what asks for an answer', () => {
-    const news = { ...demoFactory(1), news: [{ id: 'n1', sentinel: 's', title: 'Nightly', body: '', ok: true, at: 1 }] };
+    const news = { ...demoFactory(1), news: [{ id: 'n1', sentinel: 's', title: 'Nightly', body: '', ok: true, at: Date.now() }] };
     const s = apply(teamUp(base()), question('q1', 'ws:auth'), { type: 'factories', factories: [news] });
     const ids = (which: typeof canPutAway): string[] => waitingList(s).filter((w) => which(w.item)).map((w) => w.item.id.split(':')[0]!);
     expect(ids(() => true)).toEqual(expect.arrayContaining(['question', 'team', 'factory-knock', 'factory-join', 'factory-news']));

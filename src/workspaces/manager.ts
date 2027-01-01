@@ -2574,7 +2574,7 @@ export class WorkspaceManager {
       }
       if (ws.branch && !foreign && !ws.plasticTask) await g.deleteBranch(ws.projectRoot, ws.branch).catch(() => undefined);
     }
-    rmSync(this.store.historyFile(id), { force: true });
+    this.store.dropHistory(id);
     if (ws.kind === 'worktree' && !ws.plasticTask && existsSync(ws.projectRoot)) await dropSnapshots(ws.projectRoot, id).catch(() => undefined);
     if (ws.archived) await dropArchive(ws.projectRoot, this.archivesOf(ws), id).catch(() => undefined);
     await rm(this.carriedPack(ws), { recursive: true, force: true });
@@ -2729,6 +2729,11 @@ export class WorkspaceManager {
     this.require(id);
     // Another agent's model may not take the effort picked for the last one: Settings' again.
     this.patchRecord(id, { agent: undefined, model: undefined, effort: undefined, ...agentFields(agent) });
+  }
+
+  /** Your default agent changed: a conversation that already started stays with the one it has. Nothing else about it changes. */
+  keepAgent(id: string, agent: AgentRef): void {
+    this.patchRecord(id, { ...agentFields(agent) });
   }
 
   /** The subscription it runs on (undefined: the default). */

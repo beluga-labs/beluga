@@ -154,6 +154,22 @@ export function sharerOf(call: Pick<CallView, 'people'>): CallPersonView | undef
   return call.people.filter((p) => p.sharing).at(-1);
 }
 
+/** Two people who start sharing within this long did it at once. */
+const SHARE_TIE_MS = 2_000;
+/** How long your new share waits for an earlier sharer to make way. */
+const SHARE_PATIENCE_MS = 6_000;
+
+/**
+ * Whether your share stops for someone else's (BLG-1986): whoever started last has the stage. The
+ * roster doesn't say who did, so each window goes by what it saw: someone starting (`started`)
+ * while you share takes over. At the same moment, the roster's pick (`sharerOf`, `mine`: it's you)
+ * stays. An older Beluga never makes way when the roster picks it: after a while, yours does.
+ */
+export function yieldsShare(mine: boolean, started: boolean, sinceMs: number): boolean {
+  if (started && sinceMs > SHARE_TIE_MS) return true;
+  return !mine && (started || sinceMs > SHARE_PATIENCE_MS);
+}
+
 /** Of two calls one conversation ended up with (two people pressed Call at once), the one everyone keeps. */
 export const keeps = (a: string, b: string): string => (a < b ? a : b);
 

@@ -1,5 +1,6 @@
 import { GhError, ghGate } from '../core/low-bandwidth/gh-gate.js';
 import { execFile } from '../core/proc.js';
+import { shQuote } from '../core/sign-in-script.js';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,6 +18,7 @@ import { cnbCreatePr, cnbFindPr, cnbListPrs, cnbMergePr, cnbRepoOf } from './cnb
 import { azureRepoOf } from './azure.js';
 import { azureCreatePr, azureDisableAutoComplete, azureFindPr, azureListPrs, azureMarkReady, azureMergePr, azurePrBranches } from './azure-api.js';
 export { describePr } from '../shared/format.js';
+import { type ForkPush, forkRefusal } from '../shared/fork-push.js';
 import { prTitleRuleText } from '../shared/naming.js';
 import { DEFAULT_PR_PROMPT, fillPrompt } from '../shared/editable-prompts.js';
 import { customPrompt, ensurePromptFile, promptFile, promptText, resetPrompt } from './prompts.js';
@@ -48,6 +50,8 @@ export interface PrContext {
   readonly extra?: string;
   /** The title rule in force (shared/naming.ts: the project's, else Settings'; BLG-1033). */
   readonly titleRule?: string;
+  /** It goes to the repository this fork was made from: where that is, and the fork's owner (its branch is named owner:branch there). */
+  readonly original?: { readonly to: Pick<GitHubRepo, 'host' | 'owner' | 'repo' | 'url'> & { readonly branch: string }; readonly from: string };
 }
 
 /** The full prompt Claude gets for one PR. */
@@ -57,15 +61,25 @@ export function buildPrPrompt(ctx: PrContext, template = customPrPrompt() ?? DEF
   const project = ctx.projectPrompt?.trim() ? `\n\nProject guidelines for pull requests (from the project's beluga.json):\n${ctx.projectPrompt.trim()}` : '';
   const title = ctx.titleRule?.trim() ? `\n\n${prTitleRuleText(ctx.titleRule)}` : '';
   const extra = ctx.extra?.trim() ? `\n\nFor this pull request, also: ${ctx.extra.trim()}` : '';
-  return `${filled}${project}${title}${extra}`;
+  return `${filled}${ctx.original ? originalPrText(ctx.branch, ctx.original) : ''}${project}${title}${extra}`;
+}
+
+/** Said after the instructions (yours may be your own text, written for origin): this one goes to the fork's original. */
+function originalPrText(branch: string, { to, from }: NonNullable<PrContext['original']>): string {
+  const name = `${to.owner}/${to.repo}`;
+  return `\n\nThis pull request goes to ${name}, the repository this fork was made from, not to origin. Where the steps above differ, do this instead:
+- Compare with its ${to.branch}: git fetch ${to.url}.git ${to.branch} (no new remote), then git log FETCH_HEAD..HEAD and git diff FETCH_HEAD...HEAD.
+- Push ${branch} to origin (the fork) only, never to ${name}.
+- Create it with: gh pr create --repo ${repoSlug(to)} --base ${to.branch} --head ${from}:${branch} --title "<title>" --body-file <file>
+- Give gh pr view and gh pr edit the same --repo.`;
 }
 
 /**
  * GitHub says the PR conflicts with its base: Claude brings the base in, resolves, and pushes. A PR
  * on a fork's original (`original`) conflicts with the original's branch, fetched from there.
  */
-export const resolvePrConflictsPrompt = (pr: PullRequest, base: string, original?: { readonly url: string; readonly branch: string }): string =>
-  promptText('resolve-conflicts', {
+export const resolvePrConflictsPrompt = (pr: PullRequest, base: string, original?: { readonly url: string; readonly branch: string }, fork?: ForkPush): string =>
+  pushingPrompt('resolve-conflicts', fork, {
     number: String(pr.number),
     url: pr.url,
     against: original ? `${original.url.replace(/^https:\/\/[^/]+\//, '')}'s ${original.branch}` : base,
@@ -76,7 +90,22 @@ export const resolvePrConflictsPrompt = (pr: PullRequest, base: string, original
 export const catchUpPrompt = (pr: PullRequest, base: string): string => promptText('catch-up', { number: String(pr.number), base });
 
 /** Ask Claude to fix the failing checks on a PR. */
-export const fixChecksPrompt = (pr: PullRequest): string => promptText('fix-checks', { number: String(pr.number), url: pr.url });
+export const fixChecksPrompt = (pr: PullRequest, fork?: ForkPush): string => pushingPrompt('fix-checks', fork, { number: String(pr.number), url: pr.url });
+
+/**
+ * A prompt whose work ends on the pull request. {{push}} says how: a plain push, a fork's own command,
+ * or that the fork takes none (BLG-1989). An owner's own copy may say `git push` instead, which never
+ * reaches a fork: there the right way is added at the end.
+ */
+function pushingPrompt(id: 'resolve-conflicts' | 'fix-checks', fork: ForkPush | undefined, vars: Readonly<Record<string, string>>): string {
+  const push = !fork
+    ? 'Push it with `git push` (never force-push).'
+    : fork.command
+      ? `Push it to the fork with \`${fork.command}\` (never force-push).`
+      : `Don't push: ${forkRefusal(fork)}. Say that the work is committed here and not on the pull request.`;
+  const text = promptText(id, { ...vars, push });
+  return !fork || text.includes(push) ? text : `${text}\n\nThis pull request comes from a fork, so this replaces any push step above: ${push}`;
+}
 
 // Never wait on a username prompt nobody can answer (the daemon has no terminal): fail and say so.
 const QUIET_ENV = { ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };
@@ -385,17 +414,37 @@ async function pushOnce(dir: string, head: string, opts: { readonly https?: bool
   }
 }
 
+/** git's arguments that push HEAD to a fork's pull request. Undefined: origin isn't on GitHub. */
+function forkPushArgs(dir: string, fork: Pick<PrFork, 'owner' | 'repo' | 'branch'>): string[] | undefined {
+  const origin = originRepo(dir);
+  return origin ? [...ghCredentials(), 'push', `https://${origin.host}/${fork.owner}/${fork.repo}.git`, `HEAD:refs/heads/${fork.branch}`] : undefined;
+}
+
+/**
+ * For an agent: how `branch` is pushed when it follows a fork's pull request (BLG-1989), with the same
+ * push as pushToFork and its kept head moved along. Undefined: it follows none. The fork's author named
+ * its branch, so every word is quoted for the shell.
+ */
+export function forkPushOf(dir: string, branch: string, pr: Pick<PullRequest, 'fork'>): ForkPush | undefined {
+  const pull = pullOfBranch(dir, branch);
+  if (pull === undefined) return undefined;
+  const args = pr.fork?.canPush ? forkPushArgs(dir, pr.fork) : undefined;
+  return {
+    ...(pr.fork ? { owner: pr.fork.owner } : {}),
+    ...(args ? { command: `git ${args.map(shQuote).join(' ')} && git update-ref ${pullHeadRef(pull)} HEAD` } : {}),
+  };
+}
+
 /**
  * Push HEAD to a fork's pull request (BLG-948), which its author lets maintainers edit: straight to
  * its branch on the fork, over HTTPS with gh's login (the one Beluga already asks GitHub with), never
  * forced. Then the kept head moves along, so those commits read as on the pull request at once.
  */
 export async function pushToFork(dir: string, fork: Pick<PrFork, 'owner' | 'repo' | 'branch'>, pull: number): Promise<void> {
-  const origin = originRepo(dir);
-  if (!origin) throw new Error('origin isn’t on GitHub, so there’s no fork to push to');
-  const url = `https://${origin.host}/${fork.owner}/${fork.repo}.git`;
+  const args = forkPushArgs(dir, fork);
+  if (!args) throw new Error('origin isn’t on GitHub, so there’s no fork to push to');
   try {
-    await run('git', [...ghCredentials(), 'push', url, `HEAD:refs/heads/${fork.branch}`], dir, 120_000);
+    await run('git', args, dir, 120_000);
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err);
     throw new PushError(pushWhy(raw), raw);
@@ -729,20 +778,27 @@ export function titleOfBranch(branch: string): string {
   return words ? `${words[0]!.toUpperCase()}${words.slice(1)}` : branch;
 }
 
+/** A message's last paragraph when it is only trailers (Co-Authored-By, Signed-off-by, Tested-on…). */
+const TRAILERS = /(?:^|\n\s*\n)(?:[a-z]+(?:-[a-z]+)+: .*(?:\n|$))+$/i;
+
 /**
- * A pull request's title and description without Claude, from the branch's commits (newest first,
- * as `git log` gives them): one commit is its subject, several are the branch's name with each listed.
+ * A pull request's title and description without Claude, from the branch's commit messages (newest
+ * first, as `git log` gives them): one commit is its subject and the rest of its message, several are
+ * the branch's name with each subject listed.
  */
-export function prFromCommits(branch: string, subjects: readonly string[]): { title: string; body: string } {
-  const list = subjects.map((s) => s.trim()).filter(Boolean);
-  if (list.length === 1) return { title: list[0]!, body: '' };
-  return { title: titleOfBranch(branch), body: list.length ? list.reverse().map((s) => `- ${s}`).join('\n') : '' };
+export function prFromCommits(branch: string, messages: readonly string[]): { title: string; body: string } {
+  const list = messages.map((m) => m.replace(/\r/g, '').trim()).filter(Boolean).map((m) => {
+    const [subject = ''] = m.split(/\n\s*\n/, 1);
+    return { subject: subject.replace(/\s*\n\s*/g, ' '), rest: m.slice(subject.length).trim().replace(TRAILERS, '').trim() };
+  });
+  const body = list.length === 1 && list[0]!.rest ? list[0]!.rest : [...list].reverse().map((c) => `- ${c.subject}`).join('\n');
+  return { title: list.length === 1 ? list[0]!.subject : titleOfBranch(branch), body };
 }
 
-/** The subjects of the commits on HEAD that aren't in `base`, newest first. */
-export async function commitSubjects(dir: string, base: string): Promise<string[]> {
-  const out = await run('git', ['log', '--format=%s', `${base}..HEAD`], dir);
-  return out.split('\n').filter((l) => l.trim());
+/** The messages of the commits on HEAD that aren't in `base`, newest first. */
+export async function commitMessages(dir: string, base: string): Promise<string[]> {
+  const out = await run('git', ['log', '--format=%B%x00', `${base}..HEAD`], dir);
+  return out.split('\0').filter((m) => m.trim());
 }
 
 /** GitHub's pull requests for a commit (`repos/{o}/{r}/commits/<sha>/pulls`): whether one merged with `sha` as its head. */

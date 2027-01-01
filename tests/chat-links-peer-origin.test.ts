@@ -25,6 +25,7 @@ function world() {
     load: () => undefined,
     queuedFromChats: () => 0,
     deliver: async () => ({ delivery: 'started' }),
+    readIn: () => undefined,
     send: () => true,
     askChain: async () => true,
     cancelChain: () => undefined,

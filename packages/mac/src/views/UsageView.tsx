@@ -17,6 +17,7 @@ import { Leaderboard } from './usage/Leaderboard.js';
 import { StatsSection } from './usage/StatsSection.js';
 import { YourCard } from './usage/YourCard.js';
 import { Chapter } from './usage/parts.js';
+import { useLeaderboard } from './usage/use-leaderboard.js';
 import { useStats } from './usage/use-stats.js';
 import { StorageCard } from './usage/StorageCard.js';
 import { type SortKey, cleanups, projectRows } from './usage/usage-model.js';
@@ -70,8 +71,8 @@ function planLimits(state: AppState): PlanLimit[] {
 
 /**
  * Usage: your Claude plan's limits (and friends'), what Claude used this week, what connected
- * projects earned (Stripe), your stats (prompts, agent time, worktrees, PRs, by project or agent), the
- * leaderboard with your friends, and the disk your worktrees take, by project; then every project and worktree side by side, with what
+ * projects earned (Stripe), your stats (prompts, agent time, worktrees, PRs, by project or agent, and how long
+ * you and your friends dictated), the leaderboard with your friends, and the disk your worktrees take, by project; then every project and worktree side by side, with what
  * can be put away to free space.
  */
 export function UsageView() {
@@ -81,6 +82,7 @@ export function UsageView() {
   const [sort, setSort] = useSort();
   const { measuring, measure } = useMeasure();
   const got = useStats();
+  const board = useLeaderboard();
   const now = Date.now();
   const rows = projectRows(state, sort);
   // Sizes known: the first measurement came back (or there was one from before).
@@ -117,8 +119,8 @@ export function UsageView() {
             </div>
           </div>
         </Chapter>
-        <StatsSection state={state} got={got} />
-        <Leaderboard />
+        <StatsSection state={state} got={got} board={board} />
+        <Leaderboard got={board} />
         <Chapter title="Your disk" sub="The room your worktrees take, what’s safe to put away, and every project side by side.">
           <StorageCard rows={rows} measuring={measuring} measured={measured} onMeasure={measure} />
           {measured ? <CleanupCard items={cleanups(state, rows, now)} state={state} onDone={measure} /> : null}

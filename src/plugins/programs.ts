@@ -2,8 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
-import path from 'node:path';
-import { baseEnv } from '../core/peer-run.js';
+import { baseEnv, withBin } from '../core/peer-run.js';
 import { spawn } from '../core/proc.js';
 import { killTree, ownGroup } from '../core/process-tree.js';
 import type { ManifestProgram } from './manifest.js';
@@ -18,6 +17,9 @@ import type { PluginProgramView } from './model.js';
 /** How long a program has to answer after it starts. */
 const READY_MS = 30_000;
 const LOG_LINES = 200;
+/** How long one has to be gone after it was stopped, and to say whether it is busy (it may work out the answer). */
+const GONE_MS = 10_000;
+const BUSY_MS = 10_000;
 
 export interface ProgramAt {
   readonly plugin: string;
@@ -37,6 +39,9 @@ interface Running {
   readonly answer: Promise<string>;
 }
 
+/** A child that is no more, or never was. */
+const gone = (child: ChildProcess): Promise<void> => (!child.pid || child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve())));
+
 const keyOf = (plugin: string, program: string, project?: string): string => `${plugin}/${program}/${project ?? ''}`;
 
 /** `${name}` filled in, in one argument; a name nobody knows is a mistake worth saying. */
@@ -47,12 +52,6 @@ export function fill(text: string, values: Readonly<Record<string, string | unde
     return v;
   });
 }
-
-const withBin = (env: Record<string, string>, bin?: string): Record<string, string> => {
-  if (!bin) return env;
-  const name = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
-  return { ...env, [name]: [bin, env[name]].filter(Boolean).join(path.delimiter) };
-};
 
 const tryPort = (wanted: number): Promise<number> =>
   new Promise((resolve, reject) => {
@@ -68,14 +67,22 @@ const tryPort = (wanted: number): Promise<number> =>
 const FIRST_PORT = 20_000;
 const PORTS = 12_000;
 
+/** How long the one before may take to let go of the port (a reload, off and on again). */
+const FREE_MS = 3000;
+
 /** The same port each time for the same program and project, while it is free: a page keeps its storage by its address. */
 export async function portFor(key: string): Promise<number> {
   const wanted = FIRST_PORT + (createHash('sha256').update(key).digest().readUInt32BE(0) % PORTS);
-  return tryPort(wanted).catch(() => tryPort(0));
+  for (const until = Date.now() + FREE_MS; Date.now() < until; await new Promise((r) => setTimeout(r, 100))) {
+    const port = await tryPort(wanted).catch(() => undefined);
+    if (port) return port;
+  }
+  return tryPort(0);
 }
 
 export class PluginPrograms {
   private readonly all = new Map<string, Running>();
+  private closed = false;
 
   constructor(
     private readonly changed: () => void,
@@ -102,6 +109,8 @@ export class PluginPrograms {
 
   /** Its page's address, once it answers. One that runs is not started again; one that failed is. */
   start(at: ProgramAt, program: ManifestProgram): Promise<string> {
+    // Nobody would stop it.
+    if (this.closed) return Promise.reject(new Error('Beluga is closing'));
     const project = program.per === 'project' ? at.project : undefined;
     if (program.per === 'project' && !project) return Promise.reject(new Error(`${program.id} runs for a project: say which`));
     const key = keyOf(at.plugin, program.id, project?.id);
@@ -128,18 +137,41 @@ export class PluginPrograms {
     return answer;
   }
 
-  stop(plugin: string, program?: string, project?: string): void {
+  /** Why it can't be stopped for an update now, in words; undefined: it can. Only one that names a `busy` path is asked. */
+  async busy(plugin: string, programs: readonly ManifestProgram[]): Promise<string | undefined> {
+    const said = await Promise.all(
+      this.of(plugin).map(async (v) => {
+        if (v.state === 'starting') return 'it is starting.';
+        const at = programs.find((p) => p.id === v.program)?.busy;
+        if (!at || v.state !== 'running' || !v.url) return undefined;
+        const answer = await fetch(`${new URL(v.url).origin}${at}`, { signal: AbortSignal.timeout(BUSY_MS), redirect: 'manual' }).then((r) => r.json() as Promise<{ busy?: unknown } | null>).catch(() => null);
+        return answer?.busy === false ? undefined : 'it is working.';
+      }),
+    );
+    return said.find(Boolean);
+  }
+
+  /** → whether every one is gone, for who must know (an update, a reload). */
+  async stop(plugin: string, program?: string, project?: string): Promise<boolean> {
     let any = false;
+    const going: Promise<void>[] = [];
     for (const [key, r] of [...this.all]) {
       if (r.plugin !== plugin || (program !== undefined && key !== keyOf(plugin, program, project))) continue;
       this.all.delete(key);
-      if (r.child) killTree(r.child);
+      if (r.child) {
+        going.push(gone(r.child));
+        killTree(r.child);
+      }
       any = true;
     }
     if (any) this.changed();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), GONE_MS)));
+    return Promise.race([Promise.all(going).then(() => true), late]).finally(() => clearTimeout(timer));
   }
 
   close(): void {
+    this.closed = true;
     for (const r of this.all.values()) if (r.child) killTree(r.child);
     this.all.clear();
   }

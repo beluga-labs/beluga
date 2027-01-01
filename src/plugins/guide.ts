@@ -9,6 +9,8 @@ export const PLUGIN_GUIDE = `# Beluga plugins, in one page
 
 A plugin is one folder with a \`beluga-plugin.json\`. Beluga reads the folder in place. There is no build step.
 After a change, reload it: the tool \`plugin_reload\`, \`beluga plugins reload <id>\`, or Reload in Settings › Plugins.
+A program that ran starts again by itself after a reload and when Beluga opens again, for the same projects, with no page open. One stopped with \`beluga.program.stop\` does not.
+To start a program of a plugin that is on, with no page open: the tool \`plugin_start_program\`, or \`beluga plugins start <id> --project <name>\` in a script. Both answer its address.
 Then look at \`plugin_status\`: it lists what went wrong (manifest, pages, mod, programs).
 Only the user can turn a plugin on, or allow a new ability. Never try to do that for them.
 All of it, with examples: ${PLUGIN_DOCS_URL}
@@ -103,6 +105,8 @@ Use Beluga's own parts in the page of a screen, before you draw your own. They a
 const chat = beluga.chat(element, { chat: id });      // no chat: a new one. Also project, refs: ['I-12'] (codes that become links), note: { title, text } (needs "beluga")
 chat.update({ chat: other }); chat.write('words for the box'); chat.move(newElement); chat.close();
 chat.on('start', (id) => {}); chat.on('ref', (code) => {});
+// Needs "beluga". You start the new chat yourself (your program, with beluga_chat_launch and its writePaths) and return its id. text has the files in it. Throw to refuse: the message stays in the box.
+beluga.chat(element, { onSubmit: async ({ text, model, effort, agent }) => startedChatId });
 // A title, tabs, buttons and menus in the window's toolbar. Call it again when something changes. A button with words can have count and live.
 await beluga.toolbar({ title: 'Tasks', tabs: [{ id: 'open', label: 'Open', icon: 'inbox', count: 3 }], tab: 'open',
   buttons: [{ id: 'more', label: 'More', icon: 'more', items: [{ id: 'clear', label: 'Remove All…', icon: 'trash', danger: true }] }] });
@@ -124,7 +128,9 @@ beluga.dictate();                          // Beluga writes what the user says i
 
 Files dropped from Finder come as a normal \`drop\` event, in \`event.dataTransfer.files\`.
 
-A program with "chats" or "beluga" can use Beluga's agents over MCP: \`$BELUGA_MCP_URL\` with the bearer token \`$BELUGA_MCP_TOKEN\`, for the project \`$BELUGA_PROJECT\`. To hear what happens, call its tool \`beluga_watch\` in a loop with the last \`cursor\`: it waits until a task or a chat changes. Never poll the lists on a timer.
+A plugin whose folder is a Git clone updates itself from its branch when the user has that on. Say "not now" while something would be lost: \`beluga.beforeReload(() => dirty ? 'you are writing a note.' : true)\` in a page or a mod, and \`"busy": "/api/busy"\` on a program in the manifest: a path that answers \`{"busy": false}\` when it can stop. With \`$BELUGA_UPDATES\` set, a program must not update itself. Let a program write in \`\${data}\`: a changed folder is never updated.
+
+A program with "chats" or "beluga" can use Beluga's agents over MCP: \`$BELUGA_MCP_URL\` with the bearer token \`$BELUGA_MCP_TOKEN\`, for the project \`$BELUGA_PROJECT\`. To hear what happens, call its tool \`beluga_watch\` in a loop with the last \`cursor\`: it waits until a task or a chat changes. Never poll the lists on a timer. \`beluga_chat_send\` and \`beluga_chat_launch\` take \`note: { title, text }\`, more for the agent than the user's words (needs "beluga").
 
 ## A mod: code inside the window
 

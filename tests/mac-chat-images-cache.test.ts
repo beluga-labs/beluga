@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The Mac app's alias for the core; only its scheme is used here.
-vi.mock('@beluga/core/attachment-share.js', () => ({ ATTACHMENT_SCHEME: 'beluga-attachment://' }));
-
 /** A fake core: every image is a tiny PNG; counts the reads. `versions`: a file's size and time (missing: it can't be told). */
 const reads: string[] = [];
 const versions = new Map<string, { size: number; mtime: number }>();

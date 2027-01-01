@@ -176,7 +176,8 @@ export function openDocument(doc: DocRefView, cell: DocCell): void {
   haptic.tap();
   const look = documentLook(doc.mime);
   if (look === 'image' && doc.mime !== 'image/svg+xml') return openOutput({ ref: doc.ref, name: doc.name, kind: 'image' }, []);
-  if (look === 'video') return openOutput({ ref: doc.ref, name: doc.name, kind: 'video' }, []);
+  // A sound plays in the same player as a video.
+  if (look === 'video' || look === 'audio') return openOutput({ ref: doc.ref, name: doc.name, kind: 'video' }, []);
   if (look === 'text' || look === 'json' || look === 'markdown') return void router.push({ pathname: '/reader', params: { ref: doc.ref, name: doc.name } });
   const where = cell.own !== undefined ? { sentinelId: cell.own, own: cell.name } : cell.run !== undefined ? { run: cell.run, file: cell.name } : { sentinelId: cell.sentinelId, metric: cell.metric, column: cell.column, value: cell.value, storage: cell.storage ? '1' : '' };
   router.push({ pathname: '/document', params: { ref: doc.ref, name: doc.name, mime: doc.mime, ...where } });

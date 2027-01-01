@@ -17,7 +17,13 @@ export function putAway(s: Session, needIds: readonly string[]): void {
   const rest = needIds.filter((id) => giverOfNeed(id) === undefined);
   if (!rest.length) return;
   const state = s.store.getState();
-  const ids = withDismissed(state.dismissedNeeds, rest, new Set(waitingNeeds(state).map((n) => n.id)));
+  // What a factory asks is known only once its view is here (it comes a while after a start): till then, what you dismissed of it stays dismissed.
+  const here = new Set(state.factories.map((f) => f.id.slice(0, 16)));
+  const unknown = (state.dismissedNeeds ?? []).filter((d) => {
+    const factory = /^factory-[a-z-]+:([^:]+):/.exec(d)?.[1];
+    return factory !== undefined && !here.has(factory);
+  });
+  const ids = withDismissed(state.dismissedNeeds, rest, new Set([...waitingNeeds(state).map((n) => n.id), ...unknown]));
   s.store.dispatch({ type: 'needs_dismissed', ids });
   saveDismissedNeeds(ids);
 }

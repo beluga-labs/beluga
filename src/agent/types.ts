@@ -14,6 +14,7 @@ import type { Effort } from '../shared/settings-schema.js';
 import type { StepRecord } from '../shared/steps.js';
 import type { ArgsRuntime } from '../shared/agent-args.js';
 import type { LocalTarget } from './runtime/local.js';
+import type { ForkPush } from '../shared/fork-push.js';
 
 /** How far a request may reach on the owner's computer. */
 export type AccessScope = 'folder' | 'full';
@@ -309,6 +310,8 @@ export interface PluginTools {
   list(): string;
   status(id: string): string;
   reload(id: string): Promise<string>;
+  /** A program of one that is on, by the project's name, with no page open. `program` left out: the only one. */
+  start(id: string, program?: string, project?: string): Promise<string>;
   /** `parent` left out: Beluga's place for plugins of yours. */
   create(name: string, parent?: string): Promise<string>;
   add(path: string): Promise<string>;
@@ -450,7 +453,7 @@ export interface ThreadTools {
   start(input: ThreadStartInput): Promise<string>;
   status(input: { readonly id?: string; readonly waitSec?: number }): Promise<string>;
   /** A promise when the thread was archived: Beluga restores it first. */
-  message(input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string>;
+  message(input: { readonly id: string; readonly text: string; readonly mode?: ChatSendMode }): string | Promise<string>;
   /** A promise for a thread on another place (BLG-1683): it's stopped there. */
   stop(input: { readonly id: string; readonly reason?: string }): string | Promise<string>;
   /** Archive a thread under this chat, with the threads under it (lossless). */
@@ -536,7 +539,6 @@ export interface BoardTools {
   editBrief(key: string | undefined, section: 'goal' | 'context' | 'acceptance' | 'decisions' | 'questions' | 'handoff', content: string, reason?: string, mode?: 'replace' | 'append'): string;
   note(key: string | undefined, text: string): string;
   relate(key: string | undefined, relation: 'blocked_by' | 'blocks' | 'related', other: string, remove?: boolean): string;
-  attachProof(key: string | undefined, proof: { readonly kind: 'image' | 'url' | 'file' | 'graph' | 'text'; readonly title: string; readonly path?: string; readonly url?: string; readonly body?: string }): string;
   /** Move To: its worktree goes to a place (a computer, a factory, or `here`), on a factory with `runsWith` (a choice's key). Your own runs only, as archive. */
   moveTo?(key: string, place: string, runsWith?: string): Promise<string>;
   /** To the Archive (a Done or Canceled task). Your own runs only: never a friend's, an external agent's or a sentinel run's. */
@@ -781,8 +783,8 @@ export interface OpenPr {
   readonly branch: string;
   /** Push to it at the end of a turn that committed (Settings › Workspaces, on by default). */
   readonly push: boolean;
-  /** Someone's fork's pull request, checked out here (BLG-756): nothing here can push to it. */
-  readonly fork?: boolean;
+  /** Someone's fork's pull request, checked out here (BLG-756): its branch lives there, not on origin. */
+  readonly fork?: ForkPush;
 }
 
 /** A worktree's merged pull request, for its run (BLG-1451). `method` unset: GitHub didn't say. */
@@ -898,8 +900,8 @@ export interface AgentBackend {
   /** Codex: each server of its configuration for this folder, whole, for Beluga's own connections (src/capabilities). Stays in the daemon. */
   mcpEntries?(folder: string, runtime?: string): Promise<readonly import('../capabilities/adapters/codex-servers.js').CodexServerEntry[]>;
   mcpServers?(projects: readonly string[], runtime?: string): Promise<readonly import('../shared/mcp.js').McpServerRow[]>;
-  /** Start signing in to one of them: the page to open in your browser. */
-  mcpSignIn?(projects: readonly string[], name: string, runtime?: string): Promise<import('../shared/mcp.js').McpSignIn>;
+  /** Start signing in to one of them: the page to open in your browser. `again`: to a connected one, where its sign-in is kept now. */
+  mcpSignIn?(projects: readonly string[], name: string, runtime?: string, again?: boolean): Promise<import('../shared/mcp.js').McpSignIn>;
   /** Waits for that sign-in: true once connected, false when it gave up, undefined when none is waiting. */
   mcpSignedIn?(name: string, runtime?: string): Promise<boolean | undefined>;
   /** MCP Apps: one `ui://` resource of one of your servers (its HTML and the content item's `_meta`), read with no model turn. */
@@ -1038,13 +1040,19 @@ export interface ChatChain {
   readonly hop: number;
 }
 
+/**
+ * How a message from one agent reaches a chat at work. `steer` (the default): into the running turn, read at the
+ * next step. `queue`: after the turn. `interrupt`: the turn stops and the message is next. An idle chat just starts.
+ */
+export type ChatSendMode = 'steer' | 'queue' | 'interrupt';
+
 export interface ChatTools {
   /** This run only lists and reads chats: it gets no send_to_chat and no wait_for_chat, and no words about them. */
   readonly readsOnly?: boolean;
   /** The chain of this run now. */
   chain(): ChatChain;
   /** Deliver a message to a chat. Its answer is a receipt, or it throws with a refusal code. */
-  send(ref: string, text: string, opts: { readonly mode?: 'queue' | 'steer'; readonly reply?: 'none' | 'wanted'; readonly requestId?: string }): Promise<string>;
+  send(ref: string, text: string, opts: { readonly mode?: ChatSendMode; readonly reply?: 'none' | 'wanted'; readonly requestId?: string }): Promise<string>;
   /** The final answer of the run that read a message this chat sent, or its state at the timeout. */
   wait(messageId: string, timeoutSec?: number): Promise<string>;
   /** Settle this run's own chat when the run ends. Its answer says so, or it throws why it can't. */

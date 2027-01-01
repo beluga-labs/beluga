@@ -59,11 +59,11 @@ export function createThreadToolDefs(threads: ThreadTools) {
     ),
     tool(
       'thread_message',
-      'Send a message to a thread under this chat. The result of that turn comes back to this chat. mode "queue" (default): the agent reads the message when its current turn ends. mode "steer": the agent gets the message now. A harness without steer support refuses steer. An archived thread is restored first.',
+      'Send a message to a thread under this chat. The result of that turn comes back to this chat. By default a thread at work reads the message in its running turn. mode changes that. A thread that cannot take the mode you chose takes the message in a gentler way, and the answer says what happened. An archived thread is restored first.',
       {
         id: THREAD_ID,
         text: z.string().min(1).max(TEXT_MAX),
-        mode: z.enum(['queue', 'steer']).optional().describe('queue (default), or steer to send it now'),
+        mode: z.enum(['steer', 'queue', 'interrupt']).optional().describe('steer (default): into the running turn, read at the next step, without stopping the work. queue: after the current turn. Use it when the message is not urgent, or matters only after the current work. interrupt: stops the current step and the message is next. Use it only when the work now is wrong, or cannot wait for the next step'),
       },
       (a) => guarded(() => threads.message({ id: a.id, text: a.text, ...(a.mode ? { mode: a.mode } : {}) })),
       CHANGES_ONLY_CHATS,

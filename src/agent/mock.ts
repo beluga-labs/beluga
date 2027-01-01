@@ -1029,9 +1029,9 @@ function mockPlanTitle(goal: string): string | undefined {
 const DEMO_MCP: readonly McpServerRow[] = [
   { name: 'figma', label: 'figma', from: 'user', status: 'needs-auth', canSignIn: true },
   { name: 'plugin:context7:context7', label: 'context7', from: 'plugin', where: 'context7', status: 'connected', canSignIn: false },
-  { name: 'notion', label: 'notion', from: 'user', status: 'connected', tools: 12, canSignIn: false, beluga: { account: { id: 'demo-notion', name: 'you@example.com' } } },
+  { name: 'notion', label: 'notion', from: 'user', status: 'connected', tools: 12, canSignIn: false, canSignInAgain: true, beluga: { account: { id: 'demo-notion', name: 'you@example.com' } } },
   { name: 'sentry', label: 'sentry', from: 'computer', where: 'Studio', status: 'connected', tools: 9, canSignIn: false, beluga: {} },
-  { name: 'intercom', label: 'intercom', from: 'user', status: 'connected', canSignIn: false, canShare: true },
+  { name: 'intercom', label: 'intercom', from: 'user', status: 'connected', canSignIn: false, canSignInAgain: true, canShare: true },
   { name: 'linear', label: 'linear', from: 'project', where: 'bob-api', status: 'needs-auth', canSignIn: true },
   { name: 'plugin:ratel:ratel', label: 'ratel', from: 'plugin', where: 'ratel', status: 'failed', error: 'npx exited (code 1)', canSignIn: false },
   { name: 'claude.ai Gmail', label: 'Gmail', from: 'claude.ai', status: 'connected', canSignIn: false },
@@ -1102,12 +1102,14 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
       return mcp;
     },
     // The sign-in page is a stand-in; you're "back from the browser" a moment later.
-    mcpSignIn: async (_projects, name) => {
-      if (!mcp.some((m) => m.name === name && (m.canSignIn || m.canShare))) return { error: `No MCP server named ${name}.` };
+    mcpSignIn: async (_projects, name, _runtime, again) => {
+      if (!mcp.some((m) => m.name === name && (again ? m.canSignInAgain : m.canSignIn || m.canShare))) return { error: `No MCP server named ${name}.` };
       signing.set(
         name,
         new Promise((r) => setTimeout(r, 1200 * pace)).then(() => {
-          mcp = mcp.map((m) => (m.name === name ? { ...m, status: 'connected', canSignIn: false, canShare: false, beluga: { account: { id: `demo-${name}`, name: 'you@example.com' } } } : m));
+          // Again: with another account, where the sign-in was.
+          if (again) mcp = mcp.map((m) => (m.name === name && m.beluga?.account ? { ...m, beluga: { account: { ...m.beluga.account, name: 'you@work.example.com' } } } : m));
+          else mcp = mcp.map((m) => (m.name === name ? { ...m, status: 'connected', canSignIn: false, canSignInAgain: true, canShare: false, beluga: { account: { id: `demo-${name}`, name: 'you@example.com' } } } : m));
           signing.delete(name);
           return true;
         }),

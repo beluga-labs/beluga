@@ -41,7 +41,7 @@ function setup(chats = new Map<string, Workspace>(), store = freshStore(), over:
     setAgent: () => undefined,
     followPick: () => undefined,
     setEffort: () => undefined,
-    ask: (_prompt, channel, id, o) => void asks.push({ channel, id, member: o.member }),
+    ask: async (_prompt, channel, id, o) => (asks.push({ channel, id, member: o.member }), 'started'),
     stopRun: () => undefined,
     runsAgent: () => true,
     canSteer: () => true,

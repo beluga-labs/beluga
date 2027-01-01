@@ -43,10 +43,12 @@ describe('accepted posts', () => {
     s1.sentinels.stopAll();
     expect(posts()).toHaveLength(1);
 
-    const s2 = make();
+    // The run that was cut goes on, and the post that waited has its own after it.
+    const s2 = setup({ dir, saveDelayMs: 0, reply: () => 'Looked', triggers: triggers() as never });
     s2.sentinels.tick();
-    const again = runsOf(s2, w.id).filter((r) => r.trigger.post && r.headline !== 'Beluga closed while it ran');
-    expect(again).toHaveLength(1);
+    const done = () => runsOf(s2, w.id).filter((r) => r.state === 'done');
+    await until(() => done().length === 2);
+    expect(new Set(done().map((r) => r.trigger.post)).size).toBe(2);
     expect(posts()).toHaveLength(0);
     s2.sentinels.tick();
     s2.sentinels.stopAll();

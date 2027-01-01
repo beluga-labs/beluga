@@ -315,6 +315,23 @@
   overflow: hidden;
   container: tasks / inline-size;
 }
+/* A page that is one list (Issues, Pull Requests, Actions): its bar, rows and footer share one centered
+   column. The room at the sides is padding, so the lines and the scrolling still span the page. */
+.viewColumn > * {
+  --gutter: max(28px, calc((100cqi - 920px) / 2));
+}
+.viewColumn > .bar,
+.viewColumn > .foot {
+  padding-inline: var(--gutter);
+}
+.viewColumn .projectSwitch {
+  margin-left: -6px;
+}
+@container tasks (max-width: 600px) {
+  .viewColumn > * {
+    --gutter: 18px;
+  }
+}
 /* One row at every width: as the panel narrows, the pickers shrink, then the counts, the filter
    and New Task's word go (container queries below), rather than the bar breaking onto two rows. */
 .bar {
@@ -1844,7 +1861,7 @@
   mask-image: linear-gradient(to bottom, black 70%, transparent);
 }
 
-/* Blocks under the brief: sub-tasks, relations, proof, activity */
+/* Blocks under the brief: sub-tasks, relations, files, activity */
 
 .block {
   padding: 14px 0 6px;
@@ -1937,42 +1954,39 @@
   font-size: 12.5px;
 }
 
-.proof {
+.files {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 10px;
   margin-top: 4px;
 }
-.proofItem {
+.fileItem {
   position: relative;
   margin: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
-.proofWide {
-  grid-column: 1 / -1;
-}
-.proofPicture {
+.filePicture {
   border-radius: 9px;
   overflow: hidden;
   box-shadow: 0 0 0 1px var(--hairline-strong);
 }
-.proofPicture button,
-.proofPicture img {
+.filePicture button,
+.filePicture img {
   width: 100% !important;
   height: 120px !important;
   object-fit: cover;
   object-position: top;
 }
-.proofCaption {
+.fileCaption {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 11.5px;
   color: var(--text-3);
 }
-.proofTitle {
+.fileTitle {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1980,31 +1994,19 @@
   white-space: nowrap;
   color: var(--text-2);
 }
-.proofRemove {
+.fileRemove {
   margin-left: auto;
   opacity: 0;
 }
-.proofItem:hover .proofRemove {
+.fileItem:hover .fileRemove {
   opacity: 1;
 }
-.proofText {
-  max-height: 220px;
-  overflow: auto;
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--code-bg);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-}
-.proofCard {
+.fileCard {
   padding: 10px 10px 8px 12px;
   border-radius: 9px;
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
 }
-.proofLink {
+.fileLink {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2018,7 +2020,7 @@
   text-align: left;
   cursor: pointer;
 }
-.proofLink:hover .proofTitle {
+.fileLink:hover .fileTitle {
   color: var(--accent);
 }
 

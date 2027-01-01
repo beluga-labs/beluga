@@ -3,6 +3,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { Store, initialState } from '../src/core/store.js';
+import type { Session } from '../src/core/session.js';
+import type { WorkspaceController } from '../src/core/workspace-controller.js';
+import { waitFor } from './helpers.js';
 
 type ExecCb = (err: Error | null, stdout: string, stderr: string) => void;
 const exec = vi.hoisted(() => ({ calls: [] as Array<{ cmd: string; args: string[]; env?: NodeJS.ProcessEnv }> }));
@@ -27,7 +31,9 @@ vi.mock('node:child_process', async (orig) => {
 });
 
 const { ghRepoEnv, originRepo, prTargetOf, pullOfBranch, remoteUrlIn } = await import('../src/workspaces/github.js');
-const { createPr, findPr, forgetGh, listPrs, mergePr, prHead, runGh, setPrTarget } = await import('../src/workspaces/pr.js');
+const { Workbench } = await import('../src/core/workbench.js');
+const { branchStep } = await import('../src/companion/branch-steps.js');
+const { createPr, findPr, fixChecksPrompt, forgetGh, forkPushOf, listPrs, mergePr, prHead, resolvePrConflictsPrompt, runGh, setPrTarget } = await import('../src/workspaces/pr.js');
 
 const git = (cwd: string, ...args: string[]): void => void execFileSync('git', args, { cwd, stdio: 'ignore' });
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'beluga-fork-'));
@@ -101,6 +107,38 @@ describe('a pull request on the original (BLG-727)', () => {
     await listPrs(worktree);
     expect(exec.calls.at(-1)?.env?.GH_REPO).toBe('github.com/kayraucklnc/kestral-app');
   });
+
+  it('your agent opens it there too when you pick the original, and on the fork when you don’t', async () => {
+    const { worktree } = forkClone('https://github.com/kayraucklnc/kestral-app.git');
+    const store = new Store(initialState('t', 'ask'));
+    store.dispatch({ type: 'gh', ok: true });
+    const ws = { id: 'fix', name: 'fix', kind: 'worktree', branch: 'beluga/fix', base: 'origin/main', path: worktree, projectId: 'p1' };
+    const project = { id: 'p1', name: 'app', workspaces: [ws], fork: { ...ORIGINAL, url: 'https://github.com/rstagi/kestral-app', branch: 'trunk', forkBranch: 'main' } };
+    const asked: Array<{ prompt: string; repo: string | undefined }> = [];
+    const wb = new Workbench({
+      store,
+      controller: { manager: { list: [project], find: () => ws }, open: () => undefined } as unknown as WorkspaceController,
+      notify: () => undefined,
+      toast: () => undefined,
+      intend: () => undefined,
+      // Where gh points when the run starts.
+      askClaude: (prompt) => void asked.push({ prompt, repo: ghRepoEnv(worktree, []).GH_REPO }),
+      setPrefs: () => undefined,
+    });
+    wb.createPr('fix', '', { original: true });
+    await waitFor(() => asked.length === 1);
+    expect(asked[0]!.repo).toBe('github.com/rstagi/kestral-app');
+    expect(asked[0]!.prompt).toContain('gh pr create --repo github.com/rstagi/kestral-app --base trunk --head kayraucklnc:beluga/fix');
+    wb.createPr('fix');
+    await waitFor(() => asked.length === 2);
+    expect(asked[1]!.repo).toBe('github.com/kayraucklnc/kestral-app');
+    expect(asked[1]!.prompt).not.toContain('rstagi');
+    // The phone has a step for each.
+    const phone = { store, workspaces: { manager: { find: () => ws } }, workbench: wb } as unknown as Session;
+    await branchStep(phone, 'conv:ws:fix', 'pr_claude_original');
+    await waitFor(() => asked.length === 3);
+    expect(asked[2]!.repo).toBe('github.com/rstagi/kestral-app');
+  });
 });
 
 describe("a fork's pull request checked out here", () => {
@@ -116,5 +154,23 @@ describe("a fork's pull request checked out here", () => {
     expect(exec.calls.at(-1)?.args.slice(0, 3)).toEqual(['pr', 'view', '366']);
     await findPr(worktree, 'beluga/fix');
     expect(exec.calls.at(-1)?.args.slice(0, 3)).toEqual(['pr', 'view', 'beluga/fix']);
+  });
+
+  it('its agent is given the push to the fork, its branch name quoted, and no push when the fork takes none', () => {
+    const { worktree } = forkClone('https://github.com/kayraucklnc/kestral-app.git');
+    git(worktree, 'config', 'branch.their-branch.merge', 'refs/pull/366/head');
+    const fork = { owner: 'them', repo: 'kestral-app', branch: 'fix;$(id)', canPush: true };
+    const pr = { number: 366, url: 'u', state: 'OPEN', title: '', draft: false, checks: 'failing' } as const;
+    const takes = forkPushOf(worktree, 'their-branch', { fork });
+    expect(takes?.command).toContain("push 'https://github.com/them/kestral-app.git' 'HEAD:refs/heads/fix;$(id)'");
+    const refuses = forkPushOf(worktree, 'their-branch', { fork: { ...fork, canPush: false } });
+    expect(refuses).toEqual({ owner: 'them' });
+    expect(forkPushOf(worktree, 'beluga/fix', {})).toBeUndefined();
+    for (const ask of [(f: typeof takes) => resolvePrConflictsPrompt(pr, 'main', undefined, f), (f: typeof takes) => fixChecksPrompt(pr, f)]) {
+      expect(ask(takes)).toContain(takes!.command);
+      expect(ask(takes)).not.toContain('`git push`');
+      expect(ask(refuses)).not.toContain('git push');
+      expect(ask(undefined)).toContain('`git push`');
+    }
   });
 });

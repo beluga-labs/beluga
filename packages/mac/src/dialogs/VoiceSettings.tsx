@@ -11,6 +11,7 @@ import { LOCAL_MODEL } from '../lib/dictation.js';
 import { inApp } from '../lib/boot.js';
 import { setPrefs, usePrefs } from '../lib/prefs.js';
 import { VoiceActionsSettings } from './VoiceActionsSettings.js';
+import { VoiceHistorySettings } from './VoiceHistorySettings.js';
 import { VoicePillSettings } from './VoicePillSettings.js';
 import { Group, Row, Select, Switch } from './settings-controls.js';
 import s from './settings.module.css';
@@ -21,7 +22,7 @@ import { microphoneSettings, osName, systemSettingsName, thisComputer, yourCompu
  * Settings › Voice (BLG-146): speaking instead of typing. The microphone it listens to (BLG-766),
  * what writes it down (Claude, or TinyASR on this computer), the language, the talk shortcut
  * (components/ShortcutField.tsx), whether it works from any app, whether it's sent at once, the models here, your own
- * shortcuts with a prompt (VoiceActionsSettings.tsx) and how the pill looks (VoicePillSettings.tsx).
+ * shortcuts with a prompt (VoiceActionsSettings.tsx), your past dictations (VoiceHistorySettings.tsx) and how the pill looks (VoicePillSettings.tsx).
  */
 export function VoiceSettings() {
   const api = useApi();
@@ -147,11 +148,12 @@ export function VoiceSettings() {
             />
           </Row>
         ) : null}
-        {inApp() && ((prefs.voiceAnyApp && prefs.voicePill) || prefs.voiceActions.length > 0) && keyPlatform() === 'mac' ? <PasteAccess /> : null}
+        {inApp() && ((prefs.voiceAnyApp && prefs.voicePill) || prefs.voiceActions.length > 0 || prefs.voiceHistory) && keyPlatform() === 'mac' ? <PasteAccess /> : null}
         <Row label="Send right away" detail={prefs.voiceSend ? 'Written down, it’s sent. Your words don’t wait in the box.' : `Written down, it waits in the box to read over. ${chordLabel('Cmd+Enter')} sends it at once.`}>
           <Switch label="Send right away" on={prefs.voiceSend} onChange={(v) => setPrefs({ voiceSend: v })} />
         </Row>
       </Group>
+      <VoiceHistorySettings />
       {/* A browser can't hold keys for other apps; while developing, they show to be looked at. */}
       {inApp() || import.meta.env.DEV ? <VoiceActionsSettings /> : null}
       <VoicePillSettings />

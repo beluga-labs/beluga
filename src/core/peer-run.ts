@@ -5,6 +5,7 @@ import os from 'node:os';
 import { mentionsSecret } from '../agent/policy.js';
 import { type BodyInput, type BodyOf, MAX_SHELL_OUTPUT, MAX_SHELL_SECONDS, type MessageVia } from '../protocol.js';
 import { ATTACHMENT_SHARE } from './attachments.js';
+import path from 'node:path';
 import { tilde } from './paths.js';
 import { posixSh } from '../terminal/pty.js';
 import { killTree, ownGroup } from './process-tree.js';
@@ -82,6 +83,13 @@ export function baseEnv(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.P
     const v = value(k);
     return v ? [[k, v]] : [];
   }));
+}
+
+/** An environment with one more folder of commands, first on its PATH. */
+export function withBin<E extends NodeJS.ProcessEnv>(env: E, bin?: string): E {
+  if (!bin) return env;
+  const name = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  return { ...env, [name]: [bin, env[name]].filter(Boolean).join(path.delimiter) };
 }
 
 /**

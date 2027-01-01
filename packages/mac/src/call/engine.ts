@@ -1,7 +1,7 @@
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { Intent } from '@beluga/core/intents.js';
 import type { IceView } from '@beluga/shared/calls.js';
-import { type CallView, type ShareMode, type StageMessage, CLIP_PART, HEARTBEAT_MS, SHARE_KBPS, parseStage, shareChildren, shareTreeBy, sharerOf } from '@beluga/shared/calls.js';
+import { type CallView, type ShareMode, type StageMessage, CLIP_PART, HEARTBEAT_MS, SHARE_KBPS, parseStage, shareChildren, shareTreeBy, sharerOf, yieldsShare } from '@beluga/shared/calls.js';
 import { inApp, windowsApp } from '../lib/boot.js';
 import { Levels } from './levels.js';
 import { type CameraSize, type LineState, Peer } from './peer.js';
@@ -52,10 +52,8 @@ export interface CallLive {
   readonly want?: ShareMode;
   /** The sharer whose overlay macOS puts in the picture: their screen shows everyone's pointers, so this window doesn't draw them again. */
   readonly overlayBy?: string;
-  /** The stage fills the whole display. */
+  /** The call's pictures fill the whole display. */
   readonly theater: boolean;
-  /** Face to face: cameras over the whole window (theirs big, yours in a corner; a group as a collage). */
-  readonly faces: boolean;
   /** Background noise out of your voice (BLG-744): off unless you turned it on (kept on this Mac); `none`: this window can't. */
   readonly quiet: 'on' | 'off' | 'none';
   /** Your words go in the call's notes (`off`: you paused it; `none`: nobody in the call has a voice model). */
@@ -64,7 +62,7 @@ export interface CallLive {
   readonly scribing: { readonly writers: Readonly<Record<string, VoiceModelId>>; readonly language?: string; /** What you speak now, when nobody in the call can write it down. */ readonly unwritable?: string };
 }
 
-const EMPTY: CallLive = { speaking: new Set(), lines: {}, asks: [], cameras: {}, mode: 'sharp', theater: false, faces: false, quiet: 'off', notes: 'none', scribing: { writers: {} } };
+const EMPTY: CallLive = { speaking: new Set(), lines: {}, asks: [], cameras: {}, mode: 'sharp', theater: false, quiet: 'off', notes: 'none', scribing: { writers: {} } };
 
 /** How long a line may take to connect before the strip says it can't reach them. */
 const LINE_PATIENCE_MS = 12_000;
@@ -145,6 +143,9 @@ export class CallEngine {
   /** Bumped when a call ends: a microphone that opens after that is stopped at once, not kept. */
   private micToken = 0;
   private screen: MediaStream | undefined;
+  /** When you started sharing, and who else shared when last looked (who shared last has the stage). */
+  private sharedAt = 0;
+  private sharedBefore: ReadonlySet<string> = new Set();
   private view: CallView | undefined;
   private readonly levels = new Levels((who) => this.patch({ speaking: who }));
   private stopBeat: (() => void) | undefined;
@@ -357,6 +358,7 @@ export class CallEngine {
       // The one you share now keeps going until you pick another (a cancelled picker changes nothing).
       const next = this.view?.demo ? demoScreen('you') : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 } }, audio: false });
       this.screen?.getTracks().forEach((t) => t.stop());
+      if (!this.screen) this.sharedAt = Date.now();
       this.screen = next;
       const track = this.screen.getVideoTracks()[0];
       if (track) {
@@ -414,7 +416,7 @@ export class CallEngine {
     void track.applyConstraints({ frameRate: smooth ? { ideal: 60, max: 60 } : { ideal: 24, max: 30 } }).catch(() => undefined);
   }
 
-  /** The stage over the whole display (the window goes full screen too), or back. */
+  /** The call's pictures over the whole display (the window goes full screen too), or back. */
   async setTheater(on: boolean): Promise<void> {
     this.patch({ theater: on });
     try {
@@ -529,11 +531,6 @@ export class CallEngine {
     say();
     this.stopScribeTalk = repeat(say, 4_000);
     this.notesState();
-  }
-
-  /** Face to face over the whole window, or back to the chat. */
-  setFaces(on: boolean): void {
-    this.patch({ faces: on });
   }
 
   /** Who's in the call you're making (you too); none outside one. */
@@ -776,6 +773,7 @@ export class CallEngine {
     this.clipsIn.clear();
     for (const done of [...this.clipsOut.values()]) done(undefined);
     this.sharingTo = new Set();
+    this.sharedBefore = new Set();
     this.myView = { big: [], visible: false };
     this.uplink = this.uplinkSaid = undefined;
     this.demoVoices.clear();
@@ -838,7 +836,10 @@ export class CallEngine {
     // The overlay in the picture was that sharer's: another share has its own.
     if (this.live.overlayBy && this.live.overlayBy !== sharer?.peerId) this.patch({ overlayBy: undefined });
     // Someone shared after you: they have the stage now, and your capture stops.
-    if (this.screen && sharer && !sharer.me) void this.stopSharing();
+    const sharing = new Set(others.filter((p) => p.sharing).map((p) => p.peerId));
+    const started = [...sharing].some((id) => !this.sharedBefore.has(id));
+    this.sharedBefore = sharing;
+    if (this.screen && sharer && yieldsShare(Boolean(sharer.me), started, Date.now() - this.sharedAt)) void this.stopSharing();
     if (!sharer || (sharer.me && !this.screen)) {
       for (const peer of this.peers.values()) void peer.setVideo(undefined);
       if (this.live.stage) this.patch({ stage: undefined });
@@ -874,8 +875,8 @@ export class CallEngine {
   private sharingTo = new Set<string>();
 
   /**
-   * Whose cameras you show big and whether you show any (the face view, the band, the filmstrip
-   * say): everyone sends you theirs at that size, nothing for what you don't see.
+   * Whose cameras you show big and whether you show any (the call area
+   * says): everyone sends you theirs at that size, nothing for what you don't see.
    */
   setCameraView(big: readonly string[], visible: boolean): void {
     const same = visible === this.myView.visible && big.length === this.myView.big.length && big.every((b, i) => b === this.myView.big[i]);

@@ -29,7 +29,7 @@ import type { ViewQuery } from '../../render';
 import { DEMO_IMAGES } from './images.generated';
 import { DemoShell, demoAttach, demoFind, demoFolder, demoRead } from './worktree';
 import { DEMO_FACTORY_CHAT, DEMO_FACTORY_ID, demoFactoryNeeds, demoPhoneFactory } from './factory';
-import { botConvs, makeSentinels, runOf, sentinelNeeds, sentinelOf, sentinelPage, sentinelsView } from './sentinel';
+import { botConvs, makeSentinels, ownFiles, runOf, sentinelNeeds, sentinelOf, sentinelPage, sentinelsView } from './sentinel';
 import { dashboardSentinels, dashboardView, widgetsView } from './dashboard';
 import { questionSteps } from '../../../../../src/companion/question-steps';
 import { askedMark, askedText, completeAnswer } from '../../../../../src/shared/question-group';
@@ -279,7 +279,6 @@ export class DemoTransport implements Transport {
       // Outputs live with their conversation (1.3); Home hints at new ones per worktree.
       outputs: [],
       unread: { work: 1, chats: [...w.chats.values()].reduce((n, c) => n + c.unread, 0), notices: w.notices.filter((n) => !n.read).length },
-      finished: [...w.convs.values()].filter((c) => w.finished.includes(c.topic) && !c.working && !w.needs.some((n) => n.topic === c.topic)).map((c) => this.summary(c)),
       ...(review.length ? { review: { count: review.length, first: { topic: review[0]!.topic, key: review[0]!.key, title: review[0]!.title } } } : {}),
     };
   }
@@ -1161,8 +1160,7 @@ export class DemoTransport implements Transport {
         const runs = sn.runs
           .filter((r) => r.text)
           .map((r) => ({ runId: r.id, at: r.endedAt ?? r.startedAt, headline: r.headline, state: r.state, files: [{ name: 'report.md', label: 'Report', kind: 'report', size: r.text!.length, mime: 'text/markdown', ref: offer(`out:demo-report-${r.id}`, 'Report.md', 'text/markdown', r.text!) }] }));
-        const table = 'Number,Title,Days open\n54,Webhook retries back off,1\n53,Refund emails in German,2\n51,Checkout refuses expired sessions,3\n';
-        const files = runs.length ? [{ name: 'Open pull requests.csv', label: 'Open pull requests.csv', size: table.length, at: runs[0]!.at, mime: 'text/csv', ref: offer(`out:demo-own-${sn.summary.id}`, 'Open pull requests.csv', 'text/csv', table) }] : [];
+        const files = ownFiles(sn).map(({ text: _, ...f }) => ({ ...f, at: runs[0]!.at }));
         return ok({ metrics, runs, keepsDays: 14, files });
       }
       // ---- saved files (BLG-124): the demo's conversations are never archived
@@ -1181,6 +1179,7 @@ export class DemoTransport implements Transport {
     const d = makeSentinels();
     // Each one's own conversation (1.84).
     for (const c of botConvs(d)) this.world.convs.set(c.topic, c);
+    for (const f of d.items.flatMap(ownFiles)) this.world.files.set(f.ref, { view: { ref: f.ref, name: f.label, kind: 'text' }, mime: f.mime, text: f.text });
     // build-box, the team's factory (BLG-1543): a knock and a join request wait on you there.
     this.world.needs = [...this.world.needs, ...sentinelNeeds(d), ...demoFactoryNeeds(Date.now())];
     return d;

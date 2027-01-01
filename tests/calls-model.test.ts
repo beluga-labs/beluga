@@ -2,7 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { needsYou } from '../src/companion/needs-you.js';
 import { NeedsYou } from '../src/companion/protocol.js';
 import { Store, initialState } from '../src/core/store.js';
-import { keeps, parseStage, shareChildren, shareTree } from '../src/shared/calls.js';
+import { keeps, parseStage, shareChildren, shareTree, yieldsShare } from '../src/shared/calls.js';
+
+describe('who has the stage when two share (BLG-1986)', () => {
+  it('whoever started last keeps it, whichever one the roster names', () => {
+    for (const mine of [true, false]) {
+      expect(yieldsShare(mine, true, 60_000)).toBe(true); // you share, someone starts
+      expect(yieldsShare(mine, false, 100)).toBe(false); // you just started over theirs
+    }
+    // At the same moment exactly one of the two stays.
+    expect([yieldsShare(true, true, 100), yieldsShare(false, true, 100)]).toEqual([false, true]);
+    // An older Beluga that never makes way gets the stage back; yours, alone, never stops by itself.
+    expect([yieldsShare(false, false, 10_000), yieldsShare(true, false, 10_000)]).toEqual([true, false]);
+  });
+});
 
 describe('the share tree (BLG-706)', () => {
   it('the sharer feeds three viewers; each viewer passes it on to at most two', () => {

@@ -31,7 +31,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
   let n = 0;
   const made: string[] = [];
   const titledFrom: string[] = [];
-  const asks: Array<{ prompt: string; channel: string; id: string; urgent: boolean; shown: string }> = [];
+  const asks: Array<{ prompt: string; channel: string; id: string; mode: string; shown: string }> = [];
   const stops: string[] = [];
   const add = (id: string, fields: Partial<Workspace> = {}): Workspace => {
     const ws: Workspace = { id, projectRoot: PROJECT.root, name: id, path: `/code/app/${id}`, kind: 'worktree', createdAt: 1, projectId: PROJECT.id, external: false, ...fields };
@@ -61,7 +61,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
     },
     setAgent: (id, agent) => void chats.set(id, { ...chats.get(id)!, agent, ...(agent?.model ? { model: agent.model } : {}) }),
     setEffort: (id, effort) => void chats.set(id, { ...chats.get(id)!, ...(effort ? { effort } : {}) }),
-    ask: (prompt, channel, id, o) => void asks.push({ prompt, channel, id, urgent: o.urgent, shown: o.shown }),
+    ask: async (prompt, channel, id, o) => (asks.push({ prompt, channel, id, mode: o.mode, shown: o.shown }), o.mode === 'queue' ? 'queued' : o.mode === 'steer' ? 'steered' : 'interrupted'),
     stopRun: (channel) => void stops.push(channel),
     runsAgent: (agent) => agent.runtime !== 'local',
     canSteer: (runtime) => runtime !== 'noSteer',
@@ -311,13 +311,13 @@ describe('thread_status', () => {
 });
 
 describe('thread_message', () => {
-  it('queues a message whose request joins owed', async () => {
+  it('steers a message by default, and its request joins owed', async () => {
     const t = setup();
     const child = idOf(await t.tools().start({ task: 'one', agent: { runtime: 'codex' } }));
-    const out = t.tools().message({ id: child, text: 'Also fix the docs' });
-    expect(out).toMatch(/queue/i);
+    const out = await t.tools().message({ id: child, text: 'Also fix the docs' });
+    expect(out).toMatch(/^Steered/);
     const ask = t.asks[1]!;
-    expect(ask.urgent).toBe(false);
+    expect(ask.mode).toBe('steer');
     expect(ask.prompt).toContain('Also fix the docs');
     expect(ask.prompt).toContain('not the user');
     expect(t.chats.get(child)!.thread!.owed).toEqual([t.asks[0]!.id, ask.id]);
@@ -376,12 +376,10 @@ describe('thread_message', () => {
     expect(t.chats.get(child)!.thread!.owed).toEqual([t.asks[1]!.id]);
   });
 
-  it('refuses a steer on a runtime that cannot steer, and says so', async () => {
-    const t = setup({ canSteer: () => false });
+  it('a thread that could not take a steer says the message waits', async () => {
+    const t = setup({ ask: async () => 'queued' });
     const child = idOf(await t.tools().start({ task: 'one', agent: { runtime: 'codex' } }));
-    expect(() => t.tools().message({ id: child, text: 'x', mode: 'steer' })).toThrow(/Codex cannot steer.*queue/);
-    expect(t.asks).toHaveLength(1);
-    expect(t.chats.get(child)!.thread!.owed).toHaveLength(1);
+    expect(await t.tools().message({ id: child, text: 'x' })).toMatch(/^Queued.*could not take the message sooner/);
   });
 
   it('restores an archived thread before its message (refused where it cannot), and clears an old stop on a new message', async () => {
@@ -392,7 +390,7 @@ describe('thread_message', () => {
     t.tools().message({ id: child, text: 'Carry on' });
     expect(t.chats.get(child)!.thread!.stopped).toBeUndefined();
     t.chats.set(child, { ...t.chats.get(child)!, archived: true });
-    expect(await t.tools().message({ id: child, text: 'x' })).toMatch(/Queued/);
+    expect(await t.tools().message({ id: child, text: 'x' })).toMatch(/^Steered/);
     expect(restored).toEqual([child]);
     expect(t.asks.at(-1)!.channel).toBe(`ws:${child}`);
     const without = setup();

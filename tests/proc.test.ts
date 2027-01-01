@@ -1,9 +1,10 @@
 import { afterAll, expect, it } from 'vitest';
 import { type ExecFileException, execFileSync } from 'node:child_process';
-import { crashProcThreads, execFile, spawn } from '../src/core/proc.js';
+import { crashProcThreads, execFile, spawn, startCommandsAside } from '../src/core/proc.js';
 import { waitFor } from './helpers.js';
 
-// On Windows these go through the worker thread; elsewhere the same rules hold for Node's own.
+// On Windows these go through the worker thread, and commands on a Mac too; elsewhere the same rules hold for Node's own.
+startCommandsAside();
 const node = process.execPath;
 interface Ran { readonly err: ExecFileException | null; readonly out: string; readonly error: string }
 const run = (script: string, options: Parameters<typeof execFile>[2] = {}, input?: string): Promise<Ran> =>
@@ -54,7 +55,8 @@ it('answers a call that waits on the thread, though long-lived programs start at
 it.runIf(process.platform === 'win32')('one program’s bad ask is its own error: the others on its thread go on', async () => {
   const started = Array.from({ length: 5 }, () => spawn(node, ['-e', "process.stdin.on('data', (d) => process.stdout.write(d)).on('end', () => process.exit(7))"], { windowsHide: true }));
   await Promise.all(started.map((child) => new Promise((resolve) => child.once('spawn', resolve))));
-  const codes = started.map((child) => new Promise((resolve) => child.once('exit', resolve)));
+  // 'close', not 'exit': until then it is still on the thread a later test crashes.
+  const codes = started.map((child) => new Promise((resolve) => child.once('close', resolve)));
   const [bad] = started;
   const failed = new Promise((resolve) => bad!.once('error', resolve));
   bad!.kill('SIGNOPE' as NodeJS.Signals);
@@ -68,8 +70,11 @@ it('says a write its program never took failed, and only to who asked', async ()
   child.stdin.on('error', () => undefined);
   await new Promise((resolve) => child.once('spawn', resolve));
   const wrote = new Promise((resolve) => child.stdin.write(Buffer.alloc(8 * 1024 * 1024), resolve));
+  // Off its thread before the next test crashes that: one still closing would be an error nobody hears.
+  const closed = new Promise((resolve) => child.once('close', resolve));
   child.kill();
   expect(await wrote).toBeInstanceOf(Error);
+  await closed;
 });
 
 it.runIf(process.platform === 'win32')('fails what ran when its thread crashes, ends it, and starts the next in a new one', async () => {

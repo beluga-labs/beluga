@@ -56,6 +56,8 @@ export interface HostChatLinksDeps {
   readonly queuedFromChats: (channel: string) => number;
   /** Put a message from another of your chats in its chat (the host's lanes). */
   readonly deliver: ChatSendDeps['deliver'];
+  /** Which request's turn read a message mid-turn (the host's lanes). */
+  readonly readIn: ChatSendDeps['readIn'];
   /** Send to one person. False: it did not go. */
   readonly send: (body: BodyInput, to: string) => boolean;
   /** The factories you're in, whose chats the tools reach too. */
@@ -86,6 +88,7 @@ export class HostChatLinks {
       selfId: deps.selfId,
       queuedFromChats: deps.queuedFromChats,
       deliver: deps.deliver,
+      readIn: deps.readIn,
       deliverTo: (owner, body) => deps.send(body, owner),
       agentIn: (channel) => this.agentIn(channel),
       terminalDriving: (channel) => deps.terminalDriving?.(channel) ?? false,

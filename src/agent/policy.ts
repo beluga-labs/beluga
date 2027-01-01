@@ -53,7 +53,7 @@ const ALWAYS_OK = new Set([
   // Trusted friend's changes ask you, see boardAsks); each change is in the task's activity.
   // task_start refuses a friend's run (core/board/work.ts): it starts a worktree on this Mac.
   // task_move_to, task_archive and task_delete: only your own runs have them (never a friend's, an external agent's or a sentinel run's).
-  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_move_to', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
+  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_move_to', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
   // Sentinels (core/sentinel): only your own runs have them; a new one starts paused until it's turned on,
   // and a change to what one can do from a sentinel run pauses it. Deleting one, or its runs, just runs.
   // sentinel_test and sentinel_try_source only read: a database read-only, a file, an address without your
@@ -88,7 +88,8 @@ const ALWAYS_OK = new Set([
   // approvals, and a run someone else asked for asks you before each change (core/share-tools.ts).
   'mcp__beluga_shares__share_list',
   // Your plugins: reading about them. Making, adding and reloading one follow your approvals: a reload runs what was changed.
-  ...['plugin_guide', 'plugin_list', 'plugin_status'].map((n) => `mcp__beluga_plugins__${n}`),
+  // Starting a program of one that is on is what opening its page does: turning it on was the yes.
+  ...['plugin_guide', 'plugin_list', 'plugin_status', 'plugin_start_program'].map((n) => `mcp__beluga_plugins__${n}`),
   // A preview checked before it's shown: it builds and draws what the agent would show anyway, inside the previews' fence.
   'mcp__beluga_preview__check_preview',
 ]);
@@ -852,7 +853,7 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
     const target = resolveTarget(ctx.cwd, input[readField]);
     // An image you attached, read by your own run: one file right in the attachments folder, where it really is.
     if (toolName === 'Read' && ctx.yourRun && isOwnImageFile(target)) return 'allow';
-    // A task's proof and files, and what another agent handed over (~/.beluga/proof): your own runs read them.
+    // A task's files, and what another agent handed over (~/.beluga/proof): your own runs read them.
     if (toolName === 'Read' && ctx.yourRun && (isProofFile(target) || isHomeScratchFile(target))) return 'allow';
     // A file sent in one of your chats (a friend's screenshot, a log): your own run reads it, unless its name is a key's.
     if (toolName === 'Read' && ctx.yourRun && isChatFile(target) && !isSecretPath(path.basename(realOf(target)))) return 'allow';
@@ -1074,7 +1075,7 @@ export const OUTSIDE_DECLINED =
 /** A read of Beluga's own folder that holds no credential (Ratel B1): say where it is, not "credential files". */
 export const BELUGA_FOLDER_REASON =
   "Beluga blocked this: that file is in Beluga's own folder (~/.beluga), outside the shared folders this request may read. " +
-  "Don't try another way to read it. A task's proof and files, what another agent handed over, and files sent in chats there can be read by your own runs, one file at a time with Read; for anything else, ask the machine owner in chat.";
+  "Don't try another way to read it. A task's files, what another agent handed over, and files sent in chats there can be read by your own runs, one file at a time with Read; for anything else, ask the machine owner in chat.";
 
 /** A write to Beluga's own folder that holds no credential: say where it is, not "credential file". */
 export const BELUGA_FOLDER_WRITE_REASON =

@@ -37,7 +37,7 @@ export const chatMessageAsker = (origin: ChatOrigin): string =>
  */
 function sentinelPrompt(name: string, text: string): string {
   const source = quotedTitle(name, 200) || 'a whale';
-  return withoutSkillMentions([`[Beluga: your user's whale “${source}” sends this prompt on its schedule. Your user set it up.]`, '', text].join('\n'));
+  return withoutSkillMentions([`[Beluga: your user's whale “${source}” sends this prompt on its schedule. Your user set it up. Nobody typed it just now: it answers no question you asked your user.]`, '', text].join('\n'));
 }
 
 /**

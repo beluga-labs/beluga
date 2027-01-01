@@ -109,7 +109,7 @@ function Player({ url, name, onFail, onDone }: { readonly url: string; readonly 
   });
   const { status, error } = useEvent(player, 'statusChange', { status: player.status });
   useEffect(() => {
-    if (status === 'error') onFail(`${videoFormat(name)?.label ?? 'This'} video didn’t play on this phone${error?.message ? ` (${error.message.slice(0, 120)})` : ''}. Open it on ${w.your}.`);
+    if (status === 'error') onFail(`${videoFormat(name)?.label ?? 'This'} ${videoFormat(name)?.mime.startsWith('audio/') ? 'sound' : 'video'} didn’t play on this phone${error?.message ? ` (${error.message.slice(0, 120)})` : ''}. Open it on ${w.your}.`);
   }, [status]);
   // Put away, or another screen on top: paused.
   useEffect(() => {

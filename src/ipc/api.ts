@@ -579,7 +579,8 @@ export const API = {
    * Then, when the new agent can't read the session (BLG-592): 'quiet' switches now and sends the recent conversation with your next message; 'note' (left out) has the old agent write a handoff note first.
    */
   'workbench.setAgent': args(channel, AgentRef.nullish(), opt(z.enum(HANDOFF_MODES))),
-  'workbench.createPr': args(id, opt(str)),
+  // Create PR with your agent, with anything extra to tell it. original: into the repository the project's origin was forked from.
+  'workbench.createPr': args(id, opt(str), opt(z.object({ original: opt(bool) }).strict())),
   // Create PR without Claude: commit what's left, push, open it titled from the commits → { ok, message, trouble? }.
   // https: push this once over HTTPS with gh's login (the SSH key isn't working; origin stays as it is).
   'workbench.quickPr': args(id, opt(z.object({ draft: opt(bool), https: opt(bool), original: opt(bool), own: opt(bool) }).strict())),
@@ -622,9 +623,17 @@ export const API = {
   'workbench.measureDisk': args(),
   // Check Again (BLG-507): every agent asked now (Claude Code signed in? Codex installed and signed in?) → RuntimeChoice[].
   'workbench.checkAgents': args(),
-  // Windows: an agent's own installer (Codex, OpenCode, Copilot, Antigravity), run in a console → true when it opened.
+  // Install an agent's CLI here, in the background → AgentInstallRun, or false when Beluga can't by itself (an older Beluga: true, it opened a console).
   'workbench.agentInstall': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
-  // An agent's own sign-in (claude auth login, codex login), opened in Terminal → true when it opened.
+  // The installs since Beluga started, going or ended → AgentInstallRun[] (asked every second while one goes).
+  'workbench.agentInstalls': args(),
+  // Cancel one.
+  'workbench.agentInstallStop': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
+  // The sign-ins Beluga does itself, with no terminal (Antigravity's), going or ended → AgentSignInRun[] (asked every second while one goes).
+  'workbench.agentSignIns': args(),
+  // A step of yours in one: paste the code its page showed, use a code in place of the browser, or cancel.
+  'workbench.agentSignInStep': args(z.string().regex(/^[a-z][\w-]{0,31}$/), z.object({ code: z.string().trim().min(1).max(4000).optional(), useCode: z.literal(true).optional(), stop: z.literal(true).optional() }).strict()),
+  // An agent's own sign-in → true when it started: in the background where Beluga can (agentSignIns), else opened in Terminal (claude auth login, codex login).
   'workbench.agentSignIn': args(z.string().regex(/^[a-z][\w-]{0,31}$/)),
   'workbench.search': args(z.string().max(500)),
   'workbench.openHit': args(z.number().int().min(0)),

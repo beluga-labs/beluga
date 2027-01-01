@@ -6,6 +6,7 @@ import { Notifier, detectNotices } from '../src/core/notify.js';
 import type { Issue } from '../src/core/board/model.js';
 import type { PeerInfo } from '../src/protocol.js';
 import type { Project } from '../src/workspaces/types.js';
+import { makingLine, workingLine } from '../src/shared/joined-turns.js';
 
 const me: PeerInfo = { peerId: 'me', name: 'kay', agent: true, shares: [] };
 const bob: PeerInfo = { peerId: 'b', name: 'bob', agent: true, shares: [] };
@@ -39,10 +40,24 @@ describe('detectNotices: runs', () => {
     const withCat = apply(base(), { type: 'peers', peers: [me, bob, cat] });
     const forMe = apply(withCat, ev('b', 'me', 'started', '', 'room'));
     expect(detectNotices(forMe, apply(forMe, ev('b', 'me', 'done', 'ok', 'room')))).toEqual([
-      { kind: 'done', title: "bob's Claude finished in the group chat", body: 'ok', channel: 'room' },
+      { kind: 'done', title: "bob's Claude finished in the group chat", body: 'ok', channel: 'room', about: 'run' },
     ]);
     const catRun = apply(withCat, ev('b', 'c', 'started', '', 'room'));
     expect(detectNotices(catRun, apply(catRun, ev('b', 'c', 'done', 'ok', 'room')))).toEqual([]);
+  });
+
+  it('a run that only moved into a worktree is no news; the run there is, and so is one whose move failed', () => {
+    const at = (requestId: string, event: 'started' | 'tool' | 'done', ts: number, text = ''): Action => ({ type: 'agent_event', owner: 'me', requester: 'me', requestId, event, text, ts, channel: 'ws:w1' });
+    const asked = apply(base(), at('r1', 'started', 1), at('r1', 'tool', 2, 'work_in_project'), { type: 'system', id: 'm', channel: 'ws:w1', text: makingLine('app'), ts: 3 });
+    // It ends in its own words, long enough to be told even in the chat on screen.
+    const end = at('r1', 'done', 60_000, 'Going on there.');
+    expect(detectNotices(asked, apply(asked, end))).toMatchObject([{ kind: 'done', body: 'Going on there.' }]);
+
+    const got = apply(asked, { type: 'system', id: 'w', channel: 'ws:w1', text: workingLine('app', true, 'branch fix'), ts: 4 });
+    const moved = apply(got, end);
+    expect(detectNotices(got, moved)).toEqual([]);
+    const working = apply(moved, at('r2', 'started', 60_001));
+    expect(detectNotices(working, apply(working, at('r2', 'done', 60_002, 'Fixed.')))).toMatchObject([{ kind: 'done', body: 'Fixed.' }]);
   });
 });
 

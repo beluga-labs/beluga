@@ -22,7 +22,10 @@ export const PLUGINS_API = {
   // The chat that changes it, kept for the next time.
   'plugins.keepChat': { args: z.tuple([id, z.string().min(1).max(200)]) },
   // Turn it on, agreeing to these abilities (the ones shown; refused when it wants others by now).
-  'plugins.allow': { args: z.tuple([id, z.array(z.string().max(220)).max(40)]) },
+  // The boolean: its new versions install by themselves (a Git clone). With a new version that waits for more: the yes is to that one.
+  'plugins.allow': { args: z.tuple([id, z.array(z.string().max(220)).max(40), z.boolean().optional()]) },
+  // Your switch for its new versions.
+  'plugins.setUpdates': { args: z.tuple([id, z.boolean()]) },
   'plugins.turnOff': { args: z.tuple([id]) },
   // Read its folder again → how it is now.
   'plugins.reload': { args: z.tuple([id]) },
@@ -36,8 +39,8 @@ export const PLUGINS_API = {
   'plugins.pause': { args: z.tuple([z.boolean()]) },
   // Its style sheets for the window, as one text.
   'plugins.styles': { args: z.tuple([id]) },
-  // A program of its (for a project) → its page's address, once it answers.
-  'plugins.startProgram': { args: z.tuple([id, name, project.optional()]) },
+  // A program of its (none said: its only one), for a project by id, name or folder → its page's address, once it answers.
+  'plugins.startProgram': { args: z.tuple([id, name.nullish(), project.optional()]) },
   'plugins.stopProgram': { args: z.tuple([id, name, project.optional()]) },
   // A chat it starts (in a project, or in none) or writes in, as the plugin and never as you → the chat's id.
   'plugins.say': { args: z.tuple([id, z.object({ chat: z.string().min(1).max(200).optional(), project: project.optional() }).strict(), z.string().trim().min(1).max(20_000)]) },

@@ -488,7 +488,7 @@ export const HANDLERS = {
   // On a factory, a member's pick is their own (BLG-1766): kept for their next turn while the chat is on another's.
   'workbench.setModel': (s, channel, value) => (keptOwnPick(s, channel, { model: value }) ? undefined : s.workbench ? s.workbench.setModel(channel, value) : s.setPrefs({ model: value || undefined })),
   'workbench.setEffort': (s, channel, effort) => (keptOwnPick(s, channel, { effort }) ? undefined : s.workbench ? s.workbench.setEffort(channel, effort) : s.setPrefs({ effort: effort === 'auto' ? undefined : effort })),
-  'workbench.createPr': (s, id, extra) => bench(s)?.createPr(id, extra),
+  'workbench.createPr': (s, id, extra, opts) => bench(s)?.createPr(id, extra, opts),
   'workbench.quickPr': (s, id, opts) => bench(s)?.quickPr(id, opts),
   'workbench.mergeToBase': (s, id, opts) => bench(s)?.mergeToBase(id, opts),
   'workbench.gitFix': (s, id, fix, retry) => bench(s)?.gitFix(id, fix, retry),
@@ -519,6 +519,10 @@ export const HANDLERS = {
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
   'workbench.agentInstall': (s, runtime) => bench(s)?.agentInstall(runtime) ?? false,
+  'workbench.agentInstalls': async (s) => (await bench(s)?.agentInstalls()) ?? [],
+  'workbench.agentInstallStop': (s, runtime) => bench(s)?.agentInstallStop(runtime),
+  'workbench.agentSignIns': async (s) => (await bench(s)?.agentSignIns()) ?? [],
+  'workbench.agentSignInStep': (s, runtime, step) => bench(s)?.agentSignInStep(runtime, step),
   // The default subscription's, whose status its rows show.
   'workbench.agentSignIn': (s, runtime) => {
     const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;

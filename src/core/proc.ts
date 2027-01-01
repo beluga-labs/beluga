@@ -12,9 +12,12 @@ import { startWorkerFile } from './worker-file.js';
  *
  * On Windows, CreateProcess blocks the thread that calls it: about 15 ms for git, and seconds for a
  * program Windows checks first. So there a worker (proc-worker.ts) starts them and passes their streams
- * on. macOS and Linux start them directly, as that costs them next to nothing.
+ * on. On a Mac each start holds the thread too (1 to 30 ms, more on a busy one), and the engine starts git in
+ * bursts of twenty: once the daemon asks for it (`startCommandsAside`), its commands (`execFile`) start in
+ * the worker there as well. Programs it streams (`spawn`) still start directly there, as on Linux, where a start
+ * costs next to nothing.
  *
- * One difference: on Windows `child.pid` is only there from the 'spawn' event on.
+ * One difference: from a worker, `child.pid` is only there from the 'spawn' event on.
  */
 
 type Child = {
@@ -40,7 +43,8 @@ const TURN_MS = 5_000;
  */
 let takesTurns = false;
 function takeTurnsHere(): void {
-  if (takesTurns) return;
+  // Only Windows hands a program what others have open: a Mac's start closes all it wasn't given.
+  if (takesTurns || process.platform !== 'win32') return;
   takesTurns = true;
   const wrap = (owner: object, key: string): void => {
     const target = owner as Record<string, (this: unknown, ...args: never[]) => unknown>;
@@ -445,9 +449,20 @@ function remoteFork(file: string, args: readonly string[] = [], options: ForkOpt
 }
 
 const remote = process.platform === 'win32';
+let commandsAside = remote;
 
-/** Node's `execFile`, off the engine's thread on Windows. */
-export const execFile = (remote ? Object.assign(remoteExecFile, { [promisify.custom]: remotePromised }) : nodeExecFile) as typeof nodeExecFile;
+/** The daemon on a Mac: from now on commands start in the worker. A short-lived process (the CLI) has nothing to hold up. */
+export function startCommandsAside(): void {
+  if (process.platform === 'darwin') commandsAside = true;
+}
+
+const nodePromised = promisify(nodeExecFile) as (...args: unknown[]) => Promise<{ stdout: string | Buffer; stderr: string | Buffer }>;
+
+/** Node's `execFile`, off the engine's thread on Windows, and in the daemon on a Mac. */
+export const execFile = Object.assign(
+  (file: string, ...rest: unknown[]): ChildProcess => (commandsAside ? remoteExecFile : (nodeExecFile as unknown as typeof remoteExecFile))(file, ...rest),
+  { [promisify.custom]: (file: string, ...rest: unknown[]) => (commandsAside ? remotePromised : nodePromised)(file, ...rest) },
+) as unknown as typeof nodeExecFile;
 
 /** Node's `spawn`, off the engine's thread on Windows. */
 export const spawn = (remote ? remoteSpawn : nodeSpawn) as typeof nodeSpawn;

@@ -23,7 +23,7 @@ import { compactEnv } from '../../../shared/context-usage.js';
 import { claudeShellSetup, heldEnvFile, zshCompatEnv } from './zsh-compat.js';
 import { progressCount } from '../../../shared/progress-count.js';
 import { resultText } from '../../../shared/steps.js';
-import { BackgroundAgents, BackgroundStops, type PromptContent, PromptQueue, TurnRouter, startedPrompt } from './live-run.js';
+import { BackgroundAgents, BackgroundStops, type PromptContent, PromptQueue, SAYS_IDLE_ENV, TurnRouter, startedPrompt } from './live-run.js';
 import { sideCalls } from '../../side-calls.js';
 import { claudeComplete } from './complete.js';
 import { askBtw } from './btw.js';
@@ -585,7 +585,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(model ? { model } : resuming ? { model: byDefault() } : {}),
         ...(input.effort ? { effort: input.effort } : {}),
         // Claude Code's own auto-compact follows Beluga's threshold (see shared/context-usage.ts), and zsh-compat.sh.
-        ...(launchEnv ? { env: launchEnv } : {}),
+        env: { ...(launchEnv ?? process.env), ...SAYS_IDLE_ENV },
         ...claudeExecutable(opts.claudePath),
         // Its last words, so a crash says why (see shared/run-failure.ts): read by our own spawn when there is one.
         ...(tracked ? { spawnClaudeCodeProcess: tracked.spawn } : { stderr: keepStderr }),
@@ -732,17 +732,19 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       let agentsWorked = false;
       /** After an answer: end the run, or keep it open (taking follow-ups) while agents work. */
       const settle = (): void => {
+        const working = background.busy || background.unreported;
         // Its work is over, and only the suggestion is still to come: the run returns now, Claude Code stays for that.
-        if (suggests && answered && sessionId && interrupting === undefined && !turns.waiting && !background.busy && input.turnOver?.() === undefined) return linger(sessionId);
+        if (suggests && answered && sessionId && interrupting === undefined && !turns.waiting && !working && input.turnOver?.() === undefined) return linger(sessionId);
         // A turn that ended for a worktree waits for no background work: the next turn, there, is what goes on.
         const over = input.turnOver?.() !== undefined;
-        if (interrupting === undefined && !turns.waiting && (over || !background.busy)) {
+        if (interrupting === undefined && !turns.waiting && (over || !working)) {
           if (over && background.shells.length) input.onShellsStopped?.(background.shells);
           return finish();
         }
         const offered = keptOpen;
         keptOpen = true;
         armLimit();
+        watchQuiet();
         // Said again when its agents are done and only commands are left, or a later turn started some.
         if (!offered || agentsWorked !== background.agents) input.onFollowUps?.(send, background.agents);
         agentsWorked = background.agents;
@@ -915,6 +917,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             lastEventAt = Date.now();
             background.observe(msg as Parameters<BackgroundAgents['observe']>[0]);
             watchQuiet();
+            // Nothing is left to report after all: the run ends now.
+            if (msg.type === 'system' && msg.subtype === 'session_state_changed' && msg.state === 'idle' && !prompts.closed && done()) settle();
             if (msg.type === 'system' && msg.subtype === 'init') {
               remember(msg.session_id);
               sessionId = msg.session_id;
