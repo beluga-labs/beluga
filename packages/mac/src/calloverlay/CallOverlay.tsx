@@ -134,6 +134,7 @@ export function CallOverlay() {
         ))}
       </div>
       {state?.frame ? <div className={s.frame} aria-hidden="true" /> : null}
+      {state?.frame && state.hello ? <p className={s.hello}>{state.hello}</p> : null}
       {/* While Beluga checks the overlay stays out of what's shared (call/leak-probe.ts): under the screen's corner. */}
       {state?.probe ? <div className={s.probe} style={{ background: state.probe, width: PROBE_PX, height: PROBE_PX }} aria-hidden="true" /> : null}
       {state ? <PopList pops={state.pops} now={Date.now()} className={s.pops} /> : null}

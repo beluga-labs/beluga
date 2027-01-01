@@ -13,12 +13,12 @@ export interface FloatPerson {
 }
 
 export type FloatState =
-  | { readonly kind: 'in'; readonly conversation: string; readonly place: string; readonly startedAt: number; readonly muted: boolean; readonly people: readonly FloatPerson[]; readonly sharing?: string; readonly youShare?: boolean }
+  | { readonly kind: 'in'; readonly conversation: string; readonly place: string; readonly startedAt: number; readonly muted: boolean; readonly people: readonly FloatPerson[]; readonly sharing?: string; readonly youShare?: boolean; readonly yourCamera?: boolean }
   | { readonly kind: 'ringing'; readonly conversation: string; readonly place: string; readonly by: FloatPerson; readonly group: boolean };
 
-export type FloatAction = 'mute' | 'unmute' | 'leave' | 'join' | 'decline' | 'open' | 'stop-sharing' | 'hide';
+export type FloatAction = 'mute' | 'unmute' | 'leave' | 'join' | 'decline' | 'open' | 'stop-sharing' | 'camera-off' | 'hide';
 
-export const FLOAT_ACTIONS: readonly FloatAction[] = ['mute', 'unmute', 'leave', 'join', 'decline', 'open', 'stop-sharing', 'hide'];
+export const FLOAT_ACTIONS: readonly FloatAction[] = ['mute', 'unmute', 'leave', 'join', 'decline', 'open', 'stop-sharing', 'camera-off', 'hide'];
 
 /** The call you're in wins; else the oldest one ringing; else nothing (the card hides). */
 export function floatState(mine: CallView | undefined, ringing: readonly CallView[], speaking: ReadonlySet<string>, placeOf: (conversation: string) => string): FloatState | null {
@@ -34,6 +34,7 @@ export function floatState(mine: CallView | undefined, ringing: readonly CallVie
       people: mine.people.filter((p) => !p.me).map((p) => ({ peerId: p.peerId, name: p.name, speaking: speaking.has(p.peerId), muted: p.muted })),
       ...(sharer ? { sharing: sharer.me ? 'You' : sharer.name } : {}),
       ...(me?.sharing ? { youShare: true } : {}),
+      ...(me?.camera ? { yourCamera: true } : {}),
     };
   }
   const r = ringing[0];

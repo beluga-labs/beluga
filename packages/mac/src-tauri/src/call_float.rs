@@ -331,7 +331,15 @@ pub fn call_float_action(
 ) -> Result<(), String> {
     if !matches!(
         action.as_str(),
-        "mute" | "unmute" | "leave" | "join" | "decline" | "open" | "stop-sharing" | "hide"
+        "mute"
+            | "unmute"
+            | "leave"
+            | "join"
+            | "decline"
+            | "open"
+            | "stop-sharing"
+            | "camera-off"
+            | "hide"
     ) {
         return Err(format!("Unknown action {action}"));
     }

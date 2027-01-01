@@ -271,6 +271,10 @@
 .round:hover {
   background: var(--bg-press);
 }
+.cameraOn {
+  background: color-mix(in srgb, var(--call) 24%, var(--bg-raised));
+  color: var(--call-ink);
+}
 .off {
   background: color-mix(in srgb, var(--error) 16%, transparent);
   color: var(--error);
