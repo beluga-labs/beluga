@@ -983,7 +983,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.dataList` | a sentinel's page › Kept data (BLG-392): each metric with how much it keeps and since when, each run's files, and the files of its own folder (About › My files) · phone: a sentinel's page › Files it made, and Kept data |
 | `sentinel.runFile` | Kept data › a run's file chip (its report, a step's output, a document) opens in the document sheet, text redacted (BLG-392) |
 | `sentinel.runFileOpen` | the document sheet's Open in Default App and Show in Finder for a run's file (BLG-392) · phone: Open on your Mac |
-| `sentinel.file` | ✓ a whale's own files: their preview cards under its message, on its run's page and in About › My files, and the document sheet a card opens (text redacted; a CSV as a table) |
+| `sentinel.file` | ✓ a whale's own files: their preview cards (a sound: its play button) under its message, on its run's page and in About › My files, and the document sheet a card opens (text redacted; a CSV as a table) |
 | `sentinel.fileOpen` | ✓ that sheet's Open in Default App and Show in Finder; for a whale on a factory, Save to Downloads · phone: Open on your computer |
 | `sentinel.filesReveal` | ✓ About › My files › the folder button (its own folder, on this computer) |
 | `sentinel.dataExport` | Kept data › a metric's sheet › Export CSV / Export JSON, and a run's ••• › Save Its Files to Downloads: written to ~/Downloads/Beluga/<sentinel>/ and shown in Finder (BLG-392) |

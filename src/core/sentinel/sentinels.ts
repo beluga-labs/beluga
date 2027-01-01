@@ -2367,7 +2367,7 @@ export class Sentinels {
     for (const a of this.active.values()) {
       a.abort.abort();
       const run = toSummary(a.run);
-      this.recordSummary({ ...run, state: 'stopped', headline: 'Beluga closed while it ran', endedAt: this.now(), steps: unfinished(run.steps) });
+      this.recordSummary({ ...run, state: 'stopped', headline: 'Beluga closed while it ran', endedAt: this.now(), steps: unfinished(run.steps), ...(a.filesBefore ? this.madeSince(a.sentinel.id, a.filesBefore) : {}) });
     }
     for (const q of this.queued.values()) {
       const { payload: _p, ...run } = q;
@@ -2419,16 +2419,16 @@ export class Sentinels {
   }
 
   private launch(s: Sentinel, run: Run): Run {
-    const active: ActiveRun = { run, sentinel: s, abort: new AbortController(), deadline: this.now() + s.limits.minutes * 60_000, places: {} };
+    const filesBefore = this.whaleFiles.seen(s.id);
+    const active: ActiveRun = { run, sentinel: s, abort: new AbortController(), deadline: this.now() + s.limits.minutes * 60_000, places: {}, filesBefore };
     this.active.set(s.id, active);
-    const before = this.whaleFiles.seen(s.id);
     this.folders.write(run.id, 'trigger.json', `${JSON.stringify(run.trigger, null, 2)}\n`);
     this.record(run);
     // A run is the sentinel's, not the call's that started it (Run Now from a member's app): nothing in it asks as them.
     void (this.deps.care?.before(s, this.pastOf(s.id)).catch(() => undefined) ?? Promise.resolve(undefined))
       .then((why) => (why === undefined || active.abort.signal.aborted ? runAsAsker(undefined, () => this.runner.execute(active, (r) => !this.closed && this.record(r))) : this.waitsFor(active, active.run, why)))
       .catch((err: unknown) => ({ ...active.run, state: 'failed' as const, why: this.clean(active.sentinel.id, err instanceof Error ? err.message : String(err)), headline: 'Something went wrong', endedAt: this.now() }))
-      .then((final) => this.finished(active, { ...final, ...this.madeSince(s.id, before) }));
+      .then((final) => this.finished(active, { ...final, ...this.madeSince(s.id, filesBefore) }));
     return active.run;
   }
 
@@ -2448,8 +2448,8 @@ export class Sentinels {
     const turn = this.turnFiles.get(a.requestId);
     if (!turn || !['done', 'error', 'denied'].includes(a.event)) return;
     this.turnFiles.delete(a.requestId);
-    // While it runs too, what is new is the run's to show.
-    const s = this.active.has(turn.id) ? undefined : this.items.find((x) => x.id === turn.id);
+    // While it runs too: the run may show them again at its end, which is hours away or never comes.
+    const s = this.items.find((x) => x.id === turn.id);
     const { made } = s ? this.madeSince(s.id, turn.seen) : {};
     // After its answer, which this event is putting in the chat right now.
     if (s && made) queueMicrotask(() => !this.closed && this.voice.says(s, made.length === 1 ? `Here is ${baseName(made[0]!.name)}.` : `Here are ${made.length} files.`, { kind: 'note', made }));

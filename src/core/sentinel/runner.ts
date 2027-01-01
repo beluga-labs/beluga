@@ -12,7 +12,7 @@ import { baseEnv } from '../peer-run.js';
 import type { NoticeEvent } from '../notify.js';
 import { type Named, mentionNote, personMentions } from '../person-mentions.js';
 import type { RunFolders } from './files.js';
-import type { WhaleFiles } from './whale-files.js';
+import type { FilesSeen, WhaleFiles } from './whale-files.js';
 import type { AgentRef } from '../../protocol.js';
 import type { Effort } from '../../shared/settings-schema.js';
 import {
@@ -356,6 +356,8 @@ export interface ActiveRun {
   run: Run;
   readonly sentinel: Sentinel;
   readonly abort: AbortController;
+  /** Its whale's own folder as it was when the run began: what is new since is what it made. */
+  readonly filesBefore?: FilesSeen;
   /** When its time limit is reached (moved on by the time it waited for you). */
   deadline: number;
   /** The Claude step running now: its request, its conversation, and what Claude is told there. */

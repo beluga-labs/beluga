@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { BookOpen, ChartLine, ChevronRight, FileText, Image as ImageIcon, Table2, Terminal } from 'lucide-react-native';
+import { BookOpen, ChartLine, ChevronRight, FileText, Image as ImageIcon, Music, Table2, Terminal } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSupports, useComputerWords } from '../lib/hooks';
@@ -55,7 +55,7 @@ export function KeptData({ sentinelId, at }: { readonly sentinelId: string; read
           </T>
           <Card style={{ marginHorizontal: 16 }}>
             {shownFiles.map((f, i) => {
-              const Icon = f.mime.startsWith('image/') ? ImageIcon : f.mime === 'text/csv' || f.mime === 'text/tab-separated-values' ? Table2 : FileText;
+              const Icon = f.mime.startsWith('image/') ? ImageIcon : f.mime.startsWith('audio/') ? Music : f.mime === 'text/csv' || f.mime === 'text/tab-separated-values' ? Table2 : FileText;
               return (
                 <View key={f.name}>
                   {i ? <Hairline style={{ marginLeft: 46 }} /> : null}
