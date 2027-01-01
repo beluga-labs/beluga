@@ -1058,8 +1058,20 @@ button.link:hover {
 .sideOpen:focus-visible {
   opacity: 1;
 }
-.sideRow:hover .sideTrail:has(.sideOpen) :is(.sideWord, .sideNow) {
+/* Only the next time gives up its place. */
+.sideRow:is(:hover, :has(.sideOpen:focus-visible)) .sideTrail:has(.sideOpen) .sideWord {
   visibility: hidden;
+}
+/* With no time to replace, it sits just before what stays (running, failed, whose it is), over the end of the name's room: nothing moves. */
+.sideTrail:not(:has(.sideWord)):has(> :not(.sideOpen)) {
+  position: relative;
+}
+.sideTrail:not(:has(.sideWord)):has(> :not(.sideOpen)) .sideOpen {
+  right: 100%;
+}
+/* A long name ends before it. */
+.sideRow:is(:hover, :has(.sideOpen:focus-visible)):has(.sideOpen):not(:has(.sideWord)) > :has(> .sideWho) {
+  padding-right: 18px;
 }
 /* A paused sentinel: its icon and name a step quieter. */
 .sidePaused {
