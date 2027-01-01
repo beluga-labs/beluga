@@ -24,14 +24,22 @@ Beluga app, `~/.beluga` data, real accounts or tokens. Only the lock file is in 
 
 ## 2. Find the flow
 
-List the changed files: `git diff --name-only origin/main...HEAD`. Then find the row.
+List the files that changed since `main` of `beluga-labs/beluga`:
+
+```bash
+remote=$(git remote -v | awk '/beluga-labs\/beluga(\.git)? \(fetch\)/ { print $1; exit }')
+git fetch "$remote" main
+git diff --name-only "$remote/main...HEAD"
+```
+
+In a clone of a fork, `origin` is the fork, and its `main` can be old. Then find the row.
 
 | Changed area | Flow | Expected result |
 |---|---|---|
 | The page, `packages/mac/src/` | The smoke test and a spec for the changed screen | The screen shows the changed behavior |
 | The daemon, `src/` | The smoke test and a spec that uses the changed behavior through the page | The page shows the result from the daemon |
-| The page that `beluga web` serves, `src/daemon/web*.ts` | The smoke test, then `npm run e2e -- --project=web` in `packages/mac` | Both pass |
-| Work on a different computer, `src/machines/` | The smoke test, then `npm run e2e -- --project=remote` in `packages/mac` | Both pass |
+| The page that `beluga web` serves, `src/daemon/web*.ts` | The smoke test, then `npm run e2e -- --project=web` in `packages/mac` | `PASS`, and the same result of the project as on `main` |
+| Work on a different computer, `src/machines/` | The smoke test, then `npm run e2e -- --project=remote` in `packages/mac` | `PASS`, and the same result of the project as on `main` |
 | Other files | The smoke test | `PASS` |
 
 To get a spec for the changed behavior, use the first possible option:
