@@ -58,7 +58,7 @@ node scripts/e2e-lock.mjs node .claude/skills/verify/verify.mjs [spec...]
 - After 60 minutes of wait, the command stops with exit code 1 and without a `PASS` or `FAIL` line.
   Then the smoke test did not run. Report "not run", not `FAIL`.
 - If the computer sleeps during the run, the result is not valid. A closed laptop on battery sleeps.
-  If a run fails and its time is much longer than usual, look for a sleep: `pmset -g log | grep -E ' (Sleep|Wake|DarkWake)  '`.
+  If a run fails and its time is much longer than usual, compare its start time with the last sleep and wake times: `sysctl kern.sleeptime kern.waketime`.
   If the computer slept, report the sleep and do the run again when the computer stays awake.
 - If a spec needs a demo scene, set `BELUGA_DEMO_SCENE` in front of the command.
 - To stop the run, send `SIGTERM` to the `e2e-lock.mjs` process of this worktree. Do not send it to
