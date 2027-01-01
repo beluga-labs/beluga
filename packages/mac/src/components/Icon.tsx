@@ -102,6 +102,8 @@ const PATHS = {
   pulse: 'M1.5 8.5h2.8l1.9-4.8 3.1 8.6 1.9-3.8h3.3',
   /** Open in full (the focus view): two corners pulled out. */
   expand: 'M9.5 2.5h4v4 M13.5 2.5L9 7 M6.5 13.5h-4v-4 M2.5 13.5L7 9',
+  /** The whole display: a frame's four corners. */
+  fullScreen: 'M2.5 6V2.5H6 M10 2.5h3.5V6 M13.5 10v3.5H10 M6 13.5H2.5V10',
   /** Open outside Beluga (in the file's own app): an arrow leaving a box. */
   external: 'M9 2.5h4.5V7 M13.5 2.5L7.5 8.5 M11.5 9.5v4h-9v-9h4',
   /** The window with its bottom drawer (the terminal under the chat). */

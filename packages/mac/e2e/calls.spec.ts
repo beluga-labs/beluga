@@ -45,21 +45,22 @@ test('a channel call: ring, they pick up, mute, and the chat stays the same chat
   await expect(strip(page).getByRole('button', { name: 'Unmute' })).toBeVisible();
   await strip(page).getByRole('button', { name: 'Unmute' }).click();
   // Cameras: bob's comes on as he picks up; yours with one click. Faces show under the strip.
-  await strip(page).getByRole('button', { name: 'Turn Camera On' }).click();
-  const faces = page.getByRole('list', { name: 'Cameras' });
-  await expect(faces.getByRole('listitem')).toHaveCount(2, { timeout: 10_000 });
-  await expect(faces.getByRole('figure', { name: 'Your camera' })).toBeVisible();
+  await strip(page).getByRole('button', { name: 'Start Camera' }).click();
+  const pictures = page.getByRole('region', { name: 'Call pictures' });
+  await expect(pictures.getByRole('group')).toHaveCount(2, { timeout: 10_000 });
+  const mine = pictures.getByRole('group', { name: 'Your camera' });
   await shot(page, '02b-cameras');
-  // Face to face: bob fills the window, you're in the corner; Esc comes back to the chat.
-  await faces.getByRole('button', { name: 'Face to Face', exact: true }).click();
-  const faceView = page.getByRole('region', { name: 'Face to face' });
-  await expect(faceView).toBeVisible();
-  await expect(faceView.getByRole('figure', { name: 'bob’s camera' })).toBeVisible();
-  await shot(page, '02c-face-to-face');
+  // Your own camera over the whole window (the sidebar too); Esc comes back to the chat.
+  await mine.hover();
+  await mine.getByRole('button', { name: 'Full Screen' }).click();
+  await expect(pictures.getByRole('button', { name: 'Exit Full Screen' })).toBeVisible();
+  await expect.poll(async () => (await mine.boundingBox())?.width).toBe(1440);
+  await expect(mine).toHaveAttribute('data-role', 'main');
+  await shot(page, '02c-full-screen');
   await page.keyboard.press('Escape');
-  await expect(faceView).toHaveCount(0);
-  await strip(page).getByRole('button', { name: 'Turn Camera Off' }).click();
-  await expect(faces.getByRole('listitem')).toHaveCount(1);
+  await expect(pictures.getByRole('button', { name: 'Exit Full Screen' })).toHaveCount(0);
+  await strip(page).getByRole('button', { name: 'Stop Camera' }).click();
+  await expect(pictures.getByRole('group')).toHaveCount(1);
 
   // Elsewhere in Beluga, the call is a pill in the sidebar; one click goes back.
   await sidebar(page).getByRole('button', { name: /^Overview/ }).first().click();

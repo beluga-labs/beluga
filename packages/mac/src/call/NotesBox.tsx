@@ -6,7 +6,7 @@ import { Avatar, IconButton, cx, personColor } from '../components/ui.js';
 import { copyText } from '../lib/copy.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { useMyAgentName } from '../lib/agent-words.js';
-import { namesOf } from './CallStrip.js';
+import { namesOf } from './names.js';
 import { clockOf, findTurns, lengthOf, marks, minuteMarks, timeline, turns, wordCount } from './notes-model.js';
 import c from './notes.module.css';
 import { thisComputer } from '../lib/os-words.js';

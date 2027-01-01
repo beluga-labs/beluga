@@ -57,6 +57,7 @@ async function wire(client: SocketClient, engine: CallEngine): Promise<void> {
     if (action === 'mute' || action === 'unmute') void engine.mute(action === 'mute');
     if (action === 'leave') void engine.leave();
     if (action === 'stop-sharing') void engine.stopSharing();
+    if (action === 'camera-off') void engine.camera(false);
     if (action === 'hide') {
       hidden = true;
       void send();

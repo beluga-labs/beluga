@@ -168,14 +168,16 @@ export async function startDemoNetwork(store: Store, name: string): Promise<Netw
   // The leaderboard (BLG-904): bob writes and merges more than you, mia less, and her agents run long.
   const boards = [startDemoBoard(bob, { chars: 9_000, prs: 0.7, hours: 4.5, seed: 3 }), startDemoBoard(mia, { chars: 2_600, prs: 0.25, hours: 6, seed: 11 })];
 
-  // Calls (BLG-706): bob and mia pick up when you call; BELUGA_DEMO_SCENE=call has bob ring you in #launch.
+  // Calls (BLG-706): bob and mia pick up when you call; BELUGA_DEMO_SCENE=call has bob ring you in #launch;
+  // call-share has him share his screen in it too.
   const callers = demoCallers([bob, mia], pace);
-  if (belugaEnv('DEMO_SCENE') === 'call') {
+  const callScene = belugaEnv('DEMO_SCENE');
+  if (callScene === 'call' || callScene === 'call-share') {
     void until(() => me.mesh.summary().groups.some((g) => g.id === group.id && g.active) && mia.summary().groups.some((g) => g.id === group.id && g.active)).then((ok) => {
       if (!ok || stopped) return;
       setTimeout(() => !stopped && callers.ring(bob, launch), 2500 * pace).unref();
       // bob's camera is on, as he would have it; mia keeps hers off.
-      setTimeout(() => !stopped && callers.set(bob, launch, { camera: true }), 3500 * pace).unref();
+      setTimeout(() => !stopped && callers.set(bob, launch, { camera: true, ...(callScene === 'call-share' ? { sharing: true } : {}) }), 3500 * pace).unref();
     });
   }
 

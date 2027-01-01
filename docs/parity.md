@@ -435,7 +435,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `calls.join` | The incoming call card's Join, the floating card's Join, the call strip's Join on a call going on; the phone's Needs you › Answer on Mac |
 | `calls.leave` | The call strip's red Leave, the sidebar's call pill and the floating card's Leave |
 | `calls.decline` | The incoming call card's and the floating card's Decline; the phone's Needs you › Decline |
-| `calls.set` | The call strip's Mute, Camera and Share buttons (and the window says it's still in the call every few seconds) |
+| `calls.set` | The call strip's Mute, Start / Stop Camera and Share Screen / Stop Sharing buttons, the same ones in the call's full screen, and while they're on in the sidebar's call pill and the floating card (and the window says it's still in the call every few seconds) |
 | `calls.signal` | – sent by the call's window on its own: WebRTC setup for the others' windows |
 | `calls.bridge` | – asked by the call's window for each line: a local port whose packets go through the friends' link, the path of last resort when no direct or relayed one works (BLG-1237) |
 | `calls.ice` | – asked by the call's window as a call starts and before its TURN logins expire: relay servers for when a direct path fails (BLG-1232) |
