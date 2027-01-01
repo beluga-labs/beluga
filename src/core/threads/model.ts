@@ -1,8 +1,7 @@
 import { decodeFailure, failureText } from '../../shared/run-failure.js';
 import { THREAD_LIMITS_WHERE, THREAD_LIMIT_ROWS, type ThreadEnd, type ThreadLimits, type ThreadRecord, type ThreadState, type ThreadWork } from '../../shared/threads.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
-import type { ChatSendMode } from '../../agent/types.js';
-import type { Delivered } from '../chat-links/service.js';
+import type { ChatDelivery, ChatSendMode } from '../../shared/chat-send.js';
 import { questionAt } from '../../shared/question-group.js';
 import { foldedIn } from '../../shared/claude-notices.js';
 import { type DomainState, type LogItem, busyChannels, isRunning } from '../store.js';
@@ -203,8 +202,8 @@ export function threadMessagePrompt(parentTitle: string, text: string, interrupt
 }
 
 /** What the parent's agent reads once its message went to thread `id`: what happened, which can be gentler than it asked for. */
-export function threadMessageSent(id: string, mode: ChatSendMode, went: Delivered['delivery']): string {
-  const how: Readonly<Record<Delivered['delivery'], string>> = {
+export function threadMessageSent(id: string, mode: ChatSendMode, went: ChatDelivery): string {
+  const how: Readonly<Record<ChatDelivery, string>> = {
     started: `Sent to thread "${id}": a turn starts with the message.`,
     steered: `Steered into thread "${id}": its agent reads the message at its next step.${mode === 'interrupt' ? ' Beluga did not stop it: it waits for an answer from the person, or its turn just ended.' : ''}`,
     queued: `Queued for thread "${id}": its agent reads the message when its current turn ends.${mode === 'queue' ? '' : ' It could not take the message sooner.'}`,

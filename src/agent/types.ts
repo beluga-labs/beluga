@@ -1,6 +1,7 @@
 import type { VarsChange } from '../core/run-vars.js';
 import type { MergeHowMethod } from '../shared/merge-how.js';
 import type { ChatRef } from '../shared/chat-ref.js';
+import type { ChatSendMode } from '../shared/chat-send.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
 import type { MainWrites } from './main-writes.js';
 import type { CarriedPlace, PlasticTaskPlace } from './prompt.js';
@@ -1040,11 +1041,7 @@ export interface ChatChain {
   readonly hop: number;
 }
 
-/**
- * How a message from one agent reaches a chat at work. `steer` (the default): into the running turn, read at the
- * next step. `queue`: after the turn. `interrupt`: the turn stops and the message is next. An idle chat just starts.
- */
-export type ChatSendMode = 'steer' | 'queue' | 'interrupt';
+export type { ChatSendMode };
 
 export interface ChatTools {
   /** This run only lists and reads chats: it gets no send_to_chat and no wait_for_chat, and no words about them. */
