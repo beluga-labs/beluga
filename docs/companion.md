@@ -325,6 +325,8 @@ only paints them (`SeaPaint.kt`), once for light and once for dark, so they also
 1.86 brings a whale's own files: `DataListView.files` (`sentinel.dataList`), what it made for you in its folder, as refs the phone
 streams, and `sentinel.fileOpen` (Open on your computer). Its scripts, its notes and any file of an unknown kind are never listed.
 An older Mac sends none; an older phone drops them. A sound plays on the phone in the player videos use (`src/companion/media.ts`).
+1.96 shows them in its chat too: `TurnView.made`, the files a whale made with that message (or in the run it reports), by the same
+rules and refs. A factory member's phone gets none: only their owner reads them.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its
