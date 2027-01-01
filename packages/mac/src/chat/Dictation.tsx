@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { thisComputer } from '../lib/os-words.js';
 import { accelLabel } from '../lib/dictation-model.js';
-import { answerDictation, aroundWords, askingIn, asksIn, clearDictationError, dictatingInto, dictationRun, dictationWave, type DictationState, doneLanding, errorIn, finishDictation, gettingLine, holdsItsWords, type Landed, landedIn, pickWriter, stopDictation, toggleDictation, useDictation, LOCAL_MODEL, warmDictation, writerName } from '../lib/dictation.js';
+import { answerDictation, aroundWords, askingIn, asksIn, clearDictationError, dictatingInto, dictationRun, dictationWave, type DictationState, doneLanding, errorIn, finishDictation, gettingLine, holdsItsWords, type Landed, landedIn, pickWriter, showHistory, stopDictation, toggleDictation, useDictation, LOCAL_MODEL, warmDictation, writerName } from '../lib/dictation.js';
 import { type Question, questionOf } from '../lib/dictation-question.js';
 import { TINYASR_KNOWS } from '@beluga/shared/voice-models.js';
 import { joinPhrases } from '@beluga/shared/voice-phrases.js';
@@ -25,11 +25,20 @@ import s from './dictation.module.css';
 const reduced = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Esc, and the check that takes the words. */
-export function VoiceKeys({ kind, send, onStop }: { readonly kind: DictationState['kind']; /** They're sent right away. */ readonly send?: boolean; readonly onStop: () => void }) {
+export function VoiceKeys({ kind, send, onStop, onHistory }: { readonly kind: DictationState['kind']; /** They're sent right away. */ readonly send?: boolean; readonly onStop: () => void; /** Your past dictations, when they're kept. */ readonly onHistory?: () => void }) {
   const ready = kind === 'listening';
+  const shortcut = usePrefs().voiceHistoryShortcut;
+  const historyKeys = shortcut ? accelLabel(shortcut) : undefined;
   const does = send === undefined ? 'Write it in' : send ? 'Send it' : `Write it in · ${chordLabel('Cmd+Enter')} sends it`;
   return (
     <span className={s.controls} data-voice-keep="">
+      {onHistory && kind !== 'writing' ? (
+        <Tip label="Dictation history" {...(historyKeys ? { keys: historyKeys } : {})}>
+          <button type="button" className={s.history} aria-label="Dictation history" onMouseDown={(e) => e.preventDefault()} onClick={onHistory}>
+            <Icon name="clock" size={13} />
+          </button>
+        </Tip>
+      ) : null}
       <Tip label="Stop" keys="esc">
         <button type="button" className={s.esc} aria-label="Stop" onMouseDown={(e) => e.preventDefault()} onClick={onStop}>
           esc
@@ -52,7 +61,7 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
   const keys = prefs.voiceShortcut ? accelLabel(prefs.voiceShortcut) : undefined;
   if (d.kind !== 'off' && dictatingInto(box.current)) {
     // Send and what's beside it wait while you talk (dictation.module.css): the check has their place.
-    return <VoiceKeys kind={d.kind} send={prefs.voiceSend} onStop={stopDictation} />;
+    return <VoiceKeys kind={d.kind} send={prefs.voiceSend} onStop={stopDictation} {...(prefs.voiceHistory ? { onHistory: () => void showHistory(box.current) } : {})} />;
   }
   return (
     <Tip label={`Speak instead of typing${keys ? ` · hold ${keys} to talk` : ''}`} {...(keys ? { keys } : {})}>
@@ -99,7 +108,7 @@ function Asks({ question }: { readonly question: Question }) {
         <b>{question.title}</b> {question.text}
       </span>
       {question.choices.map((c) => (
-        <Button key={c.answer} {...(c.answer === 'drop' ? { variant: 'quiet' as const } : {})} onClick={() => answerDictation(c.answer)}>
+        <Button key={c.answer} {...(c.answer === 'drop' || c.answer === 'history' ? { variant: 'quiet' as const } : {})} {...(c.answer === 'history' ? { icon: 'clock' as const } : {})} onClick={() => answerDictation(c.answer)}>
           {c.label} {c.keys ? <kbd className={s.key}>{c.keys}</kbd> : null}
         </Button>
       ))}
@@ -192,7 +201,9 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
   const landed = landedIn(box.current);
   const error = errorIn(box.current);
   const asking = askingIn(box.current);
-  const question = asksIn(box.current) ? questionOf(d) : undefined;
+  const prefs = usePrefs();
+  const history = prefs.voiceHistory ? prefs.voiceHistoryShortcut && accelLabel(prefs.voiceHistoryShortcut) : undefined;
+  const question = asksIn(box.current) ? questionOf(d, history) : undefined;
   // The strings swing while it listens, and close into the outline as soon as you're done.
   const hears = on && d.kind !== 'writing';
   const [closing, setClosing] = useState(false);

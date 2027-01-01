@@ -25,11 +25,17 @@ pub const LABEL: &str = "voice-pill";
 /// The pill at its widest, the card it opens into, and see-through room for its shadow (voicepill.module.css).
 const WIDTH: f64 = 500.0;
 const HEIGHT: f64 = 180.0;
+/// The same while it shows your past dictations (history-card.module.css).
+const HISTORY_HEIGHT: f64 = 340.0;
 /// How far its window stays at least from the edges of the screen (over the Dock or the taskbar).
 const MARGIN: f64 = 8.0;
 /// Said to the page before a shortcut's id: it began with one of your own.
 const DOWN_WITH: &str = "down:";
+/// Among your own shortcuts: the one that opens your past dictations (src/lib/dictation-history.ts).
+const HISTORY: &str = "history";
 const KEY: &str = "voice-pill-key";
+/// For Beluga's window: open Settings › Voice.
+const SETTINGS: &str = "settings";
 /// The page says it still listens every minute (VoicePillWindow.tsx): this long without, and it's gone.
 const SAID_WITHIN: std::time::Duration = std::time::Duration::from_secs(130);
 
@@ -52,13 +58,15 @@ impl Default for Look {
     }
 }
 impl Look {
-    fn size(&self) -> (f64, f64) {
+    /// `history`: with room for your past dictations.
+    fn size(&self, history: bool) -> (f64, f64) {
         let scale = self.scale.clamp(0.5, 2.0);
-        (WIDTH * scale, HEIGHT * scale)
+        let height = if history { HISTORY_HEIGHT } else { HEIGHT };
+        (WIDTH * scale, height * scale)
     }
     /// Its window's top left corner in an area of this size, all in logical pixels.
-    fn at(&self, width: f64, height: f64) -> (f64, f64) {
-        let (w, h) = self.size();
+    fn at(&self, width: f64, height: f64, history: bool) -> (f64, f64) {
+        let (w, h) = self.size(history);
         let x = MARGIN + (width - w - 2.0 * MARGIN).max(0.0) * self.across.clamp(0.0, 1.0);
         let off = (MARGIN + height * self.lift.clamp(0.0, 0.5)).min((height - h).max(0.0));
         (x, if self.top { off } else { height - h - off })
@@ -75,6 +83,8 @@ pub struct Action {
 #[derive(Debug, Default)]
 struct Model {
     look: Look,
+    /// It shows your past dictations.
+    history: bool,
     actions: Vec<Action>,
     /// It shows what Beluga's window listens to. The shortcut then is that window's.
     following: bool,
@@ -109,9 +119,13 @@ fn place<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
     let Some(m) = monitor else { return };
     let scale = m.scale_factor();
     let area = m.work_area();
-    let look = with(app, |m| m.look).unwrap_or_default();
-    let (width, height) = look.size();
-    let (x, y) = look.at(f64::from(area.size.width) / scale, f64::from(area.size.height) / scale);
+    let (look, history) = with(app, |m| (m.look, m.history)).unwrap_or_default();
+    let (width, height) = look.size(history);
+    let (x, y) = look.at(
+        f64::from(area.size.width) / scale,
+        f64::from(area.size.height) / scale,
+        history,
+    );
     // Windows: in that screen's own pixels, so one at another scale gets it right (call_float.rs).
     #[cfg(windows)]
     {
@@ -170,7 +184,7 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<
 }
 
 /// A key for the pill's page, or kept until the page can hear it.
-fn tell<R: Runtime>(app: &AppHandle<R>, key: &str) {
+pub(crate) fn tell<R: Runtime>(app: &AppHandle<R>, key: &str) {
     let ready = with(app, |m| {
         if !m.ready {
             // Let go before it loaded: it listens on, as after a tap.
@@ -211,6 +225,7 @@ fn hold_return(app: &AppHandle, on: bool) {
     });
     if !on {
         let _ = keys.unregister("Enter");
+        crate::list_keys::hold(app, false);
         return;
     }
     if !keys.is_registered("Enter") {
@@ -225,14 +240,17 @@ fn hold_return(app: &AppHandle, on: bool) {
         std::thread::sleep(SAID_WITHIN);
         if with(&app, |m| m.listened) == turn {
             let _ = app.global_shortcut().unregister("Enter");
+            crate::list_keys::hold(&app, false);
         }
     });
 }
 
-/// The page listens or asks (`on`), or neither. While it asks, clicks reach its buttons.
+/// The page listens or asks (`on`), or neither. While it asks, clicks reach its buttons. `list`: your
+/// past dictations are open, so what you type is its too (list_keys.rs).
 #[tauri::command]
-pub async fn voice_pill_listening(app: AppHandle, on: bool, asks: bool) {
+pub async fn voice_pill_listening(app: AppHandle, on: bool, asks: bool, list: bool) {
     hold_return(&app, on);
+    crate::list_keys::hold(&app, on && list);
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.set_ignore_cursor_events(!asks);
     }
@@ -258,8 +276,13 @@ fn show(app: &AppHandle) -> bool {
 
 /// The talk shortcut, or one of your own (`action`).
 fn pressed(app: &AppHandle, action: Option<String>) {
-    // Beluga's window listens already: any of them ends it.
+    let history = action.as_deref() == Some(HISTORY);
+    // Beluga's window listens already: any of them ends it. The history waits for that, and its page knows.
     if with(app, |m| m.following) == Some(true) {
+        if history {
+            tell(app, &format!("{DOWN_WITH}{HISTORY}"));
+            return;
+        }
         let _ = app.emit_to("main", KEY, "down");
         return;
     }
@@ -267,13 +290,13 @@ fn pressed(app: &AppHandle, action: Option<String>) {
     let showing = app
         .get_webview_window(LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false));
-    let in_beluga = action.is_none()
+    let in_beluga = (action.is_none() || history)
         && !showing
         && app
             .get_webview_window("main")
             .is_some_and(|w| w.is_focused().unwrap_or(false));
     if in_beluga {
-        let _ = app.emit_to("main", KEY, "down");
+        let _ = app.emit_to("main", KEY, if history { HISTORY } else { "down" });
         return;
     }
     let app = app.clone();
@@ -400,13 +423,31 @@ pub fn voice_pill_ready(app: AppHandle) -> Option<String> {
     .flatten()
 }
 
+/// It shows your past dictations: larger, until it has faded out, and esc closes it.
+#[tauri::command]
+pub async fn voice_pill_history(app: AppHandle) {
+    with(&app, |m| m.history = true);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        place(&app, &w);
+    }
+    hold_escape(&app, true);
+}
+
+/// From your past dictations to their settings, in Beluga's window.
+#[tauri::command]
+pub async fn voice_pill_settings(app: AppHandle) {
+    crate::focus_main(&app);
+    let _ = app.emit_to("main", KEY, SETTINGS);
+}
+
 /// It has faded out.
 #[tauri::command]
-pub fn voice_pill_hide(app: AppHandle) {
+pub async fn voice_pill_hide(app: AppHandle) {
     // It fades out of one and Beluga's window already shows another in it.
     if with(&app, |m| m.following) == Some(true) {
         return;
     }
+    with(&app, |m| m.history = false);
     hold_escape(&app, false);
     hold_return(&app, false);
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -450,7 +491,7 @@ pub async fn voice_pill_paste(app: AppHandle, text: String, marked: bool) -> Res
 
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Put {
+pub(crate) enum Put {
     Sure,
     Unsure,
     No,
@@ -469,8 +510,9 @@ fn wait_for_keys_up(held: impl Fn() -> bool) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-mod put {
+pub(crate) mod put {
     use super::Put;
+    use crate::keyboard_layout::{Layout, WITH_COMMAND};
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, Bool};
     use objc2::msg_send;
@@ -499,28 +541,7 @@ mod put {
     extern "C" {
         fn CFRelease(cf: Ref);
         fn CFEqual(a: Ref, b: Ref) -> u8;
-        fn CFDataGetBytePtr(data: Ref) -> *const u8;
     }
-    #[link(name = "Carbon", kind = "framework")]
-    extern "C" {
-        static kTISPropertyUnicodeKeyLayoutData: Ref;
-        fn TISCopyCurrentKeyboardLayoutInputSource() -> Ref;
-        fn TISGetInputSourceProperty(source: Ref, key: Ref) -> Ref;
-        fn LMGetKbdType() -> u8;
-        fn UCKeyTranslate(
-            layout: *const u8,
-            key: u16,
-            action: u16,
-            modifiers: u32,
-            keyboard: u32,
-            options: u32,
-            dead: *mut u32,
-            most: usize,
-            length: *mut usize,
-            text: *mut u16,
-        ) -> i32;
-    }
-
     const SOURCE_PRIVATE: i32 = -1;
     const SOURCE_SESSION: i32 = 0;
     const TAP_SESSION: u32 = 1;
@@ -605,6 +626,12 @@ mod put {
         attribute(&system, "AXFocusedUIElement")
     }
 
+    /// ⌘ is down.
+    pub fn command_held() -> bool {
+        // SAFETY: only reads which keys are down.
+        unsafe { CGEventSourceFlagsState(SOURCE_SESSION) & COMMAND != 0 }
+    }
+
     pub fn spot() -> Spot {
         let app = AnyClass::get(c"NSWorkspace").and_then(|class| {
             // SAFETY: NSWorkspace's own methods with the types they return; both may be asked from any thread.
@@ -636,36 +663,12 @@ mod put {
 
     /// The key that is V with ⌘ on your keyboard's layout (on Dvorak it's another one). Main thread only.
     fn key_v() -> u16 {
-        /// UCKeyTranslate's: a key going down, ⌘ held, no dead keys.
-        const DOWN: u16 = 0;
-        const WITH_COMMAND: u32 = 1;
-        const NO_DEAD_KEYS: u32 = 1;
-        // SAFETY: the layout's data lives as long as its source, which is released after the last use.
-        unsafe {
-            let source = TISCopyCurrentKeyboardLayoutInputSource();
-            if source.is_null() {
-                return KEY_V;
-            }
-            let source = Owned(source);
-            let data = TISGetInputSourceProperty(source.0, kTISPropertyUnicodeKeyLayoutData);
-            if data.is_null() {
-                return KEY_V;
-            }
-            let layout = CFDataGetBytePtr(data);
-            let keyboard = u32::from(LMGetKbdType());
-            let is_v = |key: u16| {
-                let (mut dead, mut length, mut text) = (0u32, 0usize, [0u16; 4]);
-                let done = UCKeyTranslate(
-                    layout, key, DOWN, WITH_COMMAND, keyboard, NO_DEAD_KEYS, &mut dead,
-                    text.len(), &mut length, text.as_mut_ptr(),
-                );
-                done == 0 && length == 1 && text[0] == u16::from(b'v')
-            };
-            if is_v(KEY_V) {
-                return KEY_V;
-            }
-            (0..50).find(|k| is_v(*k)).unwrap_or(KEY_V)
+        let Some(layout) = Layout::now() else { return KEY_V };
+        let is_v = |key: u16| layout.typed(key, WITH_COMMAND) == Some('v');
+        if is_v(KEY_V) {
+            return KEY_V;
         }
+        (0..50).find(|k| is_v(*k)).unwrap_or(KEY_V)
     }
 
     /// ⌘V, as plain keys. Never with the letter set on them (CGEventKeyboardSetUnicodeString): an app
@@ -816,7 +819,7 @@ mod put {
 }
 
 #[cfg(windows)]
-mod put {
+pub(crate) mod put {
     use super::Put;
     use tauri::AppHandle;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -835,6 +838,12 @@ mod put {
             self == now
         }
     }
+    /// Ctrl is down.
+    pub fn command_held() -> bool {
+        // SAFETY: only reads whether a key is down.
+        unsafe { GetAsyncKeyState(i32::from(VK_CONTROL)) < 0 }
+    }
+
     pub fn spot() -> Spot {
         // SAFETY: a zeroed GUITHREADINFO with its size set, as the call takes it; the rest only reads.
         unsafe {
@@ -905,7 +914,7 @@ mod put {
 
 /// Linux has no one way to type into another app (Wayland forbids it): the clipboard.
 #[cfg(target_os = "linux")]
-mod put {
+pub(crate) mod put {
     use super::Put;
     use tauri::AppHandle;
 
@@ -919,6 +928,10 @@ mod put {
     }
     pub fn spot() -> Spot {
         Spot
+    }
+    /// Not told here.
+    pub fn command_held() -> bool {
+        false
     }
 
     pub fn there(_app: &AppHandle, _text: &str) -> Put {
@@ -936,10 +949,12 @@ mod tests {
             for across in [0.0, 0.5, 1.0] {
                 for (lift, scale) in [(0.0, 0.8), (0.4, 1.6), (9.0, 9.0)] {
                     let look = Look { top, across, lift, scale };
-                    let (w, h) = look.size();
-                    let (x, y) = look.at(1440.0, 860.0);
-                    assert!(x >= 0.0 && x + w <= 1440.0, "{look:?} x {x}");
-                    assert!(y >= 0.0 && y + h <= 860.0, "{look:?} y {y}");
+                    for history in [false, true] {
+                        let (w, h) = look.size(history);
+                        let (x, y) = look.at(1440.0, 860.0, history);
+                        assert!(x >= 0.0 && x + w <= 1440.0, "{look:?} x {x}");
+                        assert!(y >= 0.0 && y + h <= 860.0, "{look:?} y {y}");
+                    }
                 }
             }
         }

@@ -21,6 +21,9 @@ mod export;
 mod factory_lock;
 mod focus;
 mod i18n;
+#[cfg(target_os = "macos")]
+mod keyboard_layout;
+mod list_keys;
 mod media_access;
 mod menu;
 mod native_menu;
@@ -341,6 +344,8 @@ pub fn run() {
             voice_pill::voice_pill_listening,
             voice_pill::voice_pill_copy,
             voice_pill::voice_pill_hide,
+            voice_pill::voice_pill_history,
+            voice_pill::voice_pill_settings,
             voice_pill::voice_pill_paste,
             call_overlay::set_call_overlay,
             call_overlay::call_overlay_state,

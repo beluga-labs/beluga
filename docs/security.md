@@ -178,6 +178,8 @@ A plugin ([docs/plugins.md](plugins.md)) is someone else's code in Beluga. There
 
 **Files, copy and dictation in a page** (`page-powers.ts`). A page saves, copies or listens only right after your own click or key in it. You pick where a file is saved. While Beluga listens, the window draws its own sign: strings, esc and a check over the page's box (`PageVoice.tsx`), or the pill when that box is not whole on the screen. A page can’t cover either. The page gets the words, never the sound. A file reaches a page only when you drop it there: the page gets its name and what is in it, never its folder. Private files, such as `.env` and keys, are refused.
 
+**Typing into the dictation history over another app** (`src-tauri/src/list_keys.rs`). Off unless you turn the history on (Settings › Voice). While its list is open on the voice pill, the keys you type search it instead of going to the app in front. Beluga holds them as system shortcuts, so it never reads other keys, needs no permission to watch the keyboard, and keeps or logs nothing of what you type. They go back when the list closes: on esc or a pick, when you go to another app or field, after a minute without use, and when the pill stops answering.
+
 **A plugin and a project's team** (`src/plugins/team/`). A plugin with `team` keeps data that teammates get too. Four things hold:
 
 - **Your yes, for each project.** Without it nothing is sent, and what arrives is dropped. Only Beluga's own screens can say it (`plugins.share`): no page, program, agent or other computer reaches it. Teammates hear which plugins you share on that project, never which others you have.
