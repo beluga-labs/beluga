@@ -40,7 +40,7 @@ describe('detectNotices: runs', () => {
     const withCat = apply(base(), { type: 'peers', peers: [me, bob, cat] });
     const forMe = apply(withCat, ev('b', 'me', 'started', '', 'room'));
     expect(detectNotices(forMe, apply(forMe, ev('b', 'me', 'done', 'ok', 'room')))).toEqual([
-      { kind: 'done', title: "bob's Claude finished in the group chat", body: 'ok', channel: 'room' },
+      { kind: 'done', title: "bob's Claude finished in the group chat", body: 'ok', channel: 'room', about: 'run' },
     ]);
     const catRun = apply(withCat, ev('b', 'c', 'started', '', 'room'));
     expect(detectNotices(catRun, apply(catRun, ev('b', 'c', 'done', 'ok', 'room')))).toEqual([]);

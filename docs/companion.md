@@ -762,7 +762,8 @@ Advanced at the bottom. Learn it once and it works everywhere.
   enough, then what happened, Today and Earlier. It's the computer's own bell: read or cleared here is so
   there. Swipe left to clear, right for read; a long press has Stop notifications like this; the ••• has Mark
   all read and Clear all (what waits for an answer stays). An older computer sends no history: only what waits.
-  A factory's bell is its team's, so a member's phone gets none of it.
+  A notice leaves both lists by itself once its chat, pull request, task, question or run is over, or it got old
+  (`src/core/notice-ends.ts`). A factory's bell is its team's, so a member's phone gets none of it.
 - **Work**: Tasks · Plans · Pod · your factory. The Pod has the first dashboard's numbers on top.
 - **Chats**: every conversation with your agents in one list: your computer's, what needs you, what's working,
   what's new, the rest. Later, Settled and one project's are behind one filter button. Swipe left to
