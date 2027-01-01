@@ -101,7 +101,7 @@ function MarkIcon({ mark }: { mark: Mark }) {
  * a click to look must not do. Its Open in Worktree (BLG-633), there in place of the marks while
  * you're on the row, checks its branch out in a new worktree; ⌘-click opens it on GitHub.
  */
-export const PullRow = memo(function PullRow({ projectId, pull }: { projectId: string; pull: GhPull }) {
+export const PullRow = memo(function PullRow({ projectId, pull, unfolded: asked, onUnfold }: { projectId: string; pull: GhPull; /** Its list keeps which one is unfolded: one at a time. */ unfolded: boolean; onUnfold: (number: number | undefined) => void }) {
   const actions = useActions();
   const api = useApi();
   const { client } = useBeluga();
@@ -109,9 +109,9 @@ export const PullRow = memo(function PullRow({ projectId, pull }: { projectId: s
   const mine = (branch: string | undefined): boolean => branch === pull.branch || (Boolean(pull.fork) && branch === `pr-${pull.number}`);
   const ws = useApp((st) => st.projects.find((p) => p.id === projectId)?.workspaces.find((w) => w.kind === 'worktree' && !w.archived && mine(w.branch))?.id);
   const onGitHub = (): void => actions.openLink({ kind: 'url', url: pull.url });
-  const [unfolded, setUnfolded] = useState(false);
+  const unfolded = asked && !ws;
   const detailsId = useId();
-  const open = (): void => (ws ? actions.run({ type: 'open_ws', id: ws }) : setUnfolded((v) => !v));
+  const open = (): void => (ws ? actions.run({ type: 'open_ws', id: ws }) : onUnfold(unfolded ? undefined : pull.number));
   // Its worktree's row and page show the moment you click (BLG-942), before the daemon has asked GitHub
   // anything; git fetches the branch behind them. A failure takes them away and says why in a toast.
   // `ask`: your agent's first message there, which waits in the chat until git has made the folder.
@@ -136,15 +136,15 @@ export const PullRow = memo(function PullRow({ projectId, pull }: { projectId: s
   const checks = pull.checks === 'none' ? undefined : CHECKS[pull.checks];
   const review = pull.draft || !pull.review ? undefined : REVIEW[pull.review];
   return (
-    <>
+    <div className={cx(unfolded && pr.unfolded)}>
       <ActionsContext items={menu}>
         <div
           role="listitem"
           tabIndex={0}
-          className={cx(s.row, s.rowCompact, !ws && pr.canCheckOut, unfolded && !ws && pr.unfolded)}
+          className={cx(s.row, s.rowCompact, !ws && pr.canCheckOut)}
           onClick={(e) => (e.metaKey || e.ctrlKey ? onGitHub() : open())}
           onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
-          aria-details={unfolded && !ws ? detailsId : undefined}
+          aria-details={unfolded ? detailsId : undefined}
           aria-label={`#${pull.number} ${pull.title}${pull.draft ? ', draft' : ''}${ws ? ', in a worktree' : ''}`}
           data-pull={pull.number}
         >
@@ -191,7 +191,7 @@ export const PullRow = memo(function PullRow({ projectId, pull }: { projectId: s
           </span>
         </div>
       </ActionsContext>
-      {unfolded && !ws ? <PullDetails id={detailsId} pull={pull} onOpen={checkOut} onGitHub={onGitHub} /> : null}
-    </>
+      {unfolded ? <PullDetails id={detailsId} pull={pull} onOpen={checkOut} onGitHub={onGitHub} /> : null}
+    </div>
   );
 });

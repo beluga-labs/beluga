@@ -644,6 +644,8 @@ const HOME_PULLS = 4;
  */
 function HomePulls({ projectId }: { projectId: string }) {
   const list = usePullList(projectId);
+  const [unfolded, setUnfolded] = useState<number>();
+  useEffect(() => setUnfolded(undefined), [projectId]);
   const actions = useActions();
   const shown = list?.kind === "github" ? list.pulls.slice(0, HOME_PULLS) : [];
   const late = useLateArrival(projectId, shown.length > 0);
@@ -682,7 +684,7 @@ function HomePulls({ projectId }: { projectId: string }) {
     >
       {shown.map((pull) => (
         <div key={pull.number} className={isNew(pull.number) ? a.arrive : undefined}>
-          <PullRow projectId={projectId} pull={pull} />
+          <PullRow projectId={projectId} pull={pull} unfolded={unfolded === pull.number} onUnfold={setUnfolded} />
         </div>
       ))}
     </Section>

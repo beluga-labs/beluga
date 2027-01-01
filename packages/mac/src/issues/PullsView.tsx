@@ -36,7 +36,11 @@ export function PullsView() {
   const here = projects.find((p) => p.id === projectId);
   const [connect, setConnect] = useState(false);
   const [words, setWords] = useState('');
-  useEffect(() => setWords(''), [projectId]);
+  const [unfolded, setUnfolded] = useState<number>();
+  useEffect(() => {
+    setWords('');
+    setUnfolded(undefined);
+  }, [projectId]);
   const { list, loading, error, refresh } = usePulls(projectId ?? '');
   // Nothing kept from last time: the list settles in once GitHub answers.
   const late = useLateArrival(projectId ?? '', list !== undefined);
@@ -105,7 +109,7 @@ export function PullsView() {
         ) : (
           <div className={cx(s.list, late && arr.arrive)} role="list" aria-label={`${here.name}’s open pull requests`}>
             {shown.map((pull) => (
-              <PullRow key={pull.number} projectId={projectId} pull={pull} />
+              <PullRow key={pull.number} projectId={projectId} pull={pull} unfolded={unfolded === pull.number} onUnfold={setUnfolded} />
             ))}
           </div>
         )}
