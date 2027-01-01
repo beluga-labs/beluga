@@ -247,6 +247,7 @@ export function toCodexRow(st: CodexMcpStatus, entry: ConfigEntry | undefined, o
     status,
     ...(status === 'failed' && st.toolsError ? { error: shortMcpError(st.toolsError) } : {}),
     canSignIn: status === 'needs-auth' && web,
+    ...(status === 'connected' && st.authStatus === 'oAuth' ? { canSignInAgain: true } : {}),
     ...(tools !== undefined && status === 'connected' ? { tools } : {}),
     ...(entry && SAFE_NAME.test(st.name) ? { canTurnOff: true } : {}),
   };

@@ -575,7 +575,8 @@ export const API = {
    * Then, when the new agent can't read the session (BLG-592): 'quiet' switches now and sends the recent conversation with your next message; 'note' (left out) has the old agent write a handoff note first.
    */
   'workbench.setAgent': args(channel, AgentRef.nullish(), opt(z.enum(HANDOFF_MODES))),
-  'workbench.createPr': args(id, opt(str)),
+  // Create PR with your agent, with anything extra to tell it. original: into the repository the project's origin was forked from.
+  'workbench.createPr': args(id, opt(str), opt(z.object({ original: opt(bool) }).strict())),
   // Create PR without Claude: commit what's left, push, open it titled from the commits → { ok, message, trouble? }.
   // https: push this once over HTTPS with gh's login (the SSH key isn't working; origin stays as it is).
   'workbench.quickPr': args(id, opt(z.object({ draft: opt(bool), https: opt(bool), original: opt(bool), own: opt(bool) }).strict())),

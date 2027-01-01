@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { windowCss } from '../src/plugins/files.js';
 import { readManifest } from '../src/plugins/manifest.js';
 import type { PluginsState } from '../src/plugins/model.js';
-import { Plugins } from '../src/plugins/plugins.js';
+import { plugins as command } from '../src/cli/plugins.js';
+import { Plugins, projectNamed } from '../src/plugins/plugins.js';
+import { pluginToolsFor } from '../src/plugins/tools.js';
 import { readZip, underMarker } from '../src/plugins/unzip.js';
 
 /** Plugins (docs/plugins.md): what is read from strangers, what you agreed to, and a reload. */
@@ -65,7 +67,7 @@ const folder = (name: string, files: Readonly<Record<string, string>>): string =
   }
   return dir;
 };
-const make = (more: { example?: string } = {}): Plugins => new Plugins({ ...more, home: path.join(root, 'home'), mine: path.join(root, 'mine'), show: (s) => (shown = s), project: (id) => (id === 'p1' ? { name: 'p1', root: path.join(root, 'project') } : undefined) });
+const make = (more: Partial<ConstructorParameters<typeof Plugins>[0]> = {}): Plugins => new Plugins({ home: path.join(root, 'home'), mine: path.join(root, 'mine'), show: (s) => (shown = s), project: (id) => (id === 'p1' ? { id, name: 'p1', root: path.join(root, 'project') } : undefined), ...more });
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plugins-')));
@@ -250,5 +252,111 @@ describe('your plugins', () => {
     await expect(plugins.startProgram('board', 'bad')).rejects.toThrow(/exit code 3.*no such thing/);
     await plugins.turnOff('board');
     await expect.poll(() => fetch(url).then(() => 'up', () => 'down'), { timeout: 20_000 }).toBe('down');
+  });
+
+  it('start a program for an agent and a script, by the project’s name, and say why when they can’t', { timeout: 60_000 }, async () => {
+    const projects = ['My Game', 'twin', 'Twin'].map((name, i) => ({ id: `p${i}`, name, root: path.join(root, `r${i}`) }));
+    for (const p of projects) mkdirSync(p.root);
+    const web = { id: 'web', command: [process.execPath, '${plugin}/server.cjs', '${port}'] };
+    const dir = folder('board', { 'beluga-plugin.json': manifest({ programs: [web] }), 'server.cjs': `require('http').createServer((q, r) => r.end(process.cwd())).listen(process.argv[2], '127.0.0.1')` });
+    plugins = make({ project: (which) => projectNamed(projects, which) });
+    const tools = pluginToolsFor(plugins, 0);
+    const typed = async (line: string, project?: string): Promise<{ exit: unknown; out: string; err: string }> => {
+      const said = { out: '', err: '' };
+      const book = { state: () => shown, start: (...a: Parameters<Plugins['startProgram']>) => plugins.startProgram(...a) } as unknown as Parameters<typeof command>[0];
+      const exit = await command(book, 'start', line, { out: (t: string) => void (said.out += t), err: (t: string) => void (said.err += t) } as Parameters<typeof command>[3], project);
+      return { exit, ...said };
+    };
+    await plugins.start();
+    await plugins.add(dir);
+    await expect(tools.start('board', undefined, 'my game')).rejects.toThrow(/is off/);
+    await plugins.allow('board', ['programs']);
+
+    const { exit, out } = await typed('board', 'my game');
+    expect(exit).toBe(0);
+    expect(realpathSync(await (await fetch(out.trim())).text())).toBe(projects[0]!.root);
+    // It runs already: the same one answers, by name, by id and by folder.
+    for (const which of ['My Game', 'p0', projects[0]!.root]) expect(await tools.start('board', 'web', which)).toContain(out.trim());
+    expect(shown.items[0]!.programs).toHaveLength(1);
+
+    expect(await typed('board web', 'nowhere')).toMatchObject({ exit: 1, out: '', err: expect.stringContaining('nowhere') });
+    await expect(tools.start('board', undefined, 'twin')).rejects.toThrow(/2 projects/);
+    await expect(tools.start('board')).rejects.toThrow(/say which/);
+    await plugins.pause(true);
+    expect(await typed('board', 'My Game')).toMatchObject({ exit: 1, err: expect.stringContaining('paused') });
+    await plugins.pause(false);
+    // It wants to do more, and has a second program that fails.
+    writeFileSync(path.join(dir, 'beluga-plugin.json'), manifest({ programs: [web, { ...web, id: 'bad', command: [process.execPath, '-e', 'console.error("no such thing"); process.exit(3)'] }], mod: 'mod.js' }));
+    await plugins.reload('board');
+    await expect(tools.start('board', 'web', 'p0')).rejects.toThrow(/waits for a yes/);
+    await plugins.allow('board', ['programs', 'mod']);
+    await expect(tools.start('board', undefined, 'p0')).rejects.toThrow(/web, bad/);
+    expect(await typed('board bad', 'p0')).toMatchObject({ exit: 1, out: '', err: expect.stringContaining('no such thing') });
+  });
+
+  it('bring back what ran after a reload, off and on, and a restart: not what was stopped, and one that fails is in nobody’s way', { timeout: 60_000 }, async () => {
+    mkdirSync(path.join(root, 'project'));
+    mkdirSync(path.join(root, 'second'));
+    let tokens = 0;
+    const line = { open: async () => ({ url: 'http://127.0.0.1:1/mcp', token: `t${++tokens}` }), closeTokens: () => undefined, drop: () => undefined, call: async () => undefined };
+    const projects: Record<string, string> = { p1: 'project', p2: 'second' };
+    const project = (id: string): { id: string; name: string; root: string } | undefined => (projects[id] ? { id, name: id, root: path.join(root, projects[id]) } : undefined);
+    const web = { id: 'web', command: [process.execPath, '${plugin}/server.cjs', '${port}'] };
+    const more = { permissions: ['beluga'], programs: [{ ...web, id: 'frail' }, web, { ...web, id: 'tool', per: 'computer' }] };
+    const dir = folder('board', {
+      'beluga-plugin.json': manifest(more),
+      // Counts its starts, and fails where a file says so.
+      'server.cjs': `const fs = require('fs'); const as = process.env.BELUGA_PROJECT || 'computer';
+        fs.appendFileSync(__dirname + '/starts.txt', process.argv[2] + '\\n');
+        if (fs.existsSync(__dirname + '/fail-' + process.argv[2])) { console.error('no luck'); process.exit(3); }
+        require('http').createServer((q, r) => r.end(as + ' ' + process.env.BELUGA_MCP_TOKEN)).listen(process.argv[2], '127.0.0.1')`,
+    });
+    const now = (): string[] => shown.items[0]!.programs.map((p) => `${p.program} ${p.project ?? ''} ${p.state} ${p.url ?? ''}`).sort();
+    const settled = async (want: readonly string[]): Promise<void> => void (await expect.poll(now, { timeout: 20_000 }).toEqual([...want].sort()));
+    const startsOn = (port: string): number => readFileSync(path.join(dir, 'starts.txt'), 'utf8').split('\n').filter((l) => l === port).length;
+
+    plugins = make({ line, project });
+    await plugins.start();
+    await plugins.add(dir);
+    await plugins.allow('board', ['beluga', 'programs']);
+    const frail = await plugins.startProgram('board', 'frail', 'p1');
+    const one = await plugins.startProgram('board', 'web', 'p1');
+    const two = await plugins.startProgram('board', 'web', 'p2');
+    await plugins.startProgram('board', 'tool');
+    plugins.stopProgram('board', 'tool');
+    const all = [`frail p1 running ${frail}`, `web p1 running ${one}`, `web p2 running ${two}`];
+    await settled(all);
+
+    // Twice at once: one of each runs after it, on the port it had.
+    await Promise.all([plugins.reload('board'), plugins.reload('board')]);
+    await settled(all);
+
+    // Off, and while it wants more than you said yes to: nothing runs. On again: all of it.
+    await plugins.turnOff('board');
+    await plugins.reload('board');
+    await plugins.allow('board', ['beluga', 'programs']);
+    await settled(all);
+    writeFileSync(path.join(dir, 'beluga-plugin.json'), manifest({ ...more, mod: 'mod.js' }));
+    await plugins.reload('board');
+    expect(shown.items[0]).toMatchObject({ status: 'asks', programs: [] });
+    await plugins.allow('board', ['beluga', 'programs', 'mod']);
+    await settled(all);
+
+    // Beluga quits; one fails from now on, and a project is gone when it opens again.
+    plugins.stop();
+    await expect.poll(() => Promise.all([frail, one, two].map((u) => fetch(u).then(() => 'up', () => 'down'))), { timeout: 20_000 }).toEqual(['down', 'down', 'down']);
+    const port = new URL(frail).port;
+    writeFileSync(path.join(dir, `fail-${port}`), '');
+    const before = startsOn(port);
+    delete projects.p2;
+    plugins = make({ line, project });
+    await plugins.start();
+    expect(shown.items[0]!.programs).toEqual([]);
+    const last = tokens;
+    plugins.bringBack();
+    await settled(['frail p1 failed ', `web p1 running ${one}`]);
+    expect(shown.items[0]!.programs.find((p) => p.program === 'frail')!.error).toMatch(/no luck/);
+    expect(startsOn(port)).toBe(before + 1);
+    expect(await (await fetch(one)).text()).toMatch(new RegExp(`^p1 t(${last + 1}|${last + 2})$`));
   });
 });

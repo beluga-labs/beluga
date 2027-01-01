@@ -27,7 +27,7 @@ const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0,
 
 /** A tool call that starts a background command or a watch → what it is (undefined: anything else). */
 export function bgLaunchOf(toolUseId: string, name: string, input: Readonly<Record<string, unknown>>, ts: number): BgLaunch | undefined {
-  const kind: TaskKind | undefined = name === 'Monitor' ? 'monitor' : name === 'Bash' && input.run_in_background === true ? 'command' : undefined;
+  const kind: TaskKind | undefined = name === 'Monitor' ? 'monitor' : (name === 'Bash' || name === 'PowerShell') && input.run_in_background === true ? 'command' : undefined;
   if (!kind) return undefined;
   const command = redactSecrets(typeof input.command === 'string' ? input.command : '');
   const said = typeof input.description === 'string' ? oneLine(redactSecrets(input.description)) : '';

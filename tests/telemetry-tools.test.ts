@@ -7,6 +7,7 @@ import { observedBackend } from '../src/telemetry/observe.js';
 import type { OtlpSpan } from '../src/telemetry/otlp.js';
 import { TelemetryService } from '../src/telemetry/service.js';
 import { type TurnFacts, type TurnTool, turnSpans } from '../src/telemetry/turn.js';
+import { sentBody } from './otlp-body.js';
 
 /** What a tool span says about its call (AOBS-4): the command, the MCP server, the skill, and what went in and came back. */
 
@@ -99,7 +100,7 @@ describe('secrets never leave this computer in a tool call', () => {
 
   it('arguments and results go masked: saved values, keys by shape, key=value, URL passwords, emails, the home folder', async () => {
     const sent: string[] = [];
-    const fetch = vi.fn(async (_url: string, init: RequestInit) => (sent.push(String(init.body)), new Response('', { status: 202 }))) as unknown as typeof globalThis.fetch;
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => (sent.push(sentBody(init)), new Response('', { status: 202 }))) as unknown as typeof globalThis.fetch;
     const service = new TelemetryService({ store: new Store(initialState('test', 'ask')), version: '1', file: null, secrets: () => [SECRETS.env], config: { url: 'https://ratel.example', key: 'rtl_pub_agents_123456' }, fetch });
     service.choose('on', 'settings');
     service.observeDeps().turn(leaky());

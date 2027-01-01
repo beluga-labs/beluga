@@ -41,10 +41,14 @@ describe('withMainMcp', () => {
     const main: StoreDoc = { mcpOAuth: { 'a|1': server('main-a', 20), 'b|2': server('main-b', 20) } };
     const sub: StoreDoc = { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('old-a', 10), 'b|2': server('sub-b', 10) } };
     expect(withMainMcp(sub, main, NOW)).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('main-a', 20), 'b|2': server('sub-b', 10) } });
-    // It may be a sign-in made there, on a server that gives no refresh token and no end.
-    const noEnd = (token: string): StoreDoc => ({ mcpOAuth: { 'a|1': { accessToken: token } } });
-    const own = noEnd('made-there');
-    expect(withMainMcp(own, noEnd('main'), NOW)).toBe(own);
+    // On a server that gives no refresh token and no end, one made there has its client (as Claude Code 2.1.358 keeps it), a lent one none.
+    const noEnd = (token: string, client?: object): StoreDoc => ({ mcpOAuth: { 'a|1': { accessToken: token, ...client } } });
+    const own = noEnd('made-there', { clientId: 'its-own' });
+    const main2 = noEnd('main', { clientId: 'main-client' });
+    expect(withMainMcp(own, main2, NOW)).toBe(own);
+    // Main signed in again, with another account: the lent one goes, also when the new one ends sooner.
+    expect(withMainMcp(noEnd('main-before'), main2, NOW)).toEqual(noEnd('main'));
+    expect(withMainMcp({ mcpOAuth: { 'a|1': lent('before', 30) } }, { mcpOAuth: { 'a|1': server('main', 20) } }, NOW)).toEqual({ mcpOAuth: { 'a|1': lent('main', 20) } });
   });
 
   it('takes the refresh token back out of a whole copy an older Beluga made, also once Main’s sign-in has expired', () => {

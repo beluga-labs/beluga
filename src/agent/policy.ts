@@ -88,7 +88,8 @@ const ALWAYS_OK = new Set([
   // approvals, and a run someone else asked for asks you before each change (core/share-tools.ts).
   'mcp__beluga_shares__share_list',
   // Your plugins: reading about them. Making, adding and reloading one follow your approvals: a reload runs what was changed.
-  ...['plugin_guide', 'plugin_list', 'plugin_status'].map((n) => `mcp__beluga_plugins__${n}`),
+  // Starting a program of one that is on is what opening its page does: turning it on was the yes.
+  ...['plugin_guide', 'plugin_list', 'plugin_status', 'plugin_start_program'].map((n) => `mcp__beluga_plugins__${n}`),
   // A preview checked before it's shown: it builds and draws what the agent would show anyway, inside the previews' fence.
   'mcp__beluga_preview__check_preview',
 ]);

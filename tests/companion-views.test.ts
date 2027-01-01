@@ -349,6 +349,16 @@ describe('the views of a known Mac', () => {
     expect(ConvView.parse(viewOf(pushed, ctx, 'conv:ws:w1')).branch?.next?.id).toBe('merge_pr');
   });
 
+  it('offers your agent’s pull request on the original only in a fork', () => {
+    const stepsWith = (fork: object): string[] => {
+      const st = { ...state, prs: {}, projects: state.projects.map((p) => ({ ...p, github: true, ...fork, workspaces: p.workspaces.map((w) => (w.id === 'w1' ? { ...w, branch: 'beluga/auth', status: { changed: 0, ahead: 2, behind: 0 } } : w)) })) } as DomainState;
+      const steps = ConvView.parse(viewOf(st, ctx, 'conv:ws:w1')).branch?.steps ?? [];
+      return steps.map((s) => s.id).filter((id) => id.startsWith('pr_claude'));
+    };
+    expect(stepsWith({})).toEqual(['pr_claude']);
+    expect(stepsWith({ fork: { host: 'github.com', owner: 'example-labs', repo: 'app', url: 'https://github.com/example-labs/app', branch: 'main', forkBranch: 'main' } })).toEqual(['pr_claude', 'pr_claude_original']);
+  });
+
   it('a chat whose worktrees are all in another project is listed there once, as on the Mac', () => {
     const chat = { ...workspace('c1', 'Dictation', '/Users/k/landing'), kind: 'chat', worktrees: ['x1'] };
     const wt = { ...workspace('x1', 'app', '/Users/k/app'), projectId: 'p2', chat: 'c1' };

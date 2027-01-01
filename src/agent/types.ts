@@ -306,6 +306,8 @@ export interface PluginTools {
   list(): string;
   status(id: string): string;
   reload(id: string): Promise<string>;
+  /** A program of one that is on, by the project's name, with no page open. `program` left out: the only one. */
+  start(id: string, program?: string, project?: string): Promise<string>;
   /** `parent` left out: Beluga's place for plugins of yours. */
   create(name: string, parent?: string): Promise<string>;
   add(path: string): Promise<string>;
@@ -894,8 +896,8 @@ export interface AgentBackend {
   /** Codex: each server of its configuration for this folder, whole, for Beluga's own connections (src/capabilities). Stays in the daemon. */
   mcpEntries?(folder: string, runtime?: string): Promise<readonly import('../capabilities/adapters/codex-servers.js').CodexServerEntry[]>;
   mcpServers?(projects: readonly string[], runtime?: string): Promise<readonly import('../shared/mcp.js').McpServerRow[]>;
-  /** Start signing in to one of them: the page to open in your browser. */
-  mcpSignIn?(projects: readonly string[], name: string, runtime?: string): Promise<import('../shared/mcp.js').McpSignIn>;
+  /** Start signing in to one of them: the page to open in your browser. `again`: to a connected one, where its sign-in is kept now. */
+  mcpSignIn?(projects: readonly string[], name: string, runtime?: string, again?: boolean): Promise<import('../shared/mcp.js').McpSignIn>;
   /** Waits for that sign-in: true once connected, false when it gave up, undefined when none is waiting. */
   mcpSignedIn?(name: string, runtime?: string): Promise<boolean | undefined>;
   /** MCP Apps: one `ui://` resource of one of your servers (its HTML and the content item's `_meta`), read with no model turn. */

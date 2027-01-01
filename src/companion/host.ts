@@ -72,6 +72,7 @@ import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } fr
 import { kindHereNow } from '../machines/kind.js';
 import type { PhoneMember } from '../machines/machines.js';
 import { withPick } from '../shared/item-pick.js';
+import { movedOn } from '../shared/joined-turns.js';
 import { answerForMember, stateForMember } from '../factory/access.js';
 import { triageAsMember } from '../core/triage/guests.js';
 import { currentAsker, runAsAsker } from '../core/client-context.js';
@@ -1202,7 +1203,8 @@ export class CompanionHost {
       const last = [...state.log].reverse().find((l) => l.channel === channel && l.type === 'agent');
       const running = last?.type === 'agent' && !['done', 'error', 'denied', 'interrupted', 'answered'].includes(last.status);
       if (running) this.phoneRuns.set(channel, true);
-      else if (wasRunning && last?.type === 'agent') {
+      // One that only moved into a worktree isn't the answer: the run there is.
+      else if (wasRunning && last?.type === 'agent' && !movedOn(last, state.log)) {
         this.phoneRuns.delete(channel);
         if (mutedByAgent(state, channel)) continue;
         const topic = convTopic(channel);

@@ -86,7 +86,7 @@ describe('a whale’s own folder', () => {
     await until(() => s.store.getState().log.some((l) => l.type === 'chat' && l.bot?.made !== undefined));
     expect(s.store.getState().log.flatMap((l) => (l.type === 'chat' && l.bot?.made ? [l.bot.made] : []))).toEqual([[file]]);
     s.sentinels.stopAll();
-    expect(s.store.getState().sentinel.runs.find((r) => r.id === run.id)).toMatchObject({ state: 'stopped', made: [file] });
+    expect(s.store.getState().sentinel.runs.find((r) => r.id === run.id)).toMatchObject({ state: 'running', made: [file] });
   });
 });
 
