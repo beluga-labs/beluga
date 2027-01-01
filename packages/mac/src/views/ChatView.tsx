@@ -153,7 +153,7 @@ export function ChatView() {
   const draftWords = useDraftWords(view.kind === 'draft_worktree' ? view.projectId : undefined);
   const empty =
     view.kind === 'draft' ? (
-      projectName ? (
+      projectName && !inPlugin?.byPage ? (
         <Empty icon="eye" title={`Ask about ${projectName}`} detail={`Your agent reads the main folder and answers. ${change}`} />
       ) : (
         <Empty icon={inPlugin?.empty ? 'wand' : 'chat'} title={inPlugin?.empty?.title ?? 'A new chat with your agent'} detail={inPlugin?.empty?.detail ?? 'Nothing is created until you send your first message.'} />

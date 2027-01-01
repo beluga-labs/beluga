@@ -6,9 +6,11 @@ import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Empty } from '../components/ui.js';
 import { MenuSheet } from '../dialogs/MenuSheet.js';
 import { type PaneClient, paneClient } from '../layout/split/pane-client.js';
-import { SplitPaneProvider, UiStore, useBeluga } from '../lib/beluga.js';
+import { SplitPaneProvider, UiStore, toast, useBeluga } from '../lib/beluga.js';
 import { ChatView } from '../views/ChatView.js';
 import { CodeRefs, InPlugin } from './code-refs.js';
+import type { StartsChat } from './first-message.js';
+import type { NewPick } from '@beluga/ui/submit.js';
 import s from './plugins.module.css';
 
 /**
@@ -29,6 +31,8 @@ export interface PluginChatProps {
   readonly onRef?: ((code: string) => void) | undefined;
   /** A new chat has started: its id. */
   readonly onStart?: ((chat: string) => void) | undefined;
+  /** Starts a new chat with its first message, in place of Beluga → its id. */
+  readonly onSubmit?: StartsChat | undefined;
   /** Words to put in its box, once for each `n`. */
   readonly write?: { readonly n: number; readonly text: string } | undefined;
   readonly onWritten?: (() => void) | undefined;
@@ -46,10 +50,10 @@ export function PluginChat(props: PluginChatProps) {
   const now = useRef(props);
   now.current = props;
   const written = useRef(0);
-  const pane = useRef<PaneClient | undefined>(undefined);
-  pane.current ??= paneClient(sending(home, now, (view) => pane.current?.setView(view)), viewFor(chat, project), (view) => home.store.dispatch({ type: 'view', view }));
   // Its own box and menus; the palette, Settings and the bell stay the window's.
   const ui = useMemo(() => new UiStore(outer.windowStore), [outer]);
+  const pane = useRef<PaneClient | undefined>(undefined);
+  pane.current ??= paneClient(sending(home, now, ui, (view) => pane.current?.setView(view)), viewFor(chat, project), (view) => home.store.dispatch({ type: 'view', view }));
   useEffect(() => {
     pane.current!.setView(viewFor(chat, project));
     // Its whole conversation, as opening it does.
@@ -83,7 +87,8 @@ export function PluginChat(props: PluginChatProps) {
     return { has: (code: string) => all.has(code), open: (code: string) => now.current.onRef?.(code) };
   }, [known]);
   const { title, detail } = props.empty ?? {};
-  const place = useMemo(() => (title && detail ? { empty: { title, detail } } : {}), [title, detail]);
+  const byPage = Boolean(props.onSubmit);
+  const place = useMemo(() => ({ byPage, ...(title && detail ? { empty: { title, detail } } : {}) }), [byPage, title, detail]);
   return (
     <InPlugin.Provider value={place}>
     <CodeRefs.Provider value={codes}>
@@ -100,14 +105,38 @@ export function PluginChat(props: PluginChatProps) {
 }
 
 /** The window's client, whose messages carry the plugin's note, and whose new chat opens here and not in the window. */
-function sending(home: SocketClient, now: { readonly current: PluginChatProps }, show: (view: View) => void): SocketClient {
+function sending(home: SocketClient, now: { readonly current: PluginChatProps }, ui: UiStore, show: (view: View) => void): SocketClient {
   const noted = (text: string): string => {
     const { note } = now.current;
     return note?.text.trim() ? withStarters(text, [{ title: note.title, body: note.text }]) : text;
   };
   const session = over(home.api.session, { submit: (text: string, opts?: object) => home.api.session.submit(noted(text), opts as never) });
+  let starting = false;
+  /** The plugin starts it: its own way, with its own rights. None came of it: the words are in the box, and nothing is given. */
+  const byPage = async (onSubmit: StartsChat, text: string, { model, effort, agent }: NewPick): Promise<{ readonly id: string } | undefined> => {
+    const mine = !starting;
+    try {
+      if (!mine) throw new Error('another one is still starting');
+      starting = true;
+      const picked = model ?? agent?.model;
+      const id = await onSubmit({ text, ...(picked ? { model: picked } : {}), ...(effort ? { effort } : {}), ...(agent ? { agent: agent.runtime } : {}) });
+      await chatIsHere(home, id);
+      void home.api.workspaces.load(id).catch(() => undefined);
+      show({ kind: 'workspace', id, tab: 'chat' });
+      now.current.onStart?.(id);
+      return { id };
+    } catch (err) {
+      if (!ui.get().buffer) ui.patch({ buffer: text, cursor: text.length });
+      toast(home, `Couldn’t start the chat: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      return undefined;
+    } finally {
+      if (mine) starting = false;
+    }
+  };
   const workspaces = over(home.api.workspaces, {
     startChat: async (projectId: string, text: string, dir?: string | null, opts?: object) => {
+      const { onSubmit } = now.current;
+      if (onSubmit) return byPage(onSubmit, text, opts ?? {});
       const made = await home.api.workspaces.startChat(projectId, noted(text), dir ?? now.current.dir ?? null, { ...opts, stay: true } as never);
       const id = (made as { id?: string } | undefined)?.id;
       if (id && findWorkspace(home.store.getState().projects, id)) show({ kind: 'workspace', id, tab: 'chat' });
@@ -118,6 +147,21 @@ function sending(home: SocketClient, now: { readonly current: PluginChatProps },
   const api = over(home.api, { session, workspaces });
   return over(home, { api });
 }
+
+/** How long a chat that a plugin started has to show in this window: its id can come before the list that has it. */
+const COMES_MS = 10_000;
+const chatIsHere = (home: SocketClient, id: string): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const here = (): boolean => Boolean(findWorkspace(home.store.getState().projects, id));
+    if (here()) return resolve();
+    const end = (done: () => void): void => {
+      off();
+      clearTimeout(timer);
+      done();
+    };
+    const off = home.store.subscribe(() => (here() ? end(resolve) : undefined));
+    const timer = setTimeout(() => end(() => reject(new Error('the plugin gave a chat that isn’t on this computer'))), COMES_MS);
+  });
 
 /** An object with some of its parts replaced; its methods keep their own `this`. */
 function over<T extends object>(target: T, parts: Record<string, unknown>): T {

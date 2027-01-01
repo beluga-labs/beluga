@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ActionsDropdown } from '../components/SpecMenu.js';
 import { useApp } from '../lib/beluga.js';
 import { ChatAt, type SpotRect } from './PluginChat.js';
+import type { FirstMessage } from './first-message.js';
 import { ItemSchema, defined, iconOf } from './toolbar.js';
 import s from './plugins.module.css';
 
@@ -22,6 +23,8 @@ const ChatSchema = z.object({
   project: z.string().min(1).max(200).nullish(),
   note: z.object({ title: z.string().trim().min(1).max(80), text: z.string().max(8000) }).nullish(),
   refs: z.array(z.string().regex(/^[A-Z][A-Z0-9]{0,11}-\d{1,6}$/)).max(5000).nullish(),
+  /** The page starts a new chat itself (its `onSubmit`). */
+  submits: z.boolean().default(false),
 });
 export type ChatSpot = z.infer<typeof ChatSchema> & { readonly key: string; readonly write?: { readonly n: number; readonly text: string } };
 
@@ -64,14 +67,16 @@ interface PagePartsProps {
   /** The page's own project, for a new chat that names none. */
   readonly projectId?: string | undefined;
   readonly tell: (key: string, event: 'start' | 'ref', data: string) => void;
+  /** The first message of a new chat, for the page to start it → the chat's id. */
+  readonly submit: (key: string, first: FirstMessage) => Promise<string>;
   /** What was to be put in its box is there. */
   readonly written: (key: string) => void;
 }
 
-export function PageParts({ chats, menu, projectId, tell, written }: PagePartsProps) {
+export function PageParts({ chats, menu, projectId, tell, submit, written }: PagePartsProps) {
   return (
     <>
-      {chats.map((c) => (c.rect ? <Spot key={c.key} spot={c} rect={c.rect} projectId={projectId} tell={tell} written={written} /> : null))}
+      {chats.map((c) => (c.rect ? <Spot key={c.key} spot={c} rect={c.rect} projectId={projectId} tell={tell} submit={submit} written={written} /> : null))}
       {menu ? <MenuAt key={`${menu.at.x},${menu.at.y}`} menu={menu} /> : null}
     </>
   );
@@ -80,7 +85,7 @@ export function PageParts({ chats, menu, projectId, tell, written }: PagePartsPr
 /** How long a chat takes no click after it came or moved, or after something in it began to ask: nothing gets a click that was meant for what was there before. */
 const SETTLE_MS = 350;
 
-function Spot({ spot, rect, projectId, tell, written }: { spot: ChatSpot; rect: SpotRect; projectId: string | undefined } & Pick<PagePartsProps, 'tell' | 'written'>) {
+function Spot({ spot, rect, projectId, tell, submit, written }: { spot: ChatSpot; rect: SpotRect; projectId: string | undefined } & Pick<PagePartsProps, 'tell' | 'submit' | 'written'>) {
   const asks = useApp((st) => `${st.approvals.map((a) => a.id).join()} ${st.questions.map((q) => q.qid).join()}`);
   // Out of sight or too small it stays, unseen: what you wrote in it is there when it is back.
   const away = !spot.shown || rect.width < MIN_W || rect.height < MIN_H;
@@ -95,7 +100,7 @@ function Spot({ spot, rect, projectId, tell, written }: { spot: ChatSpot; rect: 
   say.current = tell;
   const [onRef] = useState(() => (code: string) => say.current(spot.key, 'ref', code));
   const [onStart] = useState(() => (chat: string) => say.current(spot.key, 'start', chat));
-  return <ChatAt rect={rect} away={away} under={spot.under} still={still} chat={spot.chat ?? undefined} project={spot.project ?? projectId} note={spot.note ?? undefined} refs={spot.refs ?? undefined} write={spot.write} onRef={onRef} onStart={onStart} onWritten={() => written(spot.key)} />;
+  return <ChatAt rect={rect} away={away} under={spot.under} still={still} chat={spot.chat ?? undefined} project={spot.project ?? projectId} note={spot.note ?? undefined} refs={spot.refs ?? undefined} write={spot.write} onRef={onRef} onStart={onStart} onSubmit={spot.submits ? (first) => submit(spot.key, first) : undefined} onWritten={() => written(spot.key)} />;
 }
 
 function MenuAt({ menu }: { menu: OpenMenu }) {
