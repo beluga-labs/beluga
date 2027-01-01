@@ -25,3 +25,13 @@ it('a joined module still finds files from where it was, also one loaded later',
   const core = path.join(dist, 'core');
   expect(said).toEqual([core, 'import.meta.url', path.join(core, 'w.js'), path.join(core, 'b.js')]);
 });
+
+// A circle loaded the wrong way round left `undefined` in the shipped engine, and every `machines.*` action failed (3.16.2).
+it('does not ship an engine that reads a value before it is set', async () => {
+  const dist = path.join(dir, 'circle');
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(path.join(dist, 'cli.js'), "import { PART } from './part.js';\nconsole.log(PART);\n");
+  writeFileSync(path.join(dist, 'part.js'), "import { all } from './table.js';\nexport const PART = { a: () => all() };\n");
+  writeFileSync(path.join(dist, 'table.js'), "import { PART } from './part.js';\nexport const TABLE = { ...PART };\nexport const all = () => TABLE;\n");
+  await expect(bundleEngine(dist)).rejects.toThrow('reads PART before it is set');
+});

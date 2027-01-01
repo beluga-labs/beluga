@@ -60,6 +60,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@babel/parser": "^7.29.21",
     "@types/multicast-dns": "^7.2.4",
     "@types/node": "^26.6.5",
     "@types/omggif": "^1.0.5",

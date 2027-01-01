@@ -6,7 +6,7 @@ import type { DaemonFrame } from './protocol.js';
  * answers checks first, and an answer that is too big fails only its own call.
  */
 
-/** Any link (net/transport.ts closes it on more). As much as a screen's socket takes (daemon/server.ts MAX_FRAME_BYTES). */
+/** Any link (net/transport.ts closes it on more). As much as a screen's socket takes (daemon/frame-size.ts MAX_FRAME_BYTES). */
 export const MAX_LINK_BYTES = 8 * 1024 * 1024;
 /** A member daemon's one link to a factory (factory/member-link.ts): the biggest frame it reads, in characters. */
 export const MAX_FEED_CHARS = 4 * 1024 * 1024;

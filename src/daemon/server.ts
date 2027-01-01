@@ -10,6 +10,7 @@ import type { PtyProcess, TerminalManager } from '../terminal/index.js';
 import { FlowGate } from '../terminal/flow.js';
 import { ClientRegistry, type ConnectedClient } from './clients.js';
 import { dispatchCall } from './dispatch.js';
+import { MAX_FRAME_BYTES } from './frame-size.js';
 import { companionOf } from '../companion/registry.js';
 import type { MirrorStatus, PhoneTouch, VideoPiece } from '../companion/phone-control.js';
 import type { MessageSocket } from '../net/transport.js';
@@ -45,8 +46,6 @@ export interface DaemonServerOptions {
   readonly log?: (line: string) => void;
 }
 
-/** Biggest frame: a pasted image (up to 3.7 MB, a third bigger in base64) plus room to spare. */
-export const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 /** Biggest frame before a screen has said who it is. */
 const MAX_HELLO_BYTES = 64 * 1024;
 /** Unsent bytes a screen may fall behind by before it's dropped (it reconnects and catches up). */
