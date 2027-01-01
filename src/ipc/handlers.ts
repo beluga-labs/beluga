@@ -519,6 +519,10 @@ export const HANDLERS = {
   'workbench.measureDisk': (s) => bench(s)?.measureDisk(),
   'workbench.checkAgents': async (s) => (await bench(s)?.checkAgents()) ?? s.store.getState().runtimes,
   'workbench.agentInstall': (s, runtime) => bench(s)?.agentInstall(runtime) ?? false,
+  'workbench.agentInstalls': async (s) => (await bench(s)?.agentInstalls()) ?? [],
+  'workbench.agentInstallStop': (s, runtime) => bench(s)?.agentInstallStop(runtime),
+  'workbench.agentSignIns': async (s) => (await bench(s)?.agentSignIns()) ?? [],
+  'workbench.agentSignInStep': (s, runtime, step) => bench(s)?.agentSignInStep(runtime, step),
   // The default subscription's, whose status its rows show.
   'workbench.agentSignIn': (s, runtime) => {
     const id = hasSubscriptions(runtime) ? s.subscriptions.chosen(runtime) : MAIN_SUBSCRIPTION;
