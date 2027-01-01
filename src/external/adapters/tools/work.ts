@@ -77,7 +77,7 @@ export const WORK_ROWS: readonly MethodRow[] = [
   { name: 'worktree_excerpt', method: 'workbench.excerpt', params: ['chat', 'file', 'from', 'to'], scope: chat, description: 'Lines of a file in a chat\'s folder. A secret file is refused.' },
   { name: 'worktree_open_code', method: 'workbench.openCode', params: ['chat', 'file', 'line'], scope: chat, description: 'The lines around one line of a file in a chat\'s folder. A secret file is refused.' },
   // ---- pull requests
-  { name: 'pr_create', method: 'workbench.createPr', params: ['chat', 'instructions'], scope: chat, writes: true, description: 'Ask the worktree\'s agent to open a pull request. A person is asked each time.' },
+  { name: 'pr_create', method: 'workbench.createPr', params: ['chat', 'instructions', 'options'], scope: chat, writes: true, description: 'Ask the worktree\'s agent to open a pull request. A person is asked each time.' },
   { name: 'pr_quick', method: 'workbench.quickPr', params: ['chat', 'options'], scope: chat, writes: true, description: 'Commit what is left, push, and open a pull request. A person is asked each time.' },
   { name: 'pr_merge_to_base', method: 'workbench.mergeToBase', params: ['chat', 'options'], scope: chat, writes: true, description: 'Land the branch on its base and push it there, with no pull request. A person is asked each time.' },
   { name: 'pr_git_fix', method: 'workbench.gitFix', params: ['chat', 'fix', 'then'], scope: chat, writes: true, description: 'A fix for a GitHub problem, then try again. A person is asked each time.' },
