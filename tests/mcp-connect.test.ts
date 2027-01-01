@@ -53,7 +53,7 @@ describe('McpConnect', () => {
     const rows = await new McpConnect(f.open, { ...quick, env: {}, home: h.home }).list(['/room', h.project]);
     expect(f.opened[0]).toEqual({ cwd: '/room', names: expect.arrayContaining(['figma', 'plugin:vercel:vercel', 'linear']) });
     expect(rows).toEqual([
-      { name: 'figma', label: 'figma', from: 'user', status: 'connected', canSignIn: false },
+      { name: 'figma', label: 'figma', from: 'user', status: 'connected', canSignIn: false, canSignInAgain: true },
       { name: 'plugin:vercel:vercel', label: 'vercel', from: 'plugin', where: 'vercel', status: 'needs-auth', canSignIn: true },
       { name: 'linear', label: 'linear', from: 'project', where: 'ratel', status: 'failed', error: 'timed out', canSignIn: false },
       { name: 'claude.ai Gmail', label: 'Gmail', from: 'claude.ai', status: 'needs-auth', canSignIn: false },
@@ -91,6 +91,35 @@ describe('McpConnect', () => {
     expect(await mcp.signedIn('figma')).toBe(true);
     expect(f.closed()).toBe(1);
     expect(await mcp.signedIn('figma')).toBeUndefined();
+  });
+
+  // Claude Code drops its old token when the page opens, but its connection made with that token still says connected (2.1.358).
+  it('signs in again to a connected server: waits for the new sign-in, and one that never comes is no longer listed as connected', async () => {
+    const h = home();
+    const web = (status: McpServerStatus['status']) => [http('figma', status, { tools: status === 'connected' ? [{ name: 'get' }] : [] })];
+    const again = (back: boolean) => {
+      let status: McpServerStatus['status'] = 'connected';
+      const session: McpSession = {
+        mcpServerStatus: async () => web(status),
+        mcpAuthenticate: async () => ({ authUrl: 'https://figma.com/oauth', requiresUserAction: true }),
+        reconnectMcpServer: async () => {
+          status = 'needs-auth';
+          if (back) setTimeout(() => (status = 'connected'), 20);
+          throw new Error('Server status: needs-auth');
+        },
+        close: () => undefined,
+      };
+      return { mcp: new McpConnect(() => session, { ...quick, env: {}, home: h.home }), status: () => status };
+    };
+    const done = again(true);
+    expect(await done.mcp.list(['/room'])).toMatchObject([{ status: 'connected', canSignIn: false, canSignInAgain: true }]);
+    await done.mcp.signIn(['/room'], 'figma');
+    expect([await done.mcp.signedIn('figma'), done.status()]).toEqual([true, 'connected']);
+    const left = again(false);
+    await left.mcp.list(['/room']);
+    await left.mcp.signIn(['/room'], 'figma');
+    expect(await left.mcp.signedIn('figma')).toBe(false);
+    expect(await left.mcp.list(['/room'])).toMatchObject([{ status: 'needs-auth', canSignIn: true }]);
   });
 
   // Granola answers `initialize` without a token and refuses only tools/list: Claude Code calls it connected, with no tools and no error.
@@ -185,6 +214,40 @@ describe('McpConnect: one kept session per server for app calls (BLG-391)', () =
     expect(c.calls()).toBe(2);
     expect(c.closed()).toBe(0);
     mcp.close();
+  });
+
+  it('after a sign-in, only that server’s session is opened anew, and a call going on there still ends', async () => {
+    const h = home();
+    const c = claude([http('figma', 'connected'), http('mail', 'connected')]);
+    let answer!: () => void;
+    const open: OpenMcpSession = (cwd, servers) => {
+      const session = c.open(cwd, servers);
+      let closed = false;
+      return {
+        ...session,
+        mcpAuthenticate: async () => ({ requiresUserAction: false }),
+        request: async (req) => {
+          if (JSON.stringify(req).includes('slow')) await new Promise<void>((r) => (answer = r));
+          if (closed) throw new Error('Query closed');
+          return session.request!(req);
+        },
+        close: () => ((closed = true), session.close()),
+      };
+    };
+    const mcp = new McpConnect(open, { ...quick, env: {}, home: h.home, keepMs: 60_000 });
+    await mcp.appCall(['/room'], 'mail', 'now', {});
+    const going = mcp.appCall(['/room'], 'figma', 'slow', {});
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(await mcp.signIn(['/room'], 'figma')).toEqual({ connected: true });
+    expect([c.opened(), c.closed()]).toEqual([3, 1]);
+    answer();
+    expect(await going).toEqual(ok);
+    expect(c.closed()).toBe(2);
+    await mcp.appCall(['/room'], 'mail', 'now', {});
+    await mcp.appCall(['/room'], 'figma', 'now', {});
+    expect(c.opened()).toBe(4);
+    mcp.close();
+    expect(c.closed()).toBe(4);
   });
 
   it('never keeps a session that failed', async () => {

@@ -19,7 +19,7 @@ import type { AgentRef } from '../../protocol.js';
 import { EFFORTS, chosenAgent } from '../settings.js';
 import { NO_MODEL, failedOnModel } from './fallback.js';
 import { type NamedChoice, choiceNamed, mindsOf, withNamed } from './minds.js';
-import type { ModelChoice } from './model.js';
+import type { ModelChoice, StepKind } from './model.js';
 import type { AgentPlace } from '../../agent/types.js';
 import { SentinelChats } from './chat.js';
 import { runBehind, saidByYou, saidOutside, startOfTurn, wokenBy } from './run-behind.js';
@@ -109,7 +109,7 @@ import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { defaultAgentOf } from '../../protocol.js';
 import { dashboardAskBrief, describeSentinels, fence, sentinelAskBrief, sentinelChatBrief, sentinelMaterial, sentinelNote } from './prompt.js';
 import { RECIPES } from './recipes.js';
-import { type ActiveRun, inOwnFolder, NO_CHAT_WAKE, OUTPUT_KEPT, type RunnerDeps, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, type FriendsAgent, SentinelRunner, type YourAnswer, mergePinned, prName, runSentinelShell } from './runner.js';
+import { type ActiveRun, BELUGA_CLOSES, inOwnFolder, NO_CHAT_WAKE, OUTPUT_KEPT, type RunnerDeps, type SentinelChat, type SentinelClaude, type SentinelWake, type SentinelFriends, type SentinelGitHub, type SentinelPlaces, type SentinelShell, type SourceFetch, type FriendsAgent, SentinelRunner, type YourAnswer, mergePinned, prName, runSentinelShell } from './runner.js';
 import { MetricUnitSchema, StepInputSchema, pastOnce } from './schema.js';
 import { withThisChat } from './wake.js';
 import type { ToolDraft, ToolPatch, ToolStep } from './tool-draft.js';
@@ -283,6 +283,14 @@ const NOTICE_RUNS = 6;
 /** A run somebody asked for outside Beluga is waited for this long. */
 const ASKED_RUN_MS = 30 * 60_000;
 const OVER_DAY = 'Over its runs per day';
+/** A run goes on this often after Beluga closed in the middle of it: one that makes Beluga crash ends. */
+const MAX_RESUMES = 3;
+/**
+ * Steps that reach someone or change something outside. Cut in the middle, nobody can tell whether it
+ * happened, so it isn't done again. A script is one: what it does is its own. A merge isn't: it asks
+ * first whether the pull request is merged already.
+ */
+const ONCE_ONLY: ReadonlySet<StepKind> = new Set(['notify', 'message', 'chat', 'friend', 'http', 'pr', 'trigger', 'script']);
 /** How a friend's whale's step says that nobody was here to allow something (launch.ts). */
 export const NEEDED_YES = 'it needed your yes';
 /** A run told later than this after its end is no news any more. */
@@ -377,6 +385,12 @@ function withoutPost(r: RunSummary): RunSummary {
   return { ...r, trigger };
 }
 
+/** Steps of a run that ended before them: none of them still goes or waits. */
+const unfinished = (steps: RunSummary['steps']): RunSummary['steps'] => steps.map((st) => (st.state === 'running' || st.state === 'waiting' ? { ...st, state: 'skipped' as const } : st));
+
+/** A run Beluga closed in the middle of that doesn't go on. */
+const cutShort = (r: RunSummary, now: number): RunSummary => ({ ...r, state: 'failed', why: 'Beluga closed while it ran', headline: 'Beluga closed while it ran', endedAt: r.endedAt ?? now, steps: unfinished(r.steps) });
+
 export class Sentinels {
   private readonly outside: Outside;
   private items: Sentinel[] = [];
@@ -411,6 +425,8 @@ export class Sentinels {
   private awakeSince: number | undefined;
   /** Scheduled runs that failed on the network, by sentinel: the try it's on, and when the next starts. */
   private readonly retries = new Map<string, { readonly attempt: number; readonly at?: number; readonly retryOf?: string }>();
+  /** Runs Beluga closed in the middle of, that go on once the clock starts (goOn). */
+  private readonly cut = new Set<string>();
   private closed = false;
   /** Listening for changes your other computers should hear of (BLG-1499, account-sync.ts). */
   private readonly changeWatchers = new Set<(c: SentinelChange) => void>();
@@ -484,9 +500,15 @@ export class Sentinels {
     const at = this.now();
     // One from before they had characters gets its own now, kept from here on.
     this.items = withBots(data.items).map((s) => (!s.paused && s.trigger.kind === 'schedule' && s.lastScheduledAt === undefined ? { ...s, lastScheduledAt: at } : s));
-    // Runs that were going (or waiting their turn) when Beluga closed or crashed ended there; one
-    // that waits for you (a merge) still does.
-    this.runs = data.runs.map((r) => (r.state === 'running' || r.state === 'queued' ? { ...(r.state === 'queued' ? withoutPost(r) : r), state: 'failed', why: 'Beluga closed while it ran', headline: 'Beluga closed while it ran', endedAt: r.endedAt ?? at, steps: r.steps.map((s) => (s.state === 'running' || s.state === 'waiting' ? { ...s, state: 'skipped' as const } : s)) } : r));
+    // A run that was going when Beluga closed or crashed goes on soon (goOn), or ended there; one that
+    // waited its turn ended too, and one that waits for you (a merge) still does.
+    this.runs = data.runs.map((r) => {
+      if (r.state === 'queued') return cutShort(withoutPost(r), at);
+      if (r.state !== 'running') return r;
+      if (!this.mayGoOn(r)) return cutShort(r, at);
+      this.cut.add(r.id);
+      return { ...r, headline: 'Goes on after Beluga closed' };
+    });
     // A load that lost something (the file set aside, sentinels or runs that didn't read) sweeps
     // nothing: those runs' folders are kept for when the file is mended.
     if (!data.lossy) this.sweepFolders();
@@ -582,6 +604,7 @@ export class Sentinels {
       pick: (id) => (deps.covers ? deps.covers.pick(id) : this.chats.stepPick(id)),
       notify: (e, s) => deps.notify(e, s),
       folders: this.folders,
+      flush: () => !this.closed && this.file.flush(),
       whaleFiles: this.whaleFiles,
       project: (id) => {
         const p = deps.store.getState().projects.find((x) => x.id === id);
@@ -917,13 +940,7 @@ export class Sentinels {
     const summary = live ? toSummary(live.run) : this.runs.find((r) => r.id === runId);
     if (!summary) throw new Error('That run is gone (only the last 200 of each whale are kept)');
     const sentinel = this.items.find((s) => s.id === summary.sentinelId);
-    const saved = this.folders.read(runId, 'trigger.json');
-    let payload: unknown;
-    try {
-      payload = saved ? (JSON.parse(saved) as { payload?: unknown }).payload : undefined;
-    } catch {
-      payload = undefined;
-    }
+    const payload = this.payloadOf(runId);
     const run: Run = live
       ? live.run
       : {
@@ -1503,10 +1520,67 @@ export class Sentinels {
   private again(id: string, runId: string, thought: string): RunSummary {
     const was = this.runs.find((r) => r.id === runId);
     if (!was) throw new Error('That run is gone');
-    const kept = this.folders.read(runId, 'trigger.json');
-    const { payload } = (kept ? JSON.parse(kept) : {}) as { readonly payload?: unknown };
+    const payload = this.payloadOf(runId);
     const { slot: _slot, retryOf: _retryOf, ...trigger } = was.trigger;
     return this.start(id, was.by, { ...trigger, ...(payload !== undefined ? { payload } : {}), thought, retryOf: runId }, was.chain);
+  }
+
+  /** Whether a run Beluga closed in the middle of may go on: nobody stopped it, it wasn't ending, and its whale is on and has the same steps. */
+  private mayGoOn(r: RunSummary): boolean {
+    const s = this.items.find((i) => i.id === r.sentinelId);
+    if (!s || s.paused || s.away || this.chatsOff(s) || r.left === undefined || Boolean(s.team) !== Boolean(r.team)) return false;
+    return s.steps.length === r.steps.length && r.steps.every((st, i) => st.id === s.steps[i]!.id && (st.state === 'done' || st.state === 'running' || st.state === 'waiting'));
+  }
+
+  /**
+   * The runs Beluga closed in the middle of go on, from the step that was cut: the ones before it stay
+   * done. Not when that step may have reached someone already, nor when Beluga closed on it too often:
+   * then the run ends, and you hear why.
+   */
+  private goOn(): void {
+    for (const id of this.cut) {
+      const r = this.runs.find((x) => x.id === id);
+      const s = r && this.items.find((i) => i.id === r.sentinelId);
+      if (r && s && this.mayGoOn(r)) {
+        // Another run of it goes, or another computer may have it now: after that.
+        if (this.active.has(s.id) || (!s.friend && !this.deps.covers && this.held(s))) continue;
+      }
+      this.cut.delete(id);
+      if (!r || !s || r.state !== 'running') continue;
+      if (!this.mayGoOn(r) || (s.friend && this.held(s))) {
+        this.recordSummary(cutShort(r, this.now()));
+        continue;
+      }
+      const resumed = (r.resumed ?? 0) + 1;
+      const step = s.steps.find((_, i) => r.steps[i]!.state === 'running');
+      if (step && ONCE_ONLY.has(step.kind)) this.endsCut(s, r, `“${step.name}” may have happened already: Beluga closed in the middle of it. It was not done again, and the steps after it did not run`);
+      else if (resumed > MAX_RESUMES) this.endsCut(s, r, `It was cut ${resumed} times because Beluga closed, so it does not go on`);
+      else {
+        const payload = this.payloadOf(id);
+        this.launch(s, { ...r, resumed, trigger: { ...r.trigger, ...(payload !== undefined ? { payload } : {}) } });
+      }
+      this.file.flush();
+    }
+  }
+
+  /** A run Beluga closed in the middle of ends there: told as any that failed, and never tried again by itself (a step of it may have happened). */
+  private endsCut(s: Sentinel, r: RunSummary, why: string): void {
+    const run: RunSummary = { ...r, state: 'failed', why, headline: why, endedAt: this.now(), steps: unfinished(r.steps.map((st) => (st.state === 'running' ? { ...st, state: 'failed' as const, endedAt: this.now(), why } : st))) };
+    this.recordSummary(run);
+    for (const w of this.endWatchers) w(s, run);
+    this.tellEnd(s, run, false);
+  }
+
+  /** What came with a run's trigger, from its folder. */
+  private payloadOf = (runId: string): unknown => this.jsonOf<{ readonly payload?: unknown }>(runId, 'trigger.json')?.payload;
+
+  /** A JSON file in a run's folder; none when it isn't there, or was cut off as Beluga crashed. */
+  private jsonOf<T>(runId: string, name: string): T | undefined {
+    try {
+      return JSON.parse(this.folders.read(runId, name) ?? '') as T;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Its runs since its day began: those that ran (or run now), not skipped and queued ones; on a factory that covers, with those its computer had. */
@@ -1533,7 +1607,9 @@ export class Sentinels {
       this.recordSummary({ ...run, steps: run.steps.map((st) => ({ ...st, state: 'skipped' as const })), state: 'stopped', headline: 'Stopped by you before it started', endedAt: this.now() });
       return true;
     }
-    return false;
+    const cut = this.cut.delete(runId) && this.runs.find((r) => r.id === runId);
+    if (cut) this.recordSummary({ ...cut, steps: unfinished(cut.steps), state: 'stopped', headline: 'Stopped by you', endedAt: this.now() });
+    return Boolean(cut);
   }
 
   /**
@@ -1631,6 +1707,8 @@ export class Sentinels {
     // What another computer had may be this one's again (or the other way round).
     if (this.deps.held) this.watch();
     if (now - this.prunedAt > PRUNE_EVERY_MS) this.prune();
+    // First, so what's due now waits for it.
+    if (!settling) this.goOn();
     this.startPosts();
     if (!settling) this.retryDue(now);
     if (!settling) this.thinker.tick();
@@ -2361,13 +2439,12 @@ export class Sentinels {
     this.thinker.stop();
     this.closed = true;
     for (const off of this.offs) off();
-    // Nothing reads "running" after a restart: the steps going (or still to come) are skipped, and
-    // the runs waiting their turn are stopped.
-    const unfinished = (steps: RunSummary['steps']): RunSummary['steps'] => steps.map((st) => (st.state === 'running' || st.state === 'waiting' ? { ...st, state: 'skipped' as const } : st));
+    // A run going now is saved as it is, and goes on at the next start (goOn); one you just stopped
+    // stays stopped, and the runs waiting their turn are stopped.
     for (const a of this.active.values()) {
-      a.abort.abort();
       const run = toSummary(a.run);
-      this.recordSummary({ ...run, state: 'stopped', headline: 'Beluga closed while it ran', endedAt: this.now(), steps: unfinished(run.steps) });
+      this.recordSummary(a.abort.signal.aborted ? { ...run, state: 'stopped', headline: 'Stopped by you', endedAt: this.now(), steps: unfinished(run.steps) } : run);
+      a.abort.abort(BELUGA_CLOSES);
     }
     for (const q of this.queued.values()) {
       const { payload: _p, ...run } = q;
@@ -2419,11 +2496,23 @@ export class Sentinels {
   }
 
   private launch(s: Sentinel, run: Run): Run {
-    const active: ActiveRun = { run, sentinel: s, abort: new AbortController(), deadline: this.now() + s.limits.minutes * 60_000, places: {} };
+    const left = run.left ?? s.limits.minutes * 60_000;
+    // One that goes on after Beluga closed: the step it was in, and what its agent had noted by then.
+    const cut = run.steps.find((st) => st.state === 'running')?.id;
+    const measured = run.resumed ? this.jsonOf<Measured[]>(run.id, 'measured.json') : undefined;
+    const active: ActiveRun = { run: { ...run, left }, sentinel: s, abort: new AbortController(), deadline: this.now() + left, places: {}, ...(cut ? { cut } : {}), ...(measured ? { measured } : {}) };
     this.active.set(s.id, active);
-    const before = this.whaleFiles.seen(s.id);
+    // Stopped: it doesn't go on, also when Beluga closes before its step has ended.
+    active.abort.signal.addEventListener('abort', () => {
+      if (this.closed) return;
+      const { left: _left, ...rest } = active.run;
+      active.run = rest;
+      this.record(rest);
+      this.file.flush();
+    });
+    const before = this.whaleFiles.seen(s.id, run.resumed ? run.startedAt : undefined);
     this.folders.write(run.id, 'trigger.json', `${JSON.stringify(run.trigger, null, 2)}\n`);
-    this.record(run);
+    this.record(active.run);
     // A run is the sentinel's, not the call's that started it (Run Now from a member's app): nothing in it asks as them.
     void (this.deps.care?.before(s, this.pastOf(s.id)).catch(() => undefined) ?? Promise.resolve(undefined))
       .then((why) => (why === undefined || active.abort.signal.aborted ? runAsAsker(undefined, () => this.runner.execute(active, (r) => !this.closed && this.record(r))) : this.waitsFor(active, active.run, why)))
@@ -4025,6 +4114,7 @@ export class Sentinels {
               if (u && !u.success) throw new Error('unit is count, currency:USD (any currency code), percent, ms, bytes or plain');
               const m: Measured = { name: metricName(name), value: n, ...(u?.success ? { unit: u.data as MetricUnit } : {}), ...(label?.trim() ? { label: oneLine(label, 80) } : {}) };
               active.measured = [...(active.measured ?? []).filter((x) => x.name !== m.name), m];
+              this.folders.write(active.run.id, 'measured.json', JSON.stringify(active.measured));
               const keeps = active.sentinel.steps.some((st) => st.kind === 'measure' && st.from === 'claude');
               return `Noted ${m.label ?? labelOf(m.name)} = ${formatMetric(n, m.unit)}.${keeps ? ' The Keep the numbers step keeps it when you’re done.' : ' This whale has no Keep the numbers step from the agent, so it isn’t kept: say so in your report.'}`;
             },

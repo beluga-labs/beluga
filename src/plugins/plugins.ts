@@ -38,6 +38,8 @@ const EntrySchema = z.object({
   mutedUntil: z.number().optional(),
   /** Its new versions (updates.ts). */
   updates: UpdatesKept.optional(),
+  /** Its programs that ran, for which project: they come back with it (`again`). Only a stop on purpose takes one off: at the end of a session the system may end a program before Beluga, which looks like a crash. */
+  ran: z.array(z.object({ program: z.string(), project: z.string().optional() })).optional(),
 });
 type Entry = z.infer<typeof EntrySchema>;
 const FileSchema = z.object({ v: z.literal(1), paused: z.boolean().default(false), items: z.array(EntrySchema) });
@@ -73,7 +75,8 @@ export interface PluginsDeps {
   /** The folder of the example that comes with Beluga: listed, and off until you turn it on. */
   readonly example?: string;
   readonly show: (state: PluginsState) => void;
-  readonly project: (id: string) => { readonly name: string; readonly root: string } | undefined;
+  /** By its id, or by what a person calls it (projectNamed). */
+  readonly project: (which: string) => { readonly id: string; readonly name: string; readonly root: string } | undefined;
   /** Its line to Beluga's tools (external/plugin-line.ts): an address and a token for a program; ends with its programs, or with it. */
   readonly line?: {
     open(plugin: string, project?: string): Promise<{ readonly url: string; readonly token: string } | undefined>;
@@ -152,6 +155,11 @@ export class Plugins {
     for (const e of this.entries) await this.read(e);
     this.show();
     this.updater.start();
+  }
+
+  /** What ran runs again, of every plugin that is on. At Beluga's start: once its projects are in and its line is there (launch.ts). */
+  bringBack(): void {
+    for (const e of this.entries) void this.again(e.id);
   }
 
   stop(): void {
@@ -289,17 +297,24 @@ export class Plugins {
     return Object.fromEntries(this.entries.flatMap((e) => (e.mutedUntil === undefined ? [] : [[pluginAgentId(e.id), e.mutedUntil]])));
   }
 
-  /** Read the folder again: pages, styles, places and programs are the new ones at once. */
+  /** Read the folder again: pages, styles, places and programs are the new ones at once, and what ran runs again. */
   async reload(id: string): Promise<PluginView> {
-    await this.moving.get(id);
-    const e = this.need(id);
-    void this.programs.stop(id);
-    this.deps.line?.closeTokens(id);
-    this.deps.team?.closeTokens(id);
-    this.problems.delete(id);
-    await this.read(e);
-    this.show();
-    return this.view(e);
+    this.need(id);
+    await this.move(id);
+    void this.again(id);
+    return this.view(this.need(id));
+  }
+
+  /** What ran of it runs again. One after the other, as the first may put the version before an update back (startProgram); each is tried once, and one that doesn't start says so itself. */
+  private async again(id: string): Promise<void> {
+    const ran = (): NonNullable<Entry['ran']> => this.entries.find((e) => e.id === id)?.ran ?? [];
+    // Asked again each time: you may have stopped one meanwhile.
+    for (const p of ran()) if (ran().includes(p)) await this.startProgram(id, p.program, p.project).catch(() => undefined);
+  }
+
+  private comesBack(id: string, program: string, project: string | undefined, yes: boolean): void {
+    const others = (this.need(id).ran ?? []).filter((r) => r.program !== program || r.project !== project);
+    this.save(this.entries.map((x) => (x.id === id ? { ...x, ran: yes ? [...others, { program, ...(project ? { project } : {}) }] : others } : x)));
   }
 
   /**
@@ -347,14 +362,16 @@ export class Plugins {
     this.show();
   }
 
-  /** Its folder goes to another version: all of it stopped, then moved, then read again. Never two versions at once. */
-  private move(id: string, step: () => Promise<void>): Promise<void> {
+  /** All of it stopped, then its folder goes to another version (`step`; a reload has none), then it is read again. Never two versions at once. */
+  private move(id: string, step?: () => Promise<void>): Promise<void> {
+    const before = this.moving.get(id);
     const work = async (): Promise<void> => {
+      await before;
       this.deps.line?.closeTokens(id);
       this.deps.team?.closeTokens(id);
       try {
-        if (!(await this.programs.stop(id))) throw new Error('One of its programs did not stop.');
-        await step();
+        if (!(await this.programs.stop(id)) && step) throw new Error('One of its programs did not stop.');
+        await step?.();
         this.problems.delete(id);
       } finally {
         // As it is by now: you may have turned it off or removed it meanwhile.
@@ -363,8 +380,9 @@ export class Plugins {
         this.show();
       }
     };
-    const done = work().finally(() => this.moving.delete(id));
-    this.moving.set(id, done.catch(() => undefined));
+    const done = work().finally(() => this.moving.get(id) === over && this.moving.delete(id));
+    const over = done.catch(() => undefined);
+    this.moving.set(id, over);
     return done;
   }
 
@@ -405,7 +423,7 @@ export class Plugins {
   async modFailed(id: string, why: string): Promise<void> {
     // Not long after: a mod that worked for days has another reason.
     const at = this.need(id).updates?.last?.at;
-    if (at !== undefined && this.now() - at < NEW_MS && (await this.goBack(id, why))) return;
+    if (at !== undefined && this.now() - at < NEW_MS && (await this.goBack(id, why))) return void this.again(id);
     await this.turnOff(id);
     this.note(id, 'mod', why);
   }
@@ -422,6 +440,7 @@ export class Plugins {
     }
     for (const e of this.entries) await this.read(e);
     this.show();
+    if (!on) this.bringBack();
   }
 
   /** Take it out of Beluga. Your folder stays, and one from a zip goes. What it kept stays for the next time, unless you say it goes too. */
@@ -481,32 +500,41 @@ export class Plugins {
       .join('\n');
   }
 
-  /** Start one of its programs (or find it running) → its page's address. */
-  async startProgram(id: string, program: string, project?: string): Promise<string> {
+  /** Start one of its programs (or find it running) → its page's address. No program said: the only one it has. */
+  async startProgram(id: string, which?: string, project?: string): Promise<string> {
     await this.moving.get(id);
     const { e, manifest } = this.on(id);
-    const p = manifest.programs.find((x) => x.id === program);
-    if (!p) throw new Error(`${manifest.name} has no program called ${program}`);
+    const live = this.live.get(id);
+    const p = which === undefined && manifest.programs.length === 1 ? manifest.programs[0] : manifest.programs.find((x) => x.id === which);
+    if (!p) throw new Error(which !== undefined ? `${manifest.name} has no program called ${which}` : manifest.programs.length ? `${manifest.name} has more than one program: say which (${manifest.programs.map((x) => x.id).join(', ')})` : `${manifest.name} has no programs`);
+    const program = p.id;
     const at = project === undefined ? undefined : this.deps.project(project);
-    if (project !== undefined && !at) throw new Error('That project isn’t in Beluga');
+    if (project !== undefined && !at) throw new Error(`That project isn’t in Beluga: ${project}`);
     const data = path.join(this.dataDir(id), 'files');
     mkdirSync(data, { recursive: true });
-    const mine = p.per === 'project' && at ? { id: project!, ...at } : undefined;
+    const mine = p.per === 'project' ? at : undefined;
     const running = this.programs.running(id, program, mine?.id);
     if (running) return running;
     const line = await this.deps.line?.open(id, mine?.id);
     const team = await this.deps.team?.open(id, mine?.id);
-    const base = this.live.get(id)?.base;
+    // Read again, moved, paused or turned off meanwhile: from the start, as its tokens may have ended and it may be off.
+    if (this.paused || this.moving.has(id) || this.live.get(id) !== live) return this.startProgram(id, program, project);
+    const base = live?.base;
     const updates = this.updatesFor(e);
     const env = { ...(updates ? { BELUGA_UPDATES: updates } : {}), ...(team ? { BELUGA_API_URL: team.url, BELUGA_API_TOKEN: team.token } : {}), ...(line ? { BELUGA_MCP_URL: line.url, BELUGA_MCP_TOKEN: line.token } : {}), ...(base ? { BELUGA_PAGE_JS: `${base}beluga.js` } : {}) };
+    const first = !this.need(id).ran?.some((r) => r.program === program && r.project === mine?.id);
     try {
-      const url = await this.programs.start({ plugin: id, dir: e.dir, data, env, ...(mine ? { project: mine } : {}) }, p);
+      const answer = this.programs.start({ plugin: id, dir: e.dir, data, env, ...(mine ? { project: mine } : {}) }, p);
+      if (first && this.programs.running(id, program, mine?.id)) this.comesBack(id, program, mine?.id, true);
+      const url = await answer;
       const last = this.entries.find((x) => x.id === id)?.updates?.last;
       if (last && !last.ran) this.keepUpdates(id, { last: { ...last, ran: true } });
       return url;
     } catch (err) {
       // One that was only stopped meanwhile has no failure of its own.
       const failed = this.programs.of(id).some((v) => v.program === program && v.project === mine?.id && v.state === 'failed');
+      // It never ran, so there is nothing to bring back.
+      if (failed && first) this.comesBack(id, program, mine?.id, false);
       const last = this.entries.find((x) => x.id === id)?.updates?.last;
       if (!failed || !last || last.ran || !(await this.goBack(id, errorText(err)))) throw err;
       return this.startProgram(id, program, project);
@@ -540,7 +568,7 @@ export class Plugins {
   }
 
   stopProgram(id: string, program: string, project?: string): void {
-    this.need(id);
+    this.comesBack(id, program, project, false);
     void this.programs.stop(id, program, project);
   }
 
@@ -586,10 +614,11 @@ export class Plugins {
   /** All it kept goes. It stays as it is, and starts from nothing. */
   async clear(id: string): Promise<PluginView> {
     this.need(id);
-    void this.programs.stop(id);
-    this.deps.team?.drop(id);
-    this.dropData(id);
-    return this.reload(id);
+    await this.move(id, async () => {
+      this.deps.team?.drop(id);
+      this.dropData(id);
+    }).finally(() => void this.again(id));
+    return this.view(this.need(id));
   }
 
   store(id: string, key: string, value: unknown): void {
@@ -626,7 +655,8 @@ export class Plugins {
   private on(id: string): { readonly e: Entry; readonly manifest: Manifest } {
     const e = this.need(id);
     const manifest = this.live.get(id)?.manifest;
-    if (!manifest || this.statusOf(e) !== 'on' || this.paused) throw new Error(`${manifest?.name ?? id} is off`);
+    const status = this.statusOf(e);
+    if (!manifest || status !== 'on' || this.paused) throw new Error(`${manifest?.name ?? id} ${this.paused ? 'is off: all plugins are paused' : status === 'asks' ? 'waits for a yes in Settings › Plugins: it can do more than before' : status === 'broken' ? 'can’t be read' : 'is off'}`);
     return { e, manifest };
   }
 
@@ -639,6 +669,7 @@ export class Plugins {
     }
     await this.read(next);
     this.show();
+    void this.again(next.id);
   }
 
   private statusOf(e: Entry): PluginStatus {
@@ -775,6 +806,16 @@ export function pluginInZip(file: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The project an id, a folder or a name (any case) means. Several with that name: an error that says how to tell them apart. */
+export function projectNamed(projects: readonly { readonly id: string; readonly name: string; readonly root?: string }[], which: string): { readonly id: string; readonly name: string; readonly root: string } | undefined {
+  const all = projects.flatMap((p) => (p.root ? [{ id: p.id, name: p.name, root: p.root }] : []));
+  const exact = all.find((p) => p.id === which || p.root === which);
+  if (exact) return exact;
+  const named = all.filter((p) => p.name.toLowerCase() === which.trim().toLowerCase());
+  if (named.length > 1) throw new Error(`${named.length} projects are called “${which}”: give its folder instead (${named.map((p) => p.root).join(', ')})`);
+  return named[0];
 }
 
 /** A name as an id: its letters and digits. */

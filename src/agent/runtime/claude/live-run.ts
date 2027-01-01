@@ -71,9 +71,13 @@ interface TaskMessage {
   readonly task_id?: string;
   readonly task_type?: string;
   readonly status?: string;
+  readonly state?: string;
   readonly patch?: { status?: string };
   readonly tasks?: ReadonlyArray<{ task_id: string; task_type: string; description?: string; ambient?: boolean; parent_task_id?: string }>;
 }
+
+/** Makes Claude Code say when it has nothing left to do (session_state_changed, see BackgroundAgents.unreported). */
+export const SAYS_IDLE_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' };
 
 /**
  * Whether Claude still has background work running, from the SDK stream. Prefers the level
@@ -88,9 +92,23 @@ export class BackgroundAgents {
   private live = new Set<string>();
   /** The main conversation's shells and watches still running → what each is for. */
   private shellIds = new Map<string, string>();
+  /** This Claude Code says when it is idle (an older one doesn't). */
+  private saysIdle = false;
+  /** Something ran in the background since it was last idle. */
+  private ran = false;
 
   observe(msg: TaskMessage): void {
     if (msg.type !== 'system') return;
+    if (msg.subtype === 'session_state_changed') {
+      this.saysIdle = true;
+      if (msg.state === 'idle') this.ran = this.busy;
+      return;
+    }
+    this.track(msg);
+    this.ran ||= this.busy;
+  }
+
+  private track(msg: TaskMessage): void {
     if (msg.subtype === 'background_tasks_changed' && msg.tasks) {
       const active = msg.tasks.filter((t) => !t.ambient);
       this.live = new Set(active.filter((t) => AGENT_TASKS.has(t.task_type) || t.parent_task_id).map((t) => t.task_id));
@@ -110,6 +128,14 @@ export class BackgroundAgents {
   /** Something in the background will come back to Claude. */
   get busy(): boolean {
     return this.live.size > 0 || this.shellIds.size > 0;
+  }
+
+  /**
+   * Work that ended while Claude was writing gets a turn of its own after that answer, and nothing in
+   * the answer's result says so. Until Claude Code is idle, that turn may still come.
+   */
+  get unreported(): boolean {
+    return this.saysIdle && this.ran;
   }
 
   /** Agents (or what they started) are working: worth the long wait. */

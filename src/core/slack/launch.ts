@@ -7,7 +7,7 @@ import { computerName } from '../computer-name.js';
 import { belugaHome } from '../home.js';
 import { watchNetwork } from '../network.js';
 import type { Session } from '../session.js';
-import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
+import { type Action, type LogItem, type Store, busyChannels, whenProjectsLoaded, workEnded } from '../store.js';
 import type { PullRequest } from '../work-store.js';
 import type { Workspace } from '../../workspaces/types.js';
 import { familyIds } from '../threads/family.js';
@@ -299,17 +299,6 @@ function leaveAgain(session: Session, { id, how, told }: Leaving): Promise<unkno
   const ws = ctl?.manager.find(id);
   if (!ctl || !ws || (how === 'archive' && ws.archived)) return undefined;
   return how === 'archive' ? ctl.archive(id, false, { quiet: true }) : ctl.remove(id, { quiet: true, told });
-}
-
-/** Run `then` once, when the projects are in. → stop. */
-function whenProjectsLoaded(store: Store, then: () => void): () => void {
-  if (store.getState().projectsLoaded) return then(), () => undefined;
-  const off = store.subscribe(() => {
-    if (!store.getState().projectsLoaded) return;
-    off();
-    then();
-  });
-  return off;
 }
 
 /** A chat's work with its threads', oldest first: from the log, and from disk for what isn't open now. */

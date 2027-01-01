@@ -810,6 +810,10 @@ export interface Run {
   readonly prHead?: string;
   /** When it went needs-you (the 24 hours count from here). */
   readonly waitingSince?: number;
+  /** What its last step had left of its time limit as it started (ms): what it goes on with after Beluga closed. None: it was stopped, so it never does. */
+  readonly left?: number;
+  /** How often it went on after Beluga closed in the middle of it. */
+  readonly resumed?: number;
   /** Keys of the tasks it made. */
   /** It ran on the factory's accounts (Sentinel.team): the team may read all of it while it's unlocked. */
   readonly team?: true;

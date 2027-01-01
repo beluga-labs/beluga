@@ -30,7 +30,7 @@ vi.mock('node:child_process', async (orig) => ({
   },
 }));
 
-const { createPr, deleteRemoteBranch, explainMergeError, mergePr, parsePr } = await import('../src/workspaces/pr.js');
+const { createPr, deleteRemoteBranch, explainMergeError, mergePr, parsePr, prFromCommits } = await import('../src/workspaces/pr.js');
 
 const pr = (more: Partial<PullRequest> = {}): PullRequest => ({ number: 42, url: 'https://github.com/o/r/pull/42', state: 'OPEN', title: 'Add auth', draft: false, checks: 'passing', ...more });
 
@@ -308,7 +308,7 @@ describe('Create PR without Claude', () => {
     const ws = { id: 'auth', name: 'auth', kind: 'worktree', branch: 'beluga/add-auth', base: 'origin/main', path: '/code/auth', projectId: 'p1', status: { changed: 0, ahead: 1, behind: 0 } };
     const manager = { list: [{ id: 'p1', workspaces: [ws] }], find: (id: string) => (id === ws.id ? ws : undefined), commitAll: vi.fn() };
     const made: unknown[] = [];
-    exec.impl = (cmd, args) => (cmd === 'git' && args[0] === 'log' ? { stdout: 'Add session auth\n' } : { err: new Error('not mocked') });
+    exec.impl = (cmd, args) => (cmd === 'git' && args[0] === 'log' ? { stdout: 'Add session auth\n\nTokens last a day.\n\nCo-Authored-By: A <a@example.com>\n\0\n' } : { err: new Error('not mocked') });
     const wb = new Workbench({
       store,
       controller: { manager, refresh: async () => undefined, open: () => undefined } as unknown as WorkspaceController,
@@ -324,8 +324,13 @@ describe('Create PR without Claude', () => {
     });
     store.dispatch({ type: 'gh', ok: true });
     expect(await wb.quickPr('auth', { draft: true })).toMatchObject({ ok: true, message: 'Opened PR #9 as a draft: Add session auth' });
-    expect(made).toEqual([{ base: 'main', head: 'beluga/add-auth', title: 'Add session auth', body: '', draft: true }]);
+    expect(made).toEqual([{ base: 'main', head: 'beluga/add-auth', title: 'Add session auth', body: 'Tokens last a day.', draft: true }]);
     expect(manager.commitAll).not.toHaveBeenCalled();
     expect(store.getState().prs.auth?.number).toBe(9);
+  });
+
+  it('never leaves the description empty while the branch has commits', () => {
+    expect(prFromCommits('beluga/auth', ['Add auth\n\nCo-Authored-By: A <a@example.com>\n'])).toEqual({ title: 'Add auth', body: '- Add auth' });
+    expect(prFromCommits('beluga/auth', ['Fix it\n\nWhy.\n', 'Add auth\n'])).toEqual({ title: 'Auth', body: '- Add auth\n- Fix it' });
   });
 });

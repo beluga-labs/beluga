@@ -62,3 +62,6 @@ export function belugaHome(): string {
   if (belugaChannel() === 'pre') return path.join(os.homedir(), homeName('pre'));
   return (settled ??= migrateHome(os.homedir()));
 }
+
+/** A folder with this Beluga's own `beluga` command (plugins/launch.ts writes it). */
+export const belugaCommandDir = (): string => path.join(belugaHome(), 'plugins', 'bin');

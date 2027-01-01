@@ -59,7 +59,7 @@ A plugin from a zip, and the example, are not yours to change: an update would u
 | What you changed | What a reload does |
 | --- | --- |
 | Pages, styles, the manifest, icons | Swaps them in the open window. |
-| A program | Stops it. It starts again when a page needs it. |
+| A program | Stops it. If it ran, it starts again by itself, for the same projects. |
 | A mod | Undoes the old one and starts the new one, with no restart. |
 | A mod with `"modReloadsWindow": true` | Reloads the window. Your agents and terminals keep running. |
 | A new permission, program, mod or network address | The plugin waits until you say yes to it. |
@@ -436,6 +436,15 @@ Use a program when your plugin is an app with a local server, or needs Python, N
 2. Beluga starts the command, with a free port.
 3. When `path` answers on `http://127.0.0.1:<port>`, Beluga shows the page.
 4. Beluga stops the program when the plugin is reloaded or turned off, and when Beluga quits.
+5. An agent or a script can start the program too, with no page open. See [below](#start-a-program-with-no-page).
+6. The program comes back by itself after the reload, when the plugin is on again, and when Beluga opens again. No page has to be open.
+
+What comes back is what ran before, for the same projects:
+
+- A program that your page stopped with `beluga.program.stop` stays stopped until something starts it.
+- Nothing starts while the plugin is off, paused or waiting for a yes, or for a project that is not in Beluga.
+- Beluga tries each program one time. If it does not start, Settings › Plugins says why, and the other programs still start.
+- Beluga does not watch for a program that stops by itself. It tries that program again at the next reload, or when Beluga opens again.
 
 | In the command | Is |
 | --- | --- |
@@ -443,6 +452,23 @@ Use a program when your plugin is an app with a local server, or needs Python, N
 | `${project}` | The project's folder |
 | `${port}` | The port to listen on. It is also in `PORT`. It stays the same between starts while it is free, so your page keeps its `localStorage`. |
 | `${data}` | A folder of the plugin's own, to write in |
+
+### Start a program with no page
+
+While Beluga is open, the user's own agents and scripts can start a program of a plugin that is on. Nothing in the window changes, and nobody is asked: to turn the plugin on was the yes.
+
+- **An agent** calls `plugin_start_program` with the plugin's id and the project's name.
+- **A script**, such as a script step of a whale, runs the command. It prints only the address. If the program does not start, it prints the reason and ends with code 1.
+
+```sh
+url=$(beluga plugins start my-app --project "My Game")
+```
+
+- With more than one program, name it: `beluga plugins start my-app server --project "My Game"`.
+- If the program runs already, you get its address, and no second one starts.
+- `--project` takes the project's name or its folder. A program that runs for the computer needs none.
+
+A script step of a whale has the `beluga` command on its `PATH`, and so does a plugin's program. In your own terminal, use the whole path if your computer does not find it: `~/.beluga/plugins/bin/beluga`.
 
 `busy` is one more field: a path that says whether an [update](#say-not-now) can stop the program now.
 
@@ -785,10 +811,11 @@ A Beluga without updates does not know `busy`, and refuses the manifest. Add it 
 | `beluga plugins` | Lists them |
 | `beluga plugins add <folder or zip>` | Adds one, turned off |
 | `beluga plugins reload <id>` | Reads its folder again and says how it is |
+| `beluga plugins start <id> [<program>] [--project <name>]` | Starts a [program](#start-a-program-with-no-page) with no page open, and prints its address |
 | `beluga plugins log <id>` | Its problems, and what its programs printed |
 | `beluga plugins off [<id>]`, `beluga plugins on` | All of them (or one) off, and all of them back |
 
-Your agent has `plugin_guide`, `plugin_list`, `plugin_status`, `plugin_reload`, `plugin_data`, `plugin_new` and `plugin_add`.
+Your agent has `plugin_guide`, `plugin_list`, `plugin_status`, `plugin_reload`, `plugin_start_program`, `plugin_data`, `plugin_new` and `plugin_add`.
 
 ## Examples
 

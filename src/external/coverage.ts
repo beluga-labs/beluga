@@ -73,7 +73,7 @@ const REASONS = {
   },
   install: {
     INSTALLS: 'It downloads or runs a program on this computer: a person adds agents, in Settings.',
-    PLUGINS: 'A plugin can change the app and run programs here: a person adds one and turns it on, in Settings › Plugins, or their own agent works on it (plugin_reload).',
+    PLUGINS: 'A plugin can change the app and run programs here: a person adds one and turns it on, in Settings › Plugins, or their own agent works with it (plugin_reload, plugin_start_program).',
     VIEW_SOURCE: 'It runs a view\'s source, which can be a command: sentinel_try_source tries one under its own class.',
     COMPUTER_INSTALL: 'It installs Beluga on another computer.',
     KEEP_RUNNING: 'Whether Beluga keeps running on this computer after you quit is a person\'s pick, in Settings › Devices.',
@@ -451,7 +451,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'plugins.answerAsk': { refused: PLUGINS },
   'plugins.pause': { refused: PLUGINS },
   'plugins.styles': { refused: PLUGIN_PAGE },
-  'plugins.startProgram': { refused: PLUGIN_PAGE },
+  'plugins.startProgram': { refused: PLUGINS },
   'plugins.stopProgram': { refused: PLUGIN_PAGE },
   'plugins.say': { refused: PLUGIN_PAGE },
   'plugins.missing': { refused: PLUGIN_PAGE },
