@@ -3,7 +3,7 @@
  * a day: the characters you wrote to your agents, the pull requests merged, and the time your
  * agents worked (tests and waits included: it's the run's whole time). Beside them, the tokens your
  * agents spent a day: a race of its own, not points (BLG-1257). How long you dictated a day goes
- * along too, for a section of its own: never points, never a race. Friends' Macs swap these
+ * along too, for the typing and speaking card: never points. Friends' Macs swap these
  * day sums over their link (core/leaderboard), and nothing else: no projects, no prompts, no
  * agents. Browser-safe: no imports at runtime.
  */

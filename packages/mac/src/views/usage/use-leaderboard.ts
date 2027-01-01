@@ -3,7 +3,7 @@ import type { BoardRange, LeaderboardView } from '@beluga/shared/leaderboard.js'
 import { useApi } from '../../lib/beluga.js';
 import { useClock } from '../../lib/window-active.js';
 
-/** What the leaderboard and the dictation section share: friends' numbers, asked for once, and their ranges. */
+/** What the leaderboard and the dictation in the typing card share: friends' numbers, asked for once, and the leaderboard's ranges. */
 
 const REFRESH_MS = 60_000;
 

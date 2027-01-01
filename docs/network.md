@@ -374,7 +374,7 @@ characters you wrote to your agents, the pull requests merged, and your agents' 
 run's whole time, tests and waits included). Beside them goes the tokens your agents spent a day
 (BLG-1257): a race of its own, and points on a slow scale (12 a day for each 10× more tokens, from
 1 million), so someone spending billions doesn't drown the other numbers. How long you dictated a day (ms, never the
-words or the sound) goes too, for Usage › Dictation: a section of its own, with no points. A friend whose
+words or the sound) goes too, for the typing and speaking card in Usage › What you did: with no points. A friend whose
 Beluga doesn't send it is named as not known yet, never shown as zero. Nothing else goes: no projects, prompts or agents.
 `src/core/leaderboard/` sends your last 400 days as a `stats` frame (`{ v: 1, at, days: { "2026-11-09":
 [chars, prs, agentMs] }, tokens: { "2026-11-09": 2400000 }, dictation: { "2026-11-09": 720000 } }`, checked in

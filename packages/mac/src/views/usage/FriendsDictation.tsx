@@ -1,89 +1,131 @@
-import { Fragment, useMemo, useState } from 'react';
-import type { BoardRange } from '@beluga/shared/leaderboard.js';
-import { Button, Segmented, cx } from '../../components/ui.js';
+import { Fragment, useMemo, useRef, useState } from 'react';
+import type { StatRange } from '@beluga/shared/stats.js';
+import { Button, cx, personColor } from '../../components/ui.js';
 import { PersonAvatar } from '../../network/Avatars.js';
-import { type Dictated, dictationBoard } from './dictation-model.js';
+import { type Dictated, type WaveStep, boardRangeOf, dictationBoard, dictationWave, wavePath } from './dictation-model.js';
 import { STANDINGS_SHOWN, hasFriends, shortList, someNames } from './leaderboard-model.js';
-import { Card, Chapter } from './parts.js';
-import { duration } from './stats-model.js';
-import { BOARD_RANGES, type GotBoard, useGrown } from './use-leaderboard.js';
-import { usePicked } from './use-stats.js';
-import s from './leaderboard.module.css';
+import { said } from './pace-parts.js';
+import type { GotBoard } from './use-leaderboard.js';
+import s from './pace.module.css';
 
-interface DictatedRowProps {
-  readonly row: Dictated;
-  readonly top: number;
-  readonly delay: number;
-  readonly grown: boolean;
+const DURING: Readonly<Record<StatRange, string>> = { week: 'this week', month: 'this month', year: 'this year', all: 'in the last year' };
+const MINUTE = 60_000;
+/** The wave's box: it stretches to the row, so only its proportions count. */
+const WAVE = { width: 1000, height: 100 } as const;
+
+/** The strong middle of a wave, as a part of its height. */
+const CORE = 0.5;
+
+const timeOf = (ms: number): string => (ms <= 0 ? 'None yet' : ms < MINUTE ? 'Under 1 min' : said(ms));
+const dayWords = (key: string): string => new Date(`${key}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' });
+const stepWords = ({ from, to }: WaveStep): string => (from === to ? dayWords(from) : `${dayWords(from)} – ${dayWords(to)}`);
+
+interface Spoken extends Dictated {
+  readonly place: number;
+  readonly wave: readonly WaveStep[];
 }
 
-/** One person: who, a bar against the longest, and how long they dictated. */
-function DictatedRow({ row: { person, ms }, top, delay, grown }: DictatedRowProps) {
+/** One person: their place, who, when they spoke as a voice wave in their avatar's colour, and how long (on the day you point at, while you do). */
+function Speaker({ row: { person, ms, place, wave }, top, at }: { readonly row: Spoken; readonly top: number; readonly at: number | undefined }) {
   const name = person.me ? 'You' : person.name;
-  const said = ms > 0 ? duration(ms) : 'None yet';
+  const path = useMemo(() => wavePath(wave, top, WAVE.width, WAVE.height), [wave, top]);
+  const core = useMemo(() => wavePath(wave, top / CORE, WAVE.width, WAVE.height), [wave, top]);
+  const then = at === undefined ? undefined : wave[at]?.ms;
   return (
-    <li className={cx(s.row, s.rowDictated, person.me && s.rowMe)} aria-label={`${name}: ${said}`}>
-      <span className={s.who}>
-        <PersonAvatar name={person.name} id={person.peerId} size={28} />
-        <span className={s.name}>{name}</span>
+    <li className={cx(s.speaker, person.me && s.speakerMe)} style={{ '--person': personColor(person.peerId) } as React.CSSProperties} aria-label={`${name}: ${timeOf(ms)}`}>
+      <span className={s.place} aria-hidden>
+        {ms > 0 ? place : null}
       </span>
-      <span className={s.bar} aria-hidden>
-        <span className={s.barFill} style={{ width: `${top > 0 ? (ms / top) * 100 : 0}%`, background: 'var(--b-dictation)', transform: grown ? 'scaleX(1)' : 'scaleX(0)', transitionDelay: `${delay}ms` }} />
+      <PersonAvatar name={person.name} id={person.peerId} size={32} />
+      <span className={s.personName} title={name}>
+        {name}
       </span>
-      <span className={cx(s.dictated, !ms && s.dictatedNone)}>{said}</span>
+      <span className={s.wave} data-wave aria-hidden>
+        <svg viewBox={`0 0 ${WAVE.width} ${WAVE.height}`} preserveAspectRatio="none">
+          <path className={s.breath} d={path} />
+          <path className={s.voice} d={core} />
+        </svg>
+      </span>
+      <span className={cx(s.spokenFor, !(then ?? ms) && s.timeNone)}>{then === undefined ? timeOf(ms) : then > 0 ? timeOf(then) : '–'}</span>
     </li>
   );
 }
 
-function DictatedList({ rows, unknown }: { rows: readonly Dictated[]; unknown: readonly string[] }) {
-  const grown = useGrown();
+/** Everyone, longest first. Pointing at the waves reads one day across all of them. */
+function Speakers({ rows, during, total }: { readonly rows: readonly Spoken[]; readonly during: string; readonly total: number }) {
   const [all, setAll] = useState(false);
-  const top = rows[0]?.ms ?? 0;
+  const [at, setAt] = useState<number>();
+  const list = useRef<HTMLUListElement>(null);
   const short = shortList(rows, STANDINGS_SHOWN);
   const shown = all ? rows : short.shown;
+  const top = Math.max(...rows.flatMap((r) => r.wave.map((w) => w.ms)));
+  const steps = rows[0]?.wave ?? [];
+  const point = (e: React.PointerEvent): void => {
+    const box = list.current?.querySelector('[data-wave]')?.getBoundingClientRect();
+    const part = box ? (e.clientX - box.left) / box.width : -1;
+    setAt(part >= 0 && part < 1 ? Math.floor(part * steps.length) : undefined);
+  };
+  const step = at === undefined ? undefined : steps[at];
   return (
-    <div className={s.standingsWrap}>
-      <ul className={s.standings} aria-label="Time dictated">
+    <>
+      <div className={s.togetherHead}>
+        <p className={s.lead}>{rows.length > 1 ? `You and your friends dictated ${during}` : `You dictated ${during}`}</p>
+        <p className={s.sum}>{step ? stepWords(step) : rows.length > 1 && total >= MINUTE ? `${said(total)} together` : null}</p>
+      </div>
+      <ul
+        ref={list}
+        className={s.speakers}
+        aria-label="Time dictated"
+        onPointerMove={point}
+        onPointerLeave={() => setAt(undefined)}
+        style={at === undefined ? undefined : ({ '--at': (at + 0.5) / steps.length } as React.CSSProperties)}
+        data-pointing={at === undefined ? undefined : ''}
+      >
         {shown.map((row, i) => (
           <Fragment key={row.person.peerId}>
-            {!all && short.gap && i === shown.length - 1 ? <li className={s.gapRow} aria-hidden /> : null}
-            <DictatedRow row={row} top={top} delay={Math.min(i, 8) * 60} grown={grown} />
+            {!all && short.gap && i === shown.length - 1 ? <li className={s.skipped} aria-hidden /> : null}
+            <Speaker row={row} top={top} at={at} />
           </Fragment>
         ))}
       </ul>
-      {short.hidden || unknown.length ? (
-        <div className={s.standingsFoot}>
-          {unknown.length ? <span className={s.note}>Minutes from {someNames(unknown)} come once their Beluga is up to date and you’re both online.</span> : null}
-          {short.hidden ? (
-            <Button size="small" className={s.more} onClick={() => setAll(!all)}>
-              {all ? 'Show Fewer' : `Show All ${rows.length}`}
-            </Button>
-          ) : null}
-        </div>
+      {short.hidden ? (
+        <Button size="small" className={s.more} onClick={() => setAll(!all)}>
+          {all ? 'Show Fewer' : `Show All ${rows.length}`}
+        </Button>
       ) : null}
-    </div>
+    </>
   );
 }
 
 /**
- * How long you and your friends dictated, in a section of its own: it gives no points and isn't part of
- * the leaderboard. The minutes come the same way as the leaderboard's numbers (core/leaderboard). With
- * no friends it isn't here: the leaderboard already says to add some, and your own minutes are in your stats.
+ * How long you and your friends dictated, in the typing and speaking card: each one's days as a voice
+ * wave. It gives no points and isn't part of the leaderboard, though the minutes come the same way
+ * (core/leaderboard). With no friends it isn't here: the leaderboard already says to add some.
  */
-export function FriendsDictation({ got: { view, at } }: { got: GotBoard }) {
-  const [range, setRange] = usePicked<BoardRange>('beluga.dictated.range', 'week', ['week', 'month', 'year']);
-  const board = useMemo(() => (view && hasFriends(view) ? dictationBoard(view, range, at) : undefined), [view, range, at]);
+export function FriendsDictation({ got: { view, at }, range }: { readonly got: GotBoard; /** The stats' range: the whole card is about the same days. */ readonly range: StatRange }) {
+  const board = useMemo(() => {
+    if (!view || !hasFriends(view)) return undefined;
+    const days = boardRangeOf(range);
+    const { rows, unknown } = dictationBoard(view, days, at);
+    return { unknown, total: rows.reduce((sum, r) => sum + r.ms, 0), rows: rows.map((r, i): Spoken => ({ ...r, place: i + 1, wave: dictationWave(r.person.dictation, days, at) })) };
+  }, [view, range, at]);
   if (!board) return null;
+  const { rows, unknown, total } = board;
+  const during = DURING[range];
   return (
-    <Chapter
-      title="Dictation"
-      label="Dictation"
-      sub="How long you and your friends dictated. Friends share only the time, never the words, and it gives no points."
-      aside={<Segmented size="small" label="Dictation range" value={range} options={BOARD_RANGES} onChange={setRange} />}
-    >
-      <Card className={cx(s.board, s.dictation)} key={range}>
-        <DictatedList rows={board.rows} unknown={board.unknown} />
-      </Card>
-    </Chapter>
+    <section className={s.together} aria-label="Dictation">
+      {total > 0 ? (
+        <Speakers key={range} rows={rows} during={during} total={total} />
+      ) : (
+        <>
+          <p className={s.lead}>Dictation with friends</p>
+          <p className={s.quiet}>{rows.length > 1 ? 'Nobody has' : 'You haven’t'} dictated {during} yet.</p>
+        </>
+      )}
+      <p className={cx(s.note, s.foot)}>
+        Friends share only the time, never the words.
+        {unknown.length ? ` Minutes from ${someNames(unknown)} come once their Beluga is up to date and you’re both online.` : null}
+      </p>
+    </section>
   );
 }

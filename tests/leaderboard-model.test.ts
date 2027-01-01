@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type BoardPerson, type LeaderboardView, boardDaysOf, boardDictationOf, boardTotals } from '../src/shared/leaderboard.js';
 import { EMPTY_STATS, type StatsSnapshot, statDay } from '../src/shared/stats.js';
-import { dictationBoard } from '../packages/mac/src/views/usage/dictation-model.js';
+import { dictationBoard, dictationWave } from '../packages/mac/src/views/usage/dictation-model.js';
 import { boardRows } from '../packages/mac/src/views/usage/leaderboard-model.js';
 
 const NOW = new Date(2026, 10, 10, 15).getTime();
@@ -69,5 +69,16 @@ describe('who dictated how long', () => {
     expect(week.rows.map((r) => [r.person.name, r.ms])).toEqual([['bob', 120_000], ['kay', 90_000], ['mia', 0]]);
     expect(week.unknown).toEqual(['ata']);
     expect(dictationBoard(view, 'month', NOW).rows[1]!.ms).toBe(95_000);
+  });
+
+  it('spreads the time over the range, oldest first, and adds up to the total', () => {
+    const daily = { [day(0)]: 60_000, [day(6)]: 30_000, [day(7)]: 5_000, [day(364)]: 1_000, [day(365)]: 9_000 };
+    const week = dictationWave(daily, 'week', NOW);
+    expect(week.map((s) => s.ms)).toEqual([30_000, 0, 0, 0, 0, 0, 60_000]);
+    expect(week.at(-1)!.to).toBe(day(0));
+    const year = dictationWave(daily, 'year', NOW);
+    expect(year.reduce((n, s) => n + s.ms, 0)).toBe(96_000);
+    expect(year.at(-1)!.ms).toBe(90_000);
+    expect(year[0]!.from).toBe(day(364));
   });
 });
