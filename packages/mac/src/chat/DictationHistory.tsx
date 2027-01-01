@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { Icon } from '../components/Icon.js';
 import { Marked } from '../components/Marked.js';
 import { Button, cx, IconButton } from '../components/ui.js';
+import { flyTo, glideIntoView, glideTo, press, slipOut, useRowsMotion, useTurn } from '../components/motion.js';
 import { useFirstRows } from '../components/use-first-rows.js';
 import { useGlide } from '../components/use-glide.js';
 import { useBeluga } from '../lib/beluga.js';
@@ -33,6 +34,11 @@ export function DictationHistory() {
     return () => document.removeEventListener(VOICE_SETTINGS, settings);
   }, [ui]);
   const shown = Boolean(open && on);
+  /** It closes with the words on their way: down to the field. */
+  const [sends, setSends] = useState(false);
+  useEffect(() => {
+    if (shown) setSends(false);
+  }, [shown]);
   // What it opened with stays while it closes.
   const spot = useRef<PasteSpot | undefined>(undefined);
   if (open) spot.current = open.spot;
@@ -54,12 +60,14 @@ export function DictationHistory() {
     <Dialog.Root open={shown} onOpenChange={(v) => (v ? undefined : closeHistorySheet())}>
       <Dialog.Portal>
         <Dialog.Overlay className={s.overlay} />
-        <Dialog.Content className={s.sheet} aria-describedby={undefined} onCloseAutoFocus={pasteIt}>
+        <Dialog.Content className={cx(s.sheet, sends && s.sends)} aria-describedby={undefined} onCloseAutoFocus={pasteIt}>
           <Dialog.Title className="visually-hidden">Dictation history</Dialog.Title>
           <Body
             pastes={Boolean(spot.current)}
-            onPaste={(e) => {
+            onPaste={(e, from) => {
               picked.current = e.text;
+              flyTo(e.text, from, spot.current?.at(), s.flies);
+              setSends(true);
               closeHistorySheet();
             }}
             onCantCopy={() => say('Couldn’t copy that', 'warn')}
@@ -79,7 +87,8 @@ const NUMBERED = 9;
 interface BodyProps {
   /** There's a place to paste into; else they're copied. */
   readonly pastes: boolean;
-  readonly onPaste: (e: Dictated) => void;
+  /** `from`: where its words are on the screen. */
+  readonly onPaste: (e: Dictated, from: DOMRect | undefined) => void;
   readonly onCantCopy: () => void;
 }
 
@@ -93,6 +102,8 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
   const [deleted, setDeleted] = useState<(() => void) | undefined>();
   const [numbers, setNumbers] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const words = useRef<HTMLDivElement>(null);
@@ -102,6 +113,9 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
   const index = Math.max(0, found.findIndex((e) => e.id === on));
   const its = found[index];
   useGlide(list, mark, its?.id, drawn);
+  useRowsMotion(list, rows, days);
+  useTurn(words, its?.id, index);
+  useEffect(() => void words.current?.scrollTo({ top: 0 }), [its?.id]);
 
   useEffect(() => {
     if (copied === undefined) return;
@@ -119,6 +133,7 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
     return () => window.removeEventListener('blur', off);
   }, []);
 
+  const rowOf = (e: Dictated): HTMLElement | null | undefined => rows.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(e.id)}"]`);
   const go = (to: number): void => {
     const next = found[Math.min(found.length - 1, Math.max(0, to))];
     if (!next) return;
@@ -127,12 +142,17 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
       setOn(next.id);
     });
     // The first one shows its day too.
-    if (next === found[0]) list.current?.scrollTo({ top: 0 });
-    else list.current?.querySelector(`[data-row="${CSS.escape(next.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (next === found[0]) glideTo(list.current, rows.current, 0);
+    else glideIntoView(list.current, rows.current, rowOf(next), 10);
   };
-  const copy = (e: Dictated): void => void copyText(e.text).then(() => setCopied(e.id), onCantCopy);
-  const pick = (e: Dictated): void => (pastes ? onPaste(e) : copy(e));
+  const copy = (e: Dictated): void => {
+    press(copyButton.current);
+    void copyText(e.text).then(() => setCopied(e.id), onCantCopy);
+  };
+  const paste = (e: Dictated): void => onPaste(e, (e === its ? words.current?.firstElementChild : rowOf(e))?.getBoundingClientRect());
+  const pick = (e: Dictated): void => (pastes ? paste(e) : copy(e));
   const remove = (e: Dictated): void => {
+    slipOut(rows.current, rowOf(e));
     setOn((found[index + 1] ?? found[index - 1])?.id);
     const back = forgetDictation(e.id);
     setDeleted(() => () => (back(), setOn(e.id)));
@@ -212,40 +232,48 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
       {all.length || deleted ? (
         <div className={s.panes}>
           <div ref={list} id="dictation-history" className={s.list} role="listbox" aria-label="Dictation history" onScroll={onScroll}>
+            <div ref={rows} className={s.rows}>
             <span ref={mark} className={s.mark} aria-hidden="true" />
             {found.length ? null : <p className={s.none}>{all.length ? 'You didn’t say that here' : 'Nothing left'}</p>}
             {days.map((day) => (
               <div key={day.label} role="group" aria-label={day.label}>
-                <div className={s.day}>{day.label}</div>
+                <div className={s.day} data-moves={`day ${day.label}`}>{day.label}</div>
                 {day.entries.map((e) => {
                   const line = lineOf(e.text, query);
                   const nth = found.indexOf(e) + 1;
                   return (
-                    <div key={e.id} id={`said-${e.id}`} data-row={e.id} role="option" aria-selected={e === its} className={s.row} onMouseDown={(ev) => ev.preventDefault()} onClick={() => setOn(e.id)} onDoubleClick={() => pick(e)}>
+                    <div key={e.id} id={`said-${e.id}`} data-row={e.id} data-moves={e.id} role="option" aria-selected={e === its} className={s.row} onMouseDown={(ev) => ev.preventDefault()} onClick={() => setOn(e.id)} onDoubleClick={() => pick(e)}>
                       <span className={s.line} translate="no">
                         <Marked text={line} ranges={foundIn(line, query)} />
                       </span>
-                      <span className={s.when} title={fullDate(e.at)}>{numbers && nth <= NUMBERED ? <kbd>{chordLabel(`Cmd+${nth}`)}</kbd> : clockOf(e.at)}</span>
+                      <span className={s.when} title={fullDate(e.at)}>{numbers && nth <= NUMBERED ? <kbd key="n" className={s.swaps}>{chordLabel(`Cmd+${nth}`)}</kbd> : <span key="t" className={s.swaps}>{clockOf(e.at)}</span>}</span>
                     </div>
                   );
                 })}
               </div>
             ))}
+            </div>
           </div>
           <div className={s.pane}>
             {its ? (
               <>
-                <div ref={words} key={its.id} className={cx(s.words, its.text.length < SHORT ? s.short : its.text.length < MIDDLING && s.middling)} translate="no" tabIndex={-1}>
-                  <Marked text={its.text} ranges={foundIn(its.text, query)} />
+                <div ref={words} className={cx(s.words, its.text.length < SHORT ? s.short : its.text.length < MIDDLING && s.middling)} translate="no" tabIndex={-1}>
+                  <span>
+                    <Marked text={its.text} ranges={foundIn(its.text, query)} />
+                  </span>
                 </div>
                 <div className={s.does}>
                   {pastes ? (
-                    <Button variant="primary" size="large" onClick={() => onPaste(its)}>
+                    <Button variant="primary" size="large" onClick={() => paste(its)}>
                       Paste <kbd>↩</kbd>
                     </Button>
                   ) : null}
-                  <Button size="large" variant={pastes ? 'plain' : 'primary'} className={s.copy} icon={copied === its.id ? 'check' : 'copy'} onClick={() => copy(its)}>
-                    {copied === its.id ? 'Copied' : 'Copy'} <kbd>{chordLabel('Cmd+C')}</kbd>
+                  <Button ref={copyButton} size="large" variant={pastes ? 'plain' : 'primary'} className={s.copy} onClick={() => copy(its)}>
+                    <span key={copied === its.id ? 'done' : 'copy'} className={cx(s.label, copied === its.id && s.done)}>
+                      <Icon name={copied === its.id ? 'check' : 'copy'} size={16} />
+                      {copied === its.id ? 'Copied' : 'Copy'}
+                    </span>{' '}
+                    <kbd>{chordLabel('Cmd+C')}</kbd>
                   </Button>
                   <span className={s.gap} />
                   {deleted ? <Undo onUndo={undo} /> : null}

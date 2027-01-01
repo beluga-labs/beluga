@@ -105,6 +105,8 @@ export function useDictationHistory(): readonly Dictated[] {
 export interface PasteSpot {
   /** Puts the words there. False: it's gone. */
   readonly put: (words: string) => boolean;
+  /** Where it is on the screen. */
+  readonly at: () => DOMRect | undefined;
 }
 /** `spot`: none when you weren't in a text field and no message box is on screen. */
 export interface HistoryOpen {

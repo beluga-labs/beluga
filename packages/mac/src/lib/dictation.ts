@@ -959,6 +959,7 @@ function spotNow(prefer?: HTMLTextAreaElement | null): PasteSpot | undefined {
   const selection = window.getSelection();
   const range = !inField && selection?.rangeCount && el.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : undefined;
   return {
+    at: () => (shows(el) ? (isTerminal(el) ? (el.closest('.xterm') ?? el) : el).getBoundingClientRect() : undefined),
     put: (words) => {
       if (!shows(el)) return false;
       if (inField) {

@@ -294,6 +294,14 @@
 .answers .copy:hover {
   opacity: 0.9;
 }
+.list {
+  position: absolute;
+  inset: 0;
+}
+.fades {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
 @media (prefers-reduced-motion: reduce) {
   .shell,
   .stage[data-enter] .shell,

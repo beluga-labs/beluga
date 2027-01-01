@@ -1,8 +1,9 @@
-import { type PointerEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type PointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../components/Icon.js';
 import { Marked } from '../components/Marked.js';
 import { cx } from '../components/ui.js';
+import { glideIntoView, glideTo, press, slideFrom, slipOut, useRowsMotion } from '../components/motion.js';
 import { useFirstRows } from '../components/use-first-rows.js';
 import { useGlide } from '../components/use-glide.js';
 import { forgetDictation, useDictationHistory } from '../lib/dictation-history.js';
@@ -26,6 +27,8 @@ const UNDO_MS = 6_000;
 const NUMBERED = 9;
 /** The foot's height (history-card.module.css). */
 const FOOT = 38;
+/** And the search's. */
+const SEARCH = 40;
 
 interface HistoryCardProps {
   readonly onPaste: (e: Dictated) => void;
@@ -57,10 +60,12 @@ export function HistoryCard({ onPaste, onCopy, onClose, onSettings, onTall, keys
 
   // As tall as what's in it. A search that finds less doesn't make it jump.
   const tallest = useRef(0);
-  const rows = useCallback(
+  const rows = useRef<HTMLDivElement>(null);
+  const measured = useCallback(
     (el: HTMLDivElement | null) => {
+      rows.current = el;
       if (!el) return;
-      const fit = (): void => onTall((tallest.current = Math.max(tallest.current, el.offsetTop + el.offsetHeight + FOOT)));
+      const fit = (): void => onTall((tallest.current = Math.max(tallest.current, (list.current?.offsetTop ?? 0) + el.offsetHeight + FOOT)));
       const watch = new ResizeObserver(fit);
       fit();
       watch.observe(el);
@@ -69,6 +74,19 @@ export function HistoryCard({ onPaste, onCopy, onClose, onSettings, onTall, keys
     [onTall],
   );
 
+  useRowsMotion(list, rows, days, whole ? its?.id : undefined);
+  // The search's line comes in over the list, which makes room for it.
+  const searching = query !== '';
+  const searched = useRef(searching);
+  useLayoutEffect(() => {
+    if (searched.current === searching) return;
+    searched.current = searching;
+    slideFrom(rows.current, 0, searching ? -SEARCH : SEARCH);
+  }, [searching]);
+  const foot = useRef<HTMLDivElement>(null);
+  const pressed = (k: string): void => press(foot.current?.querySelector(`[data-key="${k}"]`));
+  const rowOf = (e: Dictated): HTMLElement | null | undefined => rows.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(e.id)}"]`);
+
   const show = (e: Dictated | undefined): void => {
     if (!e) return;
     flushSync(() => {
@@ -76,8 +94,8 @@ export function HistoryCard({ onPaste, onCopy, onClose, onSettings, onTall, keys
       setOn(e.id);
       setWhole(true);
     });
-    if (e === found[0]) list.current?.scrollTo({ top: 0 });
-    else list.current?.querySelector(`[data-row="${CSS.escape(e.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (e === found[0]) glideTo(list.current, rows.current, 0);
+    else glideIntoView(list.current, rows.current, rowOf(e), 6);
   };
   const go = (to: number): void => show(found[Math.min(found.length - 1, Math.max(0, to))]);
   // Drawn at once: ↩ right after the last letter pastes what that letter found.
@@ -90,6 +108,7 @@ export function HistoryCard({ onPaste, onCopy, onClose, onSettings, onTall, keys
     list.current?.scrollTo({ top: 0 });
   };
   const remove = (e: Dictated): void => {
+    slipOut(rows.current, rowOf(e));
     setOn((found[index + 1] ?? found[index - 1])?.id);
     const back = forgetDictation(e.id);
     setDeleted(() => () => (back(), setOn(e.id)));
@@ -110,14 +129,17 @@ export function HistoryCard({ onPaste, onCopy, onClose, onSettings, onTall, keys
     }
     if (k === 'up' || k === 'down') return go(index + (k === 'up' ? -1 : 1));
     if (k === 'first' || k === 'last') return go(k === 'first' ? 0 : found.length - 1);
-    if (k === 'page-up' || k === 'page-down') return void list.current?.scrollBy({ top: (k === 'page-up' ? -0.85 : 0.85) * list.current.clientHeight, behavior: 'smooth' });
+    if (k === 'page-up' || k === 'page-down') return list.current ? glideTo(list.current, rows.current, list.current.scrollTop + (k === 'page-up' ? -0.85 : 0.85) * list.current.clientHeight) : undefined;
     if (k === 'erase') return search((q) => [...q].slice(0, -1).join(''));
     if (k === 'paste') return its && onPaste(its);
     if (k === 'copy') return its && onCopy(its);
     if (k === 'delete') return its && remove(its);
     if (k === 'undo') return undo();
     if (k === 'settings') return onSettings();
-    if (k === 'escape') return escape();
+    if (k === 'escape') {
+      pressed(k);
+      return escape();
+    }
     if (k === 'left') return onClose();
     if (k === 'command' || k === 'command-up') setNumbers(k === 'command');
   };
@@ -166,28 +188,32 @@ export function HistoryCard({ onPaste, onCopy, onClose, onSettings, onTall, keys
       {query ? (
         <div className={s.search} role="status">
           <Icon name="search" size={14} />
-          <span translate="no">{query}</span>
+          <span translate="no">
+            {[...query].map((c, i) => (
+              <b key={i}>{c}</b>
+            ))}
+          </span>
           <i aria-hidden="true" />
         </div>
       ) : null}
       <div ref={list} className={s.list} onScroll={onScroll}>
-        <div ref={rows} className={s.rows}>
+        <div ref={measured} className={s.rows}>
           <span ref={mark} className={s.mark} aria-hidden="true" />
           {found.length ? null : <p className={s.empty}>{all.length ? 'You didn’t say that here' : 'What you dictate from now on shows here, ready to paste again.'}</p>}
           {days.map((day) => (
             <section key={day.label}>
-              <h4>{day.label}</h4>
+              <h4 data-moves={`day ${day.label}`}>{day.label}</h4>
               {day.entries.map((e) => {
                 const chosen = e === its;
                 // Its two lines begin near what was found; open, it has all its words.
                 const text = query && !(chosen && whole) ? lineOf(e.text, query) : e.text;
                 const nth = numbers ? found.indexOf(e) + 1 : 0;
                 return (
-                  <div key={e.id} data-row={e.id} className={cx(s.row, chosen && s.on, chosen && whole && s.whole, numbers && s.numbered)} onPointerMove={(ev) => point(ev, e.id)}>
+                  <div key={e.id} data-row={e.id} data-moves={e.id} className={cx(s.row, chosen && s.on, chosen && whole && s.whole, numbers && s.numbered)} onPointerMove={(ev) => point(ev, e.id)}>
                     <button type="button" className={s.words} onClick={() => onPaste(e)}>
                       <span translate="no">{query ? <Marked text={text} ranges={foundIn(text, query)} /> : text}</span>
                     </button>
-                    <time title={fullDate(e.at)}>{nth > 0 && nth <= NUMBERED ? chordLabel(`Cmd+${nth}`) : clockOf(e.at)}</time>
+                    <time title={fullDate(e.at)}>{nth > 0 && nth <= NUMBERED ? <span key="n">{chordLabel(`Cmd+${nth}`)}</span> : <span key="t">{clockOf(e.at)}</span>}</time>
                     <button type="button" className={s.copy} aria-label="Copy" title="Copy" onClick={() => onCopy(e)}>
                       <Icon name="copy" size={14} />
                     </button>
@@ -198,16 +224,20 @@ export function HistoryCard({ onPaste, onCopy, onClose, onSettings, onTall, keys
           ))}
         </div>
       </div>
-      <div className={s.foot}>
+      <div ref={foot} className={s.foot}>
         {deleted ? (
           <>
-            <span role="status">Deleted</span>
-            <button type="button" onClick={undo}>
+            <span role="status" className={s.comes}>
+              Deleted
+            </span>
+            <button type="button" className={s.comes} onClick={undo}>
               <kbd>{chordLabel('Cmd+Z')}</kbd> Undo
             </button>
           </>
         ) : all.length ? (
-          <span>{query ? `${found.length} found` : 'Type to find'}</span>
+          <span key={query ? found.length : 'hint'} className={s.turns}>
+            {query ? `${found.length} found` : 'Type to find'}
+          </span>
         ) : null}
         <span className={s.gap} />
         {its ? (
@@ -225,7 +255,7 @@ export function HistoryCard({ onPaste, onCopy, onClose, onSettings, onTall, keys
             )}
           </>
         ) : null}
-        <button type="button" onClick={escape}>
+        <button type="button" data-key="escape" onClick={escape}>
           <kbd>esc</kbd> {query ? 'Clear' : 'Close'}
         </button>
       </div>

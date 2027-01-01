@@ -33,6 +33,8 @@ const MARK = 58;
 /** The card that asks. It waits for you as long as it takes, as the message box does. */
 const CARD = 348;
 /** The card with your past dictations (history-card.module.css): as tall as they are, up to this. */
+/** And its way out (voicepill.module.css). */
+const LIST_LEAVES_MS = 130;
 const LIST = { width: 420, height: 312 };
 
 /** The last word on it: where your words went, or what went wrong. */
@@ -75,6 +77,22 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
   if (words) kept.current.words = words;
   if (!there && !words) kept.current.words = '';
   if (news) kept.current.news = news;
+  // The list fades while the pill closes around it (or turns into the mark).
+  const lastList = useRef(history);
+  const [fades, setFades] = useState(false);
+  const listed = Boolean(history);
+  if (history) lastList.current = history;
+  const [wasListed, setWasListed] = useState(listed);
+  // While it's drawn, not after: the list never goes and comes back.
+  if (wasListed !== listed) {
+    setWasListed(listed);
+    setFades(!listed);
+  }
+  useEffect(() => {
+    if (!fades) return;
+    const t = setTimeout(() => setFades(false), LIST_LEAVES_MS);
+    return () => clearTimeout(t);
+  }, [fades]);
   const question = history ? undefined : questionOf(d, prefs.voiceHistory ? (prefs.voiceHistoryShortcut && accelLabel(prefs.voiceHistoryShortcut)) : undefined);
   const asks = Boolean(question || history) && there;
   const talking = Boolean(words) && !resting && !news;
@@ -110,7 +128,11 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
           <Teleprompter key={`n${Boolean(said)}`} text={kept.current.news} quiet fromStart={Boolean(said)} away={!news || asks} onWidth={(w) => setWide((x) => (x.news === w ? x : { ...x, news: w }))} />
         </div>
         {question ? <Asks question={question} onAnswer={onAnswer} onTall={setTall} /> : null}
-        {history?.(setListTall)}
+        {history || fades ? (
+          <div key="list" className={cx(s.list, !history && s.fades)} inert={!history}>
+            {(history ?? lastList.current)?.(setListTall)}
+          </div>
+        ) : null}
         </div>
       </div>
     </div>

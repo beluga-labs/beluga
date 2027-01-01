@@ -28,10 +28,21 @@
     0 30px 80px rgba(0, 0, 0, 0.2);
   overflow: hidden;
   transform: translateX(-50%);
-  animation: arrive 260ms var(--ease-out);
+  animation: arrive 220ms var(--ease-out);
+  will-change: transform;
 }
 .sheet[data-state='closed'] {
   animation: leave 110ms ease forwards;
+}
+/* The words are on their way to the field: it goes after them. */
+.sheet.sends[data-state='closed'] {
+  animation: send 150ms cubic-bezier(0.5, 0, 0.75, 0) forwards;
+}
+@keyframes send {
+  to {
+    opacity: 0;
+    transform: translate(-50%, 28px) scale(0.965);
+  }
 }
 @keyframes arrive {
   from {
@@ -82,23 +93,26 @@
 .list {
   position: relative;
   min-height: 0;
+  overflow-x: hidden;
   padding: 6px 8px 10px;
   border-right: 0.5px solid var(--hairline);
   overflow-y: auto;
-  scroll-padding: 10px;
+}
+.rows {
+  position: relative;
 }
 /* One highlight, gliding to the row you're on (use-glide.ts). */
 .mark {
   position: absolute;
   top: 0;
-  right: 8px;
-  left: 8px;
+  right: 0;
+  left: 0;
   border-radius: 9px;
   background: var(--bg-selected);
   opacity: 0;
   pointer-events: none;
   transition:
-    transform 170ms var(--ease-out),
+    transform 150ms var(--ease-out),
     opacity 120ms ease;
 }
 .day {
@@ -147,7 +161,31 @@
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   color: inherit;
 }
+/* The time gives way to ⌘1 and back. */
+.swaps {
+  display: inline-block;
+  animation: swap 150ms var(--ease-out);
+}
+@keyframes swap {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+/* What you picked, on its way to the field. */
+.flies {
+  overflow: hidden;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--text-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .none {
+  animation: show 160ms ease;
   margin: 0;
   padding: 14px 12px;
   color: var(--text-3);
@@ -171,7 +209,6 @@
   text-wrap: pretty;
   white-space: pre-wrap;
   user-select: text;
-  animation: show 200ms var(--ease-out);
 }
 .middling {
   font-size: 1.38rem;
@@ -217,7 +254,37 @@
   align-items: center;
   gap: 2px;
   color: var(--text-3);
-  animation: show 160ms ease;
+  animation: come 190ms var(--ease-out);
+}
+@keyframes come {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+.copy > span {
+  display: inline-flex;
+  align-items: center;
+}
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  animation: swap 150ms var(--ease-out);
+}
+.done svg {
+  animation: pop var(--dur-spring) var(--ease-spring);
+}
+@keyframes pop {
+  from {
+    transform: scale(0.3) rotate(-20deg);
+  }
+}
+.does button {
+  transition: transform 120ms var(--ease-out);
+}
+.does button:active {
+  transform: scale(0.96);
 }
 
 .empty {
@@ -255,17 +322,21 @@
 @media (prefers-reduced-motion: reduce) {
   .overlay,
   .sheet,
-  .words,
+  .none,
+  .swaps,
+  .label,
+  .done svg,
   .deleted {
     animation: none !important;
   }
-  .mark {
+  .mark,
+  .does button {
     transition: none;
   }
 }
-:global([data-motion='reduce']) :is(.overlay, .sheet, .words, .deleted) {
+:global([data-motion='reduce']) :is(.overlay, .sheet, .none, .swaps, .label, .done svg, .deleted) {
   animation: none !important;
 }
-:global([data-motion='reduce']) .mark {
+:global([data-motion='reduce']) :is(.mark, .does button) {
   transition: none;
 }
