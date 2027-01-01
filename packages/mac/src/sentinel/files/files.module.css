@@ -96,62 +96,15 @@
   font-weight: 600;
   color: var(--text-2);
 }
-/* A sound: play, how far it is, how long it is. */
 .sound {
-  display: flex;
   flex: 1;
-  align-items: center;
-  gap: 10px;
   min-height: 58px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--hairline);
 }
-.play {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 17px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-.play:hover {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-}
-.play:focus-visible,
 .about:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-.track {
-  flex: 1;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--hairline);
-}
-.track i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-.length {
-  flex: none;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-2);
-}
-.sound[data-wrong] {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 7px;
-}
-.wrong {
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: var(--text-2);
 }
 button.about {
   width: 100%;

@@ -90,6 +90,16 @@ describe('what an agent shows, on the phone', () => {
     expect(prose.files?.[ref!]).toMatchObject({ ref, kind: 'video', name: 'clip.mp4', size: 900 });
   });
 
+  it('a sound goes as a video does, with its own type', async () => {
+    const at = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'phone-sound-'))), 'my rain.ogg');
+    dirs.push(path.dirname(at));
+    writeFileSync(at, 'OggS');
+    const { prose, refs } = shown(`![Rain](<${at}>)`);
+    const ref = /^\[Rain\]\((out:[\w-]+)\)$/.exec(prose.text)?.[1];
+    expect(prose.files?.[ref!]).toMatchObject({ kind: 'video', name: 'my rain.ogg' });
+    expect(await new FileServer({ refs, thumbsDir: os.tmpdir() }).piece(ref!, 'full', 0)).toMatchObject({ mime: 'audio/ogg', size: 4 });
+  });
+
   it('a path in code opens the output it names, by its full path or from its folder; other code stays code', () => {
     const { prose } = shown(`\`.beluga/scratch/clip.mp4\` and \`${notes}\`, not \`src/app.ts\` or \`clip.mp4\``);
     expect(Object.keys(prose.files ?? {}).sort()).toEqual(['.beluga/scratch/clip.mp4', notes].sort());

@@ -1,5 +1,6 @@
 import { baseName, fileUrlToPath, isAbsolutePath } from '../../../../src/shared/os-path.js';
 import { parseAttachmentHref } from '../../../../src/shared/attachment-links.js';
+import { soundMime } from '../../../../src/shared/typed-cells.js';
 
 /**
  * Images in a chat message's Markdown (`![alt](src)`), as plain data: a file on this Mac named
@@ -10,6 +11,7 @@ import { parseAttachmentHref } from '../../../../src/shared/attachment-links.js'
 export type ImageSource =
   | { readonly kind: 'local'; readonly path: string }
   | { readonly kind: 'video'; readonly path: string }
+  | { readonly kind: 'sound'; readonly path: string }
   | { readonly kind: 'remote'; readonly url: string }
   /** A copy someone's computer serves to the room (an agent's picture, see core/answer-images.ts). */
   | { readonly kind: 'attachment'; readonly href: string; readonly owner: string; readonly file: string }
@@ -35,7 +37,7 @@ export function imageSource(src: string): ImageSource {
   if (shared) return { kind: 'attachment', href: raw, ...shared };
   const path = fileUrlToPath(raw) ?? decode(raw);
   if (!isAbsolutePath(path)) return { kind: 'other' };
-  return IMAGE.test(path) ? { kind: 'local', path } : VIDEO.test(path) ? { kind: 'video', path } : { kind: 'other' };
+  return IMAGE.test(path) ? { kind: 'local', path } : VIDEO.test(path) ? { kind: 'video', path } : soundMime(path) ? { kind: 'sound', path } : { kind: 'other' };
 }
 
 /** A local image as the thumbnails and the lightbox take it (a `ChatImage`, see images.ts). */

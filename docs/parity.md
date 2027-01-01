@@ -228,7 +228,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `files.downloadSpec` | ✓ |
 | `files.closeViewer` | ✓ |
 | `files.readImage` | ✓ |
-| `files.readImageFile` | ✓ images in the Markdown reader (`![](diagram.png)` next to the file); PDFs drawn page by page in Files, Changes and the reader; videos (MP4, M4V, MOV, WebM, up to 64 MB) played inline in the reader with play, pause and seek |
+| `files.readImageFile` | ✓ images in the Markdown reader (`![](diagram.png)` next to the file); PDFs drawn page by page in Files, Changes and the reader; videos (MP4, M4V, MOV, WebM, up to 64 MB) and sounds (MP3, WAV, OGG, M4A, FLAC, AAC) played inline in the reader with play, pause and seek; a sound an agent shows in its answer plays there |
 | `files.version` | ✓ (no surface of its own) a picture in a chat answer or the Markdown reader is read again when its file was rewritten since it was kept, so a screenshot re-taken to the same name shows the new one |
 | `files.localImage` | ✓ (no surface of its own) a picture a chat answer names by its path on this Mac is read in one trip, and not read again while it has not changed |
 | `workspaces.scratch` | ✓ the panel's Scratch tab: the workspace's `.beluga/scratch/` and `.context/` folders, newest first, live, with how many files there are and how much they hold; what its Claude saved in the system's temp folder instead is listed with them, marked tmp, read where it is (`temp`: the files its own tool calls name, and new pictures beside those; [temp-outputs.ts](../src/core/claude-code/temp-outputs.ts)); the preview shows the newest until you pick one, and a file scrolled to its end (or Follow the End) follows what's written to it; drawn in outline (moving while the agent works) until something lands; the sort menu puts what can be looked at first (pictures, videos, PDFs, web pages; BLG-111), web pages are drawn in a sandboxed frame (no scripts), and full size ← → steps through the viewable files in that order, stopping at the ends; the images and files you sent the agent are copied into `.beluga/scratch/sent/` as it gets the message, and listed apart under From Your Agent · Sent by You (BLG-771; never on the new-file dot or the phone's outputs; an archive throws them away, deleting a chat its own `sent/<chat>/`) |
@@ -700,7 +700,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `network.files.open` | ✓ click a file card or a picture; right-click › Open |
 | `network.files.reveal` | ✓ a file card's folder button; right-click › Show in Finder |
 | `network.files.saveTo` | ✓ right-click a file › Save As… (the Save panel) |
-| `network.files.preview` | ✓ pictures shown in the chat |
+| `network.files.preview` | ✓ pictures shown in the chat, and sounds played on their file card |
 | `stripe.connect` | ✓ Connect Earnings… (a project's right-click and ⋯ menus, the Overview's hint and Earnings card), then Connect Stripe in the sheet: it checks the key with Stripe and shows the account |
 | `stripe.disconnect` | ✓ the Earnings sheet › Stripe › Disconnect |
 | `stripe.refresh` | ✓ Refresh in the sheet and the Overview's Earnings card (the daemon also looks for new payments every 10 minutes by itself) |

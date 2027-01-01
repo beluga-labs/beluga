@@ -8,6 +8,7 @@ describe('chat Markdown images', () => {
     expect(imageSource('file:///Users/k/a%20b.PNG')).toEqual({ kind: 'local', path: '/Users/k/a b.PNG' });
     expect(imageSource('https://example.com/x.png')).toEqual({ kind: 'remote', url: 'https://example.com/x.png' });
     expect(imageSource('/Users/k/clip.mp4')).toEqual({ kind: 'video', path: '/Users/k/clip.mp4' });
+    expect(imageSource('/Users/k/All in order.ogg')).toEqual({ kind: 'sound', path: '/Users/k/All in order.ogg' });
     // Not an image, relative, or another scheme: nothing to show.
     expect(imageSource('/Users/k/notes.md').kind).toBe('other');
     expect(imageSource('shot.png').kind).toBe('other');

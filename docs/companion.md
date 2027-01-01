@@ -357,7 +357,8 @@ with `call companion.older`.
 **Pictures and videos in the words (1.95, `src/companion/shown-files.ts`).** `![Home](/…/home.png)` goes as
 `![Home](out:…)`, and so does the copy an answer in a shared chat names (`beluga-attachment:`,
 `src/core/answer-images.ts`): only a file right in Beluga's folder of copies. A video goes as the link
-`[Clip](out:…)`, which an older phone reads as its words. `ProseView.files` says what each ref is, and
+`[Clip](out:…)`, which an older phone reads as its words. A sound goes the same way, as the kind `video`: the same
+player plays it, and an older phone says it can't. `ProseView.files` says what each ref is, and
 which inline code names an output (a tap opens it). What may not go says so in words, never its path.
 
 **Files** travel only as refs the Mac handed out in a view (`out:<random>`), resolved on the Mac,

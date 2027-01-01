@@ -3,6 +3,7 @@ import type { ChatFile, ChatFileState } from '@beluga/net/mesh/views.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { Icon } from '../components/Icon.js';
 import { type ActionItem, ActionsContext } from '../components/SpecMenu.js';
+import { READ_AHEAD, SoundPlayer, mediaUrl } from '../components/SoundPlayer.js';
 import { cx } from '../components/ui.js';
 import { inApp, webServed } from '../lib/boot.js';
 import { copyText } from '../lib/copy.js';
@@ -12,6 +13,7 @@ import { kindLabel, sizeLabel } from './chat-model.js';
 import { useSay } from './use-net.js';
 import s from './network.module.css';
 import { revealLabel } from '../lib/os-words.js';
+import { soundMime } from '@beluga/shared/typed-cells.js';
 
 /**
  * Files in a chat: cards with the file's state on this Mac (download it, watch it come, open it,
@@ -152,6 +154,11 @@ export const FileCard = memo(function FileCard({ f, conversation, mine }: { f: C
         ? `${kindLabel(f)} · ${sizeLabel(f.size)}`
         : `${kindLabel(f)} · ${sizeLabel(f.size)} · ${mine ? 'sent' : 'not downloaded'}`;
   const url = usePreview(f, state);
+  const loadSound = async (asked: boolean): Promise<string | undefined> => {
+    if (!asked && f.size > READ_AHEAD) return undefined;
+    const got = await client.api.network['files.preview'](f.sha);
+    return mediaUrl(got.mime, got.b64);
+  };
   if (url && here) {
     return (
       <ActionsContext items={() => fileItems(f, state, { client, say, conversation })}>
@@ -187,6 +194,7 @@ export const FileCard = memo(function FileCard({ f, conversation, mine }: { f: C
               <Icon name={state?.state === 'failed' ? 'refresh' : 'download'} size={12} />
             </button>
           )}
+          {here && soundMime(f.name) ? <SoundPlayer className={s.fileSound} name={f.name} version={f.sha} load={loadSound} onOpen={primary} /> : null}
           {coming ? (
             <span className={s.fileBar} aria-hidden="true">
               <span style={{ width: `${pct}%` }} />
