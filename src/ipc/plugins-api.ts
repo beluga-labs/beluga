@@ -39,8 +39,8 @@ export const PLUGINS_API = {
   'plugins.pause': { args: z.tuple([z.boolean()]) },
   // Its style sheets for the window, as one text.
   'plugins.styles': { args: z.tuple([id]) },
-  // A program of its (for a project) → its page's address, once it answers.
-  'plugins.startProgram': { args: z.tuple([id, name, project.optional()]) },
+  // A program of its (none said: its only one), for a project by id, name or folder → its page's address, once it answers.
+  'plugins.startProgram': { args: z.tuple([id, name.nullish(), project.optional()]) },
   'plugins.stopProgram': { args: z.tuple([id, name, project.optional()]) },
   // A chat it starts (in a project, or in none) or writes in, as the plugin and never as you → the chat's id.
   'plugins.say': { args: z.tuple([id, z.object({ chat: z.string().min(1).max(200).optional(), project: project.optional() }).strict(), z.string().trim().min(1).max(20_000)]) },

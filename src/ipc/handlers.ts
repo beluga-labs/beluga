@@ -488,7 +488,7 @@ export const HANDLERS = {
   // On a factory, a member's pick is their own (BLG-1766): kept for their next turn while the chat is on another's.
   'workbench.setModel': (s, channel, value) => (keptOwnPick(s, channel, { model: value }) ? undefined : s.workbench ? s.workbench.setModel(channel, value) : s.setPrefs({ model: value || undefined })),
   'workbench.setEffort': (s, channel, effort) => (keptOwnPick(s, channel, { effort }) ? undefined : s.workbench ? s.workbench.setEffort(channel, effort) : s.setPrefs({ effort: effort === 'auto' ? undefined : effort })),
-  'workbench.createPr': (s, id, extra) => bench(s)?.createPr(id, extra),
+  'workbench.createPr': (s, id, extra, opts) => bench(s)?.createPr(id, extra, opts),
   'workbench.quickPr': (s, id, opts) => bench(s)?.quickPr(id, opts),
   'workbench.mergeToBase': (s, id, opts) => bench(s)?.mergeToBase(id, opts),
   'workbench.gitFix': (s, id, fix, retry) => bench(s)?.gitFix(id, fix, retry),

@@ -34,7 +34,7 @@ import { type Plan, planForHome, planPlaces, planProjects, planSubscriptionProje
 import { autopilotIn } from '../core/autopilot/model.js';
 import { verifyProgress } from '../core/plans/verify-progress.js';
 import { planOwnerOf } from '../core/plans/owner.js';
-import { boardOptions, branchState, notOnPr, worktreeTasks } from '../core/branch-state.js';
+import { type BranchStep, boardOptions, branchState, notOnPr, worktreeTasks } from '../core/branch-state.js';
 import { worktreeSharedWith } from '../ui/worktree-share.js';
 import { type BotMark, type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, awayWords, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
 import { type Dashboard, type Tile, autoTiles, metricOf, outputLook, tileColumns, tileCompare, tileDays, tileLines, tileMetrics, tileParts, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
@@ -1180,9 +1180,18 @@ function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined
   const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)), task: worktreeTasks(state.board.issues, ws.id).length > 0, ...boardOptions(state.board, ws), pins: state.prefs.branchPins });
   if (!b) return undefined;
   const url = state.prs[ws.id]?.url;
-  // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…".
+  // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…", and the sheet's
+  // choice in a fork (your fork or the original) is a step of its own.
   // Squash, Merge and Push is the Mac's merge sheet only (the phone's Merge doesn't push yet), even when it's your Main button.
-  const phoneSteps = b.steps.filter((s) => s.id !== 'merge_push').map((s) => (s.id === 'pr_claude' ? { ...s, label: s.label.replace(/…$/, '') } : s));
+  const fork = state.projects.find((p) => p.id === ws.projectId)?.fork;
+  const original = fork && `${fork.owner}/${fork.repo}`;
+  const phoneSteps = b.steps
+    .filter((s) => s.id !== 'merge_push')
+    .flatMap((s): Array<Omit<BranchStep, 'id'> & { readonly id: string }> =>
+      s.id !== 'pr_claude'
+        ? [s]
+        : [{ ...s, label: s.label.replace(/…$/, '') }, ...(fork ? [{ id: 'pr_claude_original', label: `Create PR on ${original} with Your Agent`, hint: `Your agent writes the PR and opens it into ${original}’s ${fork.branch} for its maintainers`, claude: true as const }] : [])],
+    );
   const next = phoneSteps[0];
   return {
     kind: b.kind,

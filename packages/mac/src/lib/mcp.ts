@@ -75,11 +75,11 @@ export async function checkMcp(client: SocketClient, runtime?: string): Promise<
   }
 }
 
-/** Sign in to one: its page opens in your browser, and the row waits until you're back. */
-export async function signInMcp(client: SocketClient, row: McpServerRow, runtime?: string): Promise<void> {
+/** Sign in to one (`again`: to a connected one, with another account): its page opens in your browser, and the row waits until you're back. */
+export async function signInMcp(client: SocketClient, row: McpServerRow, runtime?: string, again?: boolean): Promise<void> {
   set(runtime, { signingIn: row.name });
   try {
-    const started = await client.api.claudeCode.mcpSignIn(row.name, runtime);
+    const started = await client.api.claudeCode.mcpSignIn(row.name, runtime, ...(again ? [true] : []));
     if ('error' in started) return toast(client, started.error, 'error');
     if ('url' in started) {
       await openExternal(started.url);

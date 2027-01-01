@@ -24,10 +24,10 @@ import { worktreeOrigin } from '../workspaces/origin.js';
 import { folderSize, formatBytes, measureAll, ownSize } from '../workspaces/disk.js';
 import { contentIn, resetTo } from '../workspaces/git.js';
 import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
-import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitSubjects, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, deleteRemoteBranch, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergeHow, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
+import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitMessages, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, deleteRemoteBranch, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergeHow, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { ensurePromptFile, promptStates, promptText, resetPrompt, showBuiltIn } from '../workspaces/prompts.js';
 import { type EditablePromptId, editablePrompt } from '../shared/editable-prompts.js';
-import { prTargetOf, pullOfBranch } from '../workspaces/github.js';
+import { originRepo, prTargetOf, pullOfBranch } from '../workspaces/github.js';
 import { failedRunIds, prOnOriginal, prsWithoutGh, runningRunIds } from './branch-state.js';
 import { azureRepoOf } from '../workspaces/azure.js';
 import { azureRequeueFailed } from '../workspaces/azure-api.js';
@@ -264,6 +264,7 @@ export const PUSHED_HEAD_WAIT_MS = 15 * 60_000;
 const PR_PUSHED_FOR_MS = 3 * 60_000;
 /** Create PR with your agent: its worktree is looked at often this long, until the PR shows up. */
 export const PR_ASKED_FOR_MS = 10 * 60_000;
+const NO_ORIGINAL = 'This project’s origin isn’t a fork on GitHub, so there’s no original to open it on';
 /** Coming back to the window refreshes PRs not looked at in this long. */
 const PR_FOCUS_FRESH_MS = 5_000;
 /** gh calls at once. */
@@ -679,8 +680,9 @@ export class Workbench {
   /**
    * Claude commits what belongs to the work, pushes and opens a PR with a short description.
    * `auto`: Beluga asked by itself (a task reached In Review, BLG-927), so the screen stays where you are.
+   * `original`: into the repository the project's origin was forked from, as Create PR on the original does.
    */
-  createPr(id: string, extra = '', opts: { readonly auto?: boolean } = {}): void {
+  createPr(id: string, extra = '', opts: { readonly auto?: boolean; readonly original?: boolean } = {}): void {
     const ws = this.worktree(id);
     if (!ws?.branch) return;
     const noPr = extraWhy(this.manager.list.find((p) => p.id === ws.projectId), 'pr');
@@ -695,16 +697,19 @@ export class Workbench {
       return;
     }
     const project = this.manager.list.find((p) => p.id === ws.projectId);
+    const fork = opts.original ? project?.fork : undefined;
+    const from = fork ? originRepo(ws.path)?.owner : undefined;
+    if (opts.original && (!fork || !from)) return this.deps.toast(NO_ORIGINAL, 'error');
     const titleRule = namingFor(this.deps.store.getState().prefs, project).prTitle?.value;
-    const prompt = buildPrPrompt({ branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main', project: project?.name ?? '', projectPrompt: project?.scripts?.prPrompt, extra, ...(titleRule ? { titleRule } : {}) });
+    const prompt = buildPrPrompt({ branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main', project: project?.name ?? '', projectPrompt: project?.scripts?.prPrompt, extra, ...(titleRule ? { titleRule } : {}), ...(fork && from ? { original: { to: fork, from } } : {}) });
     if (!this.deps.store.getState().prs[ws.id]) {
       this.prAsked.add(ws.id);
       this.prAskedAt.set(ws.id, this.now());
     }
     if (!opts.auto) this.deps.controller.open(ws.id);
     const ask = (): void => this.deps.askClaude(prompt, `ws:${ws.id}`);
-    // Its last PR went to a fork's original: this one goes to the fork, as the menu says (before the run reads where gh points).
-    if (prTargetOf(ws.path, ws.branch)) void setPrTarget(ws.path, ws.branch, undefined).catch(() => undefined).finally(ask);
+    // Where this one goes, before the run reads where gh points: the original, or back to the fork after one that went there.
+    if (fork || prTargetOf(ws.path, ws.branch)) void setPrTarget(ws.path, ws.branch, fork).catch(() => undefined).finally(ask);
     else ask();
     this.deps.toast(opts.auto ? `${ws.name} is ready for review: ${this.agent()} is opening a draft pull request…` : `${this.agent()} is preparing the pull request…`);
   }
@@ -732,7 +737,7 @@ export class Workbench {
     }
     // Create PR on the original (BLG-727): into the repository the project's origin was forked from.
     const fork = opts.original ? this.manager.list.find((p) => p.id === ws.projectId)?.fork : undefined;
-    if (opts.original && !fork) return fail('This project’s origin isn’t a fork on GitHub, so there’s no original to open it on');
+    if (opts.original && !fork) return fail(NO_ORIGINAL);
     if (this.creatingPr.has(id)) return { ok: false, message: 'The pull request is already being opened' };
     this.creatingPr.add(id);
     let branch = ws.branch;
@@ -755,8 +760,8 @@ export class Workbench {
         return fail(`Couldn’t commit what’s left: ${firstLine(err)}`);
       }
       const base = this.prBase(ws);
-      const subjects = await commitSubjects(ws.path, `origin/${base}`).catch(() => []);
-      const commits = prFromCommits(branch, subjects);
+      const messages = await commitMessages(ws.path, `origin/${base}`).catch(() => []);
+      const commits = prFromCommits(branch, messages);
       const builds = followed !== undefined ? `Builds on #${followed}${from?.fork ? ` from ${from.fork.owner}’s fork` : ''}, which doesn’t take pushes from maintainers.` : '';
       const text = builds ? { title: from?.title || commits.title, body: [builds, commits.body].filter(Boolean).join('\n\n') } : commits;
       let pr: PullRequest;

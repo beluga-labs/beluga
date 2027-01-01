@@ -1354,6 +1354,7 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   plugin_list: 'chat_only',
   plugin_status: 'chat_only',
   plugin_reload: 'chat_only',
+  plugin_start_program: 'chat_only',
   plugin_new: 'chat_only',
   plugin_add: 'chat_only',
   share_list: 'chat_only',

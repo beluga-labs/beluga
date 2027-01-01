@@ -3,6 +3,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { Store, initialState } from '../src/core/store.js';
+import type { Session } from '../src/core/session.js';
+import type { WorkspaceController } from '../src/core/workspace-controller.js';
+import { waitFor } from './helpers.js';
 
 type ExecCb = (err: Error | null, stdout: string, stderr: string) => void;
 const exec = vi.hoisted(() => ({ calls: [] as Array<{ cmd: string; args: string[]; env?: NodeJS.ProcessEnv }> }));
@@ -27,6 +31,8 @@ vi.mock('node:child_process', async (orig) => {
 });
 
 const { ghRepoEnv, originRepo, prTargetOf, pullOfBranch, remoteUrlIn } = await import('../src/workspaces/github.js');
+const { Workbench } = await import('../src/core/workbench.js');
+const { branchStep } = await import('../src/companion/branch-steps.js');
 const { createPr, findPr, forgetGh, listPrs, mergePr, prHead, runGh, setPrTarget } = await import('../src/workspaces/pr.js');
 
 const git = (cwd: string, ...args: string[]): void => void execFileSync('git', args, { cwd, stdio: 'ignore' });
@@ -100,6 +106,38 @@ describe('a pull request on the original (BLG-727)', () => {
     // Origin's list stays origin's, even run from this worktree.
     await listPrs(worktree);
     expect(exec.calls.at(-1)?.env?.GH_REPO).toBe('github.com/kayraucklnc/kestral-app');
+  });
+
+  it('your agent opens it there too when you pick the original, and on the fork when you don’t', async () => {
+    const { worktree } = forkClone('https://github.com/kayraucklnc/kestral-app.git');
+    const store = new Store(initialState('t', 'ask'));
+    store.dispatch({ type: 'gh', ok: true });
+    const ws = { id: 'fix', name: 'fix', kind: 'worktree', branch: 'beluga/fix', base: 'origin/main', path: worktree, projectId: 'p1' };
+    const project = { id: 'p1', name: 'app', workspaces: [ws], fork: { ...ORIGINAL, url: 'https://github.com/rstagi/kestral-app', branch: 'trunk', forkBranch: 'main' } };
+    const asked: Array<{ prompt: string; repo: string | undefined }> = [];
+    const wb = new Workbench({
+      store,
+      controller: { manager: { list: [project], find: () => ws }, open: () => undefined } as unknown as WorkspaceController,
+      notify: () => undefined,
+      toast: () => undefined,
+      intend: () => undefined,
+      // Where gh points when the run starts.
+      askClaude: (prompt) => void asked.push({ prompt, repo: ghRepoEnv(worktree, []).GH_REPO }),
+      setPrefs: () => undefined,
+    });
+    wb.createPr('fix', '', { original: true });
+    await waitFor(() => asked.length === 1);
+    expect(asked[0]!.repo).toBe('github.com/rstagi/kestral-app');
+    expect(asked[0]!.prompt).toContain('gh pr create --repo github.com/rstagi/kestral-app --base trunk --head kayraucklnc:beluga/fix');
+    wb.createPr('fix');
+    await waitFor(() => asked.length === 2);
+    expect(asked[1]!.repo).toBe('github.com/kayraucklnc/kestral-app');
+    expect(asked[1]!.prompt).not.toContain('rstagi');
+    // The phone has a step for each.
+    const phone = { store, workspaces: { manager: { find: () => ws } }, workbench: wb } as unknown as Session;
+    await branchStep(phone, 'conv:ws:fix', 'pr_claude_original');
+    await waitFor(() => asked.length === 3);
+    expect(asked[2]!.repo).toBe('github.com/rstagi/kestral-app');
   });
 });
 

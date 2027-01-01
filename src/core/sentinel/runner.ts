@@ -8,7 +8,8 @@ import { inertText } from './inert.js';
 import { cleanWords } from './mask.js';
 import type { DashboardTools, SentinelTools } from '../../agent/types.js';
 import { mentionsSecret } from '../../agent/policy.js';
-import { baseEnv } from '../peer-run.js';
+import { belugaCommandDir } from '../home.js';
+import { baseEnv, withBin } from '../peer-run.js';
 import type { NoticeEvent } from '../notify.js';
 import { type Named, mentionNote, personMentions } from '../person-mentions.js';
 import type { RunFolders } from './files.js';
@@ -49,7 +50,7 @@ import {
 } from './model.js';
 import type { Row, Source } from '../../shared/view-spec.js';
 import { withWork } from './minds.js';
-import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote, withPick } from './fallback.js';
+import { GO_ON_NOTE, type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote, withPick } from './fallback.js';
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { asSentinel } from './acting.js';
 import { serversUsed } from './needs.js';
@@ -261,6 +262,8 @@ export interface RunnerDeps {
   readonly as?: <T>(sentinel: Sentinel, make: () => T) => T;
   readonly notify: (e: NoticeEvent, sentinel: Sentinel) => void;
   readonly folders: RunFolders;
+  /** Writes the run as it is now to the disk, before a step does anything: after a crash it is known which step was cut. */
+  readonly flush?: () => void;
   /** Each whale's own folder (none: not told, not made). */
   readonly whaleFiles?: WhaleFiles;
   readonly project: (id: string) => { readonly name: string; readonly root: string } | undefined;
@@ -356,6 +359,8 @@ export interface ActiveRun {
   run: Run;
   readonly sentinel: Sentinel;
   readonly abort: AbortController;
+  /** The step Beluga closed in the middle of, before this run went on. */
+  readonly cut?: string;
   /** When its time limit is reached (moved on by the time it waited for you). */
   deadline: number;
   /** The Claude step running now: its request, its conversation, and what Claude is told there. */
@@ -377,6 +382,9 @@ export interface ActiveRun {
   /** What its Claude kept with sentinel_measure, for a Keep the numbers step after it. */
   measured?: Measured[];
 }
+
+/** Why a run is aborted when Beluga closes: it isn't over, and goes on at the next start (Sentinels.goOn). */
+export const BELUGA_CLOSES = 'beluga-closes';
 
 /** Kept on the run and in the state; the whole output is in the run's folder. */
 export const OUTPUT_KEPT = 16 * 1024;
@@ -442,6 +450,18 @@ export class SentinelRunner {
     let keptLine: string | undefined;
     for (let i = 0; i < sentinel.steps.length && !end; i++) {
       const step = sentinel.steps[i]!;
+      // Done before Beluga closed: not done again, and what it left is there for the steps after it.
+      if (active.run.steps[i]?.state === 'done') {
+        const output = this.deps.folders.read(active.run.id, `step-${i + 1}.txt`);
+        if (output === undefined) continue;
+        const data = `step-${i + 1}.json`;
+        const file = this.deps.folders.pathOf(active.run.id, this.deps.folders.read(active.run.id, data) === undefined ? `step-${i + 1}.txt` : data);
+        outputs.push({ name: step.name, output, ...(file ? { file } : {}) });
+        setStep(i, { output: headOf(output, OUTPUT_KEPT) });
+        if (step.kind === 'claude') report = output;
+        if ((step.kind === 'measure' || step.kind === 'chat') && output) keptLine = firstLine(output);
+        continue;
+      }
       if (active.abort.signal.aborted) {
         end = { state: 'stopped', headline: 'Stopped by you' };
         break;
@@ -457,13 +477,17 @@ export class SentinelRunner {
         break;
       }
       const startedAt = this.deps.now();
+      active.run = { ...active.run, left: this.remaining(active) };
       setStep(i, { state: 'running', startedAt });
+      this.deps.flush?.();
       let result: StepEnd;
       try {
         result = await this.step(active, step, i, outputs, i === lastClaude, { run: set, step: (patch) => setStep(i, patch) });
       } catch (err) {
         result = { kind: 'failed', why: err instanceof Error ? err.message : String(err) };
       }
+      // It isn't over: nothing of it is ended or put away.
+      if (active.abort.signal.reason === BELUGA_CLOSES) return active.run;
       // Nothing leaves a step with a secret in it: its output, why it failed, why it stopped.
       if (result.kind === 'failed' || result.kind === 'end') result = { ...result, why: this.clean(sentinel, result.why) };
       else if (result.kind === 'skip') result = { ...result, reason: this.clean(sentinel, result.reason) };
@@ -1025,7 +1049,7 @@ export class SentinelRunner {
   private async place(active: ActiveRun, step: ClaudeStep): Promise<SentinelPlace | string> {
     const projectId = step.where === 'mac' ? undefined : this.projectOf(active.sentinel, step);
     const key = `${step.where}:${projectId ?? ''}`;
-    const made = active.places[key];
+    const made = active.places[key] ?? this.madeBefore(active, step, projectId);
     if (made) return made;
     const places = this.deps.places;
     if (!places) return 'Agent conversations need the Beluga app';
@@ -1048,6 +1072,18 @@ export class SentinelRunner {
     return place;
   }
 
+  /** The worktree or chat this run made for such a step before Beluga closed. */
+  private madeBefore(active: ActiveRun, step: ClaudeStep, projectId: string | undefined): SentinelPlace | undefined {
+    const { run, sentinel } = active;
+    if (step.where === 'worktree') {
+      const id = run.works?.find((w) => w.projectId === projectId)?.worktreeId;
+      return id ? { channel: `ws:${id}`, workspaceId: id } : undefined;
+    }
+    const at = sentinel.steps.findIndex((st, i) => st.kind === 'claude' && st.where === step.where && run.steps[i]?.channel && (step.where === 'mac' || this.projectOf(sentinel, st) === projectId));
+    const channel = run.steps[at]?.channel;
+    return channel ? { channel, ...(channel.startsWith('ws:') ? { workspaceId: channel.slice(3) } : {}) } : undefined;
+  }
+
   /** An agent step of a friend's whale: with their trust and what a friend's request may do here, never your agent as you. */
   private async friendsStep(active: ActiveRun, step: ClaudeStep, outputs: Outputs, reports: boolean): Promise<StepEnd> {
     const { friendsAgent, friendsTools } = this.deps;
@@ -1068,7 +1104,7 @@ export class SentinelRunner {
     const stop = new AbortController();
     const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(s), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(s.id), steps: outputs, minutesLeft: this.remaining(active) / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(s.id)?.vars ?? {}) });
     try {
-      const work = friendsAgent({ sentinel: s, prompt: `${brief}\n\n${prompt}`, ...(projectId ? { projectId } : {}), ...(place?.workspaceId ? { workspaceId: place.workspaceId } : {}), signal: AbortSignal.any([signal, stop.signal]), tools: friendsTools(active) });
+      const work = friendsAgent({ sentinel: s, prompt: [brief, ...(active.cut === step.id ? [GO_ON_NOTE] : []), prompt].join('\n\n'), ...(projectId ? { projectId } : {}), ...(place?.workspaceId ? { workspaceId: place.workspaceId } : {}), signal: AbortSignal.any([signal, stop.signal]), tools: friendsTools(active) });
       const said = await race(work.then((text) => ({ ok: true as const, text }), (err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) })), this.remaining(active), signal);
       if (said.kind === 'timeout') return { kind: 'timeout' };
       if (said.kind === 'aborted') return { kind: 'stopped' };
@@ -1139,7 +1175,7 @@ export class SentinelRunner {
           ready.use?.(place.workspaceId);
         }
         if (choices.length > 1 || this.deps.ready) live.step({ ranWith: ready.label });
-        const said = await this.askOnce(active, claude, broken ? `${takeOverNote(broken)}\n\n${prompt}` : prompt, prompt, channel, remaining);
+        const said = await this.askOnce(active, claude, [...(active.cut === step.id ? [GO_ON_NOTE] : []), ...(broken ? [takeOverNote(broken)] : []), prompt].join('\n\n'), prompt, channel, remaining);
         const did = (active.claude?.requestId && claude.steps?.(active.claude.requestId)) || [];
         const looked = lookedAt(did);
         const used = serversUsed(did);
@@ -1191,7 +1227,8 @@ export class SentinelRunner {
       return { kind: 'timeout', channel };
     }
     if (answer.kind === 'aborted') {
-      cancel('Stopped by you: the whale’s run was stopped');
+      // Closing stops every agent by itself, and its chat says so.
+      if (signal.reason !== BELUGA_CLOSES) cancel('Stopped by you: the whale’s run was stopped');
       return { kind: 'stopped', channel };
     }
     const said = answer.value;
@@ -1400,7 +1437,7 @@ function race<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise<Raced<
 const MAX_OUTPUT = 1024 * 1024;
 
 /**
- * A script as you (peer-run.ts's runShell, with your environment): no input, output capped (the
+ * A script as you (peer-run.ts's runShell, with your environment and the `beluga` command): no input, output capped (the
  * tail kept), the whole process group killed at its time limit or when the run is stopped.
  */
 export const runSentinelShell: SentinelShell = (command, cwd, timeoutMs, env, signal, opts) =>
@@ -1416,7 +1453,7 @@ export const runSentinelShell: SentinelShell = (command, cwd, timeoutMs, env, si
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: ownGroup(),
       windowsHide: true,
-      env: { ...(opts?.bare ? baseEnv() : process.env), ...env, CI: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat' },
+      env: { ...(opts?.bare ? baseEnv() : withBin(process.env, belugaCommandDir())), ...env, CI: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat' },
     });
     const take = (chunk: string): void => {
       out += chunk;

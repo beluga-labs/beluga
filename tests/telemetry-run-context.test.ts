@@ -5,6 +5,7 @@ import { type ObserveDeps, observedBackend } from '../src/telemetry/observe.js';
 import { TelemetryService } from '../src/telemetry/service.js';
 import type { OtlpSpan } from '../src/telemetry/otlp.js';
 import { type TurnFacts, type TurnTool, turnSpans } from '../src/telemetry/turn.js';
+import { sentBody } from './otlp-body.js';
 
 /** What a turn says around its tool calls (AOBS-6): where it ran, waits for a person, compactions, hooks, the tools it had. */
 
@@ -135,7 +136,7 @@ describe('the daemon ties them together', () => {
     s.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'beluga', root: '/code/beluga', base: 'main', workspaces: [ws] }] } as never);
     s.dispatch({ type: 'board_init', state: { enabled: true, issues: [{ id: 'i1', key: 'AOBS-6', worktrees: ['w1'], pr: { number: 579, url: 'https://github.com/o/r/pull/579', state: 'OPEN', title: 't', draft: true, checks: 'none' } }], projects: {}, autoTasks: false } } as never);
     const bodies: string[] = [];
-    const fetch = vi.fn(async (_u: string, init: RequestInit) => (bodies.push(String(init.body)), new Response('', { status: 202 }))) as unknown as typeof globalThis.fetch;
+    const fetch = vi.fn(async (_u: string, init: RequestInit) => (bodies.push(sentBody(init)), new Response('', { status: 202 }))) as unknown as typeof globalThis.fetch;
     const service = new TelemetryService({ store: s, version: '1', file: null, secrets: () => ['hunter2-secret'], config: { url: 'https://ratel.example', key: 'rtl_pub_xxxxxxxx' }, fetch });
     service.choose('on', 'settings');
     const place = { cwd: '/wt/aobs-6/src', additionalDirectories: [], autoEdit: true, onSession: () => undefined };

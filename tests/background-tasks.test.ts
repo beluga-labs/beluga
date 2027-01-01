@@ -95,6 +95,14 @@ describe('the watcher: background commands, followed live', () => {
     expect(w.taskOutput(SID, undefined, 'nope')).toBeUndefined();
   });
 
+  it('follows a background command of the PowerShell tool as it follows one of Bash (Windows)', () => {
+    const before = tasksOf().map((t) => t.id);
+    appendFileSync(session, use('p1', 'PowerShell', { command: 'npm test', description: 'Run the tests', run_in_background: true }, now - 500) + started('p1', 'bpwsh', now - 400) + use('p2', 'PowerShell', { command: 'Get-Date' }, now - 300));
+    w.poll();
+    w.publish();
+    expect(tasksOf().filter((t) => !before.includes(t.id))).toMatchObject([{ id: 'bpwsh', kind: 'command', description: 'Run the tests', status: 'running' }]);
+  });
+
   it("never shows a file a command only names: not outside the project or temp folders, not one older than the command", async () => {
     const home = path.join(root, 'claude');
     // The test home is itself temporary. Model a file outside every allowed root without

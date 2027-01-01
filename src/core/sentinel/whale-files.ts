@@ -153,8 +153,9 @@ export class WhaleFiles {
     if (file) rmSync(file, { force: true });
   }
 
-  seen(id: string): FilesSeen {
-    return new Map(this.list(id).map((f) => [f.name, `${f.size}:${f.at}`]));
+  /** `before`: only what was there by then (a run that goes on began earlier). */
+  seen(id: string, before = Infinity): FilesSeen {
+    return new Map(this.list(id).filter((f) => f.at < before).map((f) => [f.name, `${f.size}:${f.at}`]));
   }
 
   /** What it made or changed for the user since: its own work is not told. */

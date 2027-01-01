@@ -540,7 +540,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workbench.setModel` | ✓ (the composer's agent picker: a model of the same runtime, for this conversation or new ones; the phone's picker since 1.32) |
 | `workbench.setEffort` | ✓ (the composer's agent picker: Thinking, Auto to Max, for this conversation or new ones) |
 | `workbench.setAgent` | ✓ (the agent picker's other runtimes, grouped Claude › Codex › Local model; a runtime this Mac doesn't run is greyed with why; the phone's picker since 1.32) |
-| `workbench.createPr` | ✓ |
+| `workbench.createPr` | ✓ Create PR with Your Agent: its sheet takes extra instructions and, in a fork, whether the pull request opens on your fork or on the original. The phone's runs at once, on your fork; in a fork it has a second step for the original (`pr_claude_original`) |
 | `workbench.quickPr` | ✓ the toolbar's Create PR (and Create Draft PR under its chevron; in a fork, Create PR on the original too: pushed to the fork, opened on the repository it was forked from; on someone's fork's pull request that can't be pushed to, Open Your Own PR), the Changes panel's Create PR. On a project kept on Plastic: greyed, “Needs a project on GitHub” (`extraWhy`, docs/plastic.md › Limits) |
 | `workbench.mergeToBase` | ✓ a GitHub trouble card's Try Again after a merge into the base, and the external agents' `pr_merge_to_base` tool. The branch control's chevron no longer lists it (BLG-1234): its one Squash and Merge into main… makes one commit on main in the main folder and pushes nothing; the branch control then leads with the half that's missing (Push main to origin, or Update main on This Mac) |
 | `workbench.gitFix` | ✓ the GitHub trouble card that a failed Create PR, Merge or Update Branch opens (Push over HTTPS, Log In to GitHub, Install GitHub CLI, the SSH steps under •••) |
@@ -722,7 +722,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plugins.clear` | Mac only: Settings › Plugins › ⋯ › What It Keeps… › Delete All of It |
 | `plugins.pause` | Mac only: Settings › Plugins › Pause All Plugins; `beluga plugins off` and `on` |
 | `plugins.styles` | Mac only: by itself: a plugin's style sheets in the window, read again with each reload |
-| `plugins.startProgram` | Mac only: by itself: a screen that shows a program starts it; a page's `beluga.program.start`; Start Again when it stopped |
+| `plugins.startProgram` | Mac only: by itself: a screen that shows a program starts it; a page's `beluga.program.start`; Start Again when it stopped; what ran comes back after a reload and a restart; an agent's `plugin_start_program`; `beluga plugins start <id>` |
 | `plugins.stopProgram` | Mac only: a page's `beluga.program.stop` |
 | `plugins.say` | Mac only: a page's `beluga.chats.start` and `send`, and a screen's Set It Up: a chat, as the plugin |
 | `plugins.missing` | Mac only: by itself: a screen with a `setup` shows what the project needs, and its button starts a chat there |
@@ -1128,7 +1128,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `claudeCode.taskOutput` | ✓ following a background command or watch the agent or a sub-agent started (the panel's Background tab, below the terminal; a sub-agent's Background): the end of its output, live, cleaned of terminal codes and secrets; its own log when it writes to one |
 | `claudeCode.skills` | ✓ the message box's / list, including a new chat before its first message: the skills and custom commands in the conversation's folder (the project's, yours, your plugins'), each with its description |
 | `claudeCode.mcpServers` | ✓ Settings › Agent › MCP servers: your agent's servers (yours, your projects', your plugins', claude.ai's), where each comes from and whether it's connected; with Claude and Codex both set up, one tab each |
-| `claudeCode.mcpSignIn` | ✓ Settings › Agent › MCP servers › Sign In…: opens the server's sign-in page in your browser |
+| `claudeCode.mcpSignIn` | ✓ Settings › Agent › MCP servers › Sign In…: opens the server's sign-in page in your browser. ••• › Sign In Again…, on a connected server: the same with another account, for that server alone |
 | `claudeCode.mcpSignedIn` | ✓ Settings › Agent › MCP servers: the row waits for the browser, then says whether you're signed in |
 | `claudeCode.mcpSetEnabled` | ✓ Settings › Agent › MCP servers: a Codex server's switch turns it on or off in its config.toml |
 | `agent.steps` | ✓ an agent card's steps as disclosure rows (an icon per tool, ✓/✗, how long it took), thinking as “Thought for 12s”, sub-agents' steps |
