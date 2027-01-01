@@ -7,7 +7,7 @@ import { answerDictation, askAbout, cancelDictation, dictateThrough, dictationNo
 import { type DictationAnswer, questionOf } from '../lib/dictation-question.js';
 import { getPrefs } from '../lib/prefs.js';
 import { HISTORY_ID } from '../lib/dictation-history.js';
-import { HistoryCard } from './HistoryCard.js';
+import { HistoryCard, type HistoryKey } from './HistoryCard.js';
 import { type Said, PillView } from './PillView.js';
 import { LEAVES_MS, SAYS_MS } from './pill-times.js';
 import { openShaper, type Shaper } from './shaper.js';
@@ -33,7 +33,7 @@ import { actionReady, type VoiceAction } from './voice-actions.js';
  */
 
 /** `down:<id>`: with one of your own shortcuts. */
-type Key = 'down' | `down:${string}` | 'up' | 'escape' | 'enter';
+type Key = 'down' | `down:${string}` | 'up' | 'escape' | 'enter' | `list:${'up' | 'down' | 'copy' | 'stop'}`;
 type Pasted = 'pasted' | 'unsure' | 'copied' | 'moved';
 const PASTED: Readonly<Record<Exclude<Pasted, 'pasted'>, string>> = {
   unsure: 'Not there? It’s on the clipboard',
@@ -120,6 +120,8 @@ export function VoicePillWindow() {
   /** Your past dictations show. */
   const listed = useRef(false);
   const [list, setList] = useState(false);
+  /** The list hears its keys here. */
+  const listKeys = useRef<((k: HistoryKey) => void) | undefined>(undefined);
   const shutList = (): void => {
     listed.current = false;
     setList(false);
@@ -208,11 +210,15 @@ export function VoicePillWindow() {
     const key = (k: Key): void => {
       if (k === `down:${HISTORY_ID}`) return listKey();
       if (listed.current) {
-        if (k === 'up' || k === 'enter') return;
+        if (k === 'up') return;
+        if (k === 'enter') return listKeys.current?.('paste');
+        if (k.startsWith('list:')) return listKeys.current?.(k.slice('list:'.length) as HistoryKey);
         shutList();
         if (k === 'escape') return leave(0);
         // A talk shortcut: you speak instead.
       }
+      // Let go of after the list closed.
+      if (k.startsWith('list:')) return;
       const now = getDictation();
       if (atWork.current !== undefined) {
         // A model works on it: only esc says anything now, and what you said is asked about.
@@ -300,12 +306,12 @@ export function VoicePillWindow() {
   const listening = d.kind === 'listening';
   useEffect(() => {
     if (!inApp()) return;
-    const say = (): void => void native('voice_pill_listening', { on: listening || takesReturn, asks: asks || itAsks }).catch(() => undefined);
+    const say = (): void => void native('voice_pill_listening', { on: listening || takesReturn || list, asks: asks || itAsks, list }).catch(() => undefined);
     say();
     // Said again while it listens: the keyboard gets Return back by itself when this page stops saying so.
-    const t = listening ? setInterval(say, 60_000) : undefined;
+    const t = listening || list ? setInterval(say, 60_000) : undefined;
     return () => clearInterval(t);
-  }, [listening, takesReturn, asks, itAsks]);
+  }, [listening, takesReturn, asks, itAsks, list]);
 
   // You stopped speaking: where you're typing now is where a model's answer goes. Nothing said: the model isn't needed.
   useEffect(() => {
@@ -334,6 +340,7 @@ export function VoicePillWindow() {
   const history = (onTall: (height: number) => void) => (
     <HistoryCard
       onTall={onTall}
+      keys={listKeys}
       onPaste={(e) => {
         shutList();
         paste(e.text, false, true);

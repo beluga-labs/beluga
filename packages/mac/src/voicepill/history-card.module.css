@@ -16,9 +16,8 @@
   display: flex;
   height: 42px;
   flex: none;
-  padding: 0 8px 0 18px;
+  padding: 0 18px;
   align-items: center;
-  justify-content: space-between;
   border-bottom: 0.5px solid transparent;
   font-size: 13.5px;
   transition: border-color 140ms ease;
@@ -29,29 +28,11 @@
 .head strong {
   font-weight: 600;
 }
-.head button {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 13px;
-  color: color-mix(in srgb, var(--pill-ink) 72%, transparent);
-  font-size: 12.5px;
-  transition:
-    background 140ms ease,
-    color 140ms ease;
-}
-.head button:hover {
-  background: color-mix(in srgb, var(--pill-ink) 10%, transparent);
-  color: var(--pill-ink);
-}
-.head kbd {
-  margin-left: 3px;
-  font: inherit;
-  opacity: 0.6;
-}
 .list {
   min-height: 0;
   flex: 1;
   overflow-y: auto;
+  scroll-padding: 6px;
   scrollbar-width: none;
 }
 .rows {
@@ -124,7 +105,7 @@
   pointer-events: none;
   transition: opacity 120ms ease;
 }
-/* Copy takes the time's place on the row you point at. */
+/* Copy takes the time's place on the row you're on. */
 .copy {
   position: absolute;
   top: 3px;
@@ -140,15 +121,52 @@
     opacity 120ms ease,
     background 120ms ease;
 }
-.row:hover .copy,
+.on .copy,
 .copy:focus-visible {
   opacity: 1;
 }
-.row:hover time {
+.on time {
   opacity: 0;
 }
 .copy:hover {
   background: color-mix(in srgb, var(--pill-ink) 14%, transparent);
+}
+.foot {
+  display: flex;
+  height: 38px;
+  box-sizing: border-box;
+  flex: none;
+  padding: 0 8px 0 18px;
+  align-items: center;
+  gap: 2px;
+  border-top: 0.5px solid color-mix(in srgb, var(--pill-ink) 16%, transparent);
+  color: color-mix(in srgb, var(--pill-ink) 62%, transparent);
+  font-size: 12px;
+}
+.foot span {
+  margin-right: 8px;
+}
+.foot button {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: inherit;
+  font-size: inherit;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+.foot button:hover {
+  background: color-mix(in srgb, var(--pill-ink) 10%, transparent);
+  color: var(--pill-ink);
+}
+.foot .close {
+  margin-left: auto;
+}
+.foot kbd {
+  margin-right: 3px;
+  color: var(--pill-ink);
+  font: inherit;
 }
 @media (prefers-reduced-motion: reduce) {
   .card {

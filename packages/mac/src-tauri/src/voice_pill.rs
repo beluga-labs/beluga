@@ -33,6 +33,14 @@ const MARGIN: f64 = 8.0;
 const DOWN_WITH: &str = "down:";
 /// Among your own shortcuts: the one that opens your past dictations (src/lib/dictation-history.ts).
 const HISTORY: &str = "history";
+/// The pill's while that list is open, beside Return: each key, and what its page hears.
+const LIST_KEYS: [(&str, &str); 3] = [
+    ("ArrowUp", "list:up"),
+    ("ArrowDown", "list:down"),
+    ("CommandOrControl+C", "list:copy"),
+];
+/// That key was let go: it stops moving.
+const LIST_STOP: &str = "list:stop";
 const KEY: &str = "voice-pill-key";
 /// The page says it still listens every minute (VoicePillWindow.tsx): this long without, and it's gone.
 const SAID_WITHIN: std::time::Duration = std::time::Duration::from_secs(130);
@@ -213,6 +221,21 @@ fn hold_escape(app: &AppHandle, on: bool) {
     }
 }
 
+/// The list's keys are the pill's only while it's open.
+fn hold_list(app: &AppHandle, on: bool) {
+    let keys = app.global_shortcut();
+    for (shortcut, says) in LIST_KEYS {
+        if !on {
+            let _ = keys.unregister(shortcut);
+        } else if !keys.is_registered(shortcut) {
+            let _ = keys.on_shortcut(shortcut, move |app, _, event| {
+                let pressed = event.state == ShortcutState::Pressed;
+                tell(app, if pressed { says } else { LIST_STOP });
+            });
+        }
+    }
+}
+
 /// Return is the pill's only while it listens. Whatever happens to its page, the keyboard has it
 /// back a little after its page last said it listens.
 fn hold_return(app: &AppHandle, on: bool) {
@@ -223,6 +246,7 @@ fn hold_return(app: &AppHandle, on: bool) {
     });
     if !on {
         let _ = keys.unregister("Enter");
+        hold_list(app, false);
         return;
     }
     if !keys.is_registered("Enter") {
@@ -237,14 +261,17 @@ fn hold_return(app: &AppHandle, on: bool) {
         std::thread::sleep(SAID_WITHIN);
         if with(&app, |m| m.listened) == turn {
             let _ = app.global_shortcut().unregister("Enter");
+            hold_list(&app, false);
         }
     });
 }
 
-/// The page listens or asks (`on`), or neither. While it asks, clicks reach its buttons.
+/// The page listens or asks (`on`), or neither. While it asks, clicks reach its buttons. `list`: your
+/// past dictations are open, so the arrows and copy are its too.
 #[tauri::command]
-pub async fn voice_pill_listening(app: AppHandle, on: bool, asks: bool) {
+pub async fn voice_pill_listening(app: AppHandle, on: bool, asks: bool, list: bool) {
     hold_return(&app, on);
+    hold_list(&app, on && list);
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.set_ignore_cursor_events(!asks);
     }

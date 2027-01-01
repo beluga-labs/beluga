@@ -88,6 +88,7 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
   const list = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const words = useRef<HTMLDivElement>(null);
   const found = useMemo(() => findDictated(all, query), [all, query]);
   const days = useMemo(() => byDay(found, Date.now()), [found]);
   const index = Math.max(0, found.findIndex((e) => e.id === on));
@@ -134,6 +135,11 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
     input.current?.focus();
   };
 
+  const toSettings = (): void => {
+    closeHistorySheet();
+    ui.patch({ settings: 'voice' });
+  };
+
   const keys = (e: KeyboardEvent): void => {
     if (e.nativeEvent.isComposing) return;
     const primary = primaryKey(e.nativeEvent);
@@ -143,7 +149,11 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
       if (e.key === 'ArrowUp') return () => go(primary ? 0 : index - 1);
       // On a button, ↩ is the button's.
       if (e.key === 'Enter' && !(e.target as Element).closest('button')) return () => its && pick(its);
+      if (e.key === 'PageDown' || e.key === 'PageUp') return () => words.current?.scrollBy({ top: (e.key === 'PageDown' ? 0.85 : -0.85) * words.current.clientHeight, behavior: 'smooth' });
       if (!primary || e.shiftKey || e.altKey) return undefined;
+      if (e.key === ',') return toSettings;
+      // Otherwise it's about what you typed in the search.
+      if (e.key.toLowerCase() === 'z' && deleted) return undo;
       const nth = /^[1-9]$/.test(e.key) ? found[Number(e.key) - 1] : undefined;
       if (nth) return () => pick(nth);
       if (e.key === 'Backspace' && !query) return () => its && remove(its);
@@ -182,10 +192,8 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
         <IconButton
           icon="gear"
           label={keptFor(prefs.voiceHistoryKeep, thisComputer())}
-          onClick={() => {
-            closeHistorySheet();
-            ui.patch({ settings: 'voice' });
-          }}
+          keys={chordLabel('Cmd+,')}
+          onClick={toSettings}
         />
       </div>
       {all.length || deleted ? (
@@ -214,7 +222,7 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
           <div className={s.pane}>
             {its ? (
               <>
-                <div key={its.id} className={cx(s.words, its.text.length < SHORT ? s.short : its.text.length < MIDDLING && s.middling)} translate="no" tabIndex={-1}>
+                <div ref={words} key={its.id} className={cx(s.words, its.text.length < SHORT ? s.short : its.text.length < MIDDLING && s.middling)} translate="no" tabIndex={-1}>
                   <Marked text={its.text} ranges={foundIn(its.text, query)} />
                 </div>
                 <div className={s.does}>
@@ -224,7 +232,7 @@ function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
                     </Button>
                   ) : null}
                   <Button size="large" variant={pastes ? 'plain' : 'primary'} className={s.copy} icon={copied === its.id ? 'check' : 'copy'} onClick={() => copy(its)}>
-                    {copied === its.id ? 'Copied' : 'Copy'}
+                    {copied === its.id ? 'Copied' : 'Copy'} <kbd>{chordLabel('Cmd+C')}</kbd>
                   </Button>
                   <span className={s.gap} />
                   {deleted ? <Undo onUndo={undo} /> : null}
@@ -257,7 +265,7 @@ function Undo({ onUndo }: { readonly onUndo: () => void }) {
     <span className={s.deleted} role="status">
       Deleted
       <Button variant="quiet" onClick={onUndo}>
-        Undo
+        Undo <kbd>{chordLabel('Cmd+Z')}</kbd>
       </Button>
     </span>
   );

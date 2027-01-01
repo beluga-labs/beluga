@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, use
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { dictationWave, type DictationState, gettingLine } from '../lib/dictation.js';
+import { accelLabel } from '../lib/dictation-model.js';
 import { type DictationAnswer, type Question, questionOf } from '../lib/dictation-question.js';
 import { usePrefs } from '../lib/prefs.js';
 import { VoicePill } from '../voice/VoicePill.js';
@@ -74,7 +75,7 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
   if (words) kept.current.words = words;
   if (!there && !words) kept.current.words = '';
   if (news) kept.current.news = news;
-  const question = history ? undefined : questionOf(d, prefs.voiceHistory);
+  const question = history ? undefined : questionOf(d, prefs.voiceHistory ? (prefs.voiceAnyApp && prefs.voiceHistoryShortcut ? accelLabel(prefs.voiceHistoryShortcut) : '') : undefined);
   const asks = Boolean(question || history) && there;
   const talking = Boolean(words) && !resting && !news;
   const open = !asks && (talking || Boolean(news));

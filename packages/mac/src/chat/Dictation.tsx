@@ -201,7 +201,8 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
   const landed = landedIn(box.current);
   const error = errorIn(box.current);
   const asking = askingIn(box.current);
-  const history = usePrefs().voiceHistory;
+  const prefs = usePrefs();
+  const history = prefs.voiceHistory ? prefs.voiceHistoryShortcut && accelLabel(prefs.voiceHistoryShortcut) : undefined;
   const question = asksIn(box.current) ? questionOf(d, history) : undefined;
   // The strings swing while it listens, and close into the outline as soon as you're done.
   const hears = on && d.kind !== 'writing';

@@ -12,7 +12,7 @@ export type DictationAnswer = 'copy' | 'drop' | 'retry' | 'history' | `language:
 export interface Choice {
   readonly answer: DictationAnswer;
   readonly label: string;
-  readonly keys?: 'esc' | '↩';
+  readonly keys?: string;
   /** The one it suggests. */
   readonly main?: boolean;
 }
@@ -30,9 +30,9 @@ const MOST_LANGUAGES = 5;
 
 const wordsSoFar = (d: Extract<DictationState, { kind: 'writing' }>): string => d.phrases.map((p) => p.text ?? '').join(' ').trim();
 
-/** `history`: past dictations are kept (Settings › Voice › History), so they can be opened from here. */
-export function questionOf(d: DictationState, history = false): Question | undefined {
-  if (d.kind === 'kept') return { title: 'Keep what you said?', text: d.note ? `${d.note}. ${d.words}` : d.words, choices: [DISCARD, ...(history ? [{ answer: 'history', label: 'History' } as const] : []), { answer: 'copy', label: 'Copy', keys: '↩', main: true }] };
+/** `history`: past dictations are kept (Settings › Voice › History), so they can be opened from here, with these keys ('' : none). */
+export function questionOf(d: DictationState, history?: string): Question | undefined {
+  if (d.kind === 'kept') return { title: 'Keep what you said?', text: d.note ? `${d.note}. ${d.words}` : d.words, choices: [DISCARD, ...(history === undefined ? [] : [{ answer: 'history', label: 'History', ...(history ? { keys: history } : {}) } as const]), { answer: 'copy', label: 'Copy', keys: '↩', main: true }] };
   if (d.kind === 'failed')
     return {
       title: d.words ? 'A part couldn’t be written down' : 'Couldn’t write that down',

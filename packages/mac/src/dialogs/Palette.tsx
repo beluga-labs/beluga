@@ -20,6 +20,8 @@ import { type ChatTarget, type SidebarResult, MESSAGE_SEARCH_DEBOUNCE_MS, matchC
 import { pickTheme, setPrefs, usePrefs, zoom } from '../lib/prefs.js';
 import { THEMES } from '../lib/themes.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
+import { showHistory } from '../lib/dictation.js';
+import { accelLabel } from '../lib/dictation-model.js';
 import { showPanelTab, tabsOf, togglePanel, toggleTerminal } from '../lib/panel.js';
 import { PANEL_LABELS, panelFits } from '../lib/panel-model.js';
 import { paletteCommands } from './palette-commands.js';
@@ -132,6 +134,8 @@ function Overlay() {
   const commands: Item[] = paletteCommands({ client, ui, actions, state });
   const window: Item[] = [
     { id: 'settings', label: 'Settings…', ...keysOf('settings'), icon: 'gear', run: () => ui.patch({ settings: 'general' }) },
+    // Once this has closed and you're back in the field you were typing in: that's where the words go.
+    ...(prefs.voiceHistory ? [{ id: 'dictation-history', label: 'Dictation History', hint: 'Paste something you said', keywords: ['voice', 'dictation', 'history', 'said', 'speech'], ...(prefs.voiceHistoryShortcut ? { keys: accelLabel(prefs.voiceHistoryShortcut) } : {}), icon: 'mic' as IconName, run: () => void setTimeout(() => void showHistory(), 60) }] : []),
     { id: 'shortcuts', label: 'Keyboard Shortcuts…', hint: 'Change any key', keywords: ['keys', 'shortcuts', 'remap', 'hotkeys', 'keyboard'], ...keysOf('help-keys'), icon: 'command', run: () => ui.patch({ settings: 'keyboard' }) },
     { id: 'inbox', label: 'Notifications', hint: 'What happened while you were elsewhere', ...keysOf('inbox'), icon: 'bell', run: () => ui.patch({ notices: true }) },
     { id: 'appearance', label: `Appearance: ${prefs.appearance === 'dark' ? 'light' : prefs.appearance === 'light' ? 'system' : 'dark'}`, icon: 'eye', run: () => setPrefs({ appearance: prefs.appearance === 'dark' ? 'light' : prefs.appearance === 'light' ? 'system' : 'dark' }) },
