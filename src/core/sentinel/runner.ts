@@ -8,7 +8,8 @@ import { inertText } from './inert.js';
 import { cleanWords } from './mask.js';
 import type { DashboardTools, SentinelTools } from '../../agent/types.js';
 import { mentionsSecret } from '../../agent/policy.js';
-import { baseEnv } from '../peer-run.js';
+import { belugaCommandDir } from '../home.js';
+import { baseEnv, withBin } from '../peer-run.js';
 import type { NoticeEvent } from '../notify.js';
 import { type Named, mentionNote, personMentions } from '../person-mentions.js';
 import type { RunFolders } from './files.js';
@@ -1400,7 +1401,7 @@ function race<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise<Raced<
 const MAX_OUTPUT = 1024 * 1024;
 
 /**
- * A script as you (peer-run.ts's runShell, with your environment): no input, output capped (the
+ * A script as you (peer-run.ts's runShell, with your environment and the `beluga` command): no input, output capped (the
  * tail kept), the whole process group killed at its time limit or when the run is stopped.
  */
 export const runSentinelShell: SentinelShell = (command, cwd, timeoutMs, env, signal, opts) =>
@@ -1416,7 +1417,7 @@ export const runSentinelShell: SentinelShell = (command, cwd, timeoutMs, env, si
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: ownGroup(),
       windowsHide: true,
-      env: { ...(opts?.bare ? baseEnv() : process.env), ...env, CI: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat' },
+      env: { ...(opts?.bare ? baseEnv() : withBin(process.env, belugaCommandDir())), ...env, CI: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat' },
     });
     const take = (chunk: string): void => {
       out += chunk;

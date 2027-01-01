@@ -306,6 +306,8 @@ export interface PluginTools {
   list(): string;
   status(id: string): string;
   reload(id: string): Promise<string>;
+  /** A program of one that is on, by the project's name, with no page open. `program` left out: the only one. */
+  start(id: string, program?: string, project?: string): Promise<string>;
   /** `parent` left out: Beluga's place for plugins of yours. */
   create(name: string, parent?: string): Promise<string>;
   add(path: string): Promise<string>;

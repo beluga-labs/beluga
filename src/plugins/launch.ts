@@ -1,14 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { belugaHome } from '../core/home.js';
+import { belugaCommandDir, belugaHome } from '../core/home.js';
 import type { Session } from '../core/session.js';
-import type { Store } from '../core/store.js';
+import { type Store, whenProjectsLoaded } from '../core/store.js';
 import { externalRequester } from '../core/trust.js';
 import { chatBusy } from '../external/adapters/session-reads.js';
 import { pluginAgentId, pluginLineOf } from '../external/plugin-line.js';
 import { NO_PLUGINS, type PluginsState } from './model.js';
-import { Plugins, pluginInZip } from './plugins.js';
+import { Plugins, pluginInZip, projectNamed } from './plugins.js';
 import { attachPlugins, detachPlugins } from './registry.js';
 import { teamCall } from './team/calls.js';
 import type { PluginsTeamState } from './team/model.js';
@@ -17,18 +17,21 @@ import { ProgramApi } from './team/program-api.js';
 import { attachPluginTeams, detachPluginTeams } from './team/registry.js';
 
 /**
- * A `beluga` command for plugins' programs (one can ask Beluga for its tasks with it): this Beluga's
+ * A `beluga` command for plugins' programs and whales' scripts (one can ask Beluga for its tasks with it): this Beluga's
  * own, by its whole path, as an app's isn't on anyone's PATH. → its folder.
  */
-function belugaCommand(home: string): string | undefined {
+function belugaCommand(): string | undefined {
   const cli = process.argv[1];
   if (!cli) return undefined;
-  const bin = path.join(home, 'bin');
+  const bin = belugaCommandDir();
   const run = [process.execPath, ...process.execArgv, cli];
   try {
     mkdirSync(bin, { recursive: true });
-    if (process.platform === 'win32') writeFileSync(path.join(bin, 'beluga.cmd'), `@set "BELUGA_HOME=${belugaHome()}"\r\n@${run.map((x) => `"${x}"`).join(' ')} %*\r\n`);
-    else writeFileSync(path.join(bin, 'beluga'), `#!/bin/sh\nBELUGA_HOME=${quote(belugaHome())} exec ${run.map(quote).join(' ')} "$@"\n`, { mode: 0o755 });
+    if (process.platform === 'win32') {
+      writeFileSync(path.join(bin, 'beluga.cmd'), `@set "BELUGA_HOME=${belugaHome()}"\r\n@${run.map((x) => `"${x}"`).join(' ')} %*\r\n`);
+      // Git Bash, which runs scripts here, finds no .cmd by its bare name.
+      writeFileSync(path.join(bin, 'beluga'), '#!/bin/sh\nexec "$(dirname "$0")/beluga.cmd" "$@"\n');
+    } else writeFileSync(path.join(bin, 'beluga'), `#!/bin/sh\nBELUGA_HOME=${quote(belugaHome())} exec ${run.map(quote).join(' ')} "$@"\n`, { mode: 0o755 });
     return bin;
   } catch (err) {
     console.warn(`plugins: no beluga command for programs: ${err instanceof Error ? err.message : String(err)}`);
@@ -49,7 +52,7 @@ const EXAMPLE = path.resolve(import.meta.dirname, '../../examples/plugins/notes'
 /** Start your plugins for the daemon: what ~/.beluga/plugins/plugins.json has. The demo's are in its own home. */
 export function launchPlugins({ session, store, askPages }: { readonly session: Session; readonly store: Store; /** Ask the plugin's open pages whether an update may load them again (their "not now", in words). */ readonly askPages?: (plugin: string) => Promise<string | undefined> }): () => void {
   const home = path.join(belugaHome(), 'plugins');
-  const bin = belugaCommand(home);
+  const bin = belugaCommand();
   let teams: PluginTeams | undefined;
   /** Zips on their way to a teammate: they are read as they go. */
   const sent = new Map<() => void, NodeJS.Timeout>();
@@ -80,10 +83,7 @@ export function launchPlugins({ session, store, askPages }: { readonly session: 
       drop: (id) => teams?.dropStores(id),
       forget: (id, withData) => teams?.forget(id, withData),
     },
-    project: (id) => {
-      const p = store.getState().projects.find((x) => x.id === id);
-      return p?.root ? { name: p.name, root: p.root } : undefined;
-    },
+    project: (which) => projectNamed(store.getState().projects, which),
     // Asked for at each call: the line starts after the plugins do (external/launch.ts).
     line: {
       open: async (id, project) => pluginLineOf(session)?.open(id, project),
@@ -153,9 +153,12 @@ export function launchPlugins({ session, store, askPages }: { readonly session: 
   const offProjects = store.onAction((a) => void (a.type === 'projects' ? teams?.publish() : undefined));
   attachPlugins(session, plugins);
   attachPluginTeams(session, teams);
-  void plugins.start().catch((err: unknown) => console.warn(`plugins: ${err instanceof Error ? err.message : String(err)}`));
+  let offBack = (): void => undefined;
+  // By then its line to Beluga is there too (external/launch.ts attaches it in the same step as this).
+  void plugins.start().then(() => void (offBack = whenProjectsLoaded(store, () => plugins.bringBack()))).catch((err: unknown) => console.warn(`plugins: ${err instanceof Error ? err.message : String(err)}`));
   return () => {
     offProjects();
+    offBack();
     session.remote.fileTaken = undefined;
     session.remote.fileWanted = undefined;
     detachPluginTeams(session);
