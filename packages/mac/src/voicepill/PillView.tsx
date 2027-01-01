@@ -31,8 +31,8 @@ const SIDES = 40;
 const MARK = 58;
 /** The card that asks. It waits for you as long as it takes, as the message box does. */
 const CARD = 348;
-/** The card with your past dictations (history-card.module.css). */
-const LIST = 300;
+/** The card with your past dictations (history-card.module.css): as tall as they are, up to this. */
+const LIST = { width: 420, height: 312 };
 
 /** The last word on it: where your words went, or what went wrong. */
 export type SaidKind = 'pasted' | 'unsure' | 'copied' | 'moved' | 'waits' | 'instead' | 'error';
@@ -51,8 +51,8 @@ interface PillProps {
   readonly levels?: () => readonly PillLevel[];
   /** It shows in a box of a page (a preview), not in a window of its own. */
   readonly boxed?: boolean;
-  /** Your past dictations (HistoryCard.tsx), in place of everything else. */
-  readonly history?: ReactNode;
+  /** Your past dictations (HistoryCard.tsx), in place of everything else. It says how tall it is. */
+  readonly history?: (onTall: (height: number) => void) => ReactNode;
   readonly onAnswer: (answer: DictationAnswer) => void;
 }
 
@@ -80,9 +80,10 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
   const open = !asks && (talking || Boolean(news));
   const [wide, setWide] = useState({ words: 0, news: 0 });
   const [tall, setTall] = useState(OPEN);
+  const [listTall, setListTall] = useState(LIST.height);
   const line = news ? wide.news : wide.words;
-  const width = asks ? CARD : !there ? ROUND : said ? (open ? MARK + line : ROUND) : open ? Math.max(BARS.width, line + SIDES) : BARS.width;
-  const height = asks ? (history ? LIST : tall) : !there || said ? ROUND : open ? OPEN : BARS.height;
+  const width = asks ? (history ? LIST.width : CARD) : !there ? ROUND : said ? (open ? MARK + line : ROUND) : open ? Math.max(BARS.width, line + SIDES) : BARS.width;
+  const height = asks ? (history ? Math.min(LIST.height, listTall) : tall) : !there || said ? ROUND : open ? OPEN : BARS.height;
   const style = { '--pill-scale': pillScale(look), '--pill-corner': `${CORNERS[look.form].plain}px` } as CSSProperties;
   return (
     <div
@@ -108,7 +109,7 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
           <Teleprompter key={`n${Boolean(said)}`} text={kept.current.news} quiet fromStart={Boolean(said)} away={!news || asks} onWidth={(w) => setWide((x) => (x.news === w ? x : { ...x, news: w }))} />
         </div>
         {question ? <Asks question={question} onAnswer={onAnswer} onTall={setTall} /> : null}
-        {history}
+        {history?.(setListTall)}
         </div>
       </div>
     </div>
@@ -135,6 +136,7 @@ function Asks({ question, onAnswer, onTall }: { readonly question: Question; rea
       <div className={s.answers}>
         {question.choices.map((c) => (
           <button key={c.answer} type="button" className={c.main ? s.copy : s.drop} onClick={() => onAnswer(c.answer)}>
+            {c.answer === 'history' ? <Icon name="clock" size={13} /> : null}
             {c.label} {c.keys ? <kbd>{c.keys}</kbd> : null}
           </button>
         ))}

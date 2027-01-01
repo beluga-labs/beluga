@@ -331,8 +331,9 @@ export function VoicePillWindow() {
     leave(SAYS_MS.error);
   }, [error]);
 
-  const history = (
+  const history = (onTall: (height: number) => void) => (
     <HistoryCard
+      onTall={onTall}
       onPaste={(e) => {
         shutList();
         paste(e.text, false, true);

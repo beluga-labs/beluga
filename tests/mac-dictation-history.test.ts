@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { type Dictated, historyOf, keepDaysOf, MOST_CHARS, MOST_ENTRIES, stillKept } from '../packages/mac/src/lib/dictation-history-model.js';
+import { type Dictated, findDictated, foundIn, historyOf, keepDaysOf, lineOf, MOST_CHARS, MOST_ENTRIES, stillKept } from '../packages/mac/src/lib/dictation-history-model.js';
 
 const DAY = 86_400_000;
 const NOW = 100 * DAY;
@@ -21,4 +21,15 @@ it('reads a saved list newest first, without what isn’t an entry', () => {
   expect(historyOf('{nope')).toEqual([]);
   // A setting that makes no sense never keeps them forever.
   expect([0, 30, '0', undefined, null].map(keepDaysOf)).toEqual([0, 30, 7, 7, 7]);
+});
+
+it('finds what you said, and a row begins near it', () => {
+  const far = said('far', 0, 'The login page clears both fields, so please look at the reset link (again?)');
+  expect(ids(findDictated([far, said('no', 0, 'Reset it')], 'LINK reset'))).toEqual(['far']);
+  // Signs are signs, not a pattern.
+  expect(ids(findDictated([far], '(again?)'))).toEqual(['far']);
+  const line = lineOf(far.text, 'reset');
+  expect(line.startsWith('…')).toBe(true);
+  expect(foundIn(line, 'reset').map(([a, b]) => line.slice(a, b))).toEqual(['reset']);
+  expect(lineOf('Open a pull request', 'pull')).toBe('Open a pull request');
 });

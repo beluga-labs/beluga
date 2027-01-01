@@ -13465,8 +13465,6 @@
   "A YouTrack permanent token starts with perm": "YouTrack 永久令牌以 perm 开头",
  "Dictation history": "听写历史",
  "Find something you said": "查找你说过的话",
- "Nothing you said has that in it": "你说过的话里没有这个内容",
- "Nothing here yet. What you dictate from now on shows here.": "这里还没有内容。你之后听写的内容会显示在这里。",
  "Keep what you dictate": "保留听写内容",
  "Open it with": "打开方式",
  "Kept now": "目前保留",
@@ -13483,5 +13481,10 @@
  "1 dictation": "1 条听写",
  "{0} dictations": "{0} 条听写",
  "Deleted your dictation history": "已删除听写历史",
- "Paste where you’re typing": "粘贴到正在输入的位置"
+ "You didn’t say that here": "这里没有你说过的这句话",
+ "Nothing said yet": "还没有说过的话",
+ "Hold {0} and talk. Your words wait here to be pasted again.": "按住 {0} 说话。你的话会留在这里，可以再次粘贴。",
+ "Click the microphone beside Send and talk. Your words wait here to be pasted again.": "点击发送旁边的麦克风说话。你的话会留在这里，可以再次粘贴。",
+ "Paste something you said": "粘贴你说过的话",
+ "What you dictate from now on shows here, ready to paste again.": "你之后听写的内容会显示在这里，可以再次粘贴。"
 }

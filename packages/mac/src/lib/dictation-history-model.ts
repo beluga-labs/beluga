@@ -47,8 +47,54 @@ export function stillKept(entries: readonly Dictated[], keep: KeepDays, now: num
   return full < 0 ? fresh : fresh.slice(0, full);
 }
 
+const wordsOf = (query: string): readonly string[] => query.split(/\s+/).filter(Boolean);
+const literal = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /** The entries with every word of the search in them. */
 export function findDictated(entries: readonly Dictated[], query: string): readonly Dictated[] {
-  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return words.length ? entries.filter((e) => words.every((w) => e.text.toLocaleLowerCase().includes(w))) : entries;
+  const words = wordsOf(query).map((w) => new RegExp(literal(w), 'iu'));
+  return words.length ? entries.filter((e) => words.every((w) => w.test(e.text))) : entries;
 }
+
+/** Where the search's words are in a text, in order. */
+export function foundIn(text: string, query: string): ReadonlyArray<readonly [number, number]> {
+  const words = [...wordsOf(query)].sort((a, b) => b.length - a.length).map(literal);
+  return words.length ? [...text.matchAll(new RegExp(words.join('|'), 'giu'))].map((m) => [m.index, m.index + m[0].length] as const) : [];
+}
+
+/** A row has one line: it begins a little before what was found, when that's further on. */
+const LEAD = 14;
+const FAR = 30;
+export function lineOf(text: string, query: string): string {
+  const line = text.replace(/\s+/g, ' ');
+  const at = foundIn(line, query)[0]?.[0] ?? 0;
+  if (at < FAR) return line;
+  const from = line.indexOf(' ', at - LEAD) + 1;
+  return `…${line.slice(from > 0 && from <= at ? from : at)}`;
+}
+
+export interface Day {
+  readonly label: string;
+  readonly entries: readonly Dictated[];
+}
+
+/** The entries by the day you said them, newest first: today, yesterday, a weekday, then the date. */
+export function byDay(entries: readonly Dictated[], now: number): readonly Day[] {
+  const startOf = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
+  const today = startOf(now);
+  const label = (at: number): string => {
+    // Rounded: a day when the clocks change isn't 24 hours.
+    const ago = Math.round((today - startOf(at)) / DAY_MS);
+    if (ago <= 0) return 'Today';
+    if (ago === 1) return 'Yesterday';
+    const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
+    return new Date(at).toLocaleDateString(undefined, ago < 7 ? { weekday: 'long' } : { month: 'long', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+  };
+  return entries.reduce<readonly Day[]>((days, e) => {
+    const its = label(e.at);
+    const last = days.at(-1);
+    return last?.label === its ? [...days.slice(0, -1), { label: its, entries: [...last.entries, e] }] : [...days, { label: its, entries: [e] }];
+  }, []);
+}
+
+export const clockOf = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });

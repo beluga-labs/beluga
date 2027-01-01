@@ -64,13 +64,19 @@ export function rememberDictation(text: string): void {
   if (!write(next)) write(next.slice(0, Math.ceil(next.length / 2)));
 }
 
-export const forgetDictation = (id: string): void => void write(freshHistory().filter((e) => e.id !== id));
+/** One of them, gone → the way to take that back. */
+export function forgetDictation(id: string): () => void {
+  const had = freshHistory().filter((e) => e.id === id);
+  write(entries.filter((e) => e.id !== id));
+  return () => putBack(had);
+}
+const putBack = (had: readonly Dictated[]): void => void write(stillKept([...freshHistory(), ...had].sort((a, b) => b.at - a.at), getPrefs().voiceHistoryKeep, Date.now()));
 
 /** All of it, gone → the way to take that back. */
 export function forgetAllDictations(): () => void {
   const had = freshHistory();
   write([]);
-  return () => void write(stillKept([...freshHistory(), ...had], getPrefs().voiceHistoryKeep, Date.now()));
+  return () => putBack(had);
 }
 
 export function useDictationHistory(): readonly Dictated[] {

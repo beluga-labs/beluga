@@ -1,133 +1,264 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Command } from 'cmdk';
-import { useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
-import { Kbd, Tip } from '../components/ui.js';
+import { Marked } from '../components/Marked.js';
+import { Button, cx, IconButton } from '../components/ui.js';
+import { useGlide } from '../components/use-glide.js';
 import { useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
-import { closeHistorySheet, forgetDictation, type HistoryOpen, useDictationHistory, useHistorySheet } from '../lib/dictation-history.js';
-import { type Dictated, findDictated } from '../lib/dictation-history-model.js';
+import { accelLabel } from '../lib/dictation-model.js';
+import { closeHistorySheet, forgetDictation, type PasteSpot, useDictationHistory, useHistorySheet } from '../lib/dictation-history.js';
+import { byDay, clockOf, type Dictated, findDictated, foundIn, lineOf } from '../lib/dictation-history-model.js';
 import { thisComputer } from '../lib/os-words.js';
 import { usePrefs } from '../lib/prefs.js';
 import { chordLabel, primaryKey } from '../lib/shortcuts-model.js';
 import { keptFor } from '../voicepill/history-words.js';
-import { fullDate, timeAgo } from '../views/history/history-model.js';
-import p from '../dialogs/palette.module.css';
+import { fullDate } from '../views/history/history-model.js';
 import s from './dictation-history.module.css';
 
 /**
- * Your past dictations, over Beluga's window (Settings › Voice › History): find one, and it goes where
- * you were typing, or on the clipboard. Over other apps the pill shows them (voicepill/HistoryCard.tsx).
+ * Your past dictations, over Beluga's window (Settings › Voice › History): the list by day, and beside
+ * it the words you're on, set large as you said them. ↩ or a double click puts them where you were
+ * typing. Over other apps the pill shows them (voicepill/HistoryCard.tsx).
  */
 export function DictationHistory() {
   const open = useHistorySheet();
   const on = usePrefs().voiceHistory;
-  return open && on ? <Sheet spot={open.spot} /> : null;
-}
-
-function Sheet({ spot }: HistoryOpen) {
-  const { ui, client } = useBeluga();
-  const all = useDictationHistory();
-  const keep = usePrefs().voiceHistoryKeep;
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState('');
-  const [copied, setCopied] = useState<string | undefined>();
+  const { client } = useBeluga();
+  const shown = Boolean(open && on);
+  // What it opened with stays while it closes.
+  const spot = useRef<PasteSpot | undefined>(undefined);
+  if (open) spot.current = open.spot;
   /** Put in once the sheet has let go of the keyboard. */
   const picked = useRef<string | undefined>(undefined);
-  const found = findDictated(all, query);
-  const copy = (e: Dictated, then?: () => void): void =>
-    void copyText(e.text).then(
-      () => (setCopied(e.id), then?.()),
-      () => client.store.dispatch({ type: 'toast', text: 'Couldn’t copy that', level: 'warn' }),
-    );
-  const pick = (e: Dictated): void => {
-    if (!spot) return copy(e, closeHistorySheet);
-    picked.current = e.text;
-    closeHistorySheet();
-  };
+  const say = (text: string, level: 'info' | 'warn'): void => client.store.dispatch({ type: 'toast', text, level });
   const pasteIt = (ev: Event): void => {
     const words = picked.current;
     picked.current = undefined;
-    if (words === undefined || !spot) return;
+    if (words === undefined || !spot.current) return;
     ev.preventDefault();
-    if (spot.put(words)) return;
+    if (spot.current.put(words)) return;
     void copyText(words).then(
-      () => client.store.dispatch({ type: 'toast', text: 'That text field is gone, so it’s on the clipboard', level: 'info' }),
-      () => client.store.dispatch({ type: 'toast', text: 'Couldn’t paste that', level: 'warn' }),
+      () => say('That text field is gone, so it’s on the clipboard', 'info'),
+      () => say('Couldn’t paste that', 'warn'),
     );
   };
   return (
-    <Dialog.Root open onOpenChange={(v) => (v ? undefined : closeHistorySheet())}>
+    <Dialog.Root open={shown} onOpenChange={(v) => (v ? undefined : closeHistorySheet())}>
       <Dialog.Portal>
-        <Dialog.Overlay className={p.overlay} />
-        <Dialog.Content
-          className={p.palette}
-          aria-describedby={undefined}
-          onCloseAutoFocus={pasteIt}
-          onKeyDown={(e) => {
-            // Words marked in the search field copy as ever.
-            if (!primaryKey(e.nativeEvent) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'c' || (e.target instanceof HTMLInputElement && e.target.selectionStart !== e.target.selectionEnd)) return;
-            const its = found.find((x) => x.id === selected);
-            if (!its) return;
-            e.preventDefault();
-            copy(its);
-          }}
-        >
+        <Dialog.Overlay className={s.overlay} />
+        <Dialog.Content className={s.sheet} aria-describedby={undefined} onCloseAutoFocus={pasteIt}>
           <Dialog.Title className="visually-hidden">Dictation history</Dialog.Title>
-          <Command label="Dictation history" loop shouldFilter={false} value={selected} onValueChange={setSelected}>
-            <div className={p.inputRow}>
-              <Icon name="mic" size={15} />
-              <Command.Input className={p.input} autoFocus value={query} onValueChange={setQuery} placeholder="Find something you said" />
-            </div>
-            <Command.List className={p.list}>
-              {found.length ? null : <div className={p.empty}>{all.length ? 'Nothing you said has that in it' : 'Nothing here yet. What you dictate from now on shows here.'}</div>}
-              {found.map((e) => (
-                <Command.Item key={e.id} value={e.id} className={s.item} onSelect={() => pick(e)}>
-                  <span className={s.text} translate="no">
-                    {e.text}
-                  </span>
-                  <span className={s.side}>
-                    <time className={s.when} title={fullDate(e.at)}>
-                      {copied === e.id ? 'Copied' : timeAgo(e.at)}
-                    </time>
-                    <span className={s.does} onClick={(ev) => ev.stopPropagation()}>
-                      <Tip label="Copy">
-                        <button type="button" tabIndex={-1} aria-label="Copy" onClick={() => copy(e)}>
-                          <Icon name={copied === e.id ? 'check' : 'copy'} size={13} />
-                        </button>
-                      </Tip>
-                      <Tip label="Delete">
-                        <button type="button" tabIndex={-1} aria-label="Delete" onClick={() => forgetDictation(e.id)}>
-                          <Icon name="trash" size={13} />
-                        </button>
-                      </Tip>
-                    </span>
-                  </span>
-                </Command.Item>
-              ))}
-            </Command.List>
-            <div className={s.foot}>
-              <button
-                type="button"
-                onClick={() => {
-                  closeHistorySheet();
-                  ui.patch({ settings: 'voice' });
-                }}
-              >
-                {keptFor(keep, thisComputer())}
-              </button>
-              <span>
-                <Kbd>↩</Kbd> {spot ? 'Paste' : 'Copy'}
-              </span>
-              {spot ? (
-                <span>
-                  <Kbd>{chordLabel('Cmd+C')}</Kbd> Copy
-                </span>
-              ) : null}
-            </div>
-          </Command>
+          <Body
+            pastes={Boolean(spot.current)}
+            onPaste={(e) => {
+              picked.current = e.text;
+              closeHistorySheet();
+            }}
+            onCantCopy={() => say('Couldn’t copy that', 'warn')}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** "Copied" and Undo stay this long. */
+const COPIED_MS = 1_400;
+const UNDO_MS = 6_000;
+/** ⌘1 to ⌘9 paste the first ones. */
+const NUMBERED = 9;
+
+interface BodyProps {
+  /** There's a place to paste into; else they're copied. */
+  readonly pastes: boolean;
+  readonly onPaste: (e: Dictated) => void;
+  readonly onCantCopy: () => void;
+}
+
+function Body({ pastes, onPaste, onCantCopy }: BodyProps) {
+  const { ui } = useBeluga();
+  const prefs = usePrefs();
+  const all = useDictationHistory();
+  const [query, setQuery] = useState('');
+  const [on, setOn] = useState<string | undefined>();
+  const [copied, setCopied] = useState<string | undefined>();
+  const [deleted, setDeleted] = useState<(() => void) | undefined>();
+  const [numbers, setNumbers] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const mark = useRef<HTMLSpanElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const found = useMemo(() => findDictated(all, query), [all, query]);
+  const days = useMemo(() => byDay(found, Date.now()), [found]);
+  const index = Math.max(0, found.findIndex((e) => e.id === on));
+  const its = found[index];
+  useGlide(list, mark, its?.id, found);
+
+  useEffect(() => {
+    if (copied === undefined) return;
+    const t = setTimeout(() => setCopied(undefined), COPIED_MS);
+    return () => clearTimeout(t);
+  }, [copied]);
+  useEffect(() => {
+    if (!deleted) return;
+    const t = setTimeout(() => setDeleted(undefined), UNDO_MS);
+    return () => clearTimeout(t);
+  }, [deleted]);
+  useEffect(() => {
+    const off = (): void => setNumbers(false);
+    window.addEventListener('blur', off);
+    return () => window.removeEventListener('blur', off);
+  }, []);
+
+  const go = (to: number): void => {
+    const next = found[Math.min(found.length - 1, Math.max(0, to))];
+    if (!next) return;
+    setOn(next.id);
+    // The first one shows its day too.
+    if (next === found[0]) list.current?.scrollTo({ top: 0 });
+    else list.current?.querySelector(`[data-row="${CSS.escape(next.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
+  const copy = (e: Dictated): void => void copyText(e.text).then(() => setCopied(e.id), onCantCopy);
+  const pick = (e: Dictated): void => (pastes ? onPaste(e) : copy(e));
+  const remove = (e: Dictated): void => {
+    setOn((found[index + 1] ?? found[index - 1])?.id);
+    const back = forgetDictation(e.id);
+    setDeleted(() => () => (back(), setOn(e.id)));
+    input.current?.focus();
+  };
+
+  const undo = (): void => {
+    deleted?.();
+    setDeleted(undefined);
+    // Its button goes, and the keys with it.
+    input.current?.focus();
+  };
+
+  const keys = (e: KeyboardEvent): void => {
+    if (e.nativeEvent.isComposing) return;
+    const primary = primaryKey(e.nativeEvent);
+    setNumbers(primary && !e.shiftKey && !e.altKey);
+    const does = ((): (() => void) | undefined => {
+      if (e.key === 'ArrowDown') return () => go(primary ? found.length - 1 : index + 1);
+      if (e.key === 'ArrowUp') return () => go(primary ? 0 : index - 1);
+      // On a button, ↩ is the button's.
+      if (e.key === 'Enter' && !(e.target as Element).closest('button')) return () => its && pick(its);
+      if (!primary || e.shiftKey || e.altKey) return undefined;
+      const nth = /^[1-9]$/.test(e.key) ? found[Number(e.key) - 1] : undefined;
+      if (nth) return () => pick(nth);
+      if (e.key === 'Backspace' && !query) return () => its && remove(its);
+      // Words you marked copy as ever.
+      const marked = Boolean(window.getSelection()?.toString()) || (input.current && input.current.selectionStart !== input.current.selectionEnd);
+      if (e.key.toLowerCase() === 'c' && !marked) return () => its && copy(its);
+      return undefined;
+    })();
+    if (!does) return;
+    e.preventDefault();
+    does();
+  };
+
+  const talk = prefs.voiceShortcut ? accelLabel(prefs.voiceShortcut) : undefined;
+  return (
+    <div className={s.body} onKeyDown={keys} onKeyUp={(e) => setNumbers(primaryKey(e.nativeEvent))}>
+      <div className={s.top}>
+        <Icon name="search" size={16} />
+        <input
+          ref={input}
+          autoFocus
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="dictation-history"
+          aria-label="Find something you said"
+          aria-activedescendant={its ? `said-${its.id}` : undefined}
+          value={query}
+          spellCheck={false}
+          placeholder="Find something you said"
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOn(undefined);
+            list.current?.scrollTo({ top: 0 });
+          }}
+        />
+        <IconButton
+          icon="gear"
+          label={keptFor(prefs.voiceHistoryKeep, thisComputer())}
+          onClick={() => {
+            closeHistorySheet();
+            ui.patch({ settings: 'voice' });
+          }}
+        />
+      </div>
+      {all.length || deleted ? (
+        <div className={s.panes}>
+          <div ref={list} id="dictation-history" className={s.list} role="listbox" aria-label="Dictation history">
+            <span ref={mark} className={s.mark} aria-hidden="true" />
+            {found.length ? null : <p className={s.none}>{all.length ? 'You didn’t say that here' : 'Nothing left'}</p>}
+            {days.map((day) => (
+              <div key={day.label} role="group" aria-label={day.label}>
+                <div className={s.day}>{day.label}</div>
+                {day.entries.map((e) => {
+                  const line = lineOf(e.text, query);
+                  const nth = found.indexOf(e) + 1;
+                  return (
+                    <div key={e.id} id={`said-${e.id}`} data-row={e.id} role="option" aria-selected={e === its} className={s.row} onMouseDown={(ev) => ev.preventDefault()} onClick={() => setOn(e.id)} onDoubleClick={() => pick(e)}>
+                      <span className={s.line} translate="no">
+                        <Marked text={line} ranges={foundIn(line, query)} />
+                      </span>
+                      <span className={s.when} title={fullDate(e.at)}>{numbers && nth <= NUMBERED ? <kbd>{chordLabel(`Cmd+${nth}`)}</kbd> : clockOf(e.at)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <div className={s.pane}>
+            {its ? (
+              <>
+                <div key={its.id} className={cx(s.words, its.text.length < SHORT ? s.short : its.text.length < MIDDLING && s.middling)} translate="no" tabIndex={-1}>
+                  <Marked text={its.text} ranges={foundIn(its.text, query)} />
+                </div>
+                <div className={s.does}>
+                  {pastes ? (
+                    <Button variant="primary" size="large" onClick={() => onPaste(its)}>
+                      Paste <kbd>↩</kbd>
+                    </Button>
+                  ) : null}
+                  <Button size="large" variant={pastes ? 'plain' : 'primary'} className={s.copy} icon={copied === its.id ? 'check' : 'copy'} onClick={() => copy(its)}>
+                    {copied === its.id ? 'Copied' : 'Copy'}
+                  </Button>
+                  <span className={s.gap} />
+                  {deleted ? <Undo onUndo={undo} /> : null}
+                  <IconButton icon="trash" label="Delete" keys={chordLabel('Cmd+Backspace')} onClick={() => remove(its)} />
+                </div>
+              </>
+            ) : deleted ? (
+              <div className={cx(s.does, s.alone)}>
+                <Undo onUndo={undo} />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <div className={s.empty}>
+          <p>Nothing said yet</p>
+          <span>{talk ? `Hold ${talk} and talk. Your words wait here to be pasted again.` : 'Click the microphone beside Send and talk. Your words wait here to be pasted again.'}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A few words are set large, a paragraph to be read. */
+const SHORT = 90;
+const MIDDLING = 260;
+
+function Undo({ onUndo }: { readonly onUndo: () => void }) {
+  return (
+    <span className={s.deleted} role="status">
+      Deleted
+      <Button variant="quiet" onClick={onUndo}>
+        Undo
+      </Button>
+    </span>
   );
 }

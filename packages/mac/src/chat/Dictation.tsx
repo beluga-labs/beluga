@@ -108,7 +108,7 @@ function Asks({ question }: { readonly question: Question }) {
         <b>{question.title}</b> {question.text}
       </span>
       {question.choices.map((c) => (
-        <Button key={c.answer} {...(c.answer === 'drop' || c.answer === 'history' ? { variant: 'quiet' as const } : {})} onClick={() => answerDictation(c.answer)}>
+        <Button key={c.answer} {...(c.answer === 'drop' || c.answer === 'history' ? { variant: 'quiet' as const } : {})} {...(c.answer === 'history' ? { icon: 'clock' as const } : {})} onClick={() => answerDictation(c.answer)}>
           {c.label} {c.keys ? <kbd className={s.key}>{c.keys}</kbd> : null}
         </Button>
       ))}
