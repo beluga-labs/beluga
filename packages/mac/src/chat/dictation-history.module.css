@@ -1,0 +1,79 @@
+/* Past dictations (DictationHistory.tsx), in the palette's frame. */
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.item[data-selected='true'] {
+  background: var(--bg-press);
+}
+.text {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+/* The buttons take the time's place on the row you're on: no room is kept for them. */
+.side {
+  position: relative;
+  flex: none;
+  min-width: 56px;
+  text-align: right;
+}
+.when {
+  color: var(--text-3);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.does {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+.item:hover .does {
+  opacity: 1;
+  pointer-events: auto;
+}
+.item:hover .when {
+  opacity: 0;
+}
+.does button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--text-2);
+}
+.does button:hover {
+  background: var(--bg-press);
+  color: var(--text);
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  border-top: 0.5px solid var(--hairline);
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+.foot button {
+  margin-right: auto;
+  color: inherit;
+  font: inherit;
+}
+.foot button:hover {
+  color: var(--text);
+}

@@ -167,8 +167,9 @@ export function KeyboardSettings() {
         if (rec.slot < mine.length) return remove(rec.id, rec.slot);
         return stop();
       }
-      // One of your own talk shortcuts holds it for the whole computer.
-      const spoken = getPrefs().voiceActions.find((a) => a.shortcut && chordOfAccel(a.shortcut) === chord);
+      // One of your own talk shortcuts, or the dictation history, holds it for the whole computer.
+      const held = getPrefs();
+      const spoken = [...held.voiceActions, ...(held.voiceHistory ? [{ name: 'Dictation history', shortcut: held.voiceHistoryShortcut }] : [])].find((a) => a.shortcut && chordOfAccel(a.shortcut) === chord);
       const why = refusal(rec.id, chord) ?? (spoken ? `${chordLabel(chord)} is ${spoken.name} in Settings › Voice: change it there first` : undefined);
       if (why) {
         setProblem({ id: rec.id, text: why });

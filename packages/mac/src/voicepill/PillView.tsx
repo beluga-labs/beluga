@@ -1,5 +1,5 @@
 import type { PillLevel } from '@beluga/shared/voice-pill.js';
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { dictationWave, type DictationState, gettingLine } from '../lib/dictation.js';
@@ -31,6 +31,8 @@ const SIDES = 40;
 const MARK = 58;
 /** The card that asks. It waits for you as long as it takes, as the message box does. */
 const CARD = 348;
+/** The card with your past dictations (history-card.module.css). */
+const LIST = 300;
 
 /** The last word on it: where your words went, or what went wrong. */
 export type SaidKind = 'pasted' | 'unsure' | 'copied' | 'moved' | 'waits' | 'instead' | 'error';
@@ -49,11 +51,13 @@ interface PillProps {
   readonly levels?: () => readonly PillLevel[];
   /** It shows in a box of a page (a preview), not in a window of its own. */
   readonly boxed?: boolean;
+  /** Your past dictations (HistoryCard.tsx), in place of everything else. */
+  readonly history?: ReactNode;
   readonly onAnswer: (answer: DictationAnswer) => void;
 }
 
 /** The pill, from what's going on: never larger than what it says. */
-export function PillView({ state: d, there, said, shaping, levels = dictationWave, boxed, onAnswer }: PillProps) {
+export function PillView({ state: d, there, said, shaping, levels = dictationWave, boxed, history, onAnswer }: PillProps) {
   const prefs = usePrefs();
   const look = prefs.voiceLook;
   const words = prefs.voicePillWords ? wordsOf(d) : '';
@@ -70,15 +74,15 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
   if (words) kept.current.words = words;
   if (!there && !words) kept.current.words = '';
   if (news) kept.current.news = news;
-  const question = questionOf(d);
-  const asks = Boolean(question) && there;
+  const question = history ? undefined : questionOf(d, prefs.voiceHistory);
+  const asks = Boolean(question || history) && there;
   const talking = Boolean(words) && !resting && !news;
   const open = !asks && (talking || Boolean(news));
   const [wide, setWide] = useState({ words: 0, news: 0 });
   const [tall, setTall] = useState(OPEN);
   const line = news ? wide.news : wide.words;
   const width = asks ? CARD : !there ? ROUND : said ? (open ? MARK + line : ROUND) : open ? Math.max(BARS.width, line + SIDES) : BARS.width;
-  const height = asks ? tall : !there || said ? ROUND : open ? OPEN : BARS.height;
+  const height = asks ? (history ? LIST : tall) : !there || said ? ROUND : open ? OPEN : BARS.height;
   const style = { '--pill-scale': pillScale(look), '--pill-corner': `${CORNERS[look.form].plain}px` } as CSSProperties;
   return (
     <div
@@ -104,6 +108,7 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
           <Teleprompter key={`n${Boolean(said)}`} text={kept.current.news} quiet fromStart={Boolean(said)} away={!news || asks} onWidth={(w) => setWide((x) => (x.news === w ? x : { ...x, news: w }))} />
         </div>
         {question ? <Asks question={question} onAnswer={onAnswer} onTall={setTall} /> : null}
+        {history}
         </div>
       </div>
     </div>

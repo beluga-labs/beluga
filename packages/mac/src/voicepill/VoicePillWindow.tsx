@@ -6,6 +6,8 @@ import { HOLD_MS } from '../lib/dictation-model.js';
 import { answerDictation, askAbout, cancelDictation, dictateThrough, dictationNote, dictateTo, finishDictation, getDictation, startDictation, stopDictation, useDictation } from '../lib/dictation.js';
 import { type DictationAnswer, questionOf } from '../lib/dictation-question.js';
 import { getPrefs } from '../lib/prefs.js';
+import { HISTORY_ID } from '../lib/dictation-history.js';
+import { HistoryCard } from './HistoryCard.js';
 import { type Said, PillView } from './PillView.js';
 import { LEAVES_MS, SAYS_MS } from './pill-times.js';
 import { openShaper, type Shaper } from './shaper.js';
@@ -25,6 +27,9 @@ import { actionReady, type VoiceAction } from './voice-actions.js';
  * A talk shortcut of your own (BLG-1836) puts what you said through its prompt first. The words go
  * where you were when you stopped speaking; if you've moved on by then, they wait on the clipboard.
  * Mouse clicks pass through it (but not while it asks), and it never takes the keyboard.
+ *
+ * With the history on (Settings › Voice), its shortcut or History on what esc asks opens your past
+ * dictations here (HistoryCard.tsx): a click on one puts it where you're typing.
  */
 
 /** `down:<id>`: with one of your own shortcuts. */
@@ -99,7 +104,10 @@ export function VoicePillWindow() {
     if (now.kind !== 'kept' && now.kind !== 'failed') return;
     stopping.current = false;
     cancelDictation();
-    void native('voice_pill_copy', { text: now.words }).then(
+    copyWords(now.words);
+  };
+  const copyWords = (text: string): void =>
+    void native('voice_pill_copy', { text }).then(
       () => {
         setSaid({ kind: 'copied', text: 'Copied' });
         leave(1_100);
@@ -109,8 +117,47 @@ export function VoicePillWindow() {
         leave(SAYS_MS.error);
       },
     );
+  /** Your past dictations show. */
+  const listed = useRef(false);
+  const [list, setList] = useState(false);
+  const shutList = (): void => {
+    listed.current = false;
+    setList(false);
   };
+  const openList = (): void => {
+    if (!getPrefs().voiceHistory) return leave(0);
+    clearTimeout(leaving.current);
+    stopping.current = false;
+    // What it asked about is in the list: let go here, or in the window that asks.
+    if (asksThere.current) void native('voice_pill_answer', { answer: 'drop' });
+    else if (getDictation().kind === 'kept') cancelDictation();
+    listed.current = true;
+    setList(true);
+    setSaid(undefined);
+    setThere(true);
+    void native('voice_pill_history');
+  };
+  /** The history's shortcut: shows it, or puts it away. Not while you speak, or while it's written down. */
+  const listKey = (): void => {
+    if (listed.current) return (shutList(), leave(0));
+    const now = getDictation().kind;
+    if (now === 'kept' || asksThere.current || (now === 'off' && atWork.current === undefined && !followed.going.current)) openList();
+  };
+  const paste = (text: string, whereYouWere: boolean, again = false): void =>
+    void native<Pasted>('voice_pill_paste', { text, marked: whereYouWere }).then(
+      (how) => {
+        const instead = how === 'pasted' && !again ? dictationNote() : undefined;
+        const last: Said = instead ? { kind: 'instead', text: instead } : { kind: how, text: how === 'pasted' ? text : PASTED[how] };
+        setSaid(last);
+        leave(SAYS_MS[last.kind]);
+      },
+      () => {
+        setSaid({ kind: 'error', text: 'Couldn’t put it there or on the clipboard' });
+        leave(SAYS_MS.error);
+      },
+    );
   const answer = (its: DictationAnswer): void => {
+    if (its === 'history') return openList();
     if (asksThere.current) return void native('voice_pill_answer', { answer: its });
     if (its === 'copy') return copy();
     if (its === 'drop') {
@@ -124,19 +171,6 @@ export function VoicePillWindow() {
 
   useEffect(() => {
     if (!inApp()) return;
-    const paste = (text: string, whereYouWere: boolean): void =>
-      void native<Pasted>('voice_pill_paste', { text, marked: whereYouWere }).then(
-        (how) => {
-          const instead = how === 'pasted' ? dictationNote() : undefined;
-          const last: Said = instead ? { kind: 'instead', text: instead } : { kind: how, text: how === 'pasted' ? text : PASTED[how] };
-          setSaid(last);
-          leave(SAYS_MS[last.kind]);
-        },
-        () => {
-          setSaid({ kind: 'error', text: 'Couldn’t put it there or on the clipboard' });
-          leave(SAYS_MS.error);
-        },
-      );
     const shapeThenPaste = async (words: string, its: VoiceAction, by: Shaper): Promise<void> => {
       atWork.current = words;
       setShaping(`${its.name || 'Working on it'}…`);
@@ -172,6 +206,13 @@ export function VoicePillWindow() {
       if (its) shaper.current = openShaper(its, () => here);
     };
     const key = (k: Key): void => {
+      if (k === `down:${HISTORY_ID}`) return listKey();
+      if (listed.current) {
+        if (k === 'up' || k === 'enter') return;
+        shutList();
+        if (k === 'escape') return leave(0);
+        // A talk shortcut: you speak instead.
+      }
       const now = getDictation();
       if (atWork.current !== undefined) {
         // A model works on it: only esc says anything now, and what you said is asked about.
@@ -222,6 +263,11 @@ export function VoicePillWindow() {
       // It listens itself: that one is over, or ends with this.
       if (getDictation().kind !== 'off' || atWork.current !== undefined) return;
       followed.hear(f);
+      if (listed.current) {
+        // What Beluga's window asked is over. A new one there shows in its place.
+        if (!f.state || questionOf(f.state)) return;
+        shutList();
+      }
       clearTimeout(leaving.current);
       setSaid(f.said);
       if (f.state) setThere(true);
@@ -249,7 +295,7 @@ export function VoicePillWindow() {
   // Return is the pill's only while it listens or asks: the app you're in has it back at once. Clicks reach it while it asks.
   const itAsks = d.kind === 'off' && Boolean(followed.state && questionOf(followed.state));
   asksThere.current = itAsks;
-  const asks = Boolean(questionOf(d));
+  const asks = Boolean(questionOf(d)) || list;
   const takesReturn = d.kind === 'kept' || d.kind === 'failed';
   const listening = d.kind === 'listening';
   useEffect(() => {
@@ -285,5 +331,21 @@ export function VoicePillWindow() {
     leave(SAYS_MS.error);
   }, [error]);
 
-  return <PillView state={d.kind === 'off' ? (followed.state ?? d) : d} {...(d.kind === 'off' && followed.state ? { levels: followed.levels } : {})} there={there} said={said} shaping={shaping} onAnswer={answer} />;
+  const history = (
+    <HistoryCard
+      onPaste={(e) => {
+        shutList();
+        paste(e.text, false, true);
+      }}
+      onCopy={(e) => {
+        shutList();
+        copyWords(e.text);
+      }}
+      onClose={() => {
+        shutList();
+        leave(0);
+      }}
+    />
+  );
+  return <PillView state={d.kind === 'off' ? (followed.state ?? d) : d} {...(d.kind === 'off' && followed.state ? { levels: followed.levels } : {})} there={there} said={said} shaping={shaping} onAnswer={answer} {...(list ? { history } : {})} />;
 }

@@ -25,10 +25,14 @@ pub const LABEL: &str = "voice-pill";
 /// The pill at its widest, the card it opens into, and see-through room for its shadow (voicepill.module.css).
 const WIDTH: f64 = 500.0;
 const HEIGHT: f64 = 180.0;
+/// The same while it shows your past dictations (history-card.module.css).
+const HISTORY_HEIGHT: f64 = 340.0;
 /// How far its window stays at least from the edges of the screen (over the Dock or the taskbar).
 const MARGIN: f64 = 8.0;
 /// Said to the page before a shortcut's id: it began with one of your own.
 const DOWN_WITH: &str = "down:";
+/// Among your own shortcuts: the one that opens your past dictations (src/lib/dictation-history.ts).
+const HISTORY: &str = "history";
 const KEY: &str = "voice-pill-key";
 /// The page says it still listens every minute (VoicePillWindow.tsx): this long without, and it's gone.
 const SAID_WITHIN: std::time::Duration = std::time::Duration::from_secs(130);
@@ -52,13 +56,15 @@ impl Default for Look {
     }
 }
 impl Look {
-    fn size(&self) -> (f64, f64) {
+    /// `history`: with room for your past dictations.
+    fn size(&self, history: bool) -> (f64, f64) {
         let scale = self.scale.clamp(0.5, 2.0);
-        (WIDTH * scale, HEIGHT * scale)
+        let height = if history { HISTORY_HEIGHT } else { HEIGHT };
+        (WIDTH * scale, height * scale)
     }
     /// Its window's top left corner in an area of this size, all in logical pixels.
-    fn at(&self, width: f64, height: f64) -> (f64, f64) {
-        let (w, h) = self.size();
+    fn at(&self, width: f64, height: f64, history: bool) -> (f64, f64) {
+        let (w, h) = self.size(history);
         let x = MARGIN + (width - w - 2.0 * MARGIN).max(0.0) * self.across.clamp(0.0, 1.0);
         let off = (MARGIN + height * self.lift.clamp(0.0, 0.5)).min((height - h).max(0.0));
         (x, if self.top { off } else { height - h - off })
@@ -75,6 +81,8 @@ pub struct Action {
 #[derive(Debug, Default)]
 struct Model {
     look: Look,
+    /// It shows your past dictations.
+    history: bool,
     actions: Vec<Action>,
     /// It shows what Beluga's window listens to. The shortcut then is that window's.
     following: bool,
@@ -109,9 +117,13 @@ fn place<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
     let Some(m) = monitor else { return };
     let scale = m.scale_factor();
     let area = m.work_area();
-    let look = with(app, |m| m.look).unwrap_or_default();
-    let (width, height) = look.size();
-    let (x, y) = look.at(f64::from(area.size.width) / scale, f64::from(area.size.height) / scale);
+    let (look, history) = with(app, |m| (m.look, m.history)).unwrap_or_default();
+    let (width, height) = look.size(history);
+    let (x, y) = look.at(
+        f64::from(area.size.width) / scale,
+        f64::from(area.size.height) / scale,
+        history,
+    );
     // Windows: in that screen's own pixels, so one at another scale gets it right (call_float.rs).
     #[cfg(windows)]
     {
@@ -258,8 +270,13 @@ fn show(app: &AppHandle) -> bool {
 
 /// The talk shortcut, or one of your own (`action`).
 fn pressed(app: &AppHandle, action: Option<String>) {
-    // Beluga's window listens already: any of them ends it.
+    let history = action.as_deref() == Some(HISTORY);
+    // Beluga's window listens already: any of them ends it. The history waits for that, and its page knows.
     if with(app, |m| m.following) == Some(true) {
+        if history {
+            tell(app, &format!("{DOWN_WITH}{HISTORY}"));
+            return;
+        }
         let _ = app.emit_to("main", KEY, "down");
         return;
     }
@@ -267,13 +284,13 @@ fn pressed(app: &AppHandle, action: Option<String>) {
     let showing = app
         .get_webview_window(LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false));
-    let in_beluga = action.is_none()
+    let in_beluga = (action.is_none() || history)
         && !showing
         && app
             .get_webview_window("main")
             .is_some_and(|w| w.is_focused().unwrap_or(false));
     if in_beluga {
-        let _ = app.emit_to("main", KEY, "down");
+        let _ = app.emit_to("main", KEY, if history { HISTORY } else { "down" });
         return;
     }
     let app = app.clone();
@@ -400,6 +417,16 @@ pub fn voice_pill_ready(app: AppHandle) -> Option<String> {
     .flatten()
 }
 
+/// It shows your past dictations: larger, until it has faded out, and esc closes it.
+#[tauri::command]
+pub async fn voice_pill_history(app: AppHandle) {
+    with(&app, |m| m.history = true);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        place(&app, &w);
+    }
+    hold_escape(&app, true);
+}
+
 /// It has faded out.
 #[tauri::command]
 pub fn voice_pill_hide(app: AppHandle) {
@@ -407,6 +434,7 @@ pub fn voice_pill_hide(app: AppHandle) {
     if with(&app, |m| m.following) == Some(true) {
         return;
     }
+    with(&app, |m| m.history = false);
     hold_escape(&app, false);
     hold_return(&app, false);
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -936,10 +964,12 @@ mod tests {
             for across in [0.0, 0.5, 1.0] {
                 for (lift, scale) in [(0.0, 0.8), (0.4, 1.6), (9.0, 9.0)] {
                     let look = Look { top, across, lift, scale };
-                    let (w, h) = look.size();
-                    let (x, y) = look.at(1440.0, 860.0);
-                    assert!(x >= 0.0 && x + w <= 1440.0, "{look:?} x {x}");
-                    assert!(y >= 0.0 && y + h <= 860.0, "{look:?} y {y}");
+                    for history in [false, true] {
+                        let (w, h) = look.size(history);
+                        let (x, y) = look.at(1440.0, 860.0, history);
+                        assert!(x >= 0.0 && x + w <= 1440.0, "{look:?} x {x}");
+                        assert!(y >= 0.0 && y + h <= 860.0, "{look:?} y {y}");
+                    }
                 }
             }
         }

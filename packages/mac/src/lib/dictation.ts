@@ -11,6 +11,7 @@ import { inApp } from './boot.js';
 import { followVoiceAnswers, getPrefs, setPrefs, usePrefs, type UiPrefs } from './prefs.js';
 import { FORGOTTEN_MS, joinPhrases, PhraseCutter, Recorded, Resampler } from '@beluga/shared/voice-phrases.js';
 import { useDictationAway } from './dictation-away.js';
+import { closeHistorySheet, freshHistory, HISTORY_ID, historySheetOpen, openHistorySheet, type PasteSpot, rememberDictation } from './dictation-history.js';
 import { pillLift, pillScale } from '../voicepill/pill-look.js';
 import { actionReady } from '../voicepill/voice-actions.js';
 import { PhraseDraft } from './dictation-draft.js';
@@ -392,6 +393,8 @@ let claude: { readonly id: string; readonly ask: () => void } | undefined;
 
 const WORDS_EVERY_MS = 250;
 const KEEP_READY_MS = 4 * 60_000;
+/** How often past dictations that are too old are looked for. */
+const HISTORY_LOOKS_MS = 60 * 60_000;
 
 /** The phrase you're still saying, when the computer's own model writes. */
 let draft: PhraseDraft | undefined;
@@ -866,6 +869,8 @@ async function land(send: boolean): Promise<void> {
   const over = (its: Omit<Extract<DictationState, { kind: 'off' }>, 'kind'> = {}): void => set({ kind: 'off', ...its, ...(note ? { note } : {}) });
   if (phrases.some((x) => x.status === 'failed')) return keepRecording(whyFailed);
   const words = joinPhrases(phrases.map((x) => x.text));
+  // Yours to find again, whatever becomes of it (only with the history on).
+  rememberDictation(words);
   if (!target) return over();
   if (asks) return words ? askToKeep(words) : over();
   if (!words) return over({ error: 'Didn’t catch that. Try again a little closer to the microphone.' });
@@ -938,7 +943,54 @@ export function answerDictation(answer: DictationAnswer, reach?: Promise<SocketC
   if (answer === 'copy') return copyKept();
   if (answer === 'drop') return cancelDictation();
   if (answer === 'retry') return void retryDictation(reach);
+  if (answer === 'history') return void showHistory();
   pickLanguage(answer.slice('language:'.length), reach);
+}
+
+/* ---------- Past dictations (Settings › Voice › History) ---------- */
+
+/** Where you're typing now, for words pasted once the history has closed: the field, and the cursor or what's selected in it. */
+function spotNow(prefer?: HTMLTextAreaElement | null): PasteSpot | undefined {
+  const field = typingIn();
+  const target = field && isTerminal(field) ? undefined : pickTarget(prefer);
+  const el = target ? (target.el() ?? target.anywhere?.field) : field;
+  if (!el) return undefined;
+  const inField = (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && !isTerminal(el) ? { el, start: el.selectionStart ?? el.value.length, end: el.selectionEnd ?? el.value.length } : undefined;
+  const selection = window.getSelection();
+  const range = !inField && selection?.rangeCount && el.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : undefined;
+  return {
+    put: (words) => {
+      if (!shows(el)) return false;
+      if (inField) {
+        insertText(inField.el, spoken(inField.el.value.slice(0, inField.start), words), { start: inField.start, end: inField.end });
+        return true;
+      }
+      el.focus();
+      if (range) {
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+      return putAnywhere(words, el);
+    },
+  };
+}
+
+/** The sheet with your past dictations. Listening: what you said goes into its box first. What esc asked about is in the list. */
+export async function showHistory(prefer?: HTMLTextAreaElement | null): Promise<void> {
+  if (!getPrefs().voiceHistory || historySheetOpen()) return;
+  const box = prefer ?? home()?.el();
+  if (state.kind === 'kept') cancelDictation();
+  else if (state.kind === 'listening' || state.kind === 'getting') {
+    if (!heardSpeech()) cancelDictation();
+    else await (state.kind === 'listening' ? finishDictation({ send: false }) : endRecording(false));
+  }
+  // Still being written down, or asking something: that comes first.
+  if (state.kind !== 'off') return;
+  openHistorySheet(spotNow(box));
+}
+function toggleHistory(): void {
+  if (historySheetOpen()) closeHistorySheet();
+  else void showHistory();
 }
 
 /** The words it asks about: on the clipboard. */
@@ -1016,7 +1068,7 @@ function shortcutUp(): void {
 let keysTurn: Promise<unknown> = Promise.resolve();
 const inTurn = (f: () => Promise<unknown>): Promise<unknown> => (keysTurn = keysTurn.catch(() => undefined).then(f));
 
-const shortcutTaken = (shortcut: string, e: unknown): void => client?.store.dispatch({ type: 'toast', text: `The talk shortcut ${accelLabel(shortcut)} couldn’t be set for every app (another app may use it): ${errorText(e)}`, level: 'warn' });
+const shortcutTaken = (shortcut: string, e: unknown, what = 'talk'): void => client?.store.dispatch({ type: 'toast', text: `The ${what} shortcut ${accelLabel(shortcut)} couldn’t be set for every app (another app may use it): ${errorText(e)}`, level: 'warn' });
 
 /** Mounted once (App): the API, the in-window shortcut, ↩ and esc while listening, and From any app. */
 export function useDictationSetup(c: SocketClient): void {
@@ -1027,6 +1079,10 @@ export function useDictationSetup(c: SocketClient): void {
   // While Settings records a shortcut, the computer-wide ones let go: a press of one would never reach it.
   const recording = useRecording();
   const global = everywhere && !recording;
+  // The history's shortcut works where the talk shortcut does: in Beluga, or from any app.
+  const historyKeys = prefs.voiceHistory ? prefs.voiceHistoryShortcut : '';
+  const historyGlobal = prefs.voiceAnyApp && inApp() && Boolean(historyKeys);
+  const historyAccel = historyKeys && !historyGlobal ? parseAccel(historyKeys) : undefined;
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
       // Settings › Keyboard is recording a shortcut: the keys are its.
@@ -1055,6 +1111,11 @@ export function useDictationSetup(c: SocketClient): void {
           return void finishDictation(e.metaKey || e.ctrlKey ? { send: true } : {});
         }
       }
+      if (historyAccel && !e.repeat && matchesAccel(historyAccel, e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return toggleHistory();
+      }
       if (!accel || global || e.repeat || !matchesAccel(accel, e)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -1069,7 +1130,7 @@ export function useDictationSetup(c: SocketClient): void {
       window.removeEventListener('keydown', down, true);
       window.removeEventListener('keyup', up, true);
     };
-  }, [accel?.code, accel?.cmd, accel?.ctrl, accel?.alt, accel?.shift, global]);
+  }, [accel?.code, accel?.cmd, accel?.ctrl, accel?.alt, accel?.shift, global, historyGlobal, historyKeys]);
 
   // From any app, into Beluga: the system hands Beluga the shortcut wherever you are; it comes forward and listens.
   useEffect(() => {
@@ -1118,13 +1179,14 @@ export function useDictationSetup(c: SocketClient): void {
     void inTurn(async () => (await import('@tauri-apps/api/core')).invoke('set_voice_look', { look: its })).catch(() => undefined);
   }, [look.side, look.align, look.lift, look.size]);
 
-  // Your own talk shortcuts: held for every app, and the pill's whatever is in front.
-  const own = JSON.stringify(recording ? [] : prefs.voiceActions.filter(actionReady).map((a) => ({ id: a.id, shortcut: a.shortcut })));
+  // Your own talk shortcuts: held for every app, and the pill's whatever is in front. The history's opens the sheet when Beluga is in front.
+  const own = JSON.stringify(recording ? [] : [...prefs.voiceActions.filter(actionReady).map((a) => ({ id: a.id, shortcut: a.shortcut })), ...(historyGlobal ? [{ id: HISTORY_ID, shortcut: historyKeys }] : [])]);
   useEffect(() => {
     if (!inApp()) return;
     void inTurn(async () => {
       const refused = await (await import('@tauri-apps/api/core')).invoke<string[]>('set_voice_actions', { actions: JSON.parse(own) as unknown });
       for (const a of getPrefs().voiceActions) if (refused.includes(a.id)) shortcutTaken(a.shortcut, 'the system refused it');
+      if (refused.includes(HISTORY_ID)) shortcutTaken(getPrefs().voiceHistoryShortcut, 'the system refused it', 'dictation history');
     }).catch(() => undefined);
   }, [own]);
 
@@ -1135,6 +1197,8 @@ export function useDictationSetup(c: SocketClient): void {
     let gone = false;
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
       off = await listen<'down' | 'up' | DictationAnswer>('voice-pill-key', ({ payload }) => {
+        // The history's shortcut, pressed in Beluga.
+        if (payload === 'history') return isRecording() ? undefined : toggleHistory();
         // Your answer on the pill to what this window asks.
         if (payload !== 'down' && payload !== 'up') return answerDictation(payload);
         if (isRecording()) return;
@@ -1164,6 +1228,13 @@ export function useDictationSetup(c: SocketClient): void {
     const t = setInterval(warmDictation, KEEP_READY_MS);
     return () => clearInterval(t);
   }, [ready, prefs.voiceModel, prefs.voiceMic, prefs.voiceLanguage]);
+
+  // Past dictations are deleted when they're older than you chose, also those from before you turned the history off.
+  useEffect(() => {
+    freshHistory();
+    const t = setInterval(freshHistory, HISTORY_LOOKS_MS);
+    return () => clearInterval(t);
+  }, [prefs.voiceHistoryKeep]);
 
   // Errors fade after a while.
   useEffect(() => {
