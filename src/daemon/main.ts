@@ -135,6 +135,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     return stopping;
   };
 
+  const loadedAt = performance.now();
   const core = await buildCore(config, {
     // The clipboard tool on this computer first; else the screen that asked.
     copy: async (text) => {
@@ -202,6 +203,8 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   }
   writeDaemonInfo({ pid: process.pid, port, token, version: opts.version, ipc: IPC_VERSION, room: core.room, roomKey: roomKeyOf(config), startedAt: Date.now(), keepAlive: opts.keepAlive, ...(belugaEnv('SERVICE') === '1' ? { service: true } : {}), workspaces: core.workspacesHome });
   log(`listening on 127.0.0.1:${port} for ${core.room}${opts.keepAlive ? ' (kept alive)' : ''}`);
+  // Since this process began: what a slow start on someone's computer was waiting on.
+  log(`start: code loaded after ${Math.round(loadedAt)} ms, listening after ${Math.round(performance.now())} ms`);
 
   let linger: NodeJS.Timeout | undefined;
   let firstClient: NodeJS.Timeout | undefined;

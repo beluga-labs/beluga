@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { bundleEngine } from './bundle-engine.mjs';
 
 /** One place for the Node version: native modules' prebuilds must match its ABI. */
 export const NODE_VERSION = '24.22.0';
@@ -111,6 +112,9 @@ const prune = (dir) => {
   }
 };
 prune(path.join(out, 'node_modules'));
+// The engine's start, joined from about 2,000 modules into far fewer files (scripts/bundle-engine.mjs). With
+// the packages it ships with, so after they're installed and trimmed.
+console.log(`The engine starts from ${await bundleEngine(path.join(out, 'dist'))} files`);
 // node-pty's helper must stay executable (some copies drop the bit).
 const helper = path.join(out, `node_modules/@lydell/node-pty-${platform}-${arch}/prebuilds/${platform}-${arch}/spawn-helper`);
 if (existsSync(helper)) chmodSync(helper, 0o755);

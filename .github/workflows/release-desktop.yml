@@ -46,7 +46,7 @@ jobs:
       - name: The release scripts as this workflow has them (a re-run for an older tag gets their fixes)
         run: |
           git fetch --depth 1 origin "$GITHUB_SHA"
-          git checkout "$GITHUB_SHA" -- scripts/release-desktop.mjs scripts/release-mac.mjs scripts/build-sidecar.mjs
+          git checkout "$GITHUB_SHA" -- scripts/release-desktop.mjs scripts/release-mac.mjs scripts/build-sidecar.mjs scripts/bundle-engine.mjs
       - name: Linux's web view, tray and packaging libraries (and GStreamer's plugins, which the AppImage carries)
         if: runner.os == 'Linux'
         run: |

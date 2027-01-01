@@ -2,6 +2,8 @@
 
 Beluga is a core and the Mac app on top of it. The core (rooms, projects, agents, terminals) runs as a background daemon that the app bundles and talks to over a local WebSocket (`127.0.0.1`, a token in `~/.beluga/daemon.json` that only you can read). The app gets the state and a stream of changes, and calls one list of actions ([src/ipc/api.ts](../src/ipc/api.ts)). [docs/parity.md](parity.md) lists every action and where the app offers it.
 
+**How it opens.** The app starts the engine first, while its window is still being made. The window draws its starting dots from `index.html` itself, before any of its code has loaded. The shipped engine starts from about 250 files instead of 2,000 (`scripts/bundle-engine.mjs` joins them when the app is built), because Windows checks each file the first time it is opened. `~/.beluga/logs/daemon.log` has two `start:` lines for each start: how long the engine took to load and listen, and how long after the app opened it answered.
+
 ```
  your computer                                       bob's computer
 ┌──────────────────────────────┐                   ┌──────────────────────────────┐
