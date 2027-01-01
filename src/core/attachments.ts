@@ -141,7 +141,7 @@ const KEPT_PREFIX = /^(?:p_[^-]+|[0-9a-f]{12})-/;
 
 /**
  * A file handed over for your agents to read, as Beluga keeps it (~/.beluga/proof/<task, plan or
- * chat>/<file>): a task's proof and the files added to it (core/board/proof-files.ts), and what one
+ * chat>/<file>): the files added to a task (core/board/proof-files.ts), and what one
  * agent's words named for another (core/handed-files.ts). Where it really is: right in one of those
  * folders, never deeper, beside it, a link out, or a credential by its name.
  */
