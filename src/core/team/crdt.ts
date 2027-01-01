@@ -171,11 +171,19 @@ export function onBoard(name: string, v: unknown, has: (id: string) => boolean):
   return v ?? null;
 }
 
+/** Both are links to the same issue in the same tracker, whatever its key and address read now. */
+export function sameTrackerIssue(a: { readonly provider: string; readonly id: string }, b: unknown): b is { readonly provider: string; readonly id: string; readonly key: string; readonly url: string } {
+  const o = b as { readonly provider?: unknown; readonly id?: unknown; readonly key?: unknown; readonly url?: unknown } | null | undefined;
+  return Boolean(o) && typeof o!.id === 'string' && o!.id === a.id && o!.provider === a.provider && typeof o!.key === 'string' && typeof o!.url === 'string';
+}
+
 /** My value of a field as the team should have it: the links I can't see are kept as they were. */
 export function fromBoard(name: string, mine: unknown, team: unknown, has: (id: string) => boolean): unknown {
   if ((name === 'blockedBy' || name === 'related') && Array.isArray(team) && Array.isArray(mine)) return [...new Set([...mine, ...team.filter((id) => typeof id === 'string' && !has(id))])];
   if (name === 'parent' && mine === null && typeof team === 'string' && !has(team)) return team;
   // Unlinked here only (sync turned off on this Mac): the team's link, or a teammate's claim to send it, stays.
   if (name === 'tracker' && mine === null && team) return team;
+  // The same issue, read the same: which team there it's in (an older link leaves it out) is no news.
+  if (name === 'tracker' && mine && sameTrackerIssue(mine as { provider: string; id: string }, team) && (mine as { key?: string }).key === team.key && (mine as { url?: string }).url === team.url) return team;
   return mine;
 }

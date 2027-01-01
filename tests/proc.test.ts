@@ -1,9 +1,10 @@
 import { afterAll, expect, it } from 'vitest';
 import { type ExecFileException, execFileSync } from 'node:child_process';
-import { crashProcThreads, execFile, spawn } from '../src/core/proc.js';
+import { crashProcThreads, execFile, spawn, startCommandsAside } from '../src/core/proc.js';
 import { waitFor } from './helpers.js';
 
-// On Windows these go through the worker thread; elsewhere the same rules hold for Node's own.
+// On Windows these go through the worker thread, and commands on a Mac too; elsewhere the same rules hold for Node's own.
+startCommandsAside();
 const node = process.execPath;
 interface Ran { readonly err: ExecFileException | null; readonly out: string; readonly error: string }
 const run = (script: string, options: Parameters<typeof execFile>[2] = {}, input?: string): Promise<Ran> =>

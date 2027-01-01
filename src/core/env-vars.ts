@@ -15,6 +15,7 @@ import { ENDPOINT_ID, type EndpointFormat, type EndpointTools, endpointIdFor } f
 import { TRACE_FIELD_KEY, TRACE_FIELD_MAX, TRACE_PROVIDER_IDS, type TraceProviderId, mergeTraceFields, traceFields, traceProvider } from '../shared/trace-destinations.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { varsElsewhere } from './env-elsewhere.js';
+import { FileCache } from './file-cache.js';
 import { belugaHome } from './home.js';
 import { findProject } from './sentinel/find-project.js';
 import type { Store } from './store.js';
@@ -150,11 +151,13 @@ export function saveEnvFile(data: EnvFile, file: string = envPath()): void {
   renameSync(tmp, file);
 }
 
+/** Each .env as last read: one look at the variables reads every worktree's. */
+const dotenvs = new FileCache<Readonly<Record<string, string>>>(500);
+
 /** The variables in one file (none when it isn't there, or it's too big). */
-function readOne(file: string): Record<string, string> {
+function readOne(file: string): Readonly<Record<string, string>> {
   try {
-    if (statSync(file).size > MAX_DOTENV_BYTES) return {};
-    return envRecord(parseEnvText(readFileSync(file, 'utf8')).vars);
+    return dotenvs.of(file, (size) => (size > MAX_DOTENV_BYTES ? {} : envRecord(parseEnvText(readFileSync(file, 'utf8')).vars)));
   } catch {
     return {};
   }

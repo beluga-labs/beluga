@@ -3,7 +3,7 @@ import { JournalFile } from '../journal-file.js';
 import type { Board } from '../board/board.js';
 import { type Activity, type Actor, type AnyAssignee, type Assignee, BRIEF_SECTIONS, type BriefSection, type Issue, isArchived, isOpen, personOf, worktreeDoing } from '../board/model.js';
 import type { Action } from '../store.js';
-import { type Field, type Merged, type SharedTask, canon, digest, fieldsOf, fromBoard, isPresence, maxClock, merge, onBoard } from './crdt.js';
+import { type Field, type Merged, type SharedTask, canon, digest, fieldsOf, fromBoard, isPresence, maxClock, merge, onBoard, sameTrackerIssue } from './crdt.js';
 import { repoTag } from './account.js';
 import { type Copy, copyShape, readCopy } from './board-copy-file.js';
 import { goneBefore, isPrivateHere, ownBoardStoreName, putAwayBefore, readKeeper, readOwnItem, sent, storeVersion } from './own-board.js';
@@ -90,6 +90,13 @@ const whole = (t: SharedTask): TaskDelta => ({ id: t.id, fields: { ...t.fields }
 const linksIn = (t: SharedTask): string[] => [t.fields.parent?.v, ...['blockedBy', 'related'].flatMap((name) => (Array.isArray(t.fields[name]?.v) ? (t.fields[name]!.v as unknown[]) : []))].filter((id): id is string => typeof id === 'string');
 
 const presenceOnly = (d: TaskDelta): boolean => !d.acts.length && !d.drop?.length && !d.born && Object.keys(d.fields).length > 0 && Object.keys(d.fields).every(isPresence);
+
+/**
+ * What a change that is only fields is filed under in the outbox: a later one of the same fields is newer
+ * in each of them, so it takes the place of one still waiting. Lines are never replaced. One that says
+ * where the task was made keeps apart from one that doesn't.
+ */
+const fieldsKey = (d: TaskDelta): string | undefined => (d.acts.length || d.drop?.length ? undefined : `fields:${d.id}:${d.born ? 'born:' : ''}${Object.keys(d.fields).sort().join(',')}`);
 
 const BATCH_TASKS = 40;
 /** What a Claude says while it works (words, steps, counts): never a start or a stop. */
@@ -456,7 +463,7 @@ export class TeamBoardSync implements TeamPart {
   /** A task's change to the project's teammates (but `except`), unless the brake holds it. */
   private pass(projectId: string, d: TaskDelta, except?: string, key?: string): void {
     if (!this.teamSees(projectId, d.id) || this.catchingUp.has(projectId) || this.braked(projectId, d.id)) return;
-    for (const link of this.team.linksOf(projectId)) if (link.peerId !== except) this.team.send(link.peerId, { k: 'ops', link: link.id, tasks: [d] }, key);
+    for (const link of this.team.linksOf(projectId)) if (link.peerId !== except) this.team.send(link.peerId, { k: 'ops', link: link.id, tasks: [d] }, key ?? fieldsKey(d));
   }
 
   private braked(projectId: string, id: string): boolean {
@@ -710,7 +717,7 @@ export class TeamBoardSync implements TeamPart {
     // Passed on to teammates who may not have it (each skips what it already has).
     const pass: TaskDelta = { id: d.id, fields: won, acts: [...added] as TaskDelta['acts'], ...(dropped.length ? { drop: [...dropped] } : {}), ...(merged.task.born ? { born: merged.task.born } : {}) };
     this.pass(projectId, pass, link.peerId);
-    this.team.publish();
+    this.team.publishSoon();
     if (issue) for (const fn of this.listeners) fn({ link, issue, won, fresh: !rec });
   }
 
@@ -818,8 +825,9 @@ export class TeamBoardSync implements TeamPart {
           brief[name.slice(6) as BriefSection] = typeof v === 'string' ? v : '';
           by = { kind: 'person', id: f.a, name: this.team.nameOf(f.a) };
         } else if (name === 'estimate' || name === 'due' || name === 'assignee' || name === 'parent' || name === 'github') patch[name] = v ?? undefined;
-        // The tracker's link is sync's to take (core/board/sync/sync.ts, as it hears this change).
-        else if (name !== 'deleted' && name !== 'number' && name !== 'tracker' && !isPresence(name)) patch[name] = v;
+        // The tracker's link is sync's to take (core/board/sync/sync.ts, as it hears this change), but for how the same issue reads now.
+        else if (name === 'tracker') this.readLinkAs(existing, v);
+        else if (name !== 'deleted' && name !== 'number' && !isPresence(name)) patch[name] = v;
       }
       if (Object.keys(brief).length) patch.brief = brief;
       if (mine && mine.private !== Boolean(existing.private)) patch.private = mine.private || undefined;
@@ -832,6 +840,17 @@ export class TeamBoardSync implements TeamPart {
       if (!Object.keys(patch).length && !added.length && !dropped.length) return board.get(existing.id);
       return board.applyTeam(existing.id, patch as Parameters<Board['applyTeam']>[1], added, dropped, by);
     }
+  }
+
+  /**
+   * The issue a task is linked to already, with another key or address: Linear writes an issue's title in
+   * its address, so a renamed one has a new one. Taken here at once. Kept as it was, it would read as a
+   * change made here and go back, and two computers would send theirs to each other for good.
+   */
+  private readLinkAs(issue: Issue, v: unknown): void {
+    const { link } = issue;
+    if (!link || !sameTrackerIssue(link, v) || (link.key === v.key && link.url === v.url)) return;
+    this.deps.board.setLink(issue.id, { ...link, key: v.key, url: v.url });
   }
 
   // ------------------------------------------------------------------ one number per task (BLG-1059)

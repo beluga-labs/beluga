@@ -1,4 +1,3 @@
-import { rmSync } from 'node:fs';
 import type { FoundConversation } from '../agent/runtime/claude/claude-sessions.js';
 import type { ImportedConversation } from '../agent/imports/messages.js';
 import type { ConversationSummary } from '../agent/transcript.js';
@@ -170,7 +169,7 @@ export class OtherWorktrees {
       const facts = await worktreeFacts(ws, ws.base ?? project.base);
       if (facts.changed > 0 && !force) throw new Error(`${ws.name} has ${facts.changed} uncommitted file${facts.changed === 1 ? '' : 's'}. Remove it anyway to lose them.`);
       await removeWorktreeKeepingBranch(project.root, ws.path, force);
-      rmSync(this.deps.manager.store.historyFile(ws.id), { force: true });
+      this.deps.manager.store.dropHistory(ws.id);
       await this.deps.refresh();
       this.deps.toast(`Removed ${ws.name}${ws.branch ? `. Its branch ${ws.branch} is kept` : ''}`, 'success');
       return true;
@@ -212,7 +211,7 @@ export class OtherWorktrees {
       try {
         if (!ws || !staleReason(await worktreeFacts(ws, ws.base ?? project.base))) throw new Error('not stale');
         await removeWorktreeKeepingBranch(project.root, ws.path, false);
-        rmSync(this.deps.manager.store.historyFile(ws.id), { force: true });
+        this.deps.manager.store.dropHistory(ws.id);
         removed++;
       } catch {
         kept++;

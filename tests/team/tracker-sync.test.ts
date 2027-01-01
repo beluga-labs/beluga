@@ -114,4 +114,29 @@ describe('Linear on a team board, synced from more than one Mac', () => {
     expect(a!.link?.id).toBe('r1');
     expect(linear.creates).toBe(0);
   }, 20_000);
+
+  it('an issue renamed in Linear reads the same on both Macs, and is not sent back and forth', async () => {
+    const { ata, kay } = await twoMacs();
+    await connect('ata', 'pa');
+    await syncs.get('ata')!.settled();
+    const issue = linear.add({ title: 'Old name' });
+    await syncs.get('ata')!.sync('pa');
+    await settle(() => live(kay.board, 'pk')[0]?.link?.url === issue.url);
+    const sent = { ata: 0, kay: 0 };
+    for (const [name, mac] of Object.entries({ ata, kay }) as [keyof typeof sent, TeamMac][]) {
+      const send = mac.team.courier.send.bind(mac.team.courier);
+      mac.team.courier.send = (to, m, opts) => {
+        if (m.k === 'ops' && m.tasks.some((t) => 'tracker' in t.fields)) sent[name]++;
+        return send(to, m, opts);
+      };
+    }
+
+    // Linear writes the title in the address. Only Ata's Mac syncs, so Kay's hears of it from Ata.
+    const url = `${issue.url}/new-name`;
+    linear.issues.set(issue.id, { ...issue, title: 'New name', url, updatedAt: issue.updatedAt + 10 });
+    await syncs.get('ata')!.sync('pa');
+    await settle(() => live(kay.board, 'pk')[0]?.title === 'New name' && live(kay.board, 'pk')[0]?.link?.url === url);
+    expect(live(ata.board, 'pa')[0]!.link!.url).toBe(url);
+    expect(sent).toEqual({ ata: 1, kay: 0 });
+  }, 20_000);
 });

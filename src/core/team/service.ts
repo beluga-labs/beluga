@@ -67,6 +67,9 @@ const EXACT_LINK: ReadonlySet<string> = new Set(['invite', 'accept', 'leave', 'r
 const idsOfLink = (l: TeamLink): string[] => [l.id, ...(l.also ?? [])];
 const newLink = (): string => `tl_${randomBytes(9).toString('base64url')}`;
 
+/** How long publishSoon gathers what comes in: too short to notice. */
+const PUBLISH_SOON_MS = 100;
+
 export class TeamBoards {
   readonly courier: Courier<TeamMsg>;
   /** Your account's team-ups, the same on every computer of yours (account.ts). */
@@ -81,6 +84,7 @@ export class TeamBoards {
   private readonly parts: TeamPart[] = [];
   private readonly offs: Array<() => void> = [];
   private reposTimer: NodeJS.Timeout | undefined;
+  private publishTimer: NodeJS.Timeout | undefined;
   /** Friend requests already passed on (each goes through a Mac once). */
   private readonly befriended = new Set<string>();
   /** Teammates' former ids → the one they have now (BLG-1911): a teammate who didn't hear may still say the old one. */
@@ -114,10 +118,10 @@ export class TeamBoards {
       // Who has which change shows on the tasks (BLG-273).
       () => {
         this.ackHit = true;
-        this.publish();
+        this.publishSoon();
       },
     );
-    this.courier.onMailed = () => this.publish();
+    this.courier.onMailed = () => this.publishSoon();
   }
 
   get self(): string {
@@ -209,6 +213,7 @@ export class TeamBoards {
   stop(): void {
     this.stopped = true;
     clearTimeout(this.reposTimer);
+    clearTimeout(this.publishTimer);
     this.courier.stop();
     for (const off of this.offs.splice(0)) off();
     for (const p of this.parts) p.stop?.();
@@ -1227,8 +1232,20 @@ export class TeamBoards {
 
   // ------------------------------------------------------------------ state
 
+  /**
+   * publish, once for all that comes in the next moment: what teammates send and take comes many
+   * times a second, and each publish makes the whole view and goes to every screen.
+   */
+  publishSoon(): void {
+    if (this.stopped || this.publishTimer) return;
+    this.publishTimer = setTimeout(() => this.publish(), PUBLISH_SOON_MS);
+    this.publishTimer.unref?.();
+  }
+
   /** Tell every screen (and the phone) what's what now. */
   publish(): void {
+    clearTimeout(this.publishTimer);
+    this.publishTimer = undefined;
     if (this.stopped) return;
     const base = teamView(this.source(), this.deps.store.getState().projects.map((p) => p.id));
     let state: TeamState = { enabled: true, ...base, working: {}, waiting: {}, assigned: [], plans: [], planShares: {}, knocks: [], myKnocks: [] };
