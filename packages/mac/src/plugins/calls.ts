@@ -136,8 +136,8 @@ export function callsFor(o: CallsFor): Calls {
       if (!viewOf(o).manifest?.sidebar?.places.some((p) => p.id === id)) throw new Error(`There is no place called ${id}`);
       setBadge(pluginMode(o.plugin, id), typeof value === 'number' && value > 0 ? Math.floor(value) : 0);
     },
-    /** Whether its page may show a chat (`chats`), and add a note to what you send in it (`beluga`: it goes as you). */
-    mayShowChat: (noted) => need(noted ? 'beluga' : 'chats'),
+    /** Whether its page may show a chat (`chats`), and add a note to what you send in it or get what you wrote (`beluga`: first-message.ts). */
+    mayShowChat: (trust) => need(trust ? 'beluga' : 'chats'),
     confirm: (question) => {
       const q = question as { title: string; message: string; confirm: string; destructive?: boolean };
       // Never over a sheet of yours, and not again right after your no.

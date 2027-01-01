@@ -319,6 +319,7 @@ This puts Beluga's own chat over that element: the messages, the steps, the ques
 | `project` | Where a new chat starts. Without it, the project of your page. |
 | `note` | `{ title, text }`: goes to the agent with each message that the user sends here. The user sees it as a small chip under their words, and can open it. It needs the `beluga` permission. |
 | `refs` | Your own codes, such as `["I-12", "T-3"]`. In the chat they are links. |
+| `onSubmit` | Your page starts the new chat itself. See [Start the chat yourself](#start-the-chat-yourself). It needs the `beluga` permission: your page gets what the user wrote. |
 
 | Call | What it does |
 | --- | --- |
@@ -331,6 +332,30 @@ This puts Beluga's own chat over that element: the messages, the steps, the ques
 | `chat.close()` | Takes it away. The chat itself stays in Chats. |
 
 When a dialog or a menu of your page is over the chat, the chat goes behind the page. Keep the page transparent there (`background: transparent` on the element and on what is around it), and the chat shows through.
+
+#### Start the chat yourself
+
+A new chat that Beluga starts here can only read the project's folder. To start it another way, such as with the `writePaths` of `beluga_chat_launch`, give `onSubmit`. The user still writes in Beluga's own message box:
+
+```js
+const chat = beluga.chat(element, {
+  onSubmit: async ({ text, model, effort, agent }) => {
+    // Your program calls beluga_chat_launch, and answers the chatId that it gets.
+    const answer = await fetch('/ask', { method: 'POST', body: JSON.stringify({ text, model, effort, agent }) });
+    if (!answer.ok) throw new Error(await answer.text());
+    return (await answer.json()).chatId;
+  },
+});
+```
+
+- Beluga calls it with the first message of a new chat, and starts no chat itself. Later messages go to the chat as usual.
+- `text` is the whole message. Images are links in it and other files are paths in it, so send it on as it is: the agent then gets the files too. Your `note` is not in it.
+- `model`, `effort` and `agent` are there only when the user picked them in this box. `beluga_chat_launch` takes them as they are.
+- Return the id of the chat. Beluga shows that chat in the same place, and `start` comes as for any new chat.
+- Until you answer, the message stays in the box and the box is locked. If you throw an error, or the id is not a chat on this computer, Beluga shows why, and the message and its files stay in the box.
+- The box does not offer what only Beluga can start a chat with: the planning modes, starter prompts and another computer.
+
+It gives your plugin no new rights: `beluga_chat_launch` checks each call as always. It shows no card for `writePaths`, because the user said yes to `beluga` when they turned on your plugin. A line in the chat says what it may change. A Beluga that knows `onSubmit` has `chatSubmit` in the `features` of `beluga_capabilities`. An older one shows no chat when you give it a function, so check first.
 
 ### Tabs, buttons and menus in the toolbar
 
@@ -721,7 +746,7 @@ With `beluga.ui`, your parts are the ones that Beluga itself is drawn with. This
 beluga.slot('window', () => h('div', { className: 'my-panel' }, h(beluga.ui.Chat, { project: projectId, onStart: (chat) => remember(chat) })));
 ```
 
-`Chat` takes `chat`, `project`, `note`, `refs`, `onRef` and `onStart`, as [`beluga.chat`](#the-chat) does. The props of the others are in `packages/mac/src/components/ui.tsx`.
+`Chat` takes `chat`, `project`, `note`, `refs`, `onSubmit`, `onRef` and `onStart`, as [`beluga.chat`](#the-chat) does. The props of the others are in `packages/mac/src/components/ui.tsx`.
 
 **Clean up.** Beluga undoes all that you add through `beluga`. If you add a listener or change the page yourself, undo it in `beluga.cleanup`. If you can't, set `"modReloadsWindow": true`.
 
@@ -842,7 +867,7 @@ To start from it, click the wand on its page, then **Make My Copy**.
 | Serving pages, their policy | `src/plugins/host.ts`, on a loopback port, each plugin under a random key |
 | Where places are, yours and Beluga's | `packages/mac/src/plugins/places.ts`, `place-choice.ts`, `packages/mac/src/layout/PlacesBar.tsx` |
 | Make a Plugin, and the chat that changes one | `packages/mac/src/plugins/IdeaSheet.tsx`, `PluginBuilder.tsx`, `builder.ts` |
-| Beluga's own parts over a page | `packages/mac/src/plugins/page-parts.tsx`, `PluginChat.tsx`, `toolbar.ts` |
+| Beluga's own parts over a page | `packages/mac/src/plugins/page-parts.tsx`, `PluginChat.tsx`, `first-message.ts`, `toolbar.ts` |
 | A program's line to Beluga's tools | `src/external/plugin-line.ts` |
 | `beluga` in a page | `src/plugins/page-script.ts`, answered by `packages/mac/src/plugins/calls.ts` |
 | Programs | `src/plugins/programs.ts` |

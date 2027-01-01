@@ -275,11 +275,26 @@ export const PAGE_SCRIPT = `(() => {
     let at = element;
     let now = { ...spec };
     let gone = false;
-    chatEvents.set(key, (event, data) => (heard.get(event) || []).forEach((fn) => fn(data)));
-    const spot = follow(() => at, ({ shown, rect, under }) => ({
-      data: { ...now, shown, ...(shown ? { rect: { x: rect.x + at.clientLeft, y: rect.y + at.clientTop, width: at.clientWidth, height: at.clientHeight }, under } : {}) },
-      send: (put) => gone || call('chat.put', key, put).catch(report),
-    }));
+    // The first message of a new chat, for the page to start it: Beluga hears its id, or why there is none.
+    const submit = async ({ n, ...first }) => {
+      let said;
+      try {
+        const id = await now.onSubmit(first);
+        said = typeof id === 'string' ? { chat: id } : {};
+      } catch (err) {
+        said = { error: String((err && err.message) || err) };
+      }
+      call('chat.submitted', n, said).catch(report);
+    };
+    chatEvents.set(key, (event, data) => (event === 'submit' ? submit(data) : (heard.get(event) || []).forEach((fn) => fn(data))));
+    const spot = follow(() => at, ({ shown, rect, under }) => {
+      // A function can't cross to Beluga: only that there is one.
+      const { onSubmit, ...rest } = now;
+      return {
+        data: { ...rest, submits: typeof onSubmit === 'function', shown, ...(shown ? { rect: { x: rect.x + at.clientLeft, y: rect.y + at.clientTop, width: at.clientWidth, height: at.clientHeight }, under } : {}) },
+        send: (put) => gone || call('chat.put', key, put).catch(report),
+      };
+    });
     return Object.freeze({
       /** Another chat, note or codes: only what you name changes. */
       update(next) {
@@ -403,7 +418,7 @@ export const PAGE_SCRIPT = `(() => {
     copy,
     /** dictate(): Beluga's dictation into the field you are in, or, with { onText(text), onEnd(text, error) }, the words for the page. box: the element your field is drawn in (or give that data-voice-box); it has data-voice meanwhile. → { stop, cancel } */
     dictate,
-    /** chat(element, { chat, project, note, refs }): Beluga's own chat, over that element. */
+    /** chat(element, { chat, project, note, refs, onSubmit }): Beluga's own chat, over that element. onSubmit({ text, model, effort, agent }) starts a new one itself and gives its id. */
     chat,
     /** menu(items, at): Beluga's menu at an element or { x, y }; the id picked, or undefined. */
     menu: (items, at) => {

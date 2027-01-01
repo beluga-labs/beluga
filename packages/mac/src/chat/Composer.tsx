@@ -1,10 +1,11 @@
 import { Slot } from '../plugins/slots.js';
+import { InPlugin } from '../plugins/code-refs.js';
 import { botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStill } from '../lib/use-still.js';
 import { noteTyped } from '../lib/note-typed.js';
 import { joinOnPaste } from '../factory/join/join-sheet.js';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { answersHere } from '../layout/split/pane-context.js';
 import { waitingNote } from '@beluga/core/friend-share-people.js';
 import { type AppState, type View, channelOf, peerName } from '@beluga/core/store.js';
@@ -296,6 +297,10 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const machine = useMachine();
   const boxKey = scopedKey(machine, draftKey);
   const shared = state.view.kind === 'shared';
+  // A new chat that a plugin starts itself: what Beluga would start it with (a mode, starter prompts, another computer) isn't offered.
+  const inPlugin = useContext(InPlugin);
+  const byPage = inPlugin?.byPage && state.view.kind === 'draft' ? state.view : undefined;
+  const [handing, setHanding] = useState(false);
   const compose = state.compose;
   const queue = useMemo(() => queueIn(state, channel, state.selfId), [state.log, channel, state.selfId]);
   // Your newest steered message Claude hasn't read yet: ⇧⌥↩ sends it now (BLG-54).
@@ -334,7 +339,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     ? `Steer: ${agentHere} reads this at its next step, without stopping`
     : steerBlock === 'plan' ? `Queue: in Plan First, this waits for ${agentHere}'s current turn to finish`
     : steerBlock ? `Queue: ${agentHere} cannot steer. This waits for the current turn to finish` : `Queue: this waits for ${agentHere}'s current turn to finish`;
-  const plan = state.planMode[channel] === true;
+  const plan = !byPage && state.planMode[channel] === true;
   // Full Autopilot (BLG-981): a stand-in agent answers what your agent asks here; picked from the mode menu.
   const autopilot = useAutopilot(channel);
   // Plan here, build with another agent (BLG-982): under Plan First and Plan with Tasks in the same menu.
@@ -351,7 +356,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // its worktree starts as the plan's home.
   const newWorktree = state.view.kind === 'draft_worktree';
   // A new chat's page too: its first message starts the chat as the plan's home.
-  const newChatProject = state.view.kind === 'draft' ? state.view.projectId : undefined;
+  const newChatProject = state.view.kind === 'draft' && !byPage ? state.view.projectId : undefined;
   const tasksKey = newWorktree || newChatProject ? boxKey : scopedKey(machine, channel);
   const [, redraw] = useState(0);
   // In a chat with no project, with Chat plans on (its plan's tasks say where they run).
@@ -414,11 +419,12 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const runOn: RunOn = canRunHere && sharedWs ? (runOnChoice.get(scopedKey(machine, sharedWs.id)) ?? runOnState) : 'owner';
   // Following along, or the owner's Mac can't hear you right now (offline, or an old Beluga): the box is locked,
   // unless what you say goes to your own Claude in your copy.
-  const readOnly = state.view.kind === 'shared' && state.view.tab === 'chat' && runOn !== 'here' && (sharedWs?.role === 'view' || Boolean(state.waiting));
+  // So is one whose first message a plugin has now.
+  const readOnly = handing || (state.view.kind === 'shared' && state.view.tab === 'chat' && runOn !== 'here' && (sharedWs?.role === 'view' || Boolean(state.waiting)));
   // A new worktree: the branch it starts from and its name (empty: named from the task).
   const draftProject = state.view.kind === 'draft_worktree' ? state.view.projectId : undefined;
   // New work (a new chat or worktree): Runs on picks where it goes.
-  const newWork = state.view.kind === 'draft_worktree' || state.view.kind === 'draft' ? { project: state.view.projectId === 'chats' ? undefined : state.view.projectId, folder: state.view.kind === 'draft' ? state.view.dir || undefined : undefined } : undefined;
+  const newWork = state.view.kind === 'draft_worktree' || (state.view.kind === 'draft' && !byPage) ? { project: state.view.projectId === 'chats' ? undefined : state.view.projectId, folder: state.view.kind === 'draft' ? state.view.dir || undefined : undefined } : undefined;
   const startDeps = useStartDeps();
   // New work Runs on sends to a factory: its Runs With too (BLG-1544).
   const newRunsOn = useRunsOn(newWork?.project);
@@ -508,7 +514,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // An API key pasted here (BLG-965): a card offers to keep it in Beluga, the message saying $NAME instead.
   const keyTarget = targetOf(channel, {
     ...(draftProject ? { draftProject } : {}),
-    ...(state.view.kind === 'draft' ? { newChatProject: { id: state.view.projectId } } : {}),
+    ...(newChatProject !== undefined ? { newChatProject: { id: newChatProject } } : {}),
     worktree: state.projects.some((p) => p.workspaces.some((w) => `ws:${w.id}` === channel && w.kind === 'worktree')),
   });
   // `resend`: Send pressed while a paste was still being looked at, and it held no key.
@@ -787,8 +793,30 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       return false;
     }
   };
+  /** A plugin starts this chat: the words and files wait in the box, locked, and go once there is a chat. */
+  const handOver = async (page: { readonly projectId: string }, typed: string, text: string, images: readonly number[], shown: readonly number[]): Promise<void> => {
+    setHanding(true);
+    try {
+      const whole = text.includes('[image ') ? await api.attachments.expand(text, channel, [...(await att.saved(images))], [...shown]) : text;
+      const own = chatPicks.get(boxKey) ?? {};
+      // Nothing came of it: the plugin's pane said why (PluginChat.tsx).
+      if (!(await api.workspaces.startChat(page.projectId, whole, null, own))) return;
+      ui.patch({ buffer: '', cursor: 0, history: [...ui.get().history, typed].slice(-200), historyIndex: -1 });
+      drafts.delete(boxKey);
+      att.clear();
+      takeComments(draftKey);
+      chatPicks.delete(boxKey);
+    } catch (err) {
+      toast(client, `Couldn't send the images: ${errorText(err)}`, 'error');
+    } finally {
+      setHanding(false);
+      // The locked box let the keyboard go: back to it, unless you are somewhere else by now.
+      requestAnimationFrame(() => document.activeElement === document.body && ref.current?.focus());
+    }
+  };
   /** `copied`: you answered the copy question for these words already. */
   const send = (secondary = false, copied = false): void => {
+    if (handing) return;
     const urgent = sendsUrgent(prefs.sendDuringTurn, { busy: queueing, canSteer, secondary });
     // A key card is asking: Send keeps the keys first (the message then says $NAME), never sends a key by accident.
     if (keys.asking) return keys.keep();
@@ -838,6 +866,10 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       return;
     }
     if (!text && draftProject) return createWorktree(draftProject, '');
+    if (byPage && !typed.startsWith('/')) {
+      putBack();
+      return void handOver(byPage, typed, text, images, shown);
+    }
     // The words fly from the box into the chat (or into the queue while Claude works): see flight.ts.
     if (typed && !typed.startsWith('/') && !draftProject && !pending) {
       const live = state.log.some((l) => l.type === 'agent' && l.channel === channel && isRunning(l.status));
@@ -931,7 +963,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (keys.onKey(e)) return;
     // Shift-Tab switches between acting and planning first, as in Claude Code (not focus).
-    if (isShortcut('composer-mode', e) && !shared && !planHome) {
+    if (isShortcut('composer-mode', e) && !shared && !planHome && !byPage) {
       e.preventDefault();
       setMode(nextMode(mode));
       return;
@@ -1153,7 +1185,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           ) : sched.on ? (
             // Scheduling: one chip says when it sends; its menu changes that, or sends now instead.
             sched.chip
-          ) : !shared ? (
+          ) : !shared && !byPage ? (
             <ActionsDropdown
               align="start"
               items={[
@@ -1178,7 +1210,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {builds && buildWith.builder ? <BuildWithChip builder={buildWith.builder} clear={buildWith.clear} /> : null}
           {!shared ? <AutopilotChip channel={channel} /> : null}
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
-          {shared ? null : startedWs && switching?.pending && switching.target ? <MovingModelPicker control={switching} /> : <NewWorkModelPicker runsOn={newWork ? newRunsOn.value : HERE} channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} factory={factoryHere} />}
+          {shared ? null : startedWs && switching?.pending && switching.target ? <MovingModelPicker control={switching} /> : <NewWorkModelPicker runsOn={newWork ? newRunsOn.value : HERE} channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : byPage && byPage.projectId !== 'chats' ? { project: byPage.projectId } : {})} factory={factoryHere} />}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
           {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <PlaceChip ws={startedWs} switching={switching} busy={compose.busy} />}
           {burning && effortHere === 'max' ? (

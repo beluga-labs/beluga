@@ -8,6 +8,7 @@ import { getPrefs } from '../lib/prefs.js';
 import { sameDeep } from '../lib/stable.js';
 import { callsFor, snapshotOf } from './calls.js';
 import { onThemeChange, themeNow } from './theme.js';
+import { type FirstMessage, firstMessages, needsTrust } from './first-message.js';
 import { type ChatSpot, MAX_CHATS, type OpenMenu, PageParts, readChat, readMenu, readQuestion } from './page-parts.js';
 import { keyFromPage } from './page-keys.js';
 import { copyPage, dropsInto, pageDictation, savePage, talkKeys, type VoiceSpot } from './page-powers.js';
@@ -55,6 +56,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
   const [menu, setMenu] = useState<OpenMenu>();
   const openMenu = useRef<OpenMenu | undefined>(undefined);
   const tellChat = useRef<(key: string, event: string, data: string) => void>(() => undefined);
+  const submitChat = useRef<(key: string, first: FirstMessage) => Promise<string>>(() => Promise.reject(new Error('the plugin’s page closed')));
   const me = useId();
   const calls = useMemo(() => callsFor({ client: home, actions, plugin: plugin.id, me, ...(hidden ? { hidden } : {}) }), [home, actions, plugin.id, me, hidden]);
   const place = useRef<{ screen?: string | undefined; projectId?: string | undefined; onHeight?: ((height: number) => void) | undefined; corner?: { width: number; height: number } | undefined }>({});
@@ -110,6 +112,8 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       });
     };
     tellChat.current = (key, event, data) => post({ event: 'chat', data: { key, event, data } });
+    const firsts = firstMessages((key, message) => post({ event: 'chat', data: { key, event: 'submit', data: message } }));
+    submitChat.current = firsts.ask;
     const dictation = pageDictation(
       (data) => post({ event: 'dictation', data }),
       () => (place.current.screen && frame.current ? { width: frame.current.clientWidth, height: frame.current.clientHeight } : undefined),
@@ -123,7 +127,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
     const parts: Readonly<Record<string, (...args: readonly unknown[]) => unknown>> = {
       'chat.put': (key, spec) => {
         const next = readChat(spec);
-        calls.mayShowChat!(Boolean(next.note));
+        calls.mayShowChat!(needsTrust(next));
         const k = String(key);
         setChats((all) => {
           const was = all.find((c) => c.key === k);
@@ -133,6 +137,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
           return was ? all.map((c) => (c === was ? spot : c)) : [...all, spot];
         });
       },
+      'chat.submitted': (n, said) => firsts.answer(n, said),
       'chat.drop': (key) => setChats((all) => all.filter((c) => c.key !== key)),
       'chat.write': (key, text) => setChats((all) => all.map((c) => (c.key === key ? { ...c, write: { n: (c.write?.n ?? 0) + 1, text: String(text).slice(0, 20_000) } } : c))),
       // The keyboard goes to its box: only for a plugin with all your trust, or a page could take the words you write in it.
@@ -175,6 +180,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
         // Another document in the frame: what the one before asked for went with it.
         offReload?.();
         offReload = undefined;
+        firsts.drop();
         ready = true;
         tell.current('hello');
         setShown(true);
@@ -265,6 +271,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       // It said where you are: you aren't there any more.
       for (const project of isHere) void home.api.plugins.team(plugin.id, project, 'here', [], me).catch(() => undefined);
       dictation.close();
+      firsts.drop();
       if (screenThen) setToolbar(plugin.id, screenThen, undefined);
       setChats([]);
       openMenu.current?.done(undefined);
@@ -295,7 +302,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
     <>
       {frameEl}
       {voice ? <PageVoice spot={voice} /> : null}
-      <PageParts chats={chats} menu={menu} projectId={projectId} tell={(key, event, data) => tellChat.current(key, event, data)} written={(key) => setChats((all) => all.map((c) => (c.key === key && c.write ? { ...c, write: { n: c.write.n, text: '' } } : c)))} />
+      <PageParts chats={chats} menu={menu} projectId={projectId} tell={(key, event, data) => tellChat.current(key, event, data)} submit={(key, first) => submitChat.current(key, first)} written={(key) => setChats((all) => all.map((c) => (c.key === key && c.write ? { ...c, write: { n: c.write.n, text: '' } } : c)))} />
     </>
   );
 }

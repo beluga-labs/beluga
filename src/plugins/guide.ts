@@ -105,6 +105,8 @@ Use Beluga's own parts in the page of a screen, before you draw your own. They a
 const chat = beluga.chat(element, { chat: id });      // no chat: a new one. Also project, refs: ['I-12'] (codes that become links), note: { title, text } (needs "beluga")
 chat.update({ chat: other }); chat.write('words for the box'); chat.move(newElement); chat.close();
 chat.on('start', (id) => {}); chat.on('ref', (code) => {});
+// Needs "beluga". You start the new chat yourself (your program, with beluga_chat_launch and its writePaths) and return its id. text has the files in it. Throw to refuse: the message stays in the box.
+beluga.chat(element, { onSubmit: async ({ text, model, effort, agent }) => startedChatId });
 // A title, tabs, buttons and menus in the window's toolbar. Call it again when something changes. A button with words can have count and live.
 await beluga.toolbar({ title: 'Tasks', tabs: [{ id: 'open', label: 'Open', icon: 'inbox', count: 3 }], tab: 'open',
   buttons: [{ id: 'more', label: 'More', icon: 'more', items: [{ id: 'clear', label: 'Remove All…', icon: 'trash', danger: true }] }] });
