@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { belugaHome } from '../core/home.js';
 import type { Session } from '../core/session.js';
-import type { Store } from '../core/store.js';
+import { type Store, whenProjectsLoaded } from '../core/store.js';
 import { externalRequester } from '../core/trust.js';
 import { chatBusy } from '../external/adapters/session-reads.js';
 import { pluginAgentId, pluginLineOf } from '../external/plugin-line.js';
@@ -153,9 +153,12 @@ export function launchPlugins({ session, store, askPages }: { readonly session: 
   const offProjects = store.onAction((a) => void (a.type === 'projects' ? teams?.publish() : undefined));
   attachPlugins(session, plugins);
   attachPluginTeams(session, teams);
-  void plugins.start().catch((err: unknown) => console.warn(`plugins: ${err instanceof Error ? err.message : String(err)}`));
+  let offBack = (): void => undefined;
+  // By then its line to Beluga is there too (external/launch.ts attaches it in the same step as this).
+  void plugins.start().then(() => void (offBack = whenProjectsLoaded(store, () => plugins.bringBack()))).catch((err: unknown) => console.warn(`plugins: ${err instanceof Error ? err.message : String(err)}`));
   return () => {
     offProjects();
+    offBack();
     session.remote.fileTaken = undefined;
     session.remote.fileWanted = undefined;
     detachPluginTeams(session);

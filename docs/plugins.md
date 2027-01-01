@@ -59,7 +59,7 @@ A plugin from a zip, and the example, are not yours to change: an update would u
 | What you changed | What a reload does |
 | --- | --- |
 | Pages, styles, the manifest, icons | Swaps them in the open window. |
-| A program | Stops it. It starts again when a page needs it. |
+| A program | Stops it. If it ran, it starts again by itself, for the same projects. |
 | A mod | Undoes the old one and starts the new one, with no restart. |
 | A mod with `"modReloadsWindow": true` | Reloads the window. Your agents and terminals keep running. |
 | A new permission, program, mod or network address | The plugin waits until you say yes to it. |
@@ -436,6 +436,14 @@ Use a program when your plugin is an app with a local server, or needs Python, N
 2. Beluga starts the command, with a free port.
 3. When `path` answers on `http://127.0.0.1:<port>`, Beluga shows the page.
 4. Beluga stops the program when the plugin is reloaded or turned off, and when Beluga quits.
+5. The program comes back by itself after the reload, when the plugin is on again, and when Beluga opens again. No page has to be open.
+
+So the user opens the screen one time for each project. What comes back is what ran before:
+
+- A program that your page stopped with `beluga.program.stop` stays stopped until something starts it.
+- Nothing starts while the plugin is off, paused or waiting for a yes, or for a project that is not in Beluga.
+- Beluga tries each program one time. If it does not start, Settings › Plugins says why, and the other programs still start.
+- Beluga does not watch for a program that stops by itself. It tries that program again at the next reload, or when Beluga opens again.
 
 | In the command | Is |
 | --- | --- |

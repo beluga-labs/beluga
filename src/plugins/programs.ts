@@ -74,14 +74,22 @@ const tryPort = (wanted: number): Promise<number> =>
 const FIRST_PORT = 20_000;
 const PORTS = 12_000;
 
+/** How long the one before may take to let go of the port (a reload, off and on again). */
+const FREE_MS = 3000;
+
 /** The same port each time for the same program and project, while it is free: a page keeps its storage by its address. */
 export async function portFor(key: string): Promise<number> {
   const wanted = FIRST_PORT + (createHash('sha256').update(key).digest().readUInt32BE(0) % PORTS);
-  return tryPort(wanted).catch(() => tryPort(0));
+  for (const until = Date.now() + FREE_MS; Date.now() < until; await new Promise((r) => setTimeout(r, 100))) {
+    const port = await tryPort(wanted).catch(() => undefined);
+    if (port) return port;
+  }
+  return tryPort(0);
 }
 
 export class PluginPrograms {
   private readonly all = new Map<string, Running>();
+  private closed = false;
 
   constructor(
     private readonly changed: () => void,
@@ -108,6 +116,8 @@ export class PluginPrograms {
 
   /** Its page's address, once it answers. One that runs is not started again; one that failed is. */
   start(at: ProgramAt, program: ManifestProgram): Promise<string> {
+    // Nobody would stop it.
+    if (this.closed) return Promise.reject(new Error('Beluga is closing'));
     const project = program.per === 'project' ? at.project : undefined;
     if (program.per === 'project' && !project) return Promise.reject(new Error(`${program.id} runs for a project: say which`));
     const key = keyOf(at.plugin, program.id, project?.id);
@@ -148,7 +158,7 @@ export class PluginPrograms {
     return said.find(Boolean);
   }
 
-  /** → whether every one is gone, for who must know (an update); a reload doesn't wait. */
+  /** → whether every one is gone, for who must know (an update, a reload). */
   async stop(plugin: string, program?: string, project?: string): Promise<boolean> {
     let any = false;
     const going: Promise<void>[] = [];
@@ -168,6 +178,7 @@ export class PluginPrograms {
   }
 
   close(): void {
+    this.closed = true;
     for (const r of this.all.values()) if (r.child) killTree(r.child);
     this.all.clear();
   }
