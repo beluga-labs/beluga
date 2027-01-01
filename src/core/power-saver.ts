@@ -1,3 +1,4 @@
+import { SAVING_SLOWER } from '../shared/pace.js';
 import type { LowPower } from '../shared/settings-schema.js';
 import { ON_MAINS, type PowerSource, readPowerSource } from './power-source.js';
 import type { Store } from './store.js';
@@ -8,12 +9,6 @@ import type { Store } from './store.js';
  * the GPU, a still menu-bar whale) and the daemon (fewer background checks, agent terminals resting
  * sooner). "On battery" looks at the Mac's power once a minute; "Off" and "Always" never look.
  */
-
-/** Background work (git status, pull requests, Claude Code's sessions, disk use…) runs this many times less often while saving. */
-export const SAVING_SLOWER = 4;
-
-/** How often a recurring job runs: `ms`, or `SAVING_SLOWER` times that while saving power. */
-export const pace = (ms: number, saving: boolean): number => (saving ? ms * SAVING_SLOWER : ms);
 
 /**
  * A recurring job's tick for a timer that fires every `ms`: it runs each time, or every

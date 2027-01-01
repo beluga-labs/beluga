@@ -121,6 +121,7 @@ export function launchGateway(host: GatewayHost): () => void {
     selfId: () => session.selfId,
     selfName: () => store.getState().self?.name ?? store.getState().network.self?.name ?? 'me',
     agent: () => session.backend,
+    slot: (signal) => session.host.enterSlot(signal),
     runs: (agent) => session.runsAgent(agent),
     approve: approvals(session),
     summarize: (ask) => session.briefRequest(ask),

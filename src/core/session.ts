@@ -88,6 +88,8 @@ import { type SharedDiff, guestMayDo } from './shared-diff.js';
 import { chatFilesRefusal } from './plain-chat-files.js';
 import { coalesce } from './coalesce.js';
 import { PowerSaver, paced } from './power-saver.js';
+import { SlowLink } from './low-bandwidth/detector.js';
+import { ghGate } from './low-bandwidth/gh-gate.js';
 import type { EnvVars } from './env-vars.js';
 import { gatewayOf } from './gateway/registry.js';
 import { receiveFriendOffer } from './friend-offers.js';
@@ -273,6 +275,7 @@ export class Session {
   private usageFetched = false;
   private readonly usageCheck = coalesce(() => this.readUsage(), () => (this.store.getState().powerSaving ? USAGE_SAVING_GAP_MS : USAGE_MIN_GAP_MS));
   private powerSaver?: PowerSaver;
+  private slowLink?: SlowLink;
   /** The room welcomed you at least once (a later outage is "lost", not "can’t reach yet"). */
   private everConnected = false;
   /** The room chat's last connection line, when nothing was said after it: a quick next drop or return says itself there (see wire). */
@@ -486,6 +489,8 @@ export class Session {
     this.restoreShares();
     this.sync.start();
     this.powerSaver ??= new PowerSaver({ store: this.store });
+    this.slowLink ??= new SlowLink({ store: this.store });
+    ghGate.configure({ single: () => this.store.getState().lowBandwidth, noAnswer: () => this.connectionFailed('gh') });
     // Tests and builds your agents start take turns on this computer (workspaces/heavy-work.ts).
     configureHeavyWork(this.store.getState().prefs.heavyWork);
     this.usageTimer = setInterval(() => void this.refreshUsage(), USAGE_REFRESH_MS);
@@ -517,6 +522,8 @@ export class Session {
     this.usageCheck.stop();
     this.subscriptions.stop();
     this.powerSaver?.stop();
+    this.slowLink?.stop();
+    ghGate.configure(undefined);
     clearInterval(this.workspaceTimer);
     this.workspaces?.stop();
     this.workbench?.stop();
@@ -1847,6 +1854,11 @@ export class Session {
     } catch {
       return undefined;
     }
+  }
+
+  /** Beluga's own work met a failed connection (a chat's channel, or gh): it may be a slow link. */
+  connectionFailed(source: string): void {
+    void this.slowLink?.failed(source);
   }
 
   /** Update a display preference and remember it. */

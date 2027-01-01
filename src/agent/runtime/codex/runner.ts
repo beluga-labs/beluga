@@ -297,7 +297,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
       let served: Record<string, unknown> | undefined;
       // Codex's sub-agents (BLG-519): rows and steps on the request's card, as Claude's are.
       const subAgents = new CodexSubAgents(cwd, { onSub: (e) => input.onEvent('sub', JSON.stringify(e)), ...(input.onStep ? { onStep: input.onStep } : {}), onFileTouched: input.onFileTouched });
-      const events = new CodexEvents(cwd, { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) }, { onFileTouched: input.onFileTouched, expand: (t) => shelf.expand(t), onTokens, model: () => model ?? threadModel, subAgents });
+      const events = new CodexEvents(cwd, { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) }, { onFileTouched: input.onFileTouched, expand: (t) => shelf.expand(t), onTokens, model: () => model ?? threadModel, subAgents, ...(input.onConnectionRetry ? { onConnectionRetry: input.onConnectionRetry } : {}) });
       let failed = true;
       let closed = false;
       try {
@@ -694,7 +694,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             }
             if (until === undefined) {
               until = Date.now() + BACKGROUND_LIMIT_MS;
-              input.onFollowUps?.(send);
+              input.onFollowUps?.(send, true);
             }
             const left = until - Date.now();
             if (left <= 0) {

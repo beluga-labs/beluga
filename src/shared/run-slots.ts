@@ -1,3 +1,5 @@
+import { LARGE_CHAT_WAIT } from './low-bandwidth.js';
+
 /**
  * How many conversations your Claude works in at once (Settings › Advanced › Limits). A
  * message past the limit waits for one of them to finish, and its card says so (see slotWait).
@@ -19,6 +21,9 @@ export interface SlotWait {
 
 export const SLOT_WAIT_TITLE = 'Waiting for a free agent';
 
+/** The card's title: nothing is waited for when you chose not to send. */
+export const slotWaitTitle = (wait: SlotWait): string => (wait.why === LARGE_CHAT_WAIT ? 'Not sent yet' : SLOT_WAIT_TITLE);
+
 /** The queue's one line: "waiting for a free Claude: 10 other conversations are working". */
 export function slotWaitNote(wait: SlotWait): string {
   if (wait.why) return wait.why.charAt(0).toLowerCase() + wait.why.slice(1);
@@ -28,6 +33,7 @@ export function slotWaitNote(wait: SlotWait): string {
 
 /** "Your Claude is working in 10 other conversations (your limit). This one starts as soon as one finishes." */
 export function slotWaitDetail(wait: SlotWait): string {
+  if (wait.why === LARGE_CHAT_WAIT) return `${wait.why}.`;
   if (wait.why) return `${wait.why}. This one starts as soon as there’s room.`;
   const n = Math.max(wait.running, wait.limit);
   return `Your agent is working in ${n} other conversation${n === 1 ? '' : 's'}, your limit at once. This one starts as soon as one of them finishes.`;

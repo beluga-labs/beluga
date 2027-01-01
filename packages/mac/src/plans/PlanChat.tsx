@@ -4,6 +4,7 @@ import { queueIn } from "@beluga/ui/compose.js";
 import { activityOf } from "@beluga/ui/workspace-models.js";
 import { ChatLog } from "../chat/ChatLog.js";
 import { PaneLook } from "../chat/Items.js";
+import { LowBandwidthBar } from "../chat/LowBandwidthBar.js";
 import { QueueTray } from "../chat/QueueTray.js";
 import { MentionHighlighter } from "../chat/MentionHighlighter.js";
 import { useMentionWorld } from "../chat/Mention.js";
@@ -326,6 +327,7 @@ export function PlanChat({
         </button>
       ) : null}
       <div className={p.chatQueue}>
+        <LowBandwidthBar />
         <QueueTray
           queue={queue}
           selfName={selfName}

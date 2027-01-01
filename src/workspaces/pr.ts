@@ -1,3 +1,4 @@
+import { GhError, ghGate } from '../core/low-bandwidth/gh-gate.js';
 import { execFile } from '../core/proc.js';
 import { shQuote } from '../core/sign-in-script.js';
 import { existsSync } from 'node:fs';
@@ -110,9 +111,12 @@ function pushingPrompt(id: 'resolve-conflicts' | 'fix-checks', fork: ForkPush | 
 const QUIET_ENV = { ...GIT_IN_ENGLISH, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };
 
 const run = (cmd: string, args: readonly string[], cwd: string, timeoutMs = 20_000, extraEnv: Readonly<Record<string, string>> = {}): Promise<string> =>
+  cmd === 'git' ? start(cmd, args, cwd, timeoutMs, extraEnv) : ghGate.run(args, () => start(cmd, args, cwd, timeoutMs, extraEnv));
+
+const start = (cmd: string, args: readonly string[], cwd: string, timeoutMs: number, extraEnv: Readonly<Record<string, string>>): Promise<string> =>
   new Promise((resolve, reject) => {
     // git that reaches a remote goes over SSH where https was found not to work (ssh-routes.ts).
-    execFile(...runnable(cmd, cmd === 'git' ? withSshRoutes(args) : args), { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...(cmd === 'git' ? gitAs(cwd, args) : ghAs(cwd)), ...extraEnv, ...QUIET_ENV } }, (err, stdout, stderr) => (err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout)));
+    execFile(...runnable(cmd, cmd === 'git' ? withSshRoutes(args) : args), { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...(cmd === 'git' ? gitAs(cwd, args) : ghAs(cwd)), ...extraEnv, ...QUIET_ENV } }, (err, stdout, stderr) => (err ? reject(new GhError((stderr || err.message).trim(), err.killed === true)) : resolve(stdout)));
   });
 
 /** The GitHub CLI to run: BELUGA_GH (the Mac app's end-to-end tests point it at a stand-in), else gh on PATH or in Homebrew's folders. */

@@ -330,6 +330,26 @@ describe('the head Claude steers a task, and its card shows what it does now', (
     expect(t.promoted).toEqual([m!.id]);
     expect(t.tookOver).toEqual([]);
   });
+
+  it('on a slow link, one in line for the one agent is not sent past it', async () => {
+    const t = await running();
+    t.setAlive(true);
+    const r = t.newRun();
+    t.event(r, 'started');
+    t.event(r, 'tool', 'Bash npx playwright test');
+    expect(t.message('Stop: the e2e suite runs at Ship, not here.', 'steer')).toMatch(/^Steered into .+: its agent gets it now/);
+    const [m] = sent(t);
+    expect(m!.prompt).toMatch(/^An urgent message from the head of the plan/);
+    t.store.dispatch({ type: 'low_bandwidth', on: true });
+    t.setAlive(false);
+    t.event(m!.id, 'queued', m!.prompt);
+    await t.later(STEER_UNREAD_MS + MIN);
+    expect(t.promoted).toEqual([]);
+    // A turn that works there takes it in: no other agent starts.
+    t.setAlive(true);
+    await t.later(0);
+    expect(t.promoted).toEqual([m!.id]);
+  });
 });
 
 describe('a plan never stalls quietly: Beluga moves it along, a step further each time, then tells you (BLG-473)', () => {

@@ -10,6 +10,7 @@ import { ClaudeCodePathSettings } from './ClaudeCodePathSettings.js';
 import { ContextSettings } from './ContextSettings.js';
 import { HeavyWorkSettings } from './HeavyWorkSettings.js';
 import { LaunchFlagsSettings } from './LaunchFlagsSettings.js';
+import { LowBandwidthSettings } from './LowBandwidthSettings.js';
 import { ParallelSettings } from './ParallelSettings.js';
 import { WebAccessSettings } from './WebAccessSettings.js';
 import { Group, Row, Select, Switch } from './settings-controls.js';
@@ -66,6 +67,7 @@ export function LimitsPane() {
   return (
     <>
       <ParallelSettings />
+      <LowBandwidthSettings />
       <HeavyWorkSettings />
       <ContextSettings />
       <ChatLimitSettings />

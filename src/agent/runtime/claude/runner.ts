@@ -728,6 +728,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         }, background.agents || interrupting !== undefined || turns.waiting ? BACKGROUND_LIMIT_MS : SHELL_LIMIT_MS);
         limit.unref();
       };
+      /** Agents worked in the background when follow-ups were last offered. */
+      let agentsWorked = false;
       /** After an answer: end the run, or keep it open (taking follow-ups) while agents work. */
       const settle = (): void => {
         const working = background.busy || background.unreported;
@@ -743,7 +745,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         keptOpen = true;
         armLimit();
         watchQuiet();
-        if (!offered) input.onFollowUps?.(send);
+        // Said again when its agents are done and only commands are left, or a later turn started some.
+        if (!offered || agentsWorked !== background.agents) input.onFollowUps?.(send, background.agents);
+        agentsWorked = background.agents;
       };
       /** The session this run is on, and whether its last turn ended well. */
       let sessionId: string | undefined;
@@ -924,7 +928,10 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               armLimit();
             }
             // Claude Code retrying the API (busy, a limit, no network): said on the working line, not a silent "Starting" (BLG-403).
-            if (msg.type === 'system' && msg.subtype === 'api_retry') input.onEvent('progress', retryWords(msg.error_status, msg.attempt, msg.max_retries, Boolean(msg.no_response)));
+            if (msg.type === 'system' && msg.subtype === 'api_retry') {
+              input.onEvent('progress', retryWords(msg.error_status, msg.attempt, msg.max_retries, Boolean(msg.no_response)));
+              if (msg.error_status === null) input.onConnectionRetry?.();
+            }
             if (msg.type === 'rate_limit_event') {
               const update = fromRateLimitEvent(msg.rate_limit_info);
               if (update) opts.bridge.reportUsage(update, CLAUDE_AGENT);

@@ -4,7 +4,7 @@ import { summarizeTool } from '../../prompt.js';
 import { StepRecorder } from '../../step-recorder.js';
 import type { AgentRunInput } from '../../types.js';
 import { contextWindowFor } from '../../../shared/context-usage.js';
-import type { FileUpdateChange, ThreadItem, ThreadTokenUsage, TokenUsageBreakdown } from './protocol.js';
+import type { FileUpdateChange, ThreadItem, ThreadTokenUsage, TokenUsageBreakdown, TurnError } from './protocol.js';
 
 /**
  * A Codex turn as Beluga's transcript and steps (BLG-453). Codex's items become the tool calls
@@ -162,6 +162,7 @@ export class CodexEvents {
       readonly now?: () => number;
       /** Each token update (the context meter). */
       readonly onTokens?: (usage: ThreadTokenUsage) => void;
+      readonly onConnectionRetry?: () => void;
       /** The model the thread runs on (a divider's window when Codex didn't say it). */
       readonly model?: () => string | undefined;
       /** Codex's sub-agents (subagents.ts): sees each notification first; what it takes is theirs, not the lead's. */
@@ -242,7 +243,10 @@ export class CodexEvents {
     }
     // Compacted (asked for, or by itself when the window filled): a divider in the chat, as Claude's.
     if (method === 'thread/compacted') this.compaction(false);
-    if (method === 'error' && params.willRetry) this.sink.onEvent('progress', 'Codex is retrying');
+    if (method === 'error' && params.willRetry) {
+      this.sink.onEvent('progress', 'Codex is retrying');
+      if (hadNoAnswer((params.error as TurnError | undefined)?.codexErrorInfo)) this.opts.onConnectionRetry?.();
+    }
   }
 
   private started(item: ThreadItem): void {
@@ -286,3 +290,7 @@ export class CodexEvents {
     if (!this.tools.size) this.sink.onEvent('progress', '');
   }
 }
+
+/** Codex sends its request again as nothing answered it: a failed connection with no HTTP status (`codexErrorInfo`), not an answer that says no. */
+export const hadNoAnswer = (info: unknown): boolean =>
+  typeof info === 'object' && info !== null && Object.entries(info).some(([kind, v]) => /^(httpConnectionFailed|responseStreamConnectionFailed|responseStreamDisconnected)$/.test(kind) && ((v as { httpStatusCode?: number | null } | null)?.httpStatusCode ?? undefined) === undefined);

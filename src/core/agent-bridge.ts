@@ -1,3 +1,4 @@
+import { whileWaiting } from './low-bandwidth/run-slots.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { PeerSummary, RoomBridge } from '../agent/types.js';
@@ -82,14 +83,14 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
       if (there) {
         session.remote.expectFrom(found.peerId);
         const via = session.host.viaIn(conversation());
-        return session.askPeerAgent(found.peerId, found.name, prompt, { project, mirror: conversation(), ...(via ? { via } : {}) });
+        return whileWaiting(() => session.askPeerAgent(found.peerId, found.name, prompt, { project, mirror: conversation(), ...(via ? { via } : {}) }));
       }
       const peer = requirePeer(name, 'Use ask_person with person "{name}" to ask their agent over the Beluga network.');
       if (!peer.agent) return Promise.reject(new Error(`${peer.name} has no agent online`));
       // Their Claude may send files back for you: accept them without asking.
       session.remote.expectFrom(peer.peerId);
       const via = session.host.viaIn(conversation());
-      return session.askPeerAgent(peer.peerId, peer.name, prompt, { ...(project ? { project } : {}), ...(brief ? { brief } : {}), mirror: conversation(), ...(via ? { via } : {}) });
+      return whileWaiting(() => session.askPeerAgent(peer.peerId, peer.name, prompt, { ...(project ? { project } : {}), ...(brief ? { brief } : {}), mirror: conversation(), ...(via ? { via } : {}) }));
     },
     runOnPeer: (name, command, opts = {}) => {
       const peer = requirePeer(name, 'Use run_on with person "{name}" to run it on their computer over the Beluga network.');
@@ -243,10 +244,10 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
     // A transfer's id (x_…, from get_peer_file or send_file) is waited for, checked and cancelled the same way.
     waitFor: async (task, timeoutSec) => {
       if (isTransferId(task)) {
-        await session.remote.transfers.wait(task, timeoutSec * 1000);
+        await whileWaiting(() => session.remote.transfers.wait(task, timeoutSec * 1000));
         return session.remote.transfers.describe(task);
       }
-      await gw().wait(task, timeoutSec * 1000);
+      await whileWaiting(() => gw().wait(task, timeoutSec * 1000));
       return gw().describe(task);
     },
     check: (task) => (isTransferId(task) ? session.remote.transfers.describe(task) : gw().describe(task)),

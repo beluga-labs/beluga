@@ -1,3 +1,4 @@
+import { GhError, ghGate } from '../low-bandwidth/gh-gate.js';
 import { execFile } from '../proc.js';
 import { belugaEnv, runnable } from '../beluga-env.js';
 import type { GhRunner, GitHubRepo } from '../../workspaces/github.js';
@@ -20,12 +21,12 @@ export const MAX_COMMENT = 60_000;
 export const runGhCli: GhRunner = (args) => runGhWith({}, args);
 
 /** The same on a sign-in of its own (`env`: a factory's member's, never the factory's). */
-export const runGhWith = (env: Readonly<Record<string, string>>, args: readonly string[]): Promise<string> =>
+export const runGhWith = (env: Readonly<Record<string, string>>, args: readonly string[]): Promise<string> => ghGate.run(args, () =>
   new Promise((resolve, reject) => {
     execFile(...runnable(belugaEnv('GH') || 'gh', args), { windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }, (err, stdout, stderr) =>
-      err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout),
+      err ? reject(new GhError((stderr || err.message).trim(), err.killed === true)) : resolve(stdout),
     );
-  });
+  }));
 
 /** Where a repository's issues are, for anything that reads or writes them. */
 export interface IssueSource {

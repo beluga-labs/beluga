@@ -87,6 +87,7 @@ const KNOWN = {
   knock: true,
   link_remove: true,
   link_set: true,
+  low_bandwidth: true,
   log_upsert: true,
   main_stuck: true,
   place_runs: true,

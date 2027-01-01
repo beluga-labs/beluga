@@ -1,3 +1,6 @@
+import { codexRolloutOf } from '../agent/imports/codex.js';
+import { claudeTranscriptFile } from './agent-term-sync.js';
+import { savedChatTokens } from './low-bandwidth/large-chat.js';
 import { pluginsOf } from '../plugins/registry.js';
 import { pluginToolsFor } from '../plugins/tools.js';
 import type { AskOwner } from '../external/adapters/mcp-tools.js';
@@ -333,6 +336,13 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       },
       ...(opts.movedGraceMs !== undefined ? { movedGraceMs: opts.movedGraceMs } : {}),
       refreshUsage: () => session.refreshUsage(),
+      connectionFailed: (channel) => session.connectionFailed(channel),
+      savedSize: async (channel) => {
+        const ws = channel.startsWith('ws:') ? opts.workspaces?.find(channel.slice(3)) : undefined;
+        if (!ws?.sessionId) return undefined;
+        const file = claudeTranscriptFile(ws.sessionDir ?? ws.path, ws.sessionId) ?? (await codexRolloutOf(ws.sessionId));
+        return file ? savedChatTokens(file) : undefined;
+      },
       canEditIn: (peerId, channel) => invites.canEditIn(peerId, channel),
       // Claude's gh works on origin's repository, as Beluga does: a fork's own, not the original (yours win when set).
       envFor: (channel, dir) => {

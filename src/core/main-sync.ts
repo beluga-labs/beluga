@@ -12,7 +12,7 @@ import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
 import { belugaHome } from './home.js';
-import { pace } from './power-saver.js';
+import { pace } from '../shared/pace.js';
 import type { MainStuck } from './store.js';
 
 /**
