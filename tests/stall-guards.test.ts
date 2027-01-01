@@ -78,6 +78,7 @@ describe('the team board’s brake', () => {
       teamed: (p: string) => p === 'p',
       nameOf: (id: string) => id,
       publish: () => undefined,
+      publishSoon: () => undefined,
       send: (to: string, m: TeamMsg) => {
         if (m.k === 'ops') for (const d of m.tasks) sent.push({ to, d });
       },

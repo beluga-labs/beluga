@@ -55,7 +55,8 @@ it('answers a call that waits on the thread, though long-lived programs start at
 it.runIf(process.platform === 'win32')('one program’s bad ask is its own error: the others on its thread go on', async () => {
   const started = Array.from({ length: 5 }, () => spawn(node, ['-e', "process.stdin.on('data', (d) => process.stdout.write(d)).on('end', () => process.exit(7))"], { windowsHide: true }));
   await Promise.all(started.map((child) => new Promise((resolve) => child.once('spawn', resolve))));
-  const codes = started.map((child) => new Promise((resolve) => child.once('exit', resolve)));
+  // 'close', not 'exit': until then it is still on the thread a later test crashes.
+  const codes = started.map((child) => new Promise((resolve) => child.once('close', resolve)));
   const [bad] = started;
   const failed = new Promise((resolve) => bad!.once('error', resolve));
   bad!.kill('SIGNOPE' as NodeJS.Signals);
@@ -69,8 +70,11 @@ it('says a write its program never took failed, and only to who asked', async ()
   child.stdin.on('error', () => undefined);
   await new Promise((resolve) => child.once('spawn', resolve));
   const wrote = new Promise((resolve) => child.stdin.write(Buffer.alloc(8 * 1024 * 1024), resolve));
+  // Off its thread before the next test crashes that: one still closing would be an error nobody hears.
+  const closed = new Promise((resolve) => child.once('close', resolve));
   child.kill();
   expect(await wrote).toBeInstanceOf(Error);
+  await closed;
 });
 
 it.runIf(process.platform === 'win32')('fails what ran when its thread crashes, ends it, and starts the next in a new one', async () => {

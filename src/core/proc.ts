@@ -460,8 +460,8 @@ const nodePromised = promisify(nodeExecFile) as (...args: unknown[]) => Promise<
 
 /** Node's `execFile`, off the engine's thread on Windows, and in the daemon on a Mac. */
 export const execFile = Object.assign(
-  (file: string, ...rest: unknown[]): ChildProcess => (commandsAside ? remoteExecFile(file, ...rest) : (nodeExecFile as unknown as (...args: unknown[]) => ChildProcess)(file, ...rest)),
-  { [promisify.custom]: (file: string, ...rest: unknown[]) => (commandsAside ? remotePromised(file, ...rest) : nodePromised(file, ...rest)) },
+  (file: string, ...rest: unknown[]): ChildProcess => (commandsAside ? remoteExecFile : (nodeExecFile as unknown as typeof remoteExecFile))(file, ...rest),
+  { [promisify.custom]: (file: string, ...rest: unknown[]) => (commandsAside ? remotePromised : nodePromised)(file, ...rest) },
 ) as unknown as typeof nodeExecFile;
 
 /** Node's `spawn`, off the engine's thread on Windows. */
