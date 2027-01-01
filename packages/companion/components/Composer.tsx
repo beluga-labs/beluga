@@ -117,9 +117,9 @@ function QueuedFrom({ origin }: { readonly origin: { ref: string; title: string;
   const ref = parseChatRef(origin.ref);
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-      <T v="caption">From</T>
+      <T v="caption">{origin.sentinel ? 'From a Whale' : 'From'}</T>
       {origin.sentinel ? (
-        <T v="caption">Pod {origin.sentinel}</T>
+        <T v="caption">· {origin.sentinel}</T>
       ) : (
         <>
           {/* An older Mac has no chip: the title, never the long ref. */}

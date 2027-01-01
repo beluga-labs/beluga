@@ -924,3 +924,7 @@
   font-size: 12px;
   opacity: 0.8;
 }
+
+.fromWhaleName {
+  font-weight: 600;
+}

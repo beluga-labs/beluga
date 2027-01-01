@@ -124,10 +124,17 @@ import { TASK_RUN_WORDS, type TaskRunMark, oldTaskRunNotice, taskRunText, taskRu
 import type { SetupRun } from '../machines/setup-model.js';
 import { setupNeeds } from './setup-needs.js';
 import { failureText } from '../shared/run-failure.js';
+import { whaleMessage, withoutWhaleNotice } from '../shared/whale-message.js';
 import { placeOfChannel } from '../plugins/team/model.js';
 
 /** Words for a turn: code taken out (strip.ts), math typeset (math-svg.ts). */
 const proseOf = (markdown: string) => withMath(stripCode(markdown));
+/** What another chat or a whale sent, as its card shows it: a whale's with its steps as a list, and a lead when it is long. */
+function originWords(item: AgentItem): Pick<NonNullable<TurnView['origin']>, 'prose' | 'lead'> {
+  if (!item.origin?.sentinel) return { prose: proseOf(item.prompt ?? '') };
+  const { text, lead } = whaleMessage(item.prompt ?? '');
+  return { prose: proseOf(text), ...(lead !== undefined ? { lead: proseOf(lead) } : {}) };
+}
 /** Claude's own words: the pictures sent along with them stay links, for `fileShower` to hand out. */
 const claudeProse = (markdown: string) => withMath(stripCode(markdown, { pictures: true }));
 
@@ -585,7 +592,7 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     // A failed turn's words without the facts the Mac keeps for Show details (shared/run-failure.ts).
     prose: shows(claudeProse(item.status === 'error' ? failureText(item.text) : item.text)),
     ts: item.ts,
-    ...(item.origin ? { origin: { ref: clip(item.origin.ref, 400), title: clip(item.origin.title, 200), agent: clip(item.origin.agent.label, 64), ...(item.origin.sentinel ? { sentinel: clip(item.origin.sentinel.name, 200) } : {}), prose: proseOf(item.prompt ?? '') } } : {}),
+    ...(item.origin ? { origin: { ref: clip(item.origin.ref, 400), title: clip(item.origin.title, 200), agent: clip(item.origin.agent.label, 64), ...(item.origin.sentinel ? { sentinel: clip(item.origin.sentinel.name, 200) } : {}), ...originWords(item) } } : {}),
     ...(status ? { status } : {}),
     ...(step ? { step } : {}),
     steps: item.steps.length,
@@ -1213,7 +1220,7 @@ function queueOf(state: DomainState, channel: string): NonNullable<ConvView['que
   return state.log
     .filter((l): l is AgentItem => l.type === 'agent' && l.channel === channel && l.status === 'queued' && !l.fromBeluga && l.owner === me && (l.requester !== undefined ? l.requester === me : l.requesterName === l.ownerName))
     .slice(0, 20)
-    .map((l) => ({ id: clip(l.requestId, 200), text: plainLine(l.prompt ?? '', 300) || 'A message', ...(l.slotWait ? { waiting: clip(slotWaitDetail(l.slotWait), 300) } : {}), ...(l.origin ? { origin: { ref: clip(l.origin.ref, 400), title: clip(l.origin.title, 200), agent: clip(l.origin.agent.label, 64), ...(l.origin.sentinel ? { sentinel: clip(l.origin.sentinel.name, 200) } : {}) } } : {}) }));
+    .map((l) => ({ id: clip(l.requestId, 200), text: plainLine(l.origin?.sentinel ? withoutWhaleNotice(l.prompt ?? '') : (l.prompt ?? ''), 300) || 'A message', ...(l.slotWait ? { waiting: clip(slotWaitDetail(l.slotWait), 300) } : {}), ...(l.origin ? { origin: { ref: clip(l.origin.ref, 400), title: clip(l.origin.title, 200), agent: clip(l.origin.agent.label, 64), ...(l.origin.sentinel ? { sentinel: clip(l.origin.sentinel.name, 200) } : {}) } } : {}) }));
 }
 
 const planState = (plan: Plan, progress: PlanProgress): string => (plan.closedAt ? 'closed' : plan.status === 'active' && plan.paused ? 'paused' : plan.status === 'active' && progress.next.kind === 'done' ? 'done' : plan.status);

@@ -6,6 +6,7 @@ import { HIDDEN_STEPS, isRunning } from '@beluga/ui/format.js';
 import { formatDuration } from '@beluga/shared/text.js';
 import { splitImages } from '@beluga/shared/attachment-links.js';
 import { splitStarters } from '@beluga/shared/starters.js';
+import { whaleMessage } from '@beluga/shared/whale-message.js';
 import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, type SteeredMessage, isLimitNotice } from '@beluga/shared/claude-notices.js';
 import { CONTINUE_PROMPT, type RunFailure, decodeFailure, failureTitle, resetWords } from '@beluga/shared/run-failure.js';
 import { autoContinueFor, chatsOff, limitResumeAt, sessionSkip } from '@beluga/shared/auto-continue.js';
@@ -420,7 +421,9 @@ function FromChatCard({ origin, text }: { origin: ChatOrigin; text: string }) {
           {origin.sentinel ? (
             <div className={s.fromChatHead}>
               <Icon name="sentinel" size={11} />
-              From a Whale {origin.sentinel.name}
+              <span>From a Whale</span>
+              <span aria-hidden="true">·</span>
+              <span className={s.fromWhaleName}>{origin.sentinel.name}</span>
             </div>
           ) : (
             <div className={s.fromChatHead}>
@@ -428,10 +431,26 @@ function FromChatCard({ origin, text }: { origin: ChatOrigin; text: string }) {
               From <InlineCode text={`chat:${origin.ref}`} fallback={origin.title} /> · {origin.agent.label}, an agent
             </div>
           )}
-          <Markdown text={text} />
+          {origin.sentinel ? <WhaleWords text={text} /> : <Markdown text={text} />}
         </div>
       </div>
     </div>
+  );
+}
+
+/** What a whale sent: a long one is its lead until you open it. The agent got it as it was written. */
+function WhaleWords({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const message = useMemo(() => whaleMessage(text), [text]);
+  return (
+    <>
+      <Markdown text={open ? message.text : (message.lead ?? message.text)} />
+      {message.lead !== undefined ? (
+        <button type="button" className={s.showAll} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show all'}
+        </button>
+      ) : null}
+    </>
   );
 }
 

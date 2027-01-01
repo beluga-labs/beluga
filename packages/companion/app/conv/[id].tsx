@@ -653,14 +653,15 @@ function DialogueTurn({ d }: { d: NonNullable<TurnView['dialogue']> }) {
 function FromChatCard({ origin, topic, turn, chats }: { origin: NonNullable<TurnView['origin']>; topic: Topic; turn: string; chats: boolean }) {
   const on = useSupports('chatLinks');
   const ref = parseChatRef(origin.ref);
+  const [open, setOpen] = useState(false);
   return (
     <View style={{ gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: color.hairline, backgroundColor: color.code }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         <T v="caption" style={{ fontWeight: '600' }}>
-          From
+          {origin.sentinel ? 'From a Whale' : 'From'}
         </T>
         {origin.sentinel ? (
-          <T v="caption">Pod {origin.sentinel}</T>
+          <T v="caption">· {origin.sentinel}</T>
         ) : (
           <>
             {on && ref ? <InlineThing el={{ kind: 'chat', ref }} /> : <T v="caption">{origin.title}</T>}
@@ -668,7 +669,14 @@ function FromChatCard({ origin, topic, turn, chats }: { origin: NonNullable<Turn
           </>
         )}
       </View>
-      <Prose prose={origin.prose} at={{ topic, turn }} chats={chats} />
+      <Prose prose={open ? origin.prose : (origin.lead ?? origin.prose)} at={{ topic, turn }} chats={chats} />
+      {origin.lead ? (
+        <Press onPress={() => setOpen(!open)} hitSlop={10} accessibilityState={{ expanded: open }} style={{ alignSelf: 'flex-start' }}>
+          <T v="caption" c={color.text} style={{ fontWeight: '600' }}>
+            {open ? 'Show less' : 'Show all'}
+          </T>
+        </Press>
+      ) : null}
     </View>
   );
 }
