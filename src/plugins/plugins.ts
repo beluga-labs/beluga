@@ -71,7 +71,8 @@ export interface PluginsDeps {
   /** The folder of the example that comes with Beluga: listed, and off until you turn it on. */
   readonly example?: string;
   readonly show: (state: PluginsState) => void;
-  readonly project: (id: string) => { readonly name: string; readonly root: string } | undefined;
+  /** By its id, or by what a person calls it (projectNamed). */
+  readonly project: (which: string) => { readonly id: string; readonly name: string; readonly root: string } | undefined;
   /** Its line to Beluga's tools (external/plugin-line.ts): an address and a token for a program; ends with its programs, or with it. */
   readonly line?: {
     open(plugin: string, project?: string): Promise<{ readonly url: string; readonly token: string } | undefined>;
@@ -482,18 +483,19 @@ export class Plugins {
       .join('\n');
   }
 
-  /** Start one of its programs (or find it running) → its page's address. */
-  async startProgram(id: string, program: string, project?: string): Promise<string> {
+  /** Start one of its programs (or find it running) → its page's address. No program said: the only one it has. */
+  async startProgram(id: string, which?: string, project?: string): Promise<string> {
     await this.moving.get(id);
     const { e, manifest } = this.on(id);
     const live = this.live.get(id);
-    const p = manifest.programs.find((x) => x.id === program);
-    if (!p) throw new Error(`${manifest.name} has no program called ${program}`);
+    const p = which === undefined && manifest.programs.length === 1 ? manifest.programs[0] : manifest.programs.find((x) => x.id === which);
+    if (!p) throw new Error(which !== undefined ? `${manifest.name} has no program called ${which}` : manifest.programs.length ? `${manifest.name} has more than one program: say which (${manifest.programs.map((x) => x.id).join(', ')})` : `${manifest.name} has no programs`);
+    const program = p.id;
     const at = project === undefined ? undefined : this.deps.project(project);
-    if (project !== undefined && !at) throw new Error('That project isn’t in Beluga');
+    if (project !== undefined && !at) throw new Error(`That project isn’t in Beluga: ${project}`);
     const data = path.join(this.dataDir(id), 'files');
     mkdirSync(data, { recursive: true });
-    const mine = p.per === 'project' && at ? { id: project!, ...at } : undefined;
+    const mine = p.per === 'project' ? at : undefined;
     const running = this.programs.running(id, program, mine?.id);
     if (running) return running;
     const line = await this.deps.line?.open(id, mine?.id);
@@ -636,7 +638,8 @@ export class Plugins {
   private on(id: string): { readonly e: Entry; readonly manifest: Manifest } {
     const e = this.need(id);
     const manifest = this.live.get(id)?.manifest;
-    if (!manifest || this.statusOf(e) !== 'on' || this.paused) throw new Error(`${manifest?.name ?? id} is off`);
+    const status = this.statusOf(e);
+    if (!manifest || status !== 'on' || this.paused) throw new Error(`${manifest?.name ?? id} ${this.paused ? 'is off: all plugins are paused' : status === 'asks' ? 'waits for a yes in Settings › Plugins: it can do more than before' : status === 'broken' ? 'can’t be read' : 'is off'}`);
     return { e, manifest };
   }
 
@@ -786,6 +789,16 @@ export function pluginInZip(file: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The project an id, a folder or a name (any case) means. Several with that name: an error that says how to tell them apart. */
+export function projectNamed(projects: readonly { readonly id: string; readonly name: string; readonly root?: string }[], which: string): { readonly id: string; readonly name: string; readonly root: string } | undefined {
+  const all = projects.flatMap((p) => (p.root ? [{ id: p.id, name: p.name, root: p.root }] : []));
+  const exact = all.find((p) => p.id === which || p.root === which);
+  if (exact) return exact;
+  const named = all.filter((p) => p.name.toLowerCase() === which.trim().toLowerCase());
+  if (named.length > 1) throw new Error(`${named.length} projects are called “${which}”: give its folder instead (${named.map((p) => p.root).join(', ')})`);
+  return named[0];
 }
 
 /** A name as an id: its letters and digits. */

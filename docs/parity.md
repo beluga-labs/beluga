@@ -722,7 +722,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plugins.clear` | Mac only: Settings › Plugins › ⋯ › What It Keeps… › Delete All of It |
 | `plugins.pause` | Mac only: Settings › Plugins › Pause All Plugins; `beluga plugins off` and `on` |
 | `plugins.styles` | Mac only: by itself: a plugin's style sheets in the window, read again with each reload |
-| `plugins.startProgram` | Mac only: by itself: a screen that shows a program starts it; a page's `beluga.program.start`; Start Again when it stopped |
+| `plugins.startProgram` | Mac only: by itself: a screen that shows a program starts it; a page's `beluga.program.start`; Start Again when it stopped; what ran comes back after a reload and a restart; an agent's `plugin_start_program`; `beluga plugins start <id>` |
 | `plugins.stopProgram` | Mac only: a page's `beluga.program.stop` |
 | `plugins.say` | Mac only: a page's `beluga.chats.start` and `send`, and a screen's Set It Up: a chat, as the plugin |
 | `plugins.missing` | Mac only: by itself: a screen with a `setup` shows what the project needs, and its button starts a chat there |

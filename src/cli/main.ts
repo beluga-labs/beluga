@@ -56,8 +56,8 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       const [sub = 'list', ...rest] = cmd.positionals;
       const { pluginBookOf, plugins } = await import('./plugins.js');
       return attached(io, async (client) => {
-        const done = await plugins(pluginBookOf(client), sub, rest.join(' ') || undefined, io);
-        if (done === undefined) throw new UsageError(`\`beluga plugins\` can list, add, reload, log, off or on; there's no \`${sub}\`.`, 'plugins');
+        const done = await plugins(pluginBookOf(client), sub, rest.join(' ') || undefined, io, typeof cmd.flags.project === 'string' ? cmd.flags.project : undefined);
+        if (done === undefined) throw new UsageError(`\`beluga plugins\` can list, add, reload, start, log, off or on; there's no \`${sub}\`.`, 'plugins');
         return done;
       });
     }

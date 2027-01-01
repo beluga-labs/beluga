@@ -48,6 +48,7 @@ export function pluginToolsFor(plugins: Plugins, settleMs = SETTLE_MS): PluginTo
       if (view.status === 'on') await new Promise((r) => setTimeout(r, settleMs));
       return `Reloaded.\n${status(id)}`;
     },
+    start: async (id, program, project) => `It runs at ${await plugins.startProgram(id, program, project)}`,
     create: async (name, parent) => {
       const made = await plugins.create(parent, name);
       return `Made ${made.dir}, a small plugin that works, with the guide in AGENTS.md. Its id is ${made.id}. Ask the user to turn it on in Settings › Plugins.`;

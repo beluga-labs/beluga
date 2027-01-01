@@ -10,6 +10,7 @@ export const PLUGIN_GUIDE = `# Beluga plugins, in one page
 A plugin is one folder with a \`beluga-plugin.json\`. Beluga reads the folder in place. There is no build step.
 After a change, reload it: the tool \`plugin_reload\`, \`beluga plugins reload <id>\`, or Reload in Settings › Plugins.
 A program that ran starts again by itself after a reload and when Beluga opens again, for the same projects, with no page open. One stopped with \`beluga.program.stop\` does not.
+To start a program of a plugin that is on, with no page open: the tool \`plugin_start_program\`, or \`beluga plugins start <id> --project <name>\` in a script. Both answer its address.
 Then look at \`plugin_status\`: it lists what went wrong (manifest, pages, mod, programs).
 Only the user can turn a plugin on, or allow a new ability. Never try to do that for them.
 All of it, with examples: ${PLUGIN_DOCS_URL}

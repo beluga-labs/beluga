@@ -2,8 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
-import path from 'node:path';
-import { baseEnv } from '../core/peer-run.js';
+import { baseEnv, withBin } from '../core/peer-run.js';
 import { spawn } from '../core/proc.js';
 import { killTree, ownGroup } from '../core/process-tree.js';
 import type { ManifestProgram } from './manifest.js';
@@ -53,12 +52,6 @@ export function fill(text: string, values: Readonly<Record<string, string | unde
     return v;
   });
 }
-
-const withBin = (env: Record<string, string>, bin?: string): Record<string, string> => {
-  if (!bin) return env;
-  const name = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
-  return { ...env, [name]: [bin, env[name]].filter(Boolean).join(path.delimiter) };
-};
 
 const tryPort = (wanted: number): Promise<number> =>
   new Promise((resolve, reject) => {
