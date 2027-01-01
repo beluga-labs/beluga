@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type GhPull, type PullsList, readyFirst } from '@beluga/core/issues/model.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { type ActionItem, ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
@@ -111,6 +111,15 @@ export const PullRow = memo(function PullRow({ projectId, pull, unfolded: asked,
   const onGitHub = (): void => actions.openLink({ kind: 'url', url: pull.url });
   const unfolded = asked && !ws;
   const detailsId = useId();
+  // Its details are made the first time they're asked for, folded; then they slide open (and shut, any time after).
+  const fold = useRef<HTMLDivElement>(null);
+  const [made, setMade] = useState(false);
+  useLayoutEffect(() => {
+    if (!unfolded || made) return;
+    // Measured once while folded, so the browser has a start to move from.
+    void fold.current?.offsetHeight;
+    setMade(true);
+  }, [unfolded, made]);
   const open = (): void => (ws ? actions.run({ type: 'open_ws', id: ws }) : onUnfold(unfolded ? undefined : pull.number));
   // Its worktree's row and page show the moment you click (BLG-942), before the daemon has asked GitHub
   // anything; git fetches the branch behind them. A failure takes them away and says why in a toast.
@@ -136,7 +145,7 @@ export const PullRow = memo(function PullRow({ projectId, pull, unfolded: asked,
   const checks = pull.checks === 'none' ? undefined : CHECKS[pull.checks];
   const review = pull.draft || !pull.review ? undefined : REVIEW[pull.review];
   return (
-    <div className={cx(unfolded && pr.unfolded)}>
+    <div className={cx(pr.box, unfolded && pr.unfolded)}>
       <ActionsContext items={menu}>
         <div
           role="listitem"
@@ -191,7 +200,19 @@ export const PullRow = memo(function PullRow({ projectId, pull, unfolded: asked,
           </span>
         </div>
       </ActionsContext>
-      {unfolded ? <PullDetails id={detailsId} pull={pull} onOpen={checkOut} onGitHub={onGitHub} /> : null}
+      {!ws && (unfolded || made) ? (
+        <div
+          ref={fold}
+          className={pr.fold}
+          data-open={unfolded && made}
+          // Open: all of it in view, also at the list's end.
+          onTransitionEnd={(e) => e.target === e.currentTarget && e.propertyName === 'grid-template-rows' && unfolded && e.currentTarget.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })}
+        >
+          <div className={pr.foldInner}>
+            <PullDetails id={detailsId} pull={pull} onOpen={checkOut} onGitHub={onGitHub} />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 });
