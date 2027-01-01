@@ -1,4 +1,4 @@
-/* Typing beside speaking (PaceCard.tsx): two big figures, and a race between them. Only transforms and clips move. */
+/* Typing beside speaking (PaceCard.tsx): two big figures, and a race between them; under them, how long you and your friends dictated (FriendsDictation.tsx). Only transforms and clips move. */
 .card {
   padding: 26px 28px;
 }
@@ -21,11 +21,11 @@
 }
 @container pace (width >= 42rem) {
   .sides {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    gap: 40px;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    gap: 36px;
   }
   .savings {
-    padding: 0 0 0 40px;
+    padding: 0 0 0 36px;
     border-top: 0;
     border-left: 0.5px solid var(--card-line);
   }
@@ -91,19 +91,33 @@
 }
 .already :global(svg) {
   flex: none;
-  color: var(--series-5);
+  color: var(--series-1);
 }
 
-/* The race. */
+/* Your speed, and the race beside it. */
+.pace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px 36px;
+  margin-bottom: 14px;
+}
+@container pace (width >= 34rem) {
+  .pace {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .pace .figure {
+    flex-direction: column;
+  }
+}
 .race {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin: 22px 0 16px;
+  gap: 18px;
 }
 .runner {
   display: grid;
-  grid-template-columns: 5.2rem minmax(0, 1fr) 4.4rem;
+  grid-template-columns: 5rem minmax(0, 1fr) minmax(2.6rem, auto);
   align-items: center;
   gap: 12px;
 }
@@ -119,7 +133,7 @@
   --c: color-mix(in srgb, var(--text) 46%, transparent);
 }
 .spoken {
-  --c: var(--series-5);
+  --c: var(--series-1);
 }
 .who :global(svg) {
   color: var(--c);
@@ -216,10 +230,145 @@
   background: var(--text-2);
   transform-origin: left;
 }
+
+/* You and your friends: each one's days as a voice wave, all on the same scale. */
+.together {
+  margin-top: 26px;
+  padding-top: 24px;
+  border-top: 0.5px solid var(--card-line);
+}
+.togetherHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 24px;
+}
+.sum {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+.speakers {
+  display: flex;
+  flex-direction: column;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.speaker {
+  display: grid;
+  grid-template-columns: 1.1rem 32px minmax(0, 7rem) minmax(0, 1fr) 7.2rem;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+}
+.speakerMe {
+  margin: 0 -12px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 95%, var(--text));
+}
+.speakerMe .personName {
+  font-weight: 700;
+}
+.place {
+  color: var(--text-3);
+  font-size: 0.92rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.personName {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 1.02rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wave {
+  position: relative;
+  height: 48px;
+}
+.wave svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: unroll 900ms var(--ease-out) both;
+}
+.breath {
+  fill: color-mix(in srgb, var(--person) 32%, transparent);
+}
+.voice {
+  fill: var(--person);
+}
+.wave::after {
+  content: '';
+  position: absolute;
+  inset: -6px auto -6px calc(var(--at, 0) * 100%);
+  width: 1px;
+  background: var(--text-3);
+  opacity: 0;
+}
+.speakers[data-pointing] .wave::after {
+  opacity: 1;
+}
+@keyframes unroll {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.spokenFor {
+  color: var(--text);
+  font-size: 1.12rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.spokenFor.timeNone {
+  color: var(--text-3);
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+.skipped {
+  height: 1px;
+  margin: 5px 0;
+  background: repeating-linear-gradient(to right, var(--card-line) 0 4px, transparent 4px 8px);
+}
+.more {
+  margin-top: 10px;
+}
+.foot {
+  margin-top: 12px;
+}
+@container pace (width < 34rem) {
+  .speaker {
+    grid-template-columns: 1.1rem 32px minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding: 8px 0;
+  }
+  .speakerMe {
+    padding: 8px 12px;
+  }
+  .wave {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    height: 40px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .race[data-run] .written,
   .race[data-run] .head,
   .race[data-run] .time {
+    animation: none;
+  }
+  .wave svg {
     animation: none;
   }
   .written {

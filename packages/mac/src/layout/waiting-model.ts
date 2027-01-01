@@ -2,7 +2,7 @@ import { botOf } from '@beluga/core/sentinel/bot.js';
 import type { DomainState, View } from '../../../../src/core/store.js';
 import type { Notice } from '../../../../src/core/work-store.js';
 import type { NeedsYou } from '../../../../src/companion/protocol.js';
-import { allNeeds, needMatches, neededNow, noticeNeed } from '../../../../src/companion/needs-you.js';
+import { allNeeds, givenStillOpen, needMatches, neededNow, noticeNeed } from '../../../../src/companion/needs-you.js';
 import { macViewFor, needView } from '../../../../src/companion/open-on-mac.js';
 import { giverOfNeed } from '../../../../src/core/team/model.js';
 import { planTitle } from '../../../../src/core/plans/model.js';
@@ -125,7 +125,7 @@ export function waitingSheet(id: string): NativeSheet | undefined {
 /** The tasks behind a teammate's one card, newest first (none: it's about one task, or something else). */
 function givenTasks(state: DomainState, need: string): Waiting['tasks'] {
   const giver = giverOfNeed(need);
-  const given = giver === undefined ? [] : state.team.assigned.filter((a) => a.byId === giver);
+  const given = giver === undefined ? [] : givenStillOpen(state).filter((a) => a.byId === giver);
   return given.length > 1 ? given.map((a) => ({ id: a.issueId, key: a.key, title: a.title })).reverse() : undefined;
 }
 

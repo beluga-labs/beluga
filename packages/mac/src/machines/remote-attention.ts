@@ -6,6 +6,7 @@ import { isDemoMachine } from '@beluga/machines/demo.js';
 import { dockCount, workingCount } from '../layout/attention-model.js';
 import { type Waiting, bellCount, waitingList } from '../layout/waiting-model.js';
 import { type NeedsThere, needsThere, overviewItems } from '../views/overview/overview-model.js';
+import { clearedOn, lessCleared, onCleared } from '../layout/cleared.js';
 import { machineClientOf, onMachines } from './pane-clients.js';
 import { currentMachines, useMachines } from './use-machines.js';
 
@@ -43,7 +44,7 @@ function publish(): void {
 
 function take(machine: MachineView, client: SocketClient, home: SocketClient): void {
   // A friend's request shown on several computers counts once (BLG-1786): here, when this one shows it.
-  const st = withoutMirrors(client.store.getState(), home.store.getState().approvals);
+  const st = lessCleared(withoutMirrors(client.store.getState(), home.store.getState().approvals), clearedOn(client));
   const waiting = waitingList(st);
   byMachine.set(machine.id, {
     machine,
@@ -73,12 +74,20 @@ function watch(machine: MachineView, client: SocketClient, home: SocketClient): 
     timer ??= setTimeout(tick, EVERY_MS);
   };
   const offThere = client.store.subscribe(soon);
+  let hidden = clearedOn(client);
+  // What you cleared goes at once, not with the next look.
+  const offCleared = onCleared(() => {
+    if (clearedOn(client) === hidden) return;
+    hidden = clearedOn(client);
+    take(machine, client, home);
+  });
   const offHome = home.store.subscribe(() => {
     if (home.store.getState().approvals !== cards) soon();
   });
   return () => {
     clearTimeout(timer);
     offThere();
+    offCleared();
     offHome();
     if (byMachine.delete(machine.id)) publish();
   };

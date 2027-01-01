@@ -1,5 +1,5 @@
 import { shortBranch } from '@beluga/shared/branch-label.js';
-import { type BranchState, boardOptions, branchState, notOnPr, notOnPrLabel, onGitHub, prBlocker, worktreeTasks } from '@beluga/core/branch-state.js';
+import { type BranchState, agentCanPush, boardOptions, branchState, notOnPr, notOnPrLabel, onGitHub, prBlocker, worktreeTasks } from '@beluga/core/branch-state.js';
 import type { AppState } from '@beluga/core/store.js';
 import { type PlanOwner, planOwnerOf } from '@beluga/core/plans/owner.js';
 import { planTitle } from '@beluga/core/plans/model.js';
@@ -162,7 +162,7 @@ export function pickPrimary(state: AppState, ws: Workspace, all: readonly ToolAc
   const blocker = pr ? prBlocker(pr, ws) : undefined;
   // GitHub can't merge a PR that conflicts with its base: resolving that comes first.
   if (pr && blocker === 'resolve_pr') {
-    return { id: 'resolve_pr', label: 'Resolve Conflicts…', hint: `PR #${pr.number} conflicts with ${mergeTargetOf(state, ws)}: your agent merges it in here, resolves the conflicts and pushes`, icon: 'merge', action: 'resolve_pr', tone: 'error' };
+    return { id: 'resolve_pr', label: 'Resolve Conflicts…', hint: `PR #${pr.number} conflicts with ${mergeTargetOf(state, ws)}: your agent merges it in here${agentCanPush(pr) ? ', resolves the conflicts and pushes' : ' and resolves the conflicts'}`, icon: 'merge', action: 'resolve_pr', tone: 'error' };
   }
   // Still running (even with one failed already) isn't a red Fix yet: PR #n below says where it stands.
   if (pr && blocker === 'fix_checks') {

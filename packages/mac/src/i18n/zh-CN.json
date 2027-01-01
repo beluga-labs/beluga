@@ -1387,7 +1387,7 @@
  "Beluga keeps Claude Code up to date itself.": "Beluga 会自动保持 Claude Code 为最新版本。",
  "Beluga keeps pictures in the worktree’s .beluga/scratch folder.": "Beluga 把图片保存在工作树的 .beluga/scratch 文件夹中。",
  "Beluga keeps your": "Beluga 会保留你的",
- "Beluga lists here when your agent finishes or needs you, and when friends come and go.": "当你的智能体完成或需要你时，以及好友来去时，Beluga 会在这里列出。",
+ "Beluga lists here what needs you, what went wrong and what your agents finished, until it’s settled.": "Beluga 会在这里列出需要你处理的、出错的以及智能体已完成的事项，处理完后会自动移除。",
  "Beluga looks again by itself when you come back to the window.": "你回到窗口时，Beluga 会自动重新查找。",
  "Beluga looks for new sales every few minutes by itself.": "Beluga 会每隔几分钟自动查找新销售。",
  "Beluga made for it": "Beluga 为它创建的",

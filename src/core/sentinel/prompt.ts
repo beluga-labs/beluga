@@ -122,7 +122,7 @@ export function sentinelRunPrompt(input: RunBriefInput): string {
       ? [`This whale keeps numbers: for each one you find, call mcp__beluga_dashboard__sentinel_measure(name, value, unit?)${measureNames(s)}. Only real numbers you looked up; never guess one.`]
       : []),
     input.reports
-      ? 'Your last message is this run’s report (Markdown). Start with one line that says what happened; it’s shown on the whale’s row and the phone.'
+      ? 'Your last message is this run’s report (Markdown). Start with one line that says what happened; it’s shown on the whale’s row and the phone. Then a blank line, and only what they need to know or do.'
       : 'Your last message is this step’s output for the next steps: keep it to what they need.',
   ].join('\n');
 }

@@ -6,12 +6,14 @@ import { Icon } from '../../components/Icon.js';
 import { Segmented, cx } from '../../components/ui.js';
 import { Calendar } from './Calendar.js';
 import { Highlights, Hours } from './HoursCard.js';
+import { FriendsDictation } from './FriendsDictation.js';
 import { PaceCard } from './PaceCard.js';
 import { Card, Chapter } from './parts.js';
 import { Share } from './ShareCard.js';
 import { type GroupBy, type Metric, type MetricDef, METRICS, asideOf, calendar, change, groupRows, metricsFor, rangeTotals } from './stats-model.js';
 import { TrendChart, type TrendMode } from './TrendChart.js';
 import { trendOf } from './trend-model.js';
+import type { GotBoard } from './use-leaderboard.js';
 import { type GotStats, usePicked } from './use-stats.js';
 import s from './stats.module.css';
 
@@ -78,7 +80,7 @@ function StatCell({
  * as a calendar, each one's share, when you work, and a few highlights. The daemon counts
  * (core/stats/); this only draws what it sent.
  */
-export function StatsSection({ state, got }: { state: AppState; got: GotStats }) {
+export function StatsSection({ state, got, board }: { state: AppState; got: GotStats; board: GotBoard }) {
   const { stats, at: now, failed } = got;
   // Projects change with every git status: the charts only care about their roots, names and order.
   const projectsKey = state.projects.map((p) => `${p.id}\t${p.root}\t${p.name}`).join('\n');
@@ -138,7 +140,7 @@ export function StatsSection({ state, got }: { state: AppState; got: GotStats })
         >
           <TrendChart key={by} trend={trend} m={m} mode={mode} animate={`${range}|${metric}|${mode}`} {...(why ? { why } : {})} />
         </Card>
-        <PaceCard pace={pace} stretchWords={DURING[range]} />
+        <PaceCard pace={pace} stretchWords={DURING[range]} friends={<FriendsDictation got={board} range={range} />} />
       </Chapter>
       <Chapter title="Your rhythm" sub={`Streaks, your year and your week, and who did what part of the ${m.label.toLowerCase()}.`}>
         <Highlights stats={data} now={now} rows={rows} by={by} />

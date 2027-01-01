@@ -115,12 +115,15 @@ function parked(f: FactoryView): NeedsYou[] {
     });
 }
 
+/** A good result is old news after this long; a failure stays till you've seen it. */
+const GOOD_NEWS_MS = 48 * 3_600_000;
+
 /**
  * Results of the factory's sentinels you follow (the five newest). Of a sentinel's good runs only the
  * latest, so a frequent one doesn't pile up; every failure stays.
  */
 function news(f: FactoryView, quiet: (n: FactoryNews) => boolean): NeedsYou[] {
-  const all = (f.news ?? []).filter((n) => !quiet(n));
+  const all = (f.news ?? []).filter((n) => !quiet(n) && !(n.ok && Date.now() - n.at > GOOD_NEWS_MS));
   const shown = all.filter((n, i) => !n.ok || all.findIndex((x) => x.ok && x.sentinel === n.sentinel) === i);
   return shown.slice(0, 5).map((n) => {
     const id = `factory-news:${f.id.slice(0, 16)}:${n.id}`;

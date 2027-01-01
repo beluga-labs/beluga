@@ -18,9 +18,19 @@ describe('buildCommitAppend', () => {
     expect(text).not.toContain('git push');
   });
 
-  it('someone’s fork PR checked out here: nothing to push to, and it says so', () => {
-    const text = buildCommitAppend(open({ fork: true }));
-    expect(text).toContain("from someone else's fork: you can't push to it");
+  it('a fork’s PR that takes pushes: merge and push only when asked, with the fork’s own command', () => {
+    const command = 'git push https://github.com/them/r.git HEAD:refs/heads/fix';
+    const text = buildCommitAppend(open({ fork: { owner: 'them', command } }));
+    expect(text).toContain('Never push, merge, rebase or open another pull request unless asked');
+    expect(text).toContain(command);
+    expect(text).toContain('not on PR #398');
+    expect(text).not.toContain('git push origin');
+  });
+
+  it('a fork’s PR that takes no pushes: why, and a merge of the base is fine when asked', () => {
+    const text = buildCommitAppend(open({ fork: { owner: 'them' } }));
+    expect(text).toContain("them's fork doesn't let maintainers push");
+    expect(text).toContain('Never merge or rebase unless asked');
     expect(text).toContain('not on PR #398');
     expect(text).not.toContain('git push');
   });

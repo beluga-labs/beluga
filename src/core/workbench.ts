@@ -24,7 +24,7 @@ import { worktreeOrigin } from '../workspaces/origin.js';
 import { folderSize, formatBytes, measureAll, ownSize } from '../workspaces/disk.js';
 import { contentIn, resetTo } from '../workspaces/git.js';
 import { type UpdateOutcome, fetchRemote } from '../workspaces/sync.js';
-import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitMessages, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, deleteRemoteBranch, explainMergeError, findPr, fixChecksPrompt, forgetGh, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergeHow, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
+import { type MergeOptions, type MergeProblem, type PrStepKind, buildPrPrompt, catchUpPrompt, commitMessages, createPr, disableAutoMerge, prFromCommits, titleOfBranch, resolvePrConflictsPrompt, deleteRemoteBranch, explainMergeError, findPr, fixChecksPrompt, forgetGh, forkPushOf, ghState, gitSetup, hasGh, headCarries, listPrs, mergedInCommits, useHttpsRemote, mergeHow, mergePr, mergeToBase, prStep, pushForPr, pushToFork, remoteRef, rerunFailed, cancelRun, setPrTarget, unpushedCommits } from '../workspaces/pr.js';
 import { ensurePromptFile, promptStates, promptText, resetPrompt, showBuiltIn } from '../workspaces/prompts.js';
 import { type EditablePromptId, editablePrompt } from '../shared/editable-prompts.js';
 import { originRepo, prTargetOf, pullOfBranch } from '../workspaces/github.js';
@@ -42,6 +42,7 @@ import { belugaHomeDir } from './shares.js';
 import { type ReuseResult, reuseDependencies, scrubCopiedDeps, undoReuse } from '../workspaces/dep-reuse.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from '../agent/setup-fixer.js';
 import type { SetupTools } from '../agent/types.js';
+import type { ForkPush } from '../shared/fork-push.js';
 import { buildSetupAppend } from '../agent/prompt.js';
 import { mentionsSecret } from '../agent/policy.js';
 import { autopilotIn } from './autopilot/model.js';
@@ -334,9 +335,9 @@ export function prNews(name: string, channel: string, before: PullRequest | unde
   if (!before) return asked && pr.state === 'OPEN' ? [{ kind: 'pr', title: `Pull request #${pr.number} is open for ${name}`, body: pr.title, channel }] : [];
   const out: NoticeEvent[] = [];
   // A PR already merged or closed (Merge Now, Skipping Checks shows it merged at once) has no checks news left to tell.
-  if (before.state === 'OPEN' && before.checks !== pr.checks && (pr.checks === 'passing' || pr.checks === 'failing')) out.push({ kind: pr.checks === 'failing' ? 'problems' : 'pr', title: `Checks ${pr.checks} on PR #${pr.number}`, body: `${name} · ${pr.title}`, channel });
-  if (before.state !== 'MERGED' && pr.state === 'MERGED') out.push({ kind: 'pr', title: `PR #${pr.number} was merged`, body: name, channel });
-  if (before.state === 'OPEN' && pr.state === 'CLOSED') out.push({ kind: 'pr', title: `PR #${pr.number} was closed without merging`, body: name, channel });
+  if (before.state === 'OPEN' && before.checks !== pr.checks && (pr.checks === 'passing' || pr.checks === 'failing')) out.push({ kind: pr.checks === 'failing' ? 'problems' : 'pr', title: `Checks ${pr.checks} on PR #${pr.number}`, body: `${name} · ${pr.title}`, channel, ...(pr.checks === 'failing' ? { about: 'checks' as const } : { fleeting: true }) });
+  if (before.state !== 'MERGED' && pr.state === 'MERGED') out.push({ kind: 'pr', title: `PR #${pr.number} was merged`, body: name, channel, fleeting: true });
+  if (before.state === 'OPEN' && pr.state === 'CLOSED') out.push({ kind: 'pr', title: `PR #${pr.number} was closed without merging`, body: name, channel, fleeting: true });
   if (before.review !== pr.review && pr.review === 'CHANGES_REQUESTED') out.push({ kind: 'pr', title: `Changes requested on PR #${pr.number}`, body: name, channel });
   if (before.review !== pr.review && pr.review === 'APPROVED') out.push({ kind: 'pr', title: `PR #${pr.number} was approved`, body: name, channel });
   return out;
@@ -1037,7 +1038,7 @@ export class Workbench {
     if (!ws || !pr) return;
     this.deps.controller.open(id);
     const fork = prOnOriginal(this.manager.list.find((p) => p.id === ws.projectId)?.fork, pr);
-    this.deps.askClaude(resolvePrConflictsPrompt(pr, this.prBase(ws), fork ? { url: fork.url, branch: fork.branch } : undefined), `ws:${id}`);
+    this.deps.askClaude(resolvePrConflictsPrompt(pr, this.prBase(ws), fork ? { url: fork.url, branch: fork.branch } : undefined, this.forkPush(ws, pr)), `ws:${id}`);
     this.deps.toast(`${this.agent()} is resolving PR #${pr.number}’s conflicts…`);
   }
 
@@ -1108,8 +1109,14 @@ export class Workbench {
   fixChecks(id: string): void {
     const pr = this.deps.store.getState().prs[id];
     if (!pr) return;
+    const ws = this.worktree(id);
     this.deps.controller.open(id);
-    this.deps.askClaude(fixChecksPrompt(pr), `ws:${id}`);
+    this.deps.askClaude(fixChecksPrompt(pr, ws && this.forkPush(ws, pr)), `ws:${id}`);
+  }
+
+  /** How its agent pushes to the fork's pull request a worktree follows (undefined: it follows none). */
+  private forkPush(ws: Workspace, pr: PullRequest): ForkPush | undefined {
+    return ws.branch ? forkPushOf(ws.path, ws.branch, pr) : undefined;
   }
 
   /**
@@ -1340,7 +1347,7 @@ export class Workbench {
     const out = await this.mergeOnGitHub(ws.id, { method: wait.method, ...(wait.deleteBranch ? { deleteBranch: true } : {}) }, true);
     // It pushed commits that weren't on the PR first, and waits for their checks now.
     if (out.ok && out.result === 'queued') return;
-    if (out.ok) this.deps.notify({ kind: 'pr', title: `PR #${pr.number} merged: its checks passed`, body: ws.name, channel });
+    if (out.ok) this.deps.notify({ kind: 'pr', title: `PR #${pr.number} merged: its checks passed`, body: ws.name, channel, fleeting: true });
     else this.deps.notify({ kind: 'problems', title: `PR #${pr.number} didn’t merge`, body: out.message, channel });
   }
 
@@ -2319,7 +2326,7 @@ export class Workbench {
   private setupFailed(ws: Workspace, command: string, code: number | null, output = '', signal?: number, progress?: SetupProgress): void {
     const ended = endedWords(code, signal);
     this.setSetup(ws.id, { status: 'failed', command, detail: ended, ...(progress ? { progress } : {}) });
-    this.deps.notify({ kind: 'problems', title: `Setup failed in ${ws.name}`, body: `${command} (${ended}). See its Terminal tab`, channel: `ws:${ws.id}` });
+    this.deps.notify({ kind: 'problems', title: `Setup failed in ${ws.name}`, body: `${command} (${ended}). See its Terminal tab`, channel: `ws:${ws.id}`, about: 'setup' });
     this.offerFix(ws, 'setup', command, code, output);
   }
 
