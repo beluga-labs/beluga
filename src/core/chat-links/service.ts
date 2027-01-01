@@ -2,6 +2,7 @@ import { whileWaiting } from '../low-bandwidth/run-slots.js';
 import { randomUUID } from 'node:crypto';
 import { type ChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { STEERED_IN } from '../../shared/claude-notices.js';
+import type { ChatDelivery } from '../../shared/chat-send.js';
 import type { ChatChain, ChatSendMode, ChatTools } from '../../agent/types.js';
 import type { AgentRef, BodyOf, ChatOrigin } from '../../protocol.js';
 import type { LogItem, Store } from '../store.js';
@@ -26,7 +27,7 @@ export type SendRefusal = GuardRefusal | 'chat_archived' | 'not_found' | 'chat_l
 
 /** How a message reached its chat: what happened, which can be gentler than the mode that was asked. */
 export interface Delivered {
-  readonly delivery: 'started' | 'queued' | 'steered' | 'interrupted';
+  readonly delivery: ChatDelivery;
 }
 
 /** A prompt from one of your sentinels, for one of its runs (see deliverFromSentinel). */
