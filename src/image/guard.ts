@@ -1,6 +1,6 @@
 // Checks on an untrusted picture before its library unpacks it. Each library trusts parts of the
 // file that ask for far more memory than the picture needs. A picture that follows its format
-// passes, but for a PNG of extreme height.
+// passes, but for the rare one over a limit below: PNG rows, PNG chunks, or places to repair in a JPEG.
 import { inflateSync } from 'node:zlib';
 
 /** Each row of each pass costs pngjs buffers of its own, over 600 bytes however short the row. */
