@@ -860,9 +860,10 @@ export type MergeView = z.infer<typeof MergeView>;
  * Failed Checks, added at the end (an older Mac never offers them); since BLG-948 Open Your Own PR
  * (a fork's pull request that can't be pushed to); since BLG-973 Straight to main's Land Now, on and off;
  * since BLG-985 Push main (what Straight to main committed, to origin); Request (or Update) Plastic Review,
- * a Plastic project's pull request; Check In, for a Plastic task in pending changes mode (its files in the main folder).
+ * a Plastic project's pull request; Check In, for a Plastic task in pending changes mode (its files in the main folder);
+ * and, in a fork, your agent's pull request on the original (on the Mac a choice in its sheet, here a step of its own).
  */
-export const PHONE_BRANCH_STEPS = ['merge_pr', 'merge_auto', 'merge_admin', 'cancel_auto', 'update_branch', 'mark_ready', 'resolve_pr', 'fix_checks', 'merge_claude', 'review_claude', 'commit', 'pr', 'pr_claude', 'pr_draft', 'pr_original', 'continue_after_merge', 'archive', 'delete', 'push', 'rerun_checks', 'pr_own', 'land', 'land_on', 'land_off', 'push_main', 'plastic_review', 'finish', 'update_main', 'checkin_pending'] as const;
+export const PHONE_BRANCH_STEPS = ['merge_pr', 'merge_auto', 'merge_admin', 'cancel_auto', 'update_branch', 'mark_ready', 'resolve_pr', 'fix_checks', 'merge_claude', 'review_claude', 'commit', 'pr', 'pr_claude', 'pr_draft', 'pr_original', 'continue_after_merge', 'archive', 'delete', 'push', 'rerun_checks', 'pr_own', 'land', 'land_on', 'land_off', 'push_main', 'plastic_review', 'finish', 'update_main', 'checkin_pending', 'pr_claude_original'] as const;
 export type PhoneBranchStep = (typeof PHONE_BRANCH_STEPS)[number];
 
 /** 1.8: one of a branch's steps (core/branch-state.ts BranchStep). */

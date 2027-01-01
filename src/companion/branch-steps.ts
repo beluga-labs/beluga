@@ -87,7 +87,8 @@ export async function branchStep(s: Session, topic: string, step: PhoneBranchSte
       return { ok: r.ok, message: r.message };
     }
     case 'pr_claude':
-      needBench().createPr(id);
+    case 'pr_claude_original':
+      needBench().createPr(id, '', step === 'pr_claude_original' ? { original: true } : {});
       return claude('opening the pull request');
     case 'land': {
       const r = await ws.land(id);

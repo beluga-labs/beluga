@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { Store, initialState } from '../src/core/store.js';
+import type { Session } from '../src/core/session.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import { waitFor } from './helpers.js';
 
@@ -31,6 +32,7 @@ vi.mock('node:child_process', async (orig) => {
 
 const { ghRepoEnv, originRepo, prTargetOf, pullOfBranch, remoteUrlIn } = await import('../src/workspaces/github.js');
 const { Workbench } = await import('../src/core/workbench.js');
+const { branchStep } = await import('../src/companion/branch-steps.js');
 const { createPr, findPr, forgetGh, listPrs, mergePr, prHead, runGh, setPrTarget } = await import('../src/workspaces/pr.js');
 
 const git = (cwd: string, ...args: string[]): void => void execFileSync('git', args, { cwd, stdio: 'ignore' });
@@ -131,6 +133,11 @@ describe('a pull request on the original (BLG-727)', () => {
     await waitFor(() => asked.length === 2);
     expect(asked[1]!.repo).toBe('github.com/kayraucklnc/kestral-app');
     expect(asked[1]!.prompt).not.toContain('rstagi');
+    // The phone has a step for each.
+    const phone = { store, workspaces: { manager: { find: () => ws } }, workbench: wb } as unknown as Session;
+    await branchStep(phone, 'conv:ws:fix', 'pr_claude_original');
+    await waitFor(() => asked.length === 3);
+    expect(asked[2]!.repo).toBe('github.com/rstagi/kestral-app');
   });
 });
 
