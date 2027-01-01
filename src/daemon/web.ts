@@ -3,7 +3,7 @@ import { type AddressInfo, isIP } from 'node:net';
 import { hostname, userInfo } from 'node:os';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { MAX_FRAME_BYTES } from './server.js';
+import { MAX_FRAME_BYTES } from './frame-size.js';
 import { StaticFiles, defaultWebRoot } from './web-static.js';
 
 /**
