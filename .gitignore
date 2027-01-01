@@ -14,5 +14,6 @@ packages/mac/src-tauri/resources/daemon.tar
 packages/mac/src-tauri/gen
 packages/mac/test-results
 packages/mac/playwright-report
+packages/mac/.shipped
 server-out
 pre-out

@@ -73,8 +73,22 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+/**
+ * No page may have a `<style>` of its own. Tauri gives one a nonce, and the web view then refuses every style sheet
+ * the app makes as it runs: themes, accents and plugins' styles (3.16.2). Put it in a file in public/.
+ */
+function noInlineStyle(): Plugin {
+  return {
+    name: 'beluga-no-inline-style',
+    apply: 'build',
+    transformIndexHtml(html, { filename }) {
+      if (/<style[\s>]/i.test(html)) throw new Error(`${path.basename(filename)} has a <style>, which turns off the app's themes: move it to a file in public/`);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), daemonEndpoint(), pdfjsAssets()],
+  plugins: [react(), daemonEndpoint(), pdfjsAssets(), noInlineStyle()],
   // What a pointer reveals on hover, always shown on a touch screen (a phone's browser: BLG-6).
   css: { postcss: { plugins: [touchReveal()] } },
   resolve: { alias: { '@beluga': path.join(repo, 'src') } },

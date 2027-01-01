@@ -571,7 +571,8 @@ pub(crate) mod put {
         let got = unsafe {
             AXUIElementCopyAttributeValue(element.0, Retained::as_ptr(&name).cast(), &mut value)
         };
-        (got == 0 && !value.is_null()).then_some(Owned(value))
+        // `then`, not `then_some`: that one makes the Owned either way, and dropping an empty one ends the app.
+        (got == 0 && !value.is_null()).then(|| Owned(value))
     }
 
     /// The text box you're in: the focused element, when its selected text can be set.
@@ -816,6 +817,19 @@ pub(crate) mod put {
     struct MainOnly(Kept);
     // SAFETY: see above: nothing inside is touched until it's back on the main thread.
     unsafe impl Send for MainOnly {}
+
+    #[cfg(test)]
+    mod tests {
+        use super::{attribute, AXUIElementCreateSystemWide, Owned};
+
+        /// An app that doesn't tell its text box gives nothing to release: releasing that nothing ended Beluga (3.16.2).
+        #[test]
+        fn an_element_that_does_not_answer_gives_nothing() {
+            // SAFETY: a new element of ours.
+            let system = Owned(unsafe { AXUIElementCreateSystemWide() });
+            assert!(attribute(&system, "BelugaHasNoSuchAttribute").is_none());
+        }
+    }
 }
 
 #[cfg(windows)]

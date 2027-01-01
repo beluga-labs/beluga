@@ -1,7 +1,7 @@
 {
   "name": "@beluga/mac",
   "private": true,
-  "version": "3.16.3",
+  "version": "3.16.4",
   "description": "Beluga for macOS: the same Beluga as the terminal UI, as a native app.",
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "build:pre": "node ../../scripts/build-pre.mjs",
     "shots": "node scripts/shots.mjs",
     "e2e": "node ../../scripts/e2e-lock.mjs playwright test",
+    "e2e:shipped": "NODE_ENV=development vite build --outDir .shipped/dist && node ../../scripts/build-sidecar.mjs --out .shipped/daemon --node-out .shipped/node --no-web && node ../../scripts/e2e-lock.mjs playwright test -c playwright.shipped.config.ts",
     "sidecar": "node ../../scripts/build-sidecar.mjs"
   },
   "dependencies": {

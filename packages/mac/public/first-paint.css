@@ -1,0 +1,26 @@
+/* What the window shows until its code has loaded (index.html). A file, not a <style> in the page: Tauri puts a nonce
+   on a page's own <style>, and the web view then refuses every style sheet the app makes as it runs (themes, plugins). */
+.first-paint {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--text-2);
+}
+.first-paint > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.first-paint span {
+  display: inline-grid;
+  grid-template: repeat(5, 1fr) / repeat(5, 1fr);
+  gap: 1px;
+  width: 18px;
+  height: 18px;
+}
+.first-paint i {
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.3;
+}
