@@ -47,6 +47,10 @@ const asksToMove = (card: AgentCard): boolean => hasMoveStep(card) || MOVED_ANSW
 /** The run was going on at this moment. */
 const during = (card: AgentCard, ts: number): boolean => ts >= card.ts && ts <= (card.endTs ?? (card.status === 'done' ? card.ts : Infinity));
 
+/** This run ended only because its work goes on in a worktree it got: the run there is the one that finishes. `log`: the lines said meanwhile. */
+export const movedOn = (card: AgentCard, log: readonly LogItem[]): boolean =>
+  card.status === 'done' && asksToMove(card) && log.some((l) => l.type === 'system' && l.channel === card.channel && during(card, l.ts) && WORKING.test(l.text));
+
 /** A turn being put together. */
 interface Draft {
   readonly cards: readonly AgentCard[];
