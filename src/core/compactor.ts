@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentBackend, AgentPlace } from '../agent/types.js';
+import type { AgentBackend, AgentPlace, AgentRunInput } from '../agent/types.js';
 import { COMPACT_INSTRUCTIONS, autoCompactDue, clampThreshold } from '../shared/context-usage.js';
 import type { Store } from './store.js';
 
@@ -21,7 +21,7 @@ type Trigger = 'manual' | 'auto';
  * Compacting conversations: Claude summarizes its working memory and continues from the summary,
  * while the chat stays on screen with a divider where it happened. Runs only between Claude's
  * turns (the agent host runs it in the conversation's queue), never in the middle of a tool call.
- * Auto-compact follows Settings › Claude: past the threshold when a run ends, or before the next
+ * Auto-compact follows Settings › Claude: past the limit when a run ends, or before the next
  * message goes, the conversation is compacted first.
  */
 export class Compactor {
@@ -62,13 +62,22 @@ export class Compactor {
   due(channel: string): boolean {
     const prefs = this.deps.store.getState().prefs;
     const info = this.seen.get(channel) ?? this.deps.store.getState().context[channel];
-    return autoCompactDue({ on: prefs.autoCompact, at: prefs.autoCompactAt, ...(info ? { info } : {}), triedSinceRun: this.tried.has(channel) });
+    return autoCompactDue({ on: prefs.autoCompact, at: prefs.autoCompactAt, tokens: prefs.autoCompactTokens, ...(info ? { info } : {}), triedSinceRun: this.tried.has(channel) });
   }
 
-  /** For a run: the threshold Claude Code's own auto-compact should use (nothing when it's off). */
-  threshold(): { autoCompactAt?: number } {
+  /** For a run: when the agent's own auto-compact should come (nothing when it's off). */
+  threshold(channel: string): Pick<AgentRunInput, 'autoCompactAt' | 'autoCompactTokens' | 'windowSeen'> {
     const prefs = this.deps.store.getState().prefs;
-    return prefs.autoCompact ? { autoCompactAt: clampThreshold(prefs.autoCompactAt) } : {};
+    if (!prefs.autoCompact) return {};
+    return {
+      autoCompactAt: clampThreshold(prefs.autoCompactAt),
+      ...(prefs.autoCompactTokens ? { autoCompactTokens: prefs.autoCompactTokens } : {}),
+      windowSeen: (model) => {
+        const { context } = this.deps.store.getState();
+        const here = context[channel];
+        return (!model || here?.model === model ? here : Object.values(context).find((c) => c.model === model))?.window;
+      },
+    };
   }
 
   /**

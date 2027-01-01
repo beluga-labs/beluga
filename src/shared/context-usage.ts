@@ -16,9 +16,16 @@ const LONG_CONTEXT_MODEL = /claude-(?:(?:fable|mythos|opus|sonnet|haiku)-5|opus-
 const LONG_CONTEXT_ALIAS = /^(?:opus|sonnet|haiku|fable|opusplan)$/i;
 
 /** Auto-compact threshold: the range the setting allows, and where it starts. */
-export const AUTO_COMPACT_MIN = 70;
+export const AUTO_COMPACT_MIN = 50;
 export const AUTO_COMPACT_MAX = 95;
 export const AUTO_COMPACT_DEFAULT = 85;
+/** The token limit beside it, when you set one (Claude Code takes none below 100k). */
+export const AUTO_COMPACT_TOKENS_MIN = 100_000;
+export const AUTO_COMPACT_TOKENS_MAX = 1_000_000;
+
+/** What Claude Code keeps free of its auto-compact window: for the answer, and in all (measured on 2.1.358). */
+const CLAUDE_ANSWER_ROOM = 20_000;
+const CLAUDE_WINDOW_ROOM = 33_000;
 
 /** Where the meter turns amber, then red (percent used). */
 export const CONTEXT_WARN_PCT = 70;
@@ -92,18 +99,48 @@ export const contextTone = (pct: number): ContextTone => (pct >= CONTEXT_FULL_PC
 export const clampThreshold = (pct: number | undefined): number =>
   Math.min(AUTO_COMPACT_MAX, Math.max(AUTO_COMPACT_MIN, Math.round(Number.isFinite(pct) ? (pct as number) : AUTO_COMPACT_DEFAULT)));
 
-/**
- * Should Beluga compact this conversation now? Only with auto-compact on, the context known and at
- * or past the threshold, nothing compacting already, and not again before Claude has run since
- * the last try (a conversation whose summary is still big would otherwise loop).
- */
-export function autoCompactDue(opts: { readonly on: boolean; readonly at: number; readonly info?: { readonly used: number; readonly window: number; readonly compacting?: boolean }; readonly triedSinceRun?: boolean }): boolean {
-  if (!opts.on || !opts.info || opts.info.compacting || opts.triedSinceRun) return false;
-  return contextPct(opts.info) >= clampThreshold(opts.at);
+/** When a conversation is compacted: at a percent of its window, or at a number of tokens when you set one. */
+export interface CompactAt {
+  readonly at: number;
+  readonly tokens?: number | undefined;
 }
 
-/** Environment for Claude Code so its own auto-compact follows the same threshold. */
-export const compactEnv = (on: boolean, at: number): Record<string, string> => (on ? { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(clampThreshold(at)) } : {});
+/** How many tokens a conversation holds when it's compacted: the percent or the token limit, whichever comes first. */
+export function compactLimit({ window, at, tokens }: CompactAt & { readonly window: number }): number {
+  return Math.min(Math.round((window * clampThreshold(at)) / 100), tokens ?? Infinity);
+}
+
+/**
+ * Should Beluga compact this conversation now? Only with auto-compact on, the context known and at
+ * or past the limit, nothing compacting already, and not again before Claude has run since
+ * the last try (a conversation whose summary is still big would otherwise loop).
+ */
+export function autoCompactDue(opts: CompactAt & { readonly on: boolean; readonly info?: { readonly used: number; readonly window: number; readonly compacting?: boolean }; readonly triedSinceRun?: boolean }): boolean {
+  if (!opts.on || !opts.info || opts.info.compacting || opts.triedSinceRun) return false;
+  return opts.info.window > 0 && opts.info.used >= compactLimit({ window: opts.info.window, at: opts.at, tokens: opts.tokens });
+}
+
+/**
+ * Environment for Claude Code so its own auto-compact follows the same limit (`at` unset: auto-compact
+ * is off). It compacts at a percent of its auto-compact window less the answer's room, and before the
+ * window's own end; so for a token limit it gets the window whose percent is that many tokens, and a
+ * percent low enough that the end doesn't come first. `window` left out: not known, so it gets the token
+ * limit too (Claude Code never goes past its model's window). `ownWindow`: the window you set yourself in
+ * the environment, kept. `settingsWindow`: the one in Claude Code's settings, kept when it compacts earlier.
+ */
+export function compactEnv(opts: { readonly at?: number | undefined; readonly tokens?: number | undefined; readonly window?: number | undefined; readonly ownWindow?: string | undefined; readonly settingsWindow?: number | undefined }): Record<string, string> {
+  if (!opts.at) return {};
+  const pct = clampThreshold(opts.at);
+  const { tokens } = opts;
+  const percentFirst = Boolean(opts.window && tokens && tokens >= compactLimit({ window: opts.window, at: pct }));
+  const yoursFirst = Boolean(opts.settingsWindow && tokens && tokens >= claudeCompactsAt(opts.settingsWindow, pct));
+  if (!tokens || opts.ownWindow || percentFirst || yoursFirst) return { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(pct) };
+  const fits = Math.min(pct, Math.floor((100 * tokens) / (tokens + CLAUDE_WINDOW_ROOM - CLAUDE_ANSWER_ROOM)));
+  return { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(fits), CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(CLAUDE_ANSWER_ROOM + Math.ceil((100 * tokens) / fits)) };
+}
+
+/** Where Claude Code compacts, with this auto-compact window and percent. */
+const claudeCompactsAt = (window: number, pct: number): number => Math.min(((window - CLAUDE_ANSWER_ROOM) * pct) / 100, window - CLAUDE_WINDOW_ROOM);
 
 /** "128k", "1.2M", "940". */
 export function formatTokenCount(n: number): string {

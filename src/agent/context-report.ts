@@ -1,4 +1,4 @@
-import { type ContextBreakdown, MAX_SUMMARY_CHARS, type ResponseUsage, breakdownFrom, contextTokens, contextWindowFor, windowOfRun } from '../shared/context-usage.js';
+import { type ContextBreakdown, LONG_CONTEXT_WINDOW, MAX_SUMMARY_CHARS, type ResponseUsage, breakdownFrom, contextTokens, contextWindowFor, windowOfRun } from '../shared/context-usage.js';
 
 /** Claude Code tells the summary in a user message that starts like this, when it shows it at all. */
 const SUMMARY_LEAD = /^This session is being continued from a previous conversation/;
@@ -6,7 +6,13 @@ const BREAKDOWN_TIMEOUT_MS = 1500;
 
 /** Windows Claude Code reported at the end of a run, by model: the next run starts from the real size. */
 const reportedWindows = new Map<string, number>();
-const knownWindow = (model?: string): number => contextWindowFor(model, model ? reportedWindows.get(model) : undefined);
+/** A Claude model's context window: as Claude Code last reported it, else from its name. */
+export const knownWindow = (model?: string): number => contextWindowFor(model, model ? reportedWindows.get(model) : undefined);
+/** The same, but undefined when nothing says it: `default`, or a name that is new here. */
+export const sureWindow = (model: string): number | undefined => {
+  const window = knownWindow(model);
+  return reportedWindows.has(model) || window === LONG_CONTEXT_WINDOW ? window : undefined;
+};
 
 type Emit = (kind: 'context' | 'compact', text: string) => void;
 

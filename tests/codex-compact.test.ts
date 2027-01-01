@@ -22,6 +22,27 @@ describe('compacting a Codex conversation', () => {
     expect(isCompact('please /compact')).toBe(false);
   });
 
+  it('a thread is told when to compact by itself, on its start and when it is opened again', async () => {
+    const codex = new FakeCodex();
+    const b = backend(codex);
+    const limitOf = (method: string): unknown => (codex.sent(method).at(-1)?.config as Record<string, unknown>).model_auto_compact_token_limit;
+    // Its window isn't known yet: the token limit alone.
+    await b.run({ ...input('hello'), autoCompactAt: 80, autoCompactTokens: 300_000 });
+    expect(limitOf('thread/start')).toBe(300_000);
+    await b.run({ ...input('again'), autoCompactAt: 80, autoCompactTokens: 300_000, windowSeen: () => 272_000 });
+    expect(limitOf('thread/resume')).toBe(217_600);
+    // Your own lower one in Codex's config stays; with auto-compact off Beluga says nothing.
+    codex.config = { model_auto_compact_token_limit: 150_000 };
+    await b.run({ ...input('again'), autoCompactAt: 80, windowSeen: () => 272_000 });
+    expect(limitOf('thread/resume')).toBe(150_000);
+    await b.run(input('again'));
+    expect(limitOf('thread/resume')).toBeUndefined();
+    // A config that can't be read may hold a lower one: Codex keeps its own.
+    Object.defineProperty(codex, 'config', { get: () => { throw new Error('unreadable'); } });
+    await b.run({ ...input('again'), autoCompactAt: 80, autoCompactTokens: 300_000 });
+    expect(limitOf('thread/resume')).toBeUndefined();
+  });
+
   it('/compact runs thread/compact/start on the conversation’s thread, and ends with the divider', async () => {
     const codex = new FakeCodex();
     const b = backend(codex);
