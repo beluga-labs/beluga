@@ -315,6 +315,23 @@
   overflow: hidden;
   container: tasks / inline-size;
 }
+/* A page that is one list (Issues, Pull Requests, Actions): its bar, rows and footer share one centered
+   column. The room at the sides is padding, so the lines and the scrolling still span the page. */
+.viewColumn > * {
+  --gutter: max(28px, calc((100cqi - 920px) / 2));
+}
+.viewColumn > .bar,
+.viewColumn > .foot {
+  padding-inline: var(--gutter);
+}
+.viewColumn .projectSwitch {
+  margin-left: -6px;
+}
+@container tasks (max-width: 600px) {
+  .viewColumn > * {
+    --gutter: 18px;
+  }
+}
 /* One row at every width: as the panel narrows, the pickers shrink, then the counts, the filter
    and New Task's word go (container queries below), rather than the bar breaking onto two rows. */
 .bar {
