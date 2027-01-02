@@ -35,10 +35,8 @@ export interface OtherProject {
 }
 
 /**
- * The projects something a chat started works in, when they aren't just the chat's own: a thread like
- * that has a row of its own, not one under the chat (core/threads/holder.ts). In one project: in that
- * project's list. In several: in Chats, with their icons, as any chat that works in several. Empty:
- * the same project as the chat, or none. `parent`: the chat's channel.
+ * The projects something a chat started works in, when they aren't just the chat's own, to say it
+ * beside its name. Empty: the same project as the chat, or none. `parent`: the chat's channel.
  */
 export function otherProjectsOf(projects: readonly Project[], ws: Workspace, parent: string): readonly OtherProject[] {
   const said = (list: readonly Project[]): OtherProject[] => list.filter((p) => p.root).map((p) => ({ id: p.id, name: p.name }));

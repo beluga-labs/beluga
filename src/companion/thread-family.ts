@@ -2,7 +2,7 @@ import { stopOrder } from '../core/threads/model.js';
 import type { DomainState } from '../core/store.js';
 import { defaultAgentOf } from '../protocol.js';
 import { isThreadWorking } from '../shared/threads.js';
-import { mixedHarnesses, otherProjectsOf, threadFamily, threadNodes, threadParent, threadRank, threadStateOf, threadStateWithin } from '../ui/thread-tree.js';
+import { listedWith, mixedHarnesses, otherProjectsOf, threadFamily, threadNodes, threadParent, threadRank, threadStateOf, threadStateWithin } from '../ui/thread-tree.js';
 import type { Workspace } from '../workspaces/types.js';
 import { agentRefView, clip, convTopic } from './needs-you.js';
 import { plainLine } from './strip.js';
@@ -28,7 +28,7 @@ export function threadFamilyOf(state: DomainState, channel: string): Pick<ConvVi
   const ws = own(state, channel);
   if (!ws || !state.prefs.agentThreads) return {};
   const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
-  const found = live.filter((w) => w.thread?.parent === channel);
+  const found = live.filter((w) => listedWith(state, w, channel));
   const agents = nativeAgents(state, channel, ws);
   if (!ws.thread && !found.length && !agents.length) return {};
   const byId = new Map(live.map((w) => [w.id, w]));

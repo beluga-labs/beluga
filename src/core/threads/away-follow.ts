@@ -29,6 +29,7 @@ const Saved = z.array(
       task: z.string().max(40_000),
       agent: z.string().max(80).optional(),
       model: z.string().max(200).optional(),
+      own: z.literal(true).optional(),
       silent: z.literal(true).optional(),
       startedAt: z.number(),
       state: z.enum(['running', 'done', 'failed', 'stopped', 'interrupted']),

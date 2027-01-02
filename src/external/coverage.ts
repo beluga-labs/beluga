@@ -219,6 +219,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.newChat': 'covered',
   'workspaces.startChat': 'covered',
   'workspaces.startWorktree': 'covered',
+  'workspaces.startWork': { refused: DEVICE_LINK },
   'workspaces.branches': 'covered',
   'workspaces.fork': 'covered',
   'workspaces.takeOver': { refused: TAKE_OVER },

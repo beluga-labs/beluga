@@ -66,7 +66,7 @@ const MAX_DEPTH = 3;
 export function scratchThreads(workspaces: readonly Workspace[], channel: string, depth = 1): ScratchThread[] {
   if (depth > MAX_DEPTH) return [];
   return workspaces
-    .filter((w) => !w.archived && w.thread?.parent === channel)
+    .filter((w) => !w.archived && !w.thread?.own && w.thread?.parent === channel)
     .sort((a, b) => a.thread!.startedAt - b.thread!.startedAt)
     .flatMap((w) => [{ id: w.id, title: w.name, depth }, ...scratchThreads(workspaces, `${WS}${w.id}`, depth + 1)]);
 }

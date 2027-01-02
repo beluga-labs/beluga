@@ -120,19 +120,72 @@ describe('thread_start', () => {
     expect(t.chats.get(grand)!.thread).toMatchObject({ parent: `ws:${reader}`, readOnly: true, depth: 2 });
   });
 
-  it('projects starts one chat for several projects, and refuses an unknown one, one alone, or a mix', async () => {
-    const asked: unknown[] = [];
-    const t = setup({
-      projects: () => [{ ...PROJECT, workspaces: [] }, { id: 'p2', name: 'site', root: '/code/site', base: 'main', workspaces: [] }] as never,
-      newProjectsChat: async (projects, title, o) => (asked.push([projects, title, o.bases]), t.add('many', { kind: 'chat', projectId: 'chats', projectRoot: '', thread: o.thread })),
+  describe('a chat of its own', () => {
+    const two = () => [{ ...PROJECT, workspaces: [] }, { id: 'p2', name: 'site', root: '/code/site', base: 'main', workspaces: [] }] as never;
+    const own = () => {
+      const asked: unknown[] = [];
+      let moving = false;
+      const t = setup({
+        projects: () => [{ ...PROJECT, workspaces: [...t.chats.values()] }, { id: 'p2', name: 'site', root: '/code/site', base: 'main', workspaces: [] }] as never,
+        newOwnChat: async (projects, title, o) => (asked.push([projects, title, o.base]), t.add('solo', { kind: 'chat', thread: o.thread })),
+        moving: () => moving,
+      });
+      t.add('root', { branch: 'b/root' });
+      return { t, asked, move: (on: boolean) => void (moving = on) };
+    };
+
+    it('is what work in another project, in several, or with own=true starts; work in the chat’s project is part of the chat', async () => {
+      const { t, asked } = own();
+      expect(await t.tools().start({ task: 'x', title: 'There', project: 'site' })).toContain('a chat of its own in site');
+      expect(t.chats.get('solo')!.thread).toMatchObject({ own: true, parent: 'ws:root' });
+      expect(await t.tools().start({ task: 'x', title: 'Both', projects: ['app', 'site'] })).toContain('a worktree in each of app, site');
+      await t.tools().start({ task: 'x', title: 'Here', own: true });
+      // From the project's base: the chat's own branch is none of its business.
+      expect(asked).toEqual([[['p2'], 'There', undefined], [['p1', 'p2'], 'Both', undefined], [['p1'], 'Here', undefined]]);
+      const part = idOf(await t.tools().start({ task: 'x', title: 'Part' }));
+      expect(t.chats.get(part)!.thread!.own).toBeUndefined();
+      expect(t.made).toEqual(['worktree:p1:Part:b/root']);
     });
-    t.add('root', { branch: 'b/root' });
-    expect(await t.tools().start({ task: 'x', title: 'Both', projects: ['app', 'site'] })).toContain('a worktree in each of app, site');
-    expect(asked).toEqual([[['p1', 'p2'], 'Both', { p1: 'b/root' }]]);
-    await expect(t.tools().start({ task: 'x', projects: ['app', 'nope'] })).rejects.toThrow('no project "nope"');
-    await expect(t.tools().start({ task: 'x', projects: ['app', 'p1'] })).rejects.toThrow('two or more');
-    await expect(t.tools().start({ task: 'x', projects: ['app', 'site'], project: 'app' })).rejects.toThrow('leave out');
-    expect(asked).toHaveLength(1);
+
+    it('refuses an unknown project, one alone, or a mix', async () => {
+      const { t, asked } = own();
+      await expect(t.tools().start({ task: 'x', projects: ['app', 'nope'] })).rejects.toThrow('no project "nope"');
+      await expect(t.tools().start({ task: 'x', projects: ['app', 'p1'] })).rejects.toThrow('two or more');
+      await expect(t.tools().start({ task: 'x', projects: ['app', 'site'], project: 'app' })).rejects.toThrow('leave out');
+      expect(asked).toEqual([]);
+    });
+
+    it('a person’s Stop on the chat that started it leaves it at work', async () => {
+      const { t } = own();
+      await t.tools().start({ task: 'x', project: 'site' });
+      t.event('ws:solo', t.asks[0]!.id, 'started');
+      expect(t.service.stopTree('ws:root')).toBe(0);
+      expect(t.stops).toEqual([]);
+      expect(t.service.stopTree('ws:solo')).toBe(0);
+    });
+
+    it('a turn that ends for one more worktree is no result: the turn that goes on owes it', async () => {
+      const { t, move } = own();
+      await t.tools().start({ task: 'x', project: 'site' });
+      const thread = () => t.chats.get('solo')!.thread!;
+      move(true);
+      t.finish('ws:solo', t.asks[0]!.id, 'done', 'Works in a new worktree now.');
+      expect([thread().outcome, thread().owed]).toEqual([undefined, [t.asks[0]!.id]]);
+      t.service.turnMoved('ws:solo', 'next');
+      move(false);
+      expect(thread().owed).toEqual(['next']);
+      t.finish('ws:solo', 'next', 'done', 'All of it is done.');
+      expect(thread().outcome).toMatchObject({ state: 'done', summary: 'All of it is done.', delivered: false });
+    });
+
+    it('a thread from before, in another project, becomes one after a restart', () => {
+      const t = setup({ projects: () => [{ ...PROJECT, workspaces: [...t.chats.values()].filter((w) => w.projectId === 'p1') }, { ...(two() as unknown as Project[])[1]!, workspaces: [...t.chats.values()].filter((w) => w.projectId === 'p2') }] as never });
+      const old = { parent: 'ws:root', parentTitle: 'root', root: 'ws:root', depth: 1, task: 't', startedAt: 1, owed: [] };
+      t.add('far', { projectId: 'p2', thread: old });
+      t.add('near', { thread: old });
+      t.service.recover();
+      expect([t.chats.get('far')!.thread!.own, t.chats.get('near')!.thread!.own]).toEqual([true, undefined]);
+    });
   });
 
   it('from Your Mac the project is required; a named project works', async () => {
@@ -625,7 +678,7 @@ describe('thread_start on a place (BLG-1667)', () => {
         if (method === 'workspaces.startWorktree') return 'there-1';
         if (method === 'threads.turn') return { running: there.running, ...(there.end ? { end: there.end } : {}) };
         if (method === 'host.stopRun') return { stopped: true, returned: [] };
-        throw new Error(method);
+        throw new Error(`Unknown method ${method}`);
       },
     };
     const places = taskPlacesWith({
@@ -654,6 +707,18 @@ describe('thread_start on a place (BLG-1667)', () => {
     expect(t.asks).toEqual([]);
     const id = /id here is "([^"]+)"/.exec(answer)![1]!;
     expect(JSON.parse(await t.tools().status({})).elsewhere).toEqual([`- "${id}" on lucebox: "Slow tests" (qwen3-coder), running, worktree there-1 there`]);
+  });
+
+  it('starts one chat in several projects there, and says when that place is too old for it', async () => {
+    const { places, calls } = placesWith();
+    const projects = () => [{ ...PROJECT, workspaces: [] }, { id: 'p2', name: 'site', root: '/code/site', base: 'main', workspaces: [] }] as never;
+    const t = setup({ places, projects, newOwnChat: async () => undefined });
+    await expect(t.tools().start({ task: 'x', projects: ['app', 'site'], place: 'lucebox' })).rejects.toThrow('older Beluga');
+    const newer = { ...places, start: async (...a: Parameters<typeof places.start>) => (calls.push(['start', a]), 'chat-there') };
+    const n = setup({ places: newer, projects, newOwnChat: async () => undefined });
+    expect(await n.tools().start({ task: 'x', projects: ['app', 'site'], place: 'lucebox', report: false })).toContain('as a chat of its own');
+    expect(calls.at(-1)![1][1]).toMatchObject({ project: 'p1', with: ['p2'], own: true });
+    expect(n.store.getState().awayThreads[0]).toMatchObject({ own: true, silent: true });
   });
 
   it('delivers its last answer to the parent chat when its turn ends there (BLG-1683)', async () => {

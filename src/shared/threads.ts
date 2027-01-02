@@ -71,6 +71,11 @@ export interface ThreadRecord {
   readonly key?: string;
   /** A read-only chat (thread_start where=read): questions only, whatever folder it is in. */
   readonly readOnly?: true;
+  /**
+   * A chat of its own: another chat started it, and that is all they share. It has its own row, and
+   * is archived, deleted, stopped and moved by itself. Unset: it is part of the chat that started it.
+   */
+  readonly own?: true;
   /** The chat that started it asked for no report: its result stays in the thread, and wakes nobody. */
   readonly silent?: true;
   /** Requests whose results the parent is owed. A person's turn is not in it. */
@@ -189,6 +194,8 @@ export interface AwayThread {
   readonly task: string;
   readonly agent?: string;
   readonly model?: string;
+  /** As ThreadRecord.own. */
+  readonly own?: true;
   /** As ThreadRecord.silent. */
   readonly silent?: true;
   readonly startedAt: number;

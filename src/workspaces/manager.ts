@@ -1936,7 +1936,9 @@ export class WorkspaceManager {
     // Its Scratch comes along to its first working folder (links in its old messages open there too); the old one stays.
     if (primary) await copyScratch(chat.path, made.path).catch(() => false);
     this.patchRecord(made.id, { chat: chatId });
-    this.patchRecord(chatId, { worktrees: [...(chat.worktrees ?? []), made.id] });
+    // A free chat that works in a second project is of neither: it is listed in Chats, with both icons.
+    const roams = chat.free && chat.projectRoot !== '' && chat.projectRoot !== project.root;
+    this.patchRecord(chatId, { worktrees: [...(chat.worktrees ?? []), made.id], ...(roams ? { projectRoot: '' } : {}) });
     await this.refresh();
     return { wt: this.require(made.id), primary, ...(start ? { start } : {}) };
   }
@@ -2816,6 +2818,12 @@ export class WorkspaceManager {
   }
 
   /** A chat's thread record (core/threads), saved at once: a result must survive a restart. */
+  /** See WorkspaceRecord.free. */
+  setFree(id: string): void {
+    this.require(id);
+    this.patchRecord(id, { free: true });
+  }
+
   setThread(id: string, thread: ThreadRecord): void {
     this.require(id);
     this.patchRecord(id, { thread });

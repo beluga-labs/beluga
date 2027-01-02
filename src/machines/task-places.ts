@@ -13,6 +13,9 @@ import { sentIdHere } from './send-project.js';
 import { ownDevicesPort } from './own-devices.js';
 import { machinesOf } from './registry.js';
 
+/** What a place with an older Beluga says to a call it doesn't know. */
+const OLDER = /^(Unknown method|Bad arguments for workspaces\.startWork\b)/;
+
 /**
  * The daemon's TaskPlaces (BLG-1666): a board task started on one of your computers or a factory
  * you're in the way a chat starts there (its project found by origin or made ready, a worktree made
@@ -62,11 +65,26 @@ export function taskPlacesWith(d: TaskPlacesDeps): TaskPlaces {
       return f ? runsWithOptions(f.runners).filter(({ runsWith: r }) => r.kind !== 'mine' || f.you.signIns.includes(r.agent)) : [];
     },
     start: async (place, req) => {
-      const project = await d.project(req.project);
-      if (!project) throw new Error('Its project isn’t on this computer');
+      const projects = await Promise.all([req.project, ...(req.with ?? [])].map(async (id) => {
+        const project = await d.project(id);
+        if (!project) throw new Error('Its project isn’t on this computer');
+        return project;
+      }));
       return d.link(place.id, async (remote) => {
-        const there = await readyThere(remote, place.name, project, sleep, d.pollMs, project.workspaceId ? { caller: d.local, workspaceId: project.workspaceId } : undefined);
+        const ready: string[] = [];
+        // One after the other: getting one ready can ask there, and two would ask at once.
+        for (const project of projects) ready.push(await readyThere(remote, place.name, project, sleep, d.pollMs, project.workspaceId ? { caller: d.local, workspaceId: project.workspaceId } : undefined));
+        const there = ready[0]!;
         const opts = { name: req.name, ...(req.agent ? { agent: req.agent } : {}), ...(req.runsWith ? { runsWith: req.runsWith } : {}) };
+        if (req.own) {
+          const chat = (await remote.call('workspaces.startWork', ready, req.prompt, opts).catch((err: unknown) => {
+            if (!OLDER.test(err instanceof Error ? err.message : String(err))) throw err;
+            if (ready.length > 1) throw new Error(`${place.name} runs an older Beluga that can’t start one chat in several projects. Update Beluga there, or start one for each project.`);
+            return null;
+          })) as string | null | undefined;
+          if (chat) return chat;
+          if (chat === undefined) throw new Error(`The chat wasn’t made on ${place.name}`);
+        }
         const id = (await remote.call('workspaces.startWorktree', there, req.prompt, opts)) as string | undefined;
         if (!id) throw new Error(`The worktree wasn’t made on ${place.name}`);
         return id;

@@ -253,7 +253,7 @@ export class WorktreeMover {
   /** What moves with a conversation, each a move of its own: the threads it started, and a chat's worktrees besides its first. */
   private goesWith(ws: Workspace): Workspace[] {
     const all = this.deps.store.getState().projects.flatMap((p) => p.workspaces);
-    const threads = all.filter((w) => w.thread && !w.thread.parentGone && w.thread.parent === `${WS}${ws.id}`);
+    const threads = all.filter((w) => w.thread && !w.thread.own && !w.thread.parentGone && w.thread.parent === `${WS}${ws.id}`);
     return [...threads, ...(ws.kind === 'chat' && !ws.archived && ws.worktrees?.length ? this.deps.controller.manager.liveWorktreesOf(ws).slice(1) : [])];
   }
 
