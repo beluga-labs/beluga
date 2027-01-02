@@ -88,7 +88,7 @@ const workspaceOf = (state: PanelState): Workspace | undefined => {
   return (ws?.kind === 'chat' ? shownWorktreeOf(state.projects, ws, runtime.picked[ws.id]) : undefined) ?? ws;
 };
 
-/** Where the agent on screen runs, whichever worktree is picked: a chat's working folder (its Scratch and what runs in the background are there). */
+/** Where the agent on screen runs, whichever worktree is picked: a chat's working folder (what runs in the background is there; Scratch starts from it and adds the chat's other worktrees'). */
 export function workingWsOf(state: PanelState): string | undefined {
   const ws = state.view.kind === 'workspace' ? findWorkspace(state.projects, state.view.id) : undefined;
   return (ws?.kind === 'chat' ? chatWorktreesOf(state.projects, ws)[0] : undefined)?.id ?? ws?.id;
