@@ -187,6 +187,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     plugins: () => pluginsOf(core.session),
     version: opts.version,
     companion: { adopt: (ws, who) => adoptCompanion(companionOf(core.session), ws, who), media: companionMedia(() => companionOf(core.session)) },
+    connecting: { publish: (connect) => core.session.store.dispatch({ type: 'web_connect', connect }) },
     ...webNotices((e) => core.session.notifier.notify(e)),
     ...(opts.web?.root ? { root: opts.web.root } : {}),
     // A factory locked to its company's Tailscale (BLG-1582): no browser access off the tailnet.
@@ -207,7 +208,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     const remembered = readWebConfig();
     if (remembered) webAt = await web.start(remembered).catch((err: unknown) => void log(`web port: ${errorText(err)}`));
     // The public link too, when it was on: in the background, Cloudflare takes a while.
-    if (remembered?.public && webAt) void web.goPublic({ remembered: true }).catch((err: unknown) => log(`web: public link: ${errorText(err)}`));
+    if (remembered?.public && webAt && !(remembered.phone && !web.connect.needed())) void web.goPublic({ remembered: true, ...(remembered.phone ? { phone: true } : {}) }).catch((err: unknown) => log(`web: public link: ${errorText(err)}`));
     if (remembered?.funnel && webAt) void web.goFunnel({ remembered: true }).catch((err: unknown) => log(`web: funnel: ${errorText(err)}`));
     if (remembered?.tailscale && webAt) void web.goTailscale().catch((err: unknown) => log(`web: tailscale: ${errorText(err)}`));
   }

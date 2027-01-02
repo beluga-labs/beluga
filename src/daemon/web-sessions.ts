@@ -51,6 +51,8 @@ const Stored = z.object({
   /** Wrong passwords in a row, and when the next may be typed. */
   wrong: z.number().int().min(0).optional(),
   waitUntil: z.number().optional(),
+  /** The browser this one was signed in from (an iPhone's app on the Home Screen): the same phone. */
+  of: z.string().regex(/^[a-f0-9]{8,32}$/).optional(),
 });
 type Stored = z.infer<typeof Stored>;
 const Tries = z.object({ wrong: z.number().int().min(0).optional(), waitUntil: z.number().optional() });
@@ -68,6 +70,8 @@ export interface WebSessionInfo {
   readonly lastSeenAt: number;
   /** It has to give the password before it sees anything. */
   readonly locked: boolean;
+  /** The browser it was signed in from, on the same phone: removed with it. */
+  readonly of?: string;
 }
 
 /** What a request's cookie is worth: a browser let in, one that must give the password first, or nobody's. */
@@ -192,6 +196,23 @@ export class WebSessions {
   }
 
   /**
+   * The app on a phone's Home Screen, which has none of its browser's cookies: a session of its own, open just as long
+   * as the one it comes from, and gone with it. Nothing when that one is gone.
+   */
+  admitFrom(id: string, userAgent: string | undefined): { cookie: string; session: WebSessionInfo } | undefined {
+    const from = this.byId(id);
+    if (!from) return undefined;
+    const now = this.now();
+    const open = !this.isLocked(from, now) && from.unlockedAt !== undefined;
+    const cookie = token(32);
+    const { browser, os } = describeBrowser(userAgent);
+    // Put in directly, unlike a stranger's (`admit`): the times are its parent's, never newer.
+    const stored: Stored = { id: randomBytes(6).toString('hex'), hash: sha256(cookie), name: this.uniqueName(`Beluga on ${os}`), browser, os, createdAt: now, lastSeenAt: from.lastSeenAt, of: from.of ?? from.id, ...(open ? { unlockedAt: from.unlockedAt! } : {}) };
+    this.put(stored);
+    return { cookie, session: this.info(stored) };
+  }
+
+  /**
    * Which browser this cookie value is, and whether it's open or locked; undefined: nobody's. `used`: someone uses it
    * now (they opened the page, or touched it), which is all that puts off its lock: a tab left open asks for things too.
    */
@@ -199,6 +220,17 @@ export class WebSessions {
     if (!cookie || cookie.length > 200) return undefined;
     const found = this.sessions.get(sha256(cookie));
     return found && this.seen(found, used);
+  }
+
+  /** The same for a browser whose connection says which it is (direct/direct.ts). */
+  standingOf(id: string, used = false): Standing | undefined {
+    const s = this.byId(id);
+    return s && this.seen(s, used);
+  }
+
+  /** Whether this browser is one of yours still, locked or not. */
+  isKnown(id: string): boolean {
+    return this.byId(id) !== undefined;
   }
 
   /** Which browser this cookie value lets in (its id), or undefined. */
@@ -335,13 +367,15 @@ export class WebSessions {
   }
 
   private info(s: Stored): WebSessionInfo {
-    return { id: s.id, name: s.name, browser: s.browser, os: s.os, createdAt: s.createdAt, lastSeenAt: s.lastSeenAt, locked: this.isLocked(s, this.now()) };
+    return { id: s.id, name: s.name, browser: s.browser, os: s.os, createdAt: s.createdAt, lastSeenAt: s.lastSeenAt, locked: this.isLocked(s, this.now()), ...(s.of ? { of: s.of } : {}) };
   }
 
   private forget(id: string): void {
-    this.sessions = new Map([...this.sessions].filter(([, s]) => s.id !== id));
+    // The same phone's other one goes too.
+    const gone = [...this.sessions.values()].filter((s) => s.id === id || s.of === id).map((s) => s.id);
+    this.sessions = new Map([...this.sessions].filter(([, s]) => !gone.includes(s.id)));
     this.save();
-    this.onRevoke(id);
+    for (const one of gone) this.onRevoke(one);
   }
 
   /** "Chrome on Android": what a browser with no session yet is called. */

@@ -1,7 +1,10 @@
 import type { ChildProcess } from 'node:child_process';
 import { spawn } from '../core/proc.js';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { Resolver, getServers } from 'node:dns/promises';
+import { request } from 'node:https';
 import path from 'node:path';
+import { belugaEnv, runnable } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 
 /**
@@ -22,6 +25,8 @@ export interface Tunnel {
 
 export interface TunnelOptions {
   readonly onProgress?: (msg: string) => void;
+  /** What it's doing now: getting cloudflared (the first time; `bytes` so far), or opening the tunnel. */
+  readonly onStep?: (step: 'tool' | 'tunnel', bytes?: number) => void;
   /** Called if the tunnel process dies after it was up. */
   readonly onDied?: (reason: string) => void;
 }
@@ -29,6 +34,8 @@ export interface TunnelOptions {
 const TIMEOUT_MS = 45_000;
 /** Quick-tunnel hostnames; excludes api.trycloudflare.com, which appears in cloudflared's error output. */
 export const CLOUDFLARE_URL = /(https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com)/;
+/** A stand-in (BELUGA_CLOUDFLARED) says any address. */
+const STAND_IN_URL = /(https?:\/\/[\w.:-]+)/;
 export const NGROK_URL = /"url":"(https:\/\/[^"]+)"/;
 
 /** Every tunnel process we spawned, so none outlive Beluga (they expose your hub publicly). */
@@ -39,6 +46,11 @@ export function closeAllTunnels(): void {
   children.clear();
 }
 process.once('exit', closeAllTunnels);
+
+/** Cloudflare opens only so many quick tunnels for one network in a while: asking again soon only makes it longer. */
+export class TunnelBusy extends Error {
+  override name = 'TunnelBusy';
+}
 
 function waitForUrl(child: ChildProcess, pattern: RegExp, name: string, onDied?: (reason: string) => void): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -72,13 +84,14 @@ function waitForUrl(child: ChildProcess, pattern: RegExp, name: string, onDied?:
     child.once('exit', (code) => {
       children.delete(child);
       if (settled) onDied?.(`${name} stopped (code ${code})`);
-      else fail(new Error(`${name} exited (code ${code})`));
+      else fail(/\b429\b|too many requests/i.test(buffered) ? new TunnelBusy(`${name}: too many tunnels from this network lately`) : new Error(`${name} exited (code ${code})`));
     });
   });
 }
 
-function launch(cmd: string, args: readonly string[]): ChildProcess {
-  const child = spawn(cmd, [...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+function launch(program: string, given: readonly string[]): ChildProcess {
+  const [cmd, args] = runnable(program, given);
+  const child = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   children.add(child);
   return child;
 }
@@ -103,7 +116,8 @@ export async function openNgrokAt(url: string, port: number, opts: TunnelOptions
 async function startCloudflaredWith(bin: string, port: number, opts: TunnelOptions): Promise<Tunnel> {
   const child = launch(bin, ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`]);
   let why: string | undefined;
-  const publicUrl = await waitForUrl(child, CLOUDFLARE_URL, 'cloudflared', opts.onDied && ((reason) => opts.onDied?.(why ?? reason)));
+  child.once('spawn', () => opts.onStep?.('tunnel'));
+  const publicUrl = await waitForUrl(child, belugaEnv('CLOUDFLARED') === bin ? STAND_IN_URL : CLOUDFLARE_URL, 'cloudflared', opts.onDied && ((reason) => opts.onDied?.(why ?? reason)));
   // A quick tunnel's name can vanish while cloudflared keeps running (Cloudflare drops it after
   // the Mac sleeps): kill it then, so onDied fires and whoever opened it opens a fresh one.
   const watch = watchTunnel(publicUrl, () => {
@@ -133,6 +147,8 @@ async function answers(url: string, timeoutMs = 8_000): Promise<boolean> {
 
 /** What a tunnel's own name is checked against: when this doesn't answer either, the Mac is offline, not the tunnel dead. */
 const CONTROL_URL = 'https://www.cloudflare.com/cdn-cgi/trace';
+/** Whether the internet answers here at all. */
+export const online = (): Promise<boolean> => answers(CONTROL_URL, 5_000);
 
 export interface WatchOptions {
   /** How often the name is checked (and the clock watched for a sleep). */
@@ -211,37 +227,122 @@ export function managedCloudflaredPath(home: string, platform: NodeJS.Platform =
  * The cloudflared binary npm installed, or else one downloaded on first use. The Mac app doesn't
  * bundle it (BLG-383) and can't write inside itself, so that one goes to ~/.beluga/bin.
  */
-async function managedCloudflared(onProgress: (msg: string) => void): Promise<string> {
+async function managedCloudflared({ onProgress, onStep }: TunnelOptions): Promise<string> {
   const pkg = await import('cloudflared');
   if (existsSync(pkg.bin)) return pkg.bin;
   const bin = managedCloudflaredPath(belugaHome());
   if (existsSync(bin)) return bin;
-  onProgress('Downloading Cloudflare tunnel helper (one-time)…');
+  onProgress?.('Downloading Cloudflare tunnel helper (one-time)…');
+  onStep?.('tool', 0);
   mkdirSync(path.dirname(bin), { recursive: true });
-  return pkg.install(bin);
+  return downloaded(bin, pkg.install, (bytes) => onStep?.('tool', bytes));
+}
+
+/** The download didn't come: blocked, broken off, or standing still. */
+export class DownloadFailed extends Error {
+  override name = 'DownloadFailed';
+}
+const DOWNLOAD_LOOK_MS = 400;
+/** No new bytes for this long: it has stopped, whatever the connection says. */
+const DOWNLOAD_STALL_MS = 30_000;
+
+/** Fetch it beside its place and move it there whole: one that broke off must never be taken for the program. */
+export async function downloaded(bin: string, install: (to: string) => Promise<string>, onBytes: (bytes: number) => void, stallMs = DOWNLOAD_STALL_MS): Promise<string> {
+  const part = `${bin}.part`;
+  const clear = (): void => [part, `${part}.tgz`].forEach((f) => rmSync(f, { force: true }));
+  clear();
+  let last = { bytes: 0, at: Date.now() };
+  let watch: NodeJS.Timeout | undefined;
+  try {
+    const stalled = new Promise<never>((_, reject) => {
+      watch = setInterval(() => {
+        const bytes = [`${part}.tgz`, part].map((f) => statSync(f, { throwIfNoEntry: false })?.size ?? 0).find((n) => n > 0) ?? 0;
+        if (bytes > last.bytes) onBytes((last = { bytes, at: Date.now() }).bytes);
+        else if (Date.now() - last.at > stallMs) reject(new Error('the download stood still'));
+      }, Math.min(DOWNLOAD_LOOK_MS, stallMs / 2));
+    });
+    await Promise.race([install(part), stalled]);
+    renameSync(part, bin);
+    return bin;
+  } catch (err) {
+    clear();
+    throw new DownloadFailed(`cloudflared could not be downloaded: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    clearInterval(watch);
+  }
 }
 
 async function startCloudflared(port: number, opts: TunnelOptions): Promise<Tunnel> {
+  // A stand-in for it (the tests', or one you keep elsewhere).
+  const own = belugaEnv('CLOUDFLARED');
+  if (own) return startCloudflaredWith(own, port, opts);
   try {
     return await startCloudflaredWith('cloudflared', port, opts);
   } catch (err) {
     if (!(err instanceof Error) || !err.message.includes('could not start')) throw err;
   }
-  return startCloudflaredWith(await managedCloudflared(opts.onProgress ?? (() => undefined)), port, opts);
+  return startCloudflaredWith(await managedCloudflared(opts), port, opts);
+}
+
+/**
+ * Asked for a fresh name one by one: they hear of it seconds apart. This network's own name server comes last, as one
+ * that is asked too early answers "there is none" for minutes, to your phone on the same Wi-Fi too.
+ */
+const PUBLIC_DNS = ['1.1.1.1', '8.8.8.8', '9.9.9.9'];
+/** Once they all know it, the rest do a moment later. */
+const SETTLE_MS = 2_000;
+/** A name server here that still doesn't know it by then is no reason to wait: the phone may well use another. */
+const OWN_DNS_MS = 20_000;
+
+/** The address this name server has for it, false when it has none, undefined when it can't be asked. */
+async function known(server: string, host: string): Promise<string | false | undefined> {
+  try {
+    const resolver = new Resolver({ timeout: 2_500, tries: 1 });
+    resolver.setServers([server]);
+    return (await resolver.resolve4(host))[0] ?? false;
+  } catch (err) {
+    return ['ENOTFOUND', 'ENODATA', 'ESERVFAIL'].includes((err as NodeJS.ErrnoException).code ?? '') ? false : undefined;
+  }
+}
+
+/** Whether a fresh tunnel name answers wherever it's asked for; undefined: this network lets nobody ask the public name servers. */
+async function answersAnywhere(url: URL): Promise<boolean | undefined> {
+  const found = await Promise.all(PUBLIC_DNS.map((server) => known(server, url.hostname)));
+  if (found.includes(false)) return false;
+  const address = found.find((a): a is string => typeof a === 'string');
+  if (!address) return undefined;
+  return new Promise((resolve) => {
+    const req = request(url, { lookup: (_host, opts, done) => (opts.all ? (done as unknown as (e: null, a: object[]) => void)(null, [{ address, family: 4 }]) : done(null, address, 4)), timeout: 5_000 }, (res) => {
+      res.resume();
+      resolve((res.statusCode ?? 500) < 500);
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(false));
+    req.end();
+  });
 }
 
 /**
  * Fresh quick-tunnel hostnames take a while to resolve. Poll until the hub answers
  * (a websocket server replies 426 to plain HTTP) so we never hand out a dead link.
  */
-export async function waitUntilReachable(publicUrl: string, timeoutMs = 120_000, intervalMs = 2_000): Promise<boolean> {
+export async function waitUntilReachable(publicUrl: string, timeoutMs = 120_000, intervalMs = 1_000): Promise<boolean> {
+  // A stand-in's name is known to whoever made it up.
+  if (belugaEnv('CLOUDFLARED')) return true;
   const deadline = Date.now() + timeoutMs;
+  const url = new URL(publicUrl);
+  let publicly = url.hostname.endsWith('.trycloudflare.com');
   while (Date.now() < deadline) {
-    try {
-      const res = await fetch(publicUrl, { signal: AbortSignal.timeout(5_000) });
-      if (res.status < 500 || res.status === 426) return true;
-    } catch {
-      // DNS not ready yet
+    const anywhere = publicly ? await answersAnywhere(url) : undefined;
+    if (anywhere) {
+      await new Promise((r) => setTimeout(r, SETTLE_MS));
+      const until = Math.min(deadline, Date.now() + OWN_DNS_MS);
+      while (Date.now() < until && (await Promise.all(getServers().map((server) => known(server, url.hostname)))).includes(false)) await new Promise((r) => setTimeout(r, intervalMs * 2));
+      return true;
+    }
+    if (anywhere === undefined) {
+      publicly = false;
+      if (await answers(publicUrl, 5_000)) return true;
     }
     await new Promise((r) => setTimeout(r, intervalMs));
   }

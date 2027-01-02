@@ -9,6 +9,8 @@ import { TailscaleReach, funnelWords, tailscaleWords } from './daemon/reach/tail
 import { WebPassword, passwordProblem } from './daemon/web-password.js';
 import { readLine } from './cli/prompt.js';
 import { qrLines } from './cli/qr.js';
+import { type PhoneView, type WebConnectState, hasHome } from './shared/web-connect.js';
+import { STEP_WORDS, aboutWords, clockWords, megabytes, phoneWords, troubleWords } from './shared/web-connect-words.js';
 
 /**
  * `beluga web …`: `web` gives a join link from the Beluga that's running (opening its web port),
@@ -17,6 +19,7 @@ import { qrLines } from './cli/qr.js';
  */
 
 export const WEB_USAGE = `beluga web [--listen host:port] [--allow-host name] [--insecure-http]   a link that lets a browser in (opens the web port, 127.0.0.1:7777)
+beluga web phone                                        connect an iPhone or Android phone: one code to scan, and it follows along
 beluga web --public                                     a https link that works anywhere (a Cloudflare tunnel, a new address each time); a browser needs a join link and your password
 beluga web --funnel                                     the same at an address that stays, and nobody in between can read (Tailscale Funnel)
 beluga web --tailscale                                  https on your tailnet (Tailscale Serve); your own login gets in
@@ -86,6 +89,59 @@ async function passwordCommand(rest: readonly string[], out: Out): Promise<void>
   }
 }
 
+/** `beluga web phone`: the same run as Connect a Phone in the app, told line by line until the phone is there. */
+async function phoneCommand(out: Out): Promise<void> {
+  const client = await attach();
+  if (!client) throw new Error('Beluga isn’t running here. `beluga up` starts it.');
+  try {
+    let password: string | undefined;
+    if (!(await client.call('web.sessions.list')).password.set) {
+      if (!process.stdin.isTTY) throw new Error('Your phone gives a password, and there is none yet. Set one with `beluga web password`.');
+      out('Your phone gives a password once. Choose one:\n');
+      password = await askPassword();
+    }
+    const run = await client.call('web.connect.start', ...(password ? [{ password }] : []));
+    const told = new Set<string>();
+    const tell = (text: string): void => {
+      if (told.has(text)) return;
+      told.add(text);
+      out(`${text}\n`);
+    };
+    let shown = 0;
+    const show = async ({ way, phone }: WebConnectState): Promise<void> => {
+      for (const s of way?.steps ?? []) {
+        if (s.endedAt) tell(`  done in ${clockWords(s.endedAt - s.startedAt)}: ${STEP_WORDS[s.step]}${s.step === 'tool' && way?.bytes ? ` (${megabytes(way.bytes)})` : ''}`);
+        else tell(`${STEP_WORDS[s.step]}… (usually ${aboutWords(s.usualMs)})`);
+      }
+      if (way?.trouble) {
+        const { said, toDo } = troubleWords(way.trouble);
+        tell(said);
+        if (toDo) tell(toDo);
+      }
+      if (!phone || phone.at === 'way') return;
+      if (phone.at === 'ready' && phone.link !== shown) {
+        shown = phone.link;
+        const link = await client.call('web.connect.link');
+        if (link) out(`\n${qrLines(link.url).map((l) => `  ${l}`).join('\n')}\n\n  ${link.url}\n\n`);
+      }
+      tell(phoneWords(phone));
+    };
+    await new Promise<void>((resolve, reject) => {
+      let line = Promise.resolve();
+      const end = (p: PhoneView | undefined): boolean => !p || p.id !== run.id || p.at === 'done' || (p.at === 'in' && !hasHome(p.os));
+      const look = (): void => {
+        const now = client.store.getState().webConnect ?? {};
+        line = line.then(() => show(now)).catch(reject);
+        if (end(now.phone)) void line.then(off).then(resolve);
+      };
+      const off = client.store.subscribe(look);
+      look();
+    });
+  } finally {
+    client.close();
+  }
+}
+
 async function attach(): Promise<SocketClient | undefined> {
   const info = runningDaemon();
   if (!info) return undefined;
@@ -116,6 +172,11 @@ export async function webCommand(argv: readonly string[], out: Out = (t) => void
     } finally {
       client?.close();
     }
+    return undefined;
+  }
+  if (sub === 'phone') {
+    if (rest.length) throw new Error('`beluga web phone` takes nothing else.');
+    await phoneCommand(out);
     return undefined;
   }
   if (sub === 'password') {

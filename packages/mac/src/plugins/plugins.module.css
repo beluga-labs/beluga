@@ -557,3 +557,11 @@
     scrollbar-width: none;
   }
 }
+
+/* A way in for its frame is being opened (served.ts). */
+.opening {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--text-3);
+}

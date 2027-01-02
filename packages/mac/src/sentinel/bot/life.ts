@@ -33,7 +33,8 @@ function next(): void {
   timer = undefined;
   if (!onScreen.size || !windowActive()) return;
   timer = setTimeout(() => {
-    if (!still()) give(pick([...onScreen]), pick(TURNS));
+    // The last one on screen may have gone since.
+    if (onScreen.size && !still()) give(pick([...onScreen]), pick(TURNS));
     next();
   }, SOONEST_MS + Math.random() * SPREAD_MS);
 }

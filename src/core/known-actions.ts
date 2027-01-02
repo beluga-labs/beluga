@@ -38,6 +38,7 @@ const KNOWN = {
   clear: true,
   codex_sessions: true,
   companion: true,
+  web_connect: true,
   conflicts: true,
   connection: true,
   context_reset: true,

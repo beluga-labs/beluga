@@ -216,7 +216,7 @@ export function MacPairing({ style }: { readonly style?: ViewStyle }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 24, borderRadius: 12, backgroundColor: tint.sky }}>
             <Smartphone color={ink.sky} size={12} />
             <T v="caption" c={ink.sky} style={{ fontSize: 11, fontWeight: '700' }}>
-              Pair a Phone
+              Connect a Phone
             </T>
           </View>
         </View>

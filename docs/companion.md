@@ -66,7 +66,7 @@ Beluga has no accounts: you are your Ed25519 identity (`~/.beluga/identity.json`
 private key never leaves the Mac. The phone gets its own key and a **device certificate** your
 identity signs, so it can prove it speaks for you without being able to sign as you.
 
-1. **Mac › Settings › Devices › Phone › Pair a Phone** opens a one-time pairing (`beluga://device#<secret>`,
+1. **Mac › Settings › Devices › Phone › Connect a Phone… › With the Beluga app** opens a one-time pairing (`beluga://device#<secret>`,
    128 bits, 10 minutes, one use) as a QR code, plus a short code to type (`K7QM-4XPA-R2TD`, as
    friend codes, but stretched with Argon2id at 64 MiB so the phone can do it with sodium; works
    for 10 minutes).

@@ -7,7 +7,8 @@ import { webServed } from '../lib/boot.js';
 import { inPhoneApp } from '../lib/phone-app.js';
 import { copyText } from '../lib/copy.js';
 import { useClock } from '../lib/window-active.js';
-import { useBeluga } from '../lib/beluga.js';
+import { useApp, useBeluga } from '../lib/beluga.js';
+import { sameDeep } from '../lib/stable.js';
 import { QrCode } from '../network/QrCode.js';
 import { ago } from '../phone/phone-model.js';
 import p from '../phone/phone.module.css';
@@ -16,6 +17,8 @@ import { WebPasswordForm } from './WebPasswordForm.js';
 import s from './settings.module.css';
 import w from './web-password.module.css';
 import { ThisBrowserRows } from '../web/ThisBrowserRows.js';
+import { ConnectPhoneRow } from '../phone/connect/ConnectPhone.js';
+import { OpeningWay } from '../phone/connect/WaySteps.js';
 
 type WebApi = BelugaClient['api']['web'];
 type Status = Awaited<ReturnType<WebApi['sessions.list']>>;
@@ -64,6 +67,8 @@ export function WebAccessSettings() {
   /** The password's form is open: on its own, or on the way to a public address. */
   const [asking, setAsking] = useState<'password' | 'public' | 'funnel'>();
   const [removing, setRemoving] = useState(false);
+  /** A way in being opened, step by step (a phone's has its own sheet). */
+  const opening = useApp((st) => (st.webConnect?.phone ? undefined : st.webConnect?.way), sameDeep);
   const [now, setNow] = useState(Date.now());
   const manage = !webServed();
 
@@ -119,7 +124,7 @@ export function WebAccessSettings() {
       return Promise.resolve();
     }
     setAsking(undefined);
-    return run(next === 'public' ? 'Opening a public link (this can take a minute)…' : next === 'funnel' ? 'Opening your public address…' : next === 'tailscale' ? 'Serving on your tailnet…' : 'Closing the other ways in…', async () => {
+    return run(next === 'local' ? 'Closing the other ways in…' : 'Opening…', async () => {
       show(undefined);
       if (way === 'tailscale' && next !== 'tailscale') await client.api.web.tailscale(false);
       if (way === 'funnel' && next !== 'funnel') await client.api.web.funnel(false);
@@ -147,6 +152,7 @@ export function WebAccessSettings() {
   ];
   return (
     <Group title="Web access">
+      {manage ? <ConnectPhoneRow main={!on} /> : null}
       <Row label="Open Beluga in a browser" detail={manage ? 'Each browser gets in with its own link. You can remove it any time.' : 'Browsers are let in and removed from the Beluga app, or with beluga web on the computer Beluga runs on.'}>
         {manage ? <Switch on={on} onChange={(v) => void turn(v)} label="Open Beluga in a browser" /> : <span />}
       </Row>
@@ -210,7 +216,7 @@ export function WebAccessSettings() {
           </Row>
         </>
       ) : null}
-      {busy ? <div className={s.webBusy}>{busy}</div> : null}
+      {opening ? <OpeningWay way={opening} /> : busy ? <div className={s.webBusy}>{busy}</div> : null}
       {manage && on && live ? (
         <div className={s.webQr}>
           <QrCode text={live.url} size={132} label="Scan to open Beluga in your phone's browser" />

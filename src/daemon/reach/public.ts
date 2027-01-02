@@ -18,23 +18,28 @@ export interface PublicState {
   readonly url?: string;
 }
 
+/** `tool`: getting cloudflared, the first time; `tunnel`: opening it; `name`: waiting until its new address answers. */
+export type PublicStep = (step: 'tool' | 'tunnel' | 'name', bytes?: number) => void;
+
 export interface PublicReachOptions {
   /** Open a tunnel to this port; `onDied` when it stops. Default: a cloudflared quick tunnel. */
-  readonly open?: (port: number, onDied: (reason: string) => void) => Promise<Tunnel>;
+  readonly open?: (port: number, onDied: (reason: string) => void, onStep: PublicStep) => Promise<Tunnel>;
   /** Whether a fresh address answers yet (its name takes a while to resolve). */
   readonly reachable?: (url: string) => Promise<boolean>;
   /** How long to wait before the nth try at a new tunnel after one dropped. */
   readonly retryMs?: (attempt: number) => number;
   /** A new address (or none, while it's down): status and Settings show it. */
   readonly onChange?: (state: PublicState | undefined) => void;
+  /** What opening it does now (web-connect.ts shows it). */
+  readonly onStep?: PublicStep;
   readonly log?: (line: string) => void;
 }
 
 /** Wrong join links allowed through the public address: per visitor, and in all, per 10 minutes. */
 export const PUBLIC_JOIN_LIMITS = { perAddress: 5, total: 20, windowMs: 10 * 60_000 } as const;
 
-const defaultOpen = async (port: number, onDied: (reason: string) => void): Promise<Tunnel> => {
-  const tunnel = await openTunnel('cloudflared', port, { onDied });
+const defaultOpen = async (port: number, onDied: (reason: string) => void, onStep: PublicStep): Promise<Tunnel> => {
+  const tunnel = await openTunnel('cloudflared', port, { onDied, onStep });
   if (!tunnel) throw new Error('cloudflared opened no tunnel');
   return tunnel;
 };
@@ -114,12 +119,14 @@ export class PublicReach {
       this.set({ state: 'reopening' });
       this.again();
     };
-    tunnel = await open(port, died);
+    const onStep: PublicStep = (step, bytes) => void (this.stopped ? undefined : this.opts.onStep?.(step, bytes));
+    tunnel = await open(port, died, onStep);
     if (this.stopped || this.port !== port) {
       tunnel.close();
       throw new Error('The public link was turned off');
     }
     this.tunnel = tunnel;
+    onStep('name');
     const reachable = this.opts.reachable ?? ((url: string) => waitUntilReachable(url));
     if (!(await reachable(tunnel.publicUrl))) {
       tunnel.close();

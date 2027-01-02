@@ -42,6 +42,15 @@ export const WEB_API = {
   'web.window': { args: z.tuple([z.record(z.string().max(80), z.string().max(MAX_SEED_CHARS))]) },
   // A browser finished or skipped the welcome (a server with no app on it): the next browser isn't shown it. Sets that one mark, nothing else.
   'web.welcomed': { args: z.tuple([z.enum(['finished', 'skipped'])]) },
+  // Connect a phone in its browser (daemon/web-connect.ts): one run that opens a way in, shows a code that always works and
+  // follows the phone; `webConnect` in the state says how it goes. `password`: set first, when there is none. → the run
+  'web.connect.start': { args: z.tuple([z.object({ password: z.string().min(1).max(400) }).optional()]) },
+  // The link its code holds now (never in the shared state). → { url, expiresAt } | null
+  'web.connect.link': { args: z.tuple([]) },
+  // Try now instead of later, or a new link, or another phone after one is done. → the run
+  'web.connect.again': { args: z.tuple([]) },
+  // Stop: what was opened for it closes when no phone needs it.
+  'web.connect.stop': { args: z.tuple([]) },
   // Close the web port and the public link (it stays closed across restarts until a new link opens it).
   'web.stop': { args: z.tuple([]) },
 } as const;

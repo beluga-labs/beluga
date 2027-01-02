@@ -93,6 +93,55 @@
     opacity: 0;
   }
 }
+/* The three steps of connecting this phone, as on the pages before (daemon/web-door-page.ts). */
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 0 24px;
+  padding: 0;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+}
+.line li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.line li + li::before {
+  width: 14px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--hairline-strong);
+  content: '';
+}
+.line i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--hairline-strong);
+  border-radius: 50%;
+  font-size: 11.5px;
+  font-style: normal;
+  line-height: 1;
+}
+.line [aria-current] {
+  color: var(--text);
+}
+.line [aria-current] i {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.line [data-was] i {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
 .icon {
   border-radius: 15px;
 }

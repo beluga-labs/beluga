@@ -149,6 +149,41 @@ Each browser is a device of yours, like a phone (`src/daemon/web-sessions.ts`, `
 - **Off**: `beluga web --off` closes the web port, the public link and Tailscale Serve or Funnel
   (`web.stop`), and they stay closed across restarts.
 
+### Connect a phone
+
+Settings › Devices › Phone (and › Advanced › Web access) › **Connect a Phone…** has the two ways there are: with the
+Beluga app, which pairs as ever (docs/companion.md), and in the phone's browser. The second is one run in the daemon
+(`src/daemon/web-connect.ts`, BLG-2008), so closing the sheet or reloading the window changes nothing; every screen only
+shows `webConnect` from the shared state, and `beluga web phone` tells the same in a terminal.
+
+1. **The password**, when there is none: one is ready, to take or change. It's shown again while the phone asks for it,
+   only in the window it was chosen in.
+2. **A way in.** Funnel when it's on, else a Cloudflare quick tunnel, in the steps it really has: getting `cloudflared`
+   (the first time, with the megabytes so far), opening the tunnel, waiting until its new name answers. Each says how long
+   it usually takes: the middle of the last five runs here (`~/.beluga/web-connect-times.json`). The name is asked of
+   public name servers first, all of them, and of this network's own last: one asked too early remembers for minutes that
+   there is no such name, also for a phone on the same Wi-Fi.
+3. **The code.** Its link is made new a minute before its ten are over, so the code on the screen always works. After
+   half an hour with no phone, it stops.
+4. **The phone.** The pages before Beluga show the same three steps (Open, Password, Home Screen), and the computer's
+   sheet follows: the password is asked for, was wrong, the phone is in, Beluga was opened from its Home Screen. A link opened inside
+   another app, which can't add to the Home Screen, isn't used up there: it says to open it in Safari or Chrome.
+
+**What doesn't work is tried again by itself**, with the reason: no internet (goes on as soon as it's back), the download
+didn't come, Cloudflare is slow, or it asks to wait (it opens only so many quick tunnels for one network in a while: a
+minute, then longer). After three tries it also says the one thing to do. A download is kept beside its place until it's
+whole, so one that broke off is never run.
+
+**The way in goes by itself.** A tunnel opened for a phone (`phone` in `web.json`) isn't the Public link you turn on
+yourself. It closes once no browser that is let in depends on it: each of them has reached this computer directly (`onDirect`), and an
+iPhone's app was opened from the Home Screen, or an hour went by. It's opened again at a start only while a phone still needs it.
+
+**An iPhone's icon** starts an app with a storage of its own, without what Safari was let in with. So the manifest that a let-in Safari
+gets names a start address with a token (`src/daemon/web-handover.ts`): good once, for a day, kept as a hash. The app
+trades it (`POST /home`, only when it runs from the Home Screen) for a session of its own, and takes it out of the address. That session is locked
+when Safari's is, and goes when that one is removed. An Android phone shares its browser's storage and gets the plain
+manifest. Opening from the Home Screen also tells the computer that the phone is all set.
+
 ### Which way, compared
 
 | Way | Who can read the traffic | Does the address stay | Direct or relayed | As an installed app |

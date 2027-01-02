@@ -20,6 +20,10 @@ export const WEB_HANDLERS = {
   'web.password.suggest': (s) => webAccessOf(s).suggestPassword(),
   'web.window': (_s, values) => keepWindow(values),
   'web.welcomed': (_s, how) => keepWelcomed(how),
+  'web.connect.start': (s, opts) => webAccessOf(s).connectPhone(opts?.password),
+  'web.connect.link': (s) => webAccessOf(s).connect.link() ?? null,
+  'web.connect.again': (s) => webAccessOf(s).connect.again(),
+  'web.connect.stop': (s) => webAccessOf(s).connect.stop(),
   'web.stop': (s) => webAccessOf(s).stop(),
   'web.tailscale': async (s, on) => {
     if (on) return webAccessOf(s).goTailscale();

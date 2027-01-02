@@ -1,0 +1,357 @@
+import { KNOWN_POINTS, Meeting } from '@beluga/direct/meeting.js';
+import { Lane, type Said, dayOf, newEphemeral, random, readPublic, seal, toHex, topicOf, unseal } from '@beluga/direct/seal.js';
+import { type Kept, keep } from './store.js';
+import { Streams, type Wire } from './streams.js';
+
+/**
+ * Finding the computer and staying with it (docs/web.md, "Straight to your computer"): a word at the meeting points, its
+ * answer, and a connection straight to it, or around when this network lets nothing through. It heals by itself: what
+ * went quiet is dialed again at once when you look, or when the phone has a network again, and now and then otherwise.
+ */
+
+export type LinkPhase = { readonly state: 'looking' | 'on' | 'away'; readonly way?: 'direct' | 'around' };
+
+/** Addresses found within this go with the offer; the rest follow. */
+const GATHER_MS = 350;
+/** No answer yet: say it again, and at every point anyone knows. */
+const REPEAT_MS = 3_000;
+/** They heard each other and still aren't connected: ask for the way around, and keep trying. */
+const STUCK_MS = 3_500;
+const SILENT_MS = 3_000;
+const GIVE_UP_MS = 60_000;
+const BEAT_MS = 15_000;
+const ANSWER_MS = 4_000;
+/** Coming back to the page: a shorter wait, as you're looking. */
+const LOOKED_MS = 1_500;
+/** The browser's own: main.ts puts another in its place for this page's address. */
+const NativeSocket = globalThis.WebSocket;
+const backoff = (n: number): number => Math.min(15_000, 400 * 2 ** n);
+
+export class Link {
+  private streams?: Streams;
+  private phase: LinkPhase = { state: 'looking' };
+  private tries = 0;
+  private round = 0;
+  private timer?: ReturnType<typeof setTimeout>;
+  private beat?: ReturnType<typeof setInterval>;
+  private cancel?: () => void;
+  private readonly waiting = new Set<(s: Streams | undefined) => void>();
+
+  constructor(
+    private kept: Kept,
+    private readonly onPhase: (phase: LinkPhase) => void,
+    private readonly onGone: () => void,
+  ) {
+    addEventListener('online', () => this.now());
+    // Another network under the same page (Wi-Fi to mobile): what it had is dead, though nothing says so yet.
+    (navigator as { connection?: EventTarget }).connection?.addEventListener('change', () => void this.look(LOOKED_MS));
+    document.addEventListener('visibilitychange', () => void (document.visibilityState === 'visible' && this.look(LOOKED_MS)));
+    addEventListener('pageshow', (e) => void (e.persisted && this.look(LOOKED_MS)));
+    this.dial();
+  }
+
+  get at(): LinkPhase {
+    return this.phase;
+  }
+
+  /** What's open now, or the next one; rejects after `ms`. */
+  async open(ms = 30_000): Promise<Streams> {
+    if (this.streams) return this.streams;
+    if (!this.cancel) this.now();
+    return new Promise((resolve, reject) => {
+      const done = (s: Streams | undefined): void => {
+        clearTimeout(late);
+        this.waiting.delete(done);
+        if (s) resolve(s);
+        else reject(new TypeError('Your computer can’t be reached now'));
+      };
+      const late = setTimeout(() => done(undefined), ms);
+      this.waiting.add(done);
+    });
+  }
+
+  /** The computer said where it can be met from now on. */
+  learned(words: Pick<Kept, 'points' | 'ice'>): void {
+    if (!words.points.length || (words.points.join() === this.kept.points.join() && words.ice.join() === this.kept.ice.join())) return;
+    this.kept = { ...this.kept, points: words.points, ice: words.ice };
+    void keep(this.kept).catch(() => undefined);
+  }
+
+  stop(): void {
+    this.round++;
+    this.cancel?.();
+    clearTimeout(this.timer);
+    this.drop();
+  }
+
+  /** Is it still there? */
+  private async look(ms: number): Promise<void> {
+    const s = this.streams;
+    if (!s) return this.now();
+    if (await s.alive(ms)) return;
+    if (this.streams === s) this.lost();
+  }
+
+  private now(): void {
+    if (this.streams) return;
+    this.tries = 0;
+    clearTimeout(this.timer);
+    // One is under way and young: it goes on.
+    if (this.cancel && performance.now() - this.startedAt < 5_000) return;
+    this.dial();
+  }
+
+  private lost(): void {
+    this.drop();
+    this.say({ state: 'looking' });
+    this.tries = 0;
+    this.dial();
+  }
+
+  private drop(): void {
+    clearInterval(this.beat);
+    const s = this.streams;
+    this.streams = undefined;
+    s?.end();
+    s?.wire.close();
+  }
+
+  private say(phase: LinkPhase): void {
+    this.phase = phase;
+    this.onPhase(phase);
+  }
+
+  private startedAt = 0;
+  private dial(): void {
+    this.cancel?.();
+    const round = ++this.round;
+    this.startedAt = performance.now();
+    if (this.phase.state !== 'looking') this.say({ state: 'looking' });
+    const { done, cancel } = connect(this.kept, this.onGone);
+    this.cancel = cancel;
+    void done.then(
+      ({ wire, attach }) => {
+        if (round !== this.round) return wire.close();
+        this.cancel = undefined;
+        this.tries = 0;
+        const streams = new Streams(wire, this.onGone);
+        attach(
+          (data) => streams.hear(data),
+          () => void (this.streams === streams && this.lost()),
+        );
+        this.streams = streams;
+        if (Boolean(this.kept.around) !== (wire.way === 'around')) {
+          this.kept = { ...this.kept, around: wire.way === 'around' };
+          void keep(this.kept).catch(() => undefined);
+        }
+        this.beat = setInterval(() => void (document.visibilityState === 'visible' && this.look(ANSWER_MS)), BEAT_MS);
+        for (const w of [...this.waiting]) w(streams);
+        this.say({ state: 'on', way: wire.way });
+      },
+      () => {
+        if (round !== this.round) return;
+        this.cancel = undefined;
+        this.say({ state: 'away' });
+        this.timer = setTimeout(() => this.dial(), backoff(this.tries++));
+      },
+    );
+  }
+}
+
+type Hear = (data: string | ArrayBuffer | Uint8Array<ArrayBuffer>) => void;
+interface Connected {
+  readonly wire: Wire;
+  /** From here on, what comes goes there. What came before is handed on first. */
+  attach(hear: Hear, closed: () => void): void;
+}
+
+/** One try, both ways. */
+function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; cancel: () => void } {
+  let cancel: () => void = () => undefined;
+  const done = new Promise<Connected>((resolve, reject) => {
+    let over = false;
+    const points = new Map<string, Meeting>();
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const after = (ms: number, fn: () => void): void => void timers.add(setTimeout(fn, ms));
+    const pc = new RTCPeerConnection({ iceServers: kept.ice.length ? [{ urls: [...kept.ice] }] : [] });
+    const dc = pc.createDataChannel('beluga', { ordered: true });
+    dc.binaryType = 'arraybuffer';
+    let socket: WebSocket | undefined;
+    const end = (): void => {
+      over = true;
+      for (const t of timers) clearTimeout(t);
+      for (const m of points.values()) m.close();
+    };
+    const fail = (why: string): void => {
+      if (over) return;
+      end();
+      pc.close();
+      socket?.close();
+      reject(new Error(why));
+    };
+    cancel = () => fail('Given up');
+    const won = (c: Connected): void => {
+      if (over) return c.wire.close();
+      // The last words (late addresses) may still be on their way out.
+      end();
+      if (c.wire.way === 'direct') socket?.close();
+      else pc.close();
+      resolve(c);
+    };
+
+    dc.onopen = () => {
+      const held: (string | ArrayBuffer)[] = [];
+      dc.onmessage = (e) => void held.push(e.data as string | ArrayBuffer);
+      won({
+        wire: {
+          way: 'direct',
+          send: (data) => void (dc.readyState === 'open' && (typeof data === 'string' ? dc.send(data) : dc.send(data))),
+          close: () => (dc.close(), pc.close()),
+        },
+        attach: (hear, closed) => {
+          for (const d of held.splice(0)) hear(d);
+          dc.onmessage = (e) => hear(e.data as string | ArrayBuffer);
+          dc.onclose = closed;
+          let weak: ReturnType<typeof setTimeout> | undefined;
+          pc.onconnectionstatechange = () => {
+            clearTimeout(weak);
+            if (pc.connectionState === 'failed' || pc.connectionState === 'closed') closed();
+            // It often comes back by itself; not for long.
+            if (pc.connectionState === 'disconnected') weak = setTimeout(closed, 3_000);
+          };
+        },
+      });
+    };
+
+    void (async () => {
+      const me = { key: kept.key, pub: kept.pub };
+      const computer = await readPublic(kept.computer);
+      const now = Date.now();
+      const today = dayOf(now);
+      const theirs = await topicOf(kept.secret, 'computer', today);
+      const mine = await Promise.all([today - 1, today, today + 1].map((d) => topicOf(kept.secret, 'phone', d)));
+      const eph = await newEphemeral();
+      const call = toHex(random(16));
+      const late: { c: string; m: string }[] = [];
+      let answer: Extract<Said, { k: 'answer' }> | undefined;
+      const seen = new Set<string>();
+      let soon = false;
+
+      const leave = async (said: Said): Promise<void> => {
+        const sealed = await seal(kept.secret, 'computer', me, said);
+        if (over) return;
+        for (const m of points.values()) void m.leave(theirs, sealed);
+      };
+      const goTo = (urls: readonly string[]): void => {
+        for (const url of urls) {
+          if (points.has(url) || over) continue;
+          // One that closes may be entered again, at the next repeat.
+          const m = new Meeting(url, (u) => new NativeSocket(u) as never, (_, content) => void hear(content), () => void (points.get(url) === m && points.delete(url)));
+          points.set(url, m);
+          m.listen(mine);
+        }
+      };
+      const hear = async (content: string): Promise<void> => {
+        const said = await unseal(kept.secret, 'phone', computer, content);
+        if (!said || over || seen.has(said.n)) return;
+        seen.add(said.n);
+        if (said.k === 'gone' && said.call === call) return end(), pc.close(), onGone();
+        if (said.k === 'answer' && said.call === call && !answer) {
+          answer = said;
+          const first = said;
+          if (first.sdp) await pc.setRemoteDescription({ type: 'answer', sdp: first.sdp }).catch(() => undefined);
+          for (const c of early.splice(0)) await add(c);
+          if (late.length) void leave({ k: 'more', n: toHex(random(16)), re: first.id, at: Date.now(), from: 'phone', cands: late.splice(0) });
+          after(first.sdp ? STUCK_MS : 0, () => {
+            void leave({ k: 'around', n: toHex(random(16)), re: first.id, at: Date.now() });
+            // Who answered isn't there any more (the computer started again meanwhile): from the start.
+            after(SILENT_MS, () => void (soon || socket || fail('It went quiet')));
+          });
+        }
+        if (said.k === 'more' && said.from === 'computer') for (const c of said.cands) answer ? await add(c) : early.push(c);
+        if (said.k === 'soon' && said.re === answer?.id) soon = true;
+        if (said.k === 'way' && answer && said.re === answer.id && !socket) await goAround(said.url, said.re);
+      };
+      const early: { c: string; m: string }[] = [];
+      const add = (c: { c: string; m: string }): Promise<void> => pc.addIceCandidate({ candidate: c.c, sdpMid: c.m }).catch(() => undefined);
+
+      const goAround = async (url: string, re: string): Promise<void> => {
+        const at = new URL(url);
+        if (at.protocol !== 'https:' || !/\.trycloudflare\.com$/.test(at.hostname)) return;
+        const lanes = await Lane.pair(eph, answer!.eph, call, answer!.id, 'phone');
+        const ws = (socket = new NativeSocket(`wss://${at.host}/around/${re}`));
+        ws.binaryType = 'arraybuffer';
+        ws.onclose = () => {
+          // Its name isn't known everywhere yet, or it's gone: the whole try starts over.
+          if (socket === ws && !over) fail('The way around closed');
+        };
+        let hearIt: Hear = () => undefined;
+        let closed: () => void = () => undefined;
+        const held: (string | Uint8Array<ArrayBuffer>)[] = [];
+        let attached = false;
+        let into = Promise.resolve();
+        let out = Promise.resolve();
+        const put = (data: string | Uint8Array<ArrayBuffer>): void => {
+          const body = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+          const plain = new Uint8Array(body.length + 1);
+          plain[0] = typeof data === 'string' ? 1 : 2;
+          plain.set(body, 1);
+          out = out.then(async () => {
+            const sealed = await lanes.out.close(plain);
+            if (ws.readyState === 1) ws.send(sealed);
+          });
+        };
+        ws.onopen = () => put(JSON.stringify({ t: 'ping' }));
+        ws.onmessage = (e) => {
+          into = into
+            .then(async () => {
+              const plain = await lanes.in.open(new Uint8Array(e.data as ArrayBuffer));
+              const data = plain[0] === 1 ? new TextDecoder().decode(plain.subarray(1)) : plain.slice(1);
+              if (attached) return hearIt(data);
+              held.push(data);
+              // The computer's first word, sealed by it: it's really there.
+              won({
+                wire: { way: 'around', send: put, close: () => ws.close() },
+                attach: (hear, gone) => {
+                  attached = true;
+                  hearIt = hear;
+                  closed = gone;
+                  for (const d of held.splice(0)) hear(d);
+                  ws.onclose = () => closed();
+                },
+              });
+            })
+            .catch(() => ws.close());
+        };
+      };
+
+      goTo(kept.points.length ? kept.points : KNOWN_POINTS);
+      let sent = false;
+      const gathered = new Promise<void>((r) => {
+        pc.onicecandidate = (e) => {
+          if (!e.candidate) return r();
+          if (!sent) return;
+          const c = { c: e.candidate.candidate, m: e.candidate.sdpMid ?? '0' };
+          if (answer) void leave({ k: 'more', n: toHex(random(16)), re: answer.id, at: Date.now(), from: 'phone', cands: [c] });
+          else late.push(c);
+        };
+      });
+      await pc.setLocalDescription(await pc.createOffer());
+      await Promise.race([gathered, new Promise((r) => setTimeout(r, GATHER_MS))]);
+      const offer = async (): Promise<void> => {
+        if (over || answer) return;
+        const n = toHex(random(16));
+        const sdp = pc.localDescription!.sdp;
+        sent = true;
+        await leave({ k: 'offer', n, call, at: Date.now(), sdp, eph: eph.pub, ...(kept.around ? { around: true } : {}) });
+        after(REPEAT_MS, () => {
+          goTo([...kept.points, ...KNOWN_POINTS]);
+          void offer();
+        });
+      };
+      await offer();
+      after(GIVE_UP_MS, () => fail('No answer'));
+    })().catch((err: unknown) => fail(err instanceof Error ? err.message : String(err)));
+  });
+  return { done, cancel: () => cancel() };
+}

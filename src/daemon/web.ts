@@ -4,10 +4,12 @@ import { hostname, userInfo } from 'node:os';
 import type { Duplex } from 'node:stream';
 import { gzip } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { AROUND } from '../direct/line.js';
 import { MAX_FRAME_BYTES } from './frame-size.js';
 import { type WebPageData, pageWith } from './web-page.js';
 import { COMPANION_PAGE, COMPANION_SOCKET, isCompanionPage } from './web-companion.js';
 import type { PluginFrames } from './web-plugins.js';
+import { readyPage } from './web-pack.js';
 import { IMMUTABLE, StaticFiles, defaultWebRoot, packed } from './web-static.js';
 import { UNTIL, isStamped, stamped } from './web-shell.js';
 
@@ -63,6 +65,14 @@ export interface WebServerOptions {
   readonly page?: () => WebPageData;
   /** Until when this browser may see what it kept with no signal (web-shell.ts). */
   readonly until?: (req: IncomingMessage) => number | undefined;
+  /** A page for a browser that comes, or may come, straight to this computer (src/direct): where it may look for it, and whether it still has to become known. */
+  readonly straight?: (req: IncomingMessage) => { readonly points: readonly string[]; readonly ask: boolean } | undefined;
+  /** A name that is there for plugins' frames alone: which pages may frame them. */
+  readonly framesAt?: (req: IncomingMessage) => string | undefined;
+  /** This page load is a browser's first, by a way that takes few requests at a time: it gets everything as one first (web-pack.ts). */
+  readonly firstLook?: (req: IncomingMessage) => boolean;
+  /** A socket at /around/… : taken, or nobody's. */
+  readonly around?: (req: IncomingMessage, accept: () => Promise<WebSocket>) => Promise<boolean>;
   /** Plugins' pages and programs (web-plugins.ts). */
   readonly plugins?: PluginFrames;
   /** Companion in this browser (web-companion.ts): takes its socket. None: it isn't served here. */
@@ -85,10 +95,13 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
  * scripts, its own socket. On the web port a single injected script would be a shell, so it's sent
  * with every file. The socket's origin is named too, for browsers whose 'self' doesn't cover ws:.
  */
-export function appCsp(host: string, https: boolean): string {
-  const socket = `${https ? 'wss' : 'ws'}://${host}`;
-  return `default-src 'self'; connect-src 'self' ${socket}; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+export function appCsp(host: string, https: boolean, also: readonly string[] = []): string {
+  const socket = [`${https ? 'wss' : 'ws'}://${host}`, ...also].join(' ');
+  return `default-src 'self'; connect-src 'self' ${socket};${also.length ? " frame-src 'self' blob: https://*.trycloudflare.com;" : ''} img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 }
+
+/** What a page that finds its computer by itself may open besides: the meeting points, and a tunnel for the way around. */
+export const straightTo = (points: readonly string[]): string[] => [...points.filter((p) => /^wss:\/\/[\w.-]+(?::\d+)?$/.test(p)), 'wss://*.trycloudflare.com'];
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 export const isLoopbackAddress = (address: string | undefined): boolean => !!address && (LOOPBACK_ADDRESSES.has(address) || address.startsWith('127.'));
@@ -141,6 +154,7 @@ export class WebServer {
   /** Connections handed in, and whose each is. */
   private readonly known = new WeakMap<object, string>();
   private readonly answers = new Map<string, Set<ServerResponse>>();
+  private readonly direct = new WeakMap<object, string>();
   /** The ones for plugins' frames alone. */
   private readonly forFrames = new WeakMap<object, string>();
   /** Open sockets by session, so a revoked one is cut off at once. */
@@ -151,6 +165,10 @@ export class WebServer {
     if (root) this.files = new StaticFiles(root);
   }
 
+  /** The built UI it serves. */
+  get built(): StaticFiles | undefined {
+    return this.files;
+  }
   get root(): string | undefined {
     return this.files?.root;
   }
@@ -210,6 +228,17 @@ export class WebServer {
     return this.known.get(req.socket);
   }
 
+  /** Serve a connection that came straight from a browser let in before: it's that one's, but the door decides as ever (locked, it gets the password page). */
+  takeDirect(stream: Duplex, session: string): void {
+    this.direct.set(stream, session);
+    (this.server ??= this.make()).emit('connection', stream);
+  }
+
+  /** The browser a straight connection is from. */
+  directOf(req: IncomingMessage): string | undefined {
+    return this.direct.get(req.socket);
+  }
+
   /** Whose plugins a connection handed in for their frames may ask for. */
   framesOf(req: IncomingMessage): string | undefined {
     return this.forFrames.get(req.socket);
@@ -254,8 +283,13 @@ export class WebServer {
     if (this.forFrames.has(req.socket)) res.setHeader('connection', 'close');
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     try {
-      if (!this.hostAllowed(req.headers.host)) return end(res, 421, 'Unknown host');
+      // A straight connection keeps the name its page first came by, which may be long gone: nobody else can be on it.
       const url = new URL(req.url ?? '/', 'http://web.invalid');
+      if (!this.hostAllowed(req.headers.host) && !this.direct.has(req.socket)) {
+        const framer = this.opts.framesAt?.(req);
+        if (framer && (await this.opts.plugins?.route(req, res, url, framer))) return;
+        return end(res, 421, 'Unknown host');
+      }
       for (const route of this.opts.routes ?? []) if (await route(req, res, url)) return;
       if (await this.opts.plugins?.route(req, res, url)) return;
       // Nothing of Beluga's, not even the UI's files, before a browser is let in.
@@ -267,7 +301,7 @@ export class WebServer {
       if (url.pathname === '/__beluga/endpoint') return json(res, 200, { web: true });
       if (req.method !== 'GET' && req.method !== 'HEAD') return end(res, 405, 'Method not allowed');
       if (!this.files) return url.pathname === '/' || url.pathname === '/index.html' ? html(res, 503, NOT_BUILT) : end(res, 404, 'Not found');
-      if (url.pathname === '/' || url.pathname === '/index.html') return this.page(req, res);
+      if (url.pathname === '/' || url.pathname === '/index.html') return this.opts.firstLook?.(req) ? readyPage(res) : this.page(req, res);
       if (this.companion && url.pathname === '/companion') {
         res.writeHead(308, { location: COMPANION_PAGE });
         return void res.end();
@@ -307,9 +341,10 @@ export class WebServer {
     const text = stamped(made, this.files);
     const until = this.opts.until?.(req);
     const session = this.opts.plugins && this.opts.authorize(req);
-    const { body, encoding } = packed(Buffer.from(this.opts.page ? pageWith(text, { ...this.opts.page(), ...(this.companion ? { companion: true } : {}), ...(session ? { frames: this.opts.plugins!.ticket(session) } : {}) }) : text), header(req, 'accept-encoding'));
+    const straight = this.opts.straight?.(req);
+    const { body, encoding } = packed(Buffer.from(this.opts.page ? pageWith(text, { ...this.opts.page(), ...(straight ? { direct: straight.ask } : {}), ...(this.companion ? { companion: true } : {}), ...(session ? { frames: this.opts.plugins!.ticket(session) } : {}) }) : text), header(req, 'accept-encoding'));
     const https = req.headers['x-forwarded-proto'] === 'https';
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', vary: 'Accept-Encoding', ...(until ? { [UNTIL]: String(until) } : {}), 'content-length': String(body.length), ...(encoding === 'identity' ? {} : { 'content-encoding': encoding }), 'content-security-policy': appCsp(req.headers.host!, https) });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', vary: 'Accept-Encoding', ...(until ? { [UNTIL]: String(until) } : {}), 'content-length': String(body.length), ...(encoding === 'identity' ? {} : { 'content-encoding': encoding }), 'content-security-policy': appCsp(req.headers.host!, https, straight && straightTo(straight.points)) });
     res.end(req.method === 'HEAD' ? undefined : body);
   }
 
@@ -318,11 +353,16 @@ export class WebServer {
       socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
       socket.destroy();
     };
-    if (this.hostAllowed(req.headers.host) && this.opts.plugins?.upgrade(req, socket, head)) return;
+    const known = this.hostAllowed(req.headers.host) || this.direct.has(req.socket);
+    if ((known || this.opts.framesAt?.(req)) && this.opts.plugins?.upgrade(req, socket, head)) return;
+    if (this.opts.around && (req.url ?? '').startsWith(AROUND)) {
+      const accept = (): Promise<WebSocket> => new Promise((resolve) => this.wss.handleUpgrade(req, socket, head, resolve));
+      return void this.opts.around(req, accept).then((taken) => (taken ? undefined : refuse(404, 'Not Found')), () => refuse(404, 'Not Found'));
+    }
     const [path, query] = (req.url ?? '').split('?');
     const door = path === '/ws' ? this.opts.door : path === COMPANION_SOCKET ? this.companion : undefined;
     if (!door) return refuse(404, 'Not Found');
-    if (!this.hostAllowed(req.headers.host)) return refuse(421, 'Misdirected Request');
+    if (!known) return refuse(421, 'Misdirected Request');
     if (!sameOrigin(header(req, 'origin'), req.headers.host)) return refuse(403, 'Forbidden');
     const session = this.opts.authorize(req);
     if (!session) return refuse(401, 'Unauthorized');
@@ -428,6 +468,8 @@ export interface WebArgs {
   readonly tailscale?: boolean;
   /** Public at the ts.net address through Tailscale Funnel (`--funnel`); remembered until turned off. */
   readonly funnel?: boolean;
+  /** `public` is there for your phones alone (web-connect.ts): it goes once none needs it. */
+  readonly phone?: boolean;
 }
 
 /**

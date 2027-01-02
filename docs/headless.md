@@ -195,6 +195,17 @@ text size) is kept by each browser.
 
 ### On a phone's browser
 
+The short way, on the server:
+
+```sh
+beluga web phone
+```
+
+It asks for a password when there is none, opens a way in, and prints a code. Scan it with the phone's camera and type the
+password. The phone then shows how to add Beluga to its Home Screen, and the command says when it's done. It tries again by itself when
+Cloudflare or your network is slow. The ways below are for when you want to choose yourself.
+
+
 On a screen 700px wide or less (any phone), the app is one column. The page fills the screen.
 The sidebar button at the top left opens the sidebar as a drawer, which closes once you pick a
 row. The panel button at the top right brings up Changes, Files and Info as a full-screen sheet
@@ -205,7 +216,7 @@ replaces the app's back and forward buttons.
 It's made for checking in and steering: the Overview, a worktree's chat, its changes and diffs,
 tasks and their briefs, the group chat, and what waits for you under the bell. The terminal, the
 plan canvas, arranging the panel, dragging things in, calls, and commenting on a diff's lines
-are for a computer. For notifications while the browser is closed, use the phone app.
+are for a computer. Once Beluga is on the phone's Home Screen it can also send notifications while it's closed.
 
 ### Through Tailscale
 

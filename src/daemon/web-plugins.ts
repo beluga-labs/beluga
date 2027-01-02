@@ -110,11 +110,11 @@ export class PluginFrames {
   }
 
   /** Before the cookie is asked for: plugins' files and programs. */
-  readonly route: WebRoute = (req, res, url) => {
+  readonly route = (req: IncomingMessage, res: ServerResponse, url: URL, framer?: string): boolean => {
     const files = url.pathname.startsWith(PLUGIN_FILES);
     const run = url.pathname.startsWith(PLUGIN_RUN);
     if (!files && !run) return false;
-    if (files) this.file(req, res, url);
+    if (files) this.file(req, res, url, framer);
     else this.program(req, res);
     return true;
   };
@@ -130,7 +130,8 @@ export class PluginFrames {
     return true;
   };
 
-  private file(req: IncomingMessage, res: ServerResponse, url: URL): void {
+  /** `framer`: whose page shows it, when that isn't at this address (a browser that comes straight: direct/direct.ts `borrow`). */
+  private file(req: IncomingMessage, res: ServerResponse, url: URL, framer?: string): void {
     const [ticket = '', key = '', rev = '', ...rest] = url.pathname.slice(PLUGIN_FILES.length).split('/');
     const plugins = this.opts.plugins();
     if (!plugins || !this.sessionOf(ticket, req)) return say(res, 403, 'Not signed in');
@@ -138,7 +139,7 @@ export class PluginFrames {
     if (!KEY.test(key) || !/^\d{1,9}$/.test(rev)) return say(res, 404, 'This plugin is off');
     const base = baseOf(req);
     const runs = `${base}${PLUGIN_RUN}${ticket}/${key}/`;
-    const a = plugins.served(key, rest.join('/'), { own: `${base}${PLUGIN_FILES}${ticket}/${key}/${rev}/`, programs: [runs, runs.replace(/^http/, 'ws')], ancestors: base });
+    const a = plugins.served(key, rest.join('/'), { own: `${base}${PLUGIN_FILES}${ticket}/${key}/${rev}/`, programs: [runs, runs.replace(/^http/, 'ws')], ancestors: framer ?? base });
     const text = /^(text|application\/json|image\/svg)/.test(a.type);
     const { body, encoding } = text ? packed(Buffer.from(a.body), one(req.headers['accept-encoding'])) : { body: a.body, encoding: 'identity' };
     res.removeHeader('x-frame-options');

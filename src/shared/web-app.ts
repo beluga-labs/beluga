@@ -14,6 +14,8 @@ export type PushState = 'on' | 'off' | 'blocked' | 'needs-install' | 'none';
 export interface WebApp {
   /** It runs as an app, from the Home Screen or the Dock. */
   readonly standalone: boolean;
+  /** It was just let in by a code from Connect a Phone: it's led on to its Home Screen now. */
+  readonly connecting: boolean;
   /** This address changes (a Cloudflare quick tunnel's), and an icon made on it would stop working. */
   readonly moves: boolean;
   way(): InstallWay;
@@ -66,11 +68,11 @@ export const INSTALL_STEPS: Readonly<Record<Exclude<InstallWay, 'prompt'>, reado
   iphone: [
     { sign: 'share', text: 'Tap Share in the browser’s bar. On a newer iPhone it’s behind •••.' },
     { sign: 'add', text: 'Scroll down and tap Add to Home Screen.' },
-    { sign: 'done', text: 'Tap Add. Beluga is on your Home Screen.' },
+    { sign: 'done', text: 'Tap Add, then open Beluga from your Home Screen.' },
   ],
   inside: [
-    { sign: 'link', text: 'This page is open inside another app. On your computer, make a new link in Settings › Advanced › Web access.' },
-    { sign: 'share', text: 'Open that link in Safari or Chrome, then add it from there.' },
+    { sign: 'link', text: 'This page is open inside another app, which can’t add it.' },
+    { sign: 'share', text: 'On your computer, choose Connect a Phone again and scan its code with the phone’s camera.' },
   ],
   menu: [
     { sign: 'menu', text: 'Open the browser’s menu.' },
@@ -89,6 +91,11 @@ export const INSTALL_TITLE = 'Add Beluga to your Home Screen';
 export const INSTALL_WHY = 'It opens like an app, at once, and tells you when something needs you.';
 export const MOVES_TITLE = 'This address won’t last';
 export const MOVES_WHY = 'It changes when your computer restarts the link, and the icon would stop working. On your computer, choose “Public, steady address” in Settings › Advanced › Web access, then open its link here.';
+/** Connect a Phone, on the phone itself: once the icon is there. */
+export const ADDED_TITLE = 'Beluga is on your Home Screen';
+export const ADDED_WHY = 'Open it from there from now on. You can close this page.';
+/** The three steps of connecting a phone, as its own pages show them (daemon/web-door-page.ts). */
+export const CONNECT_LINE = ['Open', 'Password', 'Home Screen'] as const;
 export const NOTIFY_TITLE = 'Hear when something needs you';
 export const NOTIFY_WHY = 'A question, an approval, a finished task: also with Beluga closed.';
 /** What only the phone app does, in a line. */

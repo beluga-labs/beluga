@@ -8,13 +8,22 @@ import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { activeRoute, inUse, type DoorOptions, closedFor, doorRoutes, locked, sessionCookie, viaHttps } from './web-join.js';
 import { WebPassword, suggestPassword } from './web-password.js';
-import { type JoinLink, JoinLimiter, LOCK_IDLE_MS, type WebSessionInfo, WebSessions } from './web-sessions.js';
+import { type JoinLink, JoinLimiter, LOCK_IDLE_MS, type Standing, type WebSessionInfo, WebSessions, describeBrowser } from './web-sessions.js';
 import { readWindow, webHomeId } from './web-page.js';
 import { PHONE_SESSION } from './web-names.js';
+import { Handovers, handoverRoute } from './web-handover.js';
+import { WebConnect, type WebConnectOptions } from './web-connect.js';
+import { Direct, type DirectOptions, type WayAround } from '../direct/direct.js';
+import { aroundOf } from '../direct/line.js';
+import { KNOWN_POINTS } from '../direct/meeting.js';
+import { openTunnel, waitUntilReachable } from '../net/tunnel.js';
+import { isFirstLook, packRoute } from './web-pack.js';
+import { straightRoute } from './web-straight.js';
 import { WebPush } from './web-push.js';
 import { UNTIL, filesRoute } from './web-shell.js';
 import { warmRoute } from './web-warm.js';
 import { WebFiles, sweepUploads } from './web-files.js';
+import { type PhoneView, hasHome } from '../shared/web-connect.js';
 import type { Plugins } from '../plugins/plugins.js';
 import { PluginFrames } from './web-plugins.js';
 import { PUBLIC_JOIN_LIMITS, PublicReach, type PublicReachOptions, type PublicState } from './reach/public.js';
@@ -28,7 +37,7 @@ import { type WebArgs, WEB_HOST, WEB_PORT, type WebRoute, type WebSocketDoor, We
  */
 
 export const webConfigPath = (): string => path.join(belugaHome(), 'web.json');
-const WebConfig = z.object({ host: z.string().max(100), port: z.number().int().min(0).max(65535), allowedHosts: z.array(z.string().max(253)).max(20), public: z.boolean().optional(), tailscale: z.boolean().optional(), funnel: z.boolean().optional() });
+const WebConfig = z.object({ host: z.string().max(100), port: z.number().int().min(0).max(65535), allowedHosts: z.array(z.string().max(253)).max(20), public: z.boolean().optional(), tailscale: z.boolean().optional(), funnel: z.boolean().optional(), /** The public link is there for your phones, and closes when none needs it (web-connect.ts). */ phone: z.boolean().optional() });
 
 export function readWebConfig(file = webConfigPath()): WebArgs | undefined {
   try {
@@ -86,6 +95,8 @@ export interface PublicLink {
 export const PUBLIC_NEEDS_PASSWORD = 'A public address needs a password first: set one in Settings › Advanced › Web access, or with `beluga web password`.';
 /** Browsers whose time is up are looked for this often. */
 const LOOK_EVERY_MS = 60_000;
+/** A public link asked for in Settings is tried this often before it says no. */
+const PUBLIC_TRIES = 3;
 
 const isLoopbackHost = (host: string | undefined): boolean => !host || host === 'localhost' || /^127\./.test(host) || host === '::1';
 
@@ -108,6 +119,10 @@ export interface WebAccessOptions {
   readonly publicReach?: PublicReachOptions;
   /** How Tailscale is asked (tests use a fake binary). */
   readonly tailscaleReach?: TailscaleReachOptions;
+  /** Connecting a phone: who is told how it goes, and its tests' stand-ins. */
+  readonly connecting?: Partial<Omit<WebConnectOptions, 'ways'>>;
+  /** Coming straight here: its tests' stand-ins. */
+  readonly directly?: Partial<DirectOptions>;
   /** A factory locked to its company's Tailscale (BLG-1582): why browsers off the tailnet are refused now, or undefined. */
   readonly offTailnetRefused?: () => string | undefined;
   /** Companion in a browser (web-companion.ts): who takes its link, and what serves its files. */
@@ -133,6 +148,15 @@ export class WebAccess {
   /** The public link: a Cloudflare tunnel to the web port, while asked for. */
   readonly public: PublicReach;
   private publicWanted = false;
+  /** It was opened for a phone (web-connect.ts), not turned on in Settings: it goes by itself. */
+  private publicForPhones = false;
+  /** Connecting a phone's browser, step by step. */
+  readonly connect: WebConnect;
+  private readonly handovers: Handovers;
+  /** Which browsers reach this computer without any way in (src/direct says). */
+  private readonly findsUs = (session: string): boolean => this.direct.findsUs(session);
+  /** Browsers that come straight to this computer, past any address (src/direct). */
+  readonly direct: Direct;
   /** Tailscale Serve in front of the web port, while asked for. */
   readonly tailscale: TailscaleReach;
   private tailscaleWanted = false;
@@ -143,7 +167,30 @@ export class WebAccess {
   constructor(private readonly opts: WebAccessOptions) {
     this.password = opts.password ?? new WebPassword();
     this.sessions = opts.sessions ?? new WebSessions({ onRevoke: (id) => this.cutOff(id), needsPassword: () => this.password.isSet });
-    this.public = new PublicReach({ ...(opts.log ? { log: opts.log } : {}), ...opts.publicReach });
+    this.public = new PublicReach({ ...(opts.log ? { log: opts.log } : {}), onStep: (step, bytes) => this.connect.step(step, bytes), ...opts.publicReach });
+    this.handovers = new Handovers();
+    this.direct = new Direct({
+      known: (id) => this.sessions.isKnown(id),
+      serve: (stream, session) => (this.server ? this.server.takeDirect(stream, session) : void stream.destroy()),
+      openAround: () => this.openAround(),
+      onLine: (session, on) => void (this.direct.findsUs(session) && this.connect.onDirect(session, on ? 'up' : 'down')),
+      points: meetingPoints,
+      ...(opts.log ? { log: opts.log } : {}),
+      ...opts.directly,
+    });
+    this.connect = new WebConnect({
+      ways: {
+        open: () => this.openForPhone(),
+        link: (via) => this.sessions.link((via === 'public' ? this.public.state?.url : this.tailscale.state?.url) ?? this.url!),
+        forPhones: () => this.publicForPhones,
+        close: () => this.stopPublic(),
+        knows: (id) => this.sessions.list().some((s) => s.id === id),
+        phones: () => this.sessions.list().filter((s) => hasHome(s.os)).map((s) => s.id),
+        findsUs: (id) => this.findsUs(id),
+      },
+      ...(opts.log ? { log: opts.log } : {}),
+      ...opts.connecting,
+    });
     this.tailscale = new TailscaleReach({ ...(opts.log ? { log: opts.log } : {}), ...opts.tailscaleReach });
     this.push = new WebPush({ standing: (session) => this.standing(session), ...(opts.log ? { log: opts.log } : {}) });
     if (opts.remember !== false) sweepUploads();
@@ -169,13 +216,21 @@ export class WebAccess {
     clearInterval(this.watch);
     await this.server?.close();
     this.server = undefined;
+    /** Whose a straight connection is: settled before any request on it. */
+    const directOf = (req: IncomingMessage): string | undefined => this.server?.directOf(req);
     const door: DoorOptions = {
       sessions: this.sessions,
       password: this.password,
-      limitFor: (req) => (this.public.carries(req) ? { limiter: this.public.limiter, who: PublicReach.visitor(req) } : throughFunnel(this.tailscale, req) ? { limiter: this.funnelLimiter, who: funnelVisitor(req) } : { limiter: this.limiter, who: req.socket.remoteAddress ?? '?' }),
+      direct: directOf,
+      limitFor: (req) => (directOf(req) !== undefined ? { limiter: this.limiter, who: `direct:${directOf(req)}` } : this.public.carries(req) ? { limiter: this.public.limiter, who: PublicReach.visitor(req) } : throughFunnel(this.tailscale, req) ? { limiter: this.funnelLimiter, who: funnelVisitor(req) } : { limiter: this.limiter, who: req.socket.remoteAddress ?? '?' }),
       trustedLogin: (req) => this.tailscale.trusted(req),
-      isPublic: (req) => this.public.carries(req) || throughFunnel(this.tailscale, req),
-      ...(this.opts.onSignIn ? { onSignIn: this.opts.onSignIn } : {}),
+      // From anywhere, so as public as the link it first came by: nothing without the password.
+      isPublic: (req) => directOf(req) !== undefined || this.public.carries(req) || throughFunnel(this.tailscale, req),
+      onSignIn: (browser) => {
+        this.opts.onSignIn?.(browser);
+        this.connect.onIn(browser);
+      },
+      onLink: (what, userAgent) => this.connect.onLink(what, describeBrowser(userAgent).os),
       ...(this.opts.onWrong ? { onWrong: this.opts.onWrong } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     };
@@ -183,7 +238,12 @@ export class WebAccess {
       plugins: this.opts.plugins,
       alive: (session, req) => !closedFor(door, req) && (session.startsWith(TAILSCALE_SESSION) ? !this.password.isSet && !!this.tailscale.state && !this.tailscale.state.funnel : this.sessions.isOpen(session)),
     });
-    const sessionOf = (req: IncomingMessage): string | undefined => (closedFor(door, req) ? undefined : (this.sessions.check(sessionCookie(req, viaHttps(req)), inUse(req)) ?? (this.password.isSet ? undefined : tailscaleSession(this.tailscale.trusted(req)))));
+    const sessionOf = (req: IncomingMessage): string | undefined => {
+      const session = openOf(req);
+      if (session && this.publicForPhones && this.public.carries(req)) this.connect.sawThrough(session);
+      return session;
+    };
+    const openOf = (req: IncomingMessage): string | undefined => (closedFor(door, req) ? undefined : directOf(req) !== undefined ? openOnly(this.sessions.standingOf(directOf(req)!, inUse(req))) : (this.sessions.check(sessionCookie(req, viaHttps(req)), inUse(req)) ?? (this.password.isSet ? undefined : tailscaleSession(this.tailscale.trusted(req)))));
     const untilOf = (req: IncomingMessage): number | undefined => {
       const session = sessionOf(req);
       return session?.startsWith(TAILSCALE_SESSION) ? Date.now() + LOCK_IDLE_MS : session ? this.sessions.openUntil(session) : undefined;
@@ -205,9 +265,16 @@ export class WebAccess {
       // A browser let in (and not locked), or (BLG-655) your own Tailscale login as Serve vouches for it: with a password set, that only takes the link's place.
       authorize: sessionOf,
       until: untilOf,
-      routes: doorRoutes(door),
-      authedRoutes: [saysUntil, activeRoute, filesRoute(() => server.root), this.push.route(sessionOf, (session) => this.who(session)), ...(plugins ? [plugins.mods] : []), ...(this.opts.companion ? [this.opts.companion.media] : []), ...this.files.routes(this.opts.log)],
+      routes: [...doorRoutes(door), handoverRoute({ handovers: this.handovers, sessions: this.sessions, sessionOf, limitFor: door.limitFor, root: () => server.root, onHome: (id, app) => this.connect.onHome(id, app), ...(this.opts.log ? { log: this.opts.log } : {}) })],
+      authedRoutes: [saysUntil, packRoute(() => server.built), activeRoute, straightRoute({ direct: this.direct, sessionOf, straight: directOf, may: (req) => this.public.carries(req) && !this.opts.offTailnetRefused?.(), settled: (id) => this.connect.onDirect(id, 'up'), ticket: (id) => plugins?.ticket(id) }), filesRoute(() => server.root), this.push.route(sessionOf, (session) => this.who(session)), ...(plugins ? [plugins.mods] : []), ...(this.opts.companion ? [this.opts.companion.media] : []), ...this.files.routes(this.opts.log)],
       ...(this.opts.companion ? { companion: { adopt: (ws, session) => this.opts.companion!.adopt(ws, this.who(session ?? '')) } } : {}),
+      straight: (req) => {
+        const known = directOf(req) !== undefined;
+        return known || (this.public.carries(req) && !this.opts.offTailnetRefused?.()) ? { points: pointsNow(), ask: !known } : undefined;
+      },
+      framesAt: (req) => this.direct.framesAt(req.headers.host),
+      firstLook: (req) => this.public.carries(req) && isFirstLook(req),
+      around: (req, accept) => (aroundOf(req) ? this.direct.takeAround(req, accept) : Promise.resolve(false)),
       publicFiles: isPublicFile,
       locked: locked(door),
       page: () => ({ version: this.opts.version ?? 'web', home: webHomeId(), window: readWindow() }),
@@ -220,11 +287,12 @@ export class WebAccess {
     this.watch.unref();
     this.args = { ...args, port: args.port === 0 ? at.port : args.port };
     this.url = webUrl(at.host, at.port);
+    if (this.direct.any && !this.opts.offTailnetRefused?.()) void this.direct.start().catch((err: unknown) => this.opts.log?.(`direct: ${err instanceof Error ? err.message : String(err)}`));
     // An address that sends the session in the clear isn't opened again by itself at the next start.
     if (!args.insecureHttp) this.remember();
     this.opts.log?.(`web UI on ${this.url}${server.root ? '' : ' (not built)'}`);
     // A public link follows the port it points at.
-    if (this.publicWanted && !this.opts.offTailnetRefused?.()) void this.public.start(this.args.port).catch((err: unknown) => this.opts.log?.(`web: public link: ${err instanceof Error ? err.message : String(err)}`));
+    if ((this.publicWanted || this.publicForPhones) && !this.opts.offTailnetRefused?.()) void this.public.start(this.args.port).catch((err: unknown) => this.opts.log?.(`web: public link: ${err instanceof Error ? err.message : String(err)}`));
     if (this.funnelWanted && !this.opts.offTailnetRefused?.()) void this.tailscale.startFunnel(this.args.port).catch((err: unknown) => this.opts.log?.(`web: funnel: ${err instanceof Error ? err.message : String(err)}`));
     if (this.tailscaleWanted) void this.tailscale.start(this.args.port).catch((err: unknown) => this.opts.log?.(`web: tailscale: ${err instanceof Error ? err.message : String(err)}`));
     return this.url;
@@ -232,7 +300,22 @@ export class WebAccess {
 
   private remember(): void {
     if (this.opts.remember === false || !this.args) return;
-    writeWebConfig({ host: this.args.host, port: this.args.port, allowedHosts: this.args.allowedHosts, ...(this.publicWanted ? { public: true } : {}), ...(this.tailscaleWanted ? { tailscale: true } : {}), ...(this.funnelWanted ? { funnel: true } : {}) });
+    writeWebConfig({ host: this.args.host, port: this.args.port, allowedHosts: this.args.allowedHosts, ...(this.publicWanted ? { public: true } : this.publicForPhones ? { public: true, phone: true } : {}), ...(this.tailscaleWanted ? { tailscale: true } : {}), ...(this.funnelWanted ? { funnel: true } : {}) });
+  }
+
+  /** A tunnel for one phone whose network lets nothing straight through: the one there is, or one that opens only /around/ and closes again. */
+  private async openAround(): Promise<WayAround> {
+    const refused = this.opts.offTailnetRefused?.();
+    if (refused) throw new Error(refused);
+    const up = this.public.state;
+    if (up?.state === 'on' && up.url) return { url: up.url, close: () => undefined };
+    const tunnel = await openTunnel('cloudflared', this.loopbackPort('The way around'));
+    if (!tunnel) throw new Error('cloudflared opened no tunnel');
+    if (!(await waitUntilReachable(tunnel.publicUrl))) {
+      tunnel.close();
+      throw new Error('The way around didn’t answer');
+    }
+    return { url: tunnel.publicUrl, close: () => tunnel.close() };
   }
 
   /** The web port's address must be reachable at 127.0.0.1, where a tunnel or Serve sends what comes in. */
@@ -249,7 +332,7 @@ export class WebAccess {
   async goTailscale(): Promise<TailscaleLink> {
     await this.start();
     const port = this.loopbackPort('Tailscale Serve');
-    const state = await this.tailscale.start(port);
+    const state = await this.showing('tailscale', () => (this.connect.step('serve'), this.tailscale.start(port)));
     this.tailscaleWanted = true;
     // Serve at the same address takes Funnel's place.
     this.funnelWanted = false;
@@ -282,7 +365,7 @@ export class WebAccess {
     if (!this.password.isSet && !opts.remembered) throw new Error(PUBLIC_NEEDS_PASSWORD);
     await this.start();
     const port = this.loopbackPort('Tailscale Funnel');
-    const { url } = await this.tailscale.startFunnel(port).catch(async (err: unknown) => {
+    const { url } = await this.showing('funnel', () => (this.connect.step('serve'), this.tailscale.startFunnel(port))).catch(async (err: unknown) => {
       // It was on the tailnet before: it stays there.
       if (this.tailscaleWanted) await this.tailscale.start(port).catch(() => undefined);
       throw err;
@@ -299,27 +382,77 @@ export class WebAccess {
    * first when it's closed. Its https address, and a join link under it. Reopened at every start
    * until turned off.
    */
-  async goPublic(opts: { remembered?: boolean } = {}): Promise<PublicLink> {
+  async goPublic(opts: { remembered?: boolean; phone?: boolean } = {}): Promise<PublicLink> {
     const refused = this.opts.offTailnetRefused?.();
     if (refused) throw new Error(refused);
     // One that was on before there were passwords opens again, and only says to set one (web-join.ts publicGate).
     if (!this.password.isSet && !opts.remembered) throw new Error(PUBLIC_NEEDS_PASSWORD);
     await this.start();
     const port = this.loopbackPort('The public link');
-    this.publicWanted = true;
+    const was = { wanted: this.publicWanted, phones: this.publicForPhones };
+    // Yours from now on, also when a phone's was there already.
+    this.publicWanted = !opts.phone;
+    this.publicForPhones = opts.phone === true;
     try {
-      const url = await this.public.start(port);
+      const url = opts.remembered ? await this.public.start(port) : await this.showing('public', () => this.public.start(port), PUBLIC_TRIES);
       this.remember();
       return { url, link: this.sessions.link(url) };
     } catch (err) {
       this.publicWanted = false;
+      this.publicForPhones = was.phones && opts.phone === true;
       throw err;
     }
+  }
+
+  /** Open a way in with its steps on every screen (web-connect.ts). */
+  private async showing<T>(way: 'public' | 'funnel' | 'tailscale', open: () => Promise<T>, tries = 1): Promise<T> {
+    try {
+      return await this.connect.opening(way, open, tries);
+    } finally {
+      this.connect.opened();
+    }
+  }
+
+  /**
+   * Connect a phone (`web.connect.start`): the password first when there is none yet, then a way in from anywhere, by itself.
+   * Only what can't go by itself is refused here.
+   */
+  async connectPhone(password?: string): Promise<PhoneView> {
+    const refused = this.opts.offTailnetRefused?.();
+    if (refused) throw new Error(refused);
+    if (!this.password.isSet) {
+      if (!password) throw new Error('Choose a password for your phone first.');
+      await this.setPassword(password);
+    }
+    await this.start();
+    this.loopbackPort('A phone');
+    return this.connect.start();
+  }
+
+  /** The way in a phone comes through: one that is open already, or a new one that goes by itself. */
+  private async openForPhone(): Promise<'public' | 'funnel'> {
+    if (this.tailscale.state?.funnel) return 'funnel';
+    if (this.public.state?.state === 'on') return 'public';
+    const fresh = !this.publicWanted && !this.publicForPhones;
+    if (fresh) {
+      this.publicForPhones = true;
+      this.connect.forgetWay(true);
+    }
+    try {
+      await this.public.start(this.loopbackPort('A phone'));
+    } catch (err) {
+      if (fresh) this.publicForPhones = false;
+      throw err;
+    }
+    this.remember();
+    return 'public';
   }
 
   /** Close the public link (the web port stays as it is). */
   stopPublic(): void {
     this.publicWanted = false;
+    this.publicForPhones = false;
+    this.connect.forgetWay();
     this.public.stop();
     if (this.server) this.remember();
   }
@@ -351,7 +484,7 @@ export class WebAccess {
 
   /** No password: every browser is signed out (a locked one must not open by itself), and a link alone lets one in again. */
   clearPassword(): void {
-    if (this.publicWanted || this.public.state || this.funnelWanted || this.tailscale.state?.funnel) throw new Error('A public address needs its password. Turn it off first.');
+    if (this.publicWanted || this.publicForPhones || this.public.state || this.funnelWanted || this.tailscale.state?.funnel) throw new Error('A public address needs its password. Turn it off first.');
     this.password.clear();
     this.sessions.forgetAll();
     this.opts.log?.('web: no password for browsers any more; every browser is signed out');
@@ -376,7 +509,10 @@ export class WebAccess {
   /** Close this browser's sockets now (it was revoked, or locked): its page comes back at the door. */
   cutOff(id: string): void {
     this.push?.sweep();
+    // Removed, not only locked: its icon opens nothing any more.
+    if (!this.sessions?.list().some((s) => s.id === id)) this.handovers?.forget(id);
     this.server?.drop(id);
+    this.direct?.sweep();
   }
 
   suggestPassword(): string {
@@ -429,7 +565,10 @@ export class WebAccess {
   /** Close the web port and don't open it at the next start (browsers stay let in for when it's back). */
   async stop(): Promise<void> {
     await this.opening?.catch(() => undefined);
+    this.direct.stop();
+    this.connect.stop();
     this.publicWanted = false;
+    this.publicForPhones = false;
     this.public.stop();
     if (this.tailscaleWanted || this.funnelWanted || this.tailscale.state) await this.stopTailscale();
     clearInterval(this.watch);
@@ -442,6 +581,8 @@ export class WebAccess {
   /** Close the port for the daemon's stop (it opens again at the next start). */
   async close(): Promise<void> {
     await this.opening?.catch(() => undefined);
+    this.direct.stop();
+    this.connect.close();
     this.public.stop();
     clearInterval(this.watch);
     await this.server?.close();
@@ -457,6 +598,11 @@ export const isPublicFile = (pathname: string): boolean => pathname === '/manife
 /** The socket's name for a browser your Tailscale login vouches for (not a stored session: nothing to revoke but Serve). */
 const TAILSCALE_SESSION = 'tailscale:';
 const tailscaleSession = (login: string | undefined): string | undefined => (login ? `${TAILSCALE_SESSION}${login}` : undefined);
+
+const openOnly = (at: Standing | undefined): string | undefined => (at?.state === 'open' ? at.id : undefined);
+/** Meeting points of your own (`BELUGA_MEETING`, wss:// addresses), before the ones everyone knows. */
+const meetingPoints = (): readonly string[] => (belugaEnv('MEETING') ?? '').split(/[\s,]+/).filter((u) => /^wss:\/\//.test(u));
+const pointsNow = (): readonly string[] => [...new Set([...meetingPoints(), ...KNOWN_POINTS])];
 
 const sameArgs = (a: WebArgs, b: WebArgs): boolean => a.host === b.host && (a.port === b.port || b.port === 0) && a.allowedHosts.join() === b.allowedHosts.join();
 

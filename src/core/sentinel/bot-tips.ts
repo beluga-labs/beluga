@@ -117,7 +117,7 @@ export const phoneLines = (phone: boolean | undefined): string[] =>
     : [
         phone
           ? 'The user’s phone is paired with Beluga, so notifications on the phone reach them.'
-          : 'No phone is paired with Beluga: a notification on the phone reaches nobody yet. Never promise one. When they want it, say how to pair their phone first (Settings › Devices › Phone, then Pair a Phone…), and set it for after.',
+          : 'No phone is paired with Beluga: a notification on the phone reaches nobody yet. Never promise one. When they want it, say how to pair their phone first (Settings › Devices › Phone, then Connect a Phone… › With the Beluga app), and set it for after.',
       ];
 
 /** How an agent sets where the user is told, and that Beluga asks them. */

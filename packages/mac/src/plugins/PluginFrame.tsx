@@ -14,7 +14,7 @@ import { type ChatSpot, MAX_CHATS, type OpenMenu, PageParts, readChat, readMenu,
 import { keyFromPage } from './page-keys.js';
 import { copyPage, dropsInto, pageDictation, savePage, talkKeys, type VoiceSpot } from './page-powers.js';
 import { PageVoice } from './PageVoice.js';
-import { filesOf } from './served.js';
+import { filesOf, useFramesReady } from './served.js';
 import { onStored } from './stored.js';
 import { readToolbar, setToolbar } from './toolbar.js';
 import { onCommand, takeCommand } from './commands.js';
@@ -45,7 +45,16 @@ interface PluginFrameProps {
 /** How often a page that watches your projects and chats is told of a change, at most. */
 const STATE_MS = 400;
 
-export function PluginFrame({ plugin, page, url, title, screen, projectId, onHeight, hidden }: PluginFrameProps) {
+export function PluginFrame(props: PluginFrameProps) {
+  const ready = useFramesReady();
+  return ready ? <Frame {...props} /> : props.screen ? (
+    <div className={s.opening} role="status">
+      Opening {props.title}…
+    </div>
+  ) : null;
+}
+
+function Frame({ plugin, page, url, title, screen, projectId, onHeight, hidden }: PluginFrameProps) {
   const { home, ui: paneUi } = useBeluga();
   const ui = paneUi.windowStore;
   const actions = useActions();

@@ -11,7 +11,7 @@ import { keepProject, lastProject } from './last-project.js';
 import { useBuilder } from './builder.js';
 import { reloadWindow, safeWindow } from './safe.js';
 import { ShareStrip } from './ShareStrip.js';
-import { programAt } from './served.js';
+import { programAt, useFramesReady } from './served.js';
 import { PluginBuilder } from './PluginBuilder.js';
 import { Consent } from './PluginConsent.js';
 import { usePlugin, usePlugins } from './use-plugins.js';
@@ -112,8 +112,9 @@ function Program({ plugin, screen, projectId }: { plugin: PluginView; screen: Ma
   const start = (): void => void home.api.plugins.startProgram(plugin.id, id, per).catch(() => undefined);
   // Started when the page opens, and again after a reload; one that stopped waits for your click.
   useEffect(start, [plugin.id, plugin.rev, id, per]);
+  const ready = useFramesReady();
   if (now?.state === 'failed') return <Note title={`${screen.title} stopped`} text={now.error ?? 'It ended by itself.'} action={{ label: 'Start Again', run: start }} />;
-  if (now?.state !== 'running' || !now.url)
+  if (now?.state !== 'running' || !now.url || !ready)
     return (
       <div className={s.note} role="status">
         <DotMatrix size={18} />

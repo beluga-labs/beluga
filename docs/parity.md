@@ -1177,6 +1177,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `web.welcomed` | ✓ no control: a browser that finished or skipped the welcome says so, so the next browser isn't shown it (a server has no app to say it) |
 | `web.tailscale` | ✓ Settings › Advanced › Web access › Reached from › Tailscale (the ts.net address, whose login gets in, a join link under it); `beluga web --tailscale` (with a QR), `beluga web --off`; `beluga status` shows it |
 | `web.funnel` | ✓ Settings › Advanced › Web access › Reached from › Public, steady address (what it exposes, its address, a join link under it; asks for a password when none is set); `beluga web --funnel`, `beluga web --off`; `beluga status` shows it |
+| `web.connect.start` | ✓ Settings › Devices › Phone and Settings › Advanced › Web access › Connect a Phone… › In the phone's browser (the password first when there is none, then each step as it happens); `beluga web phone` |
+| `web.connect.link` | ✓ the code and Copy on the same sheet; `beluga web phone` prints it |
+| `web.connect.again` | ✓ Try Now while it waits for the next try, and Connect Another when one is done |
+| `web.connect.stop` | ✓ Stop on the same sheet, and closing it once the phone is connected |
 | `web.public` | ✓ Settings › Advanced › Web access › Reached from › Public link (what it exposes, its current address, refreshed while shown, so a new one after a cloudflared restart appears); `beluga web --public`, `beluga web --off`; `beluga status` shows the current address |
 | `web.download` | ✓ in a browser the web port served: a chat file's Download, Show in Finder / Open on a file, Save on a shared file (docs/web.md) |
 ## Sending while the agent works, and images

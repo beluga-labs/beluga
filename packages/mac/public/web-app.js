@@ -30,7 +30,7 @@
       // Not ours.
     }
   }
-  if (query.has('do') || query.has('home') || query.has('here') || told) history.replaceState(history.state, '', location.pathname);
+  if (query.has('do') || query.has('home') || query.has('here') || query.has('hand') || told) history.replaceState(history.state, '', location.pathname);
 
   // ---- installing, and notifications with the page closed (src/shared/web-app.ts says what each does)
   const say = (name) => document.dispatchEvent(new Event(name));
@@ -74,9 +74,19 @@
     const chosen = prefs();
     await post({ subscription: { endpoint, keys }, ...(chosen ? { prefs: chosen } : {}) });
   };
+  // Just let in by scanning a code (the door page says so): the phone is led on to its Home Screen, once.
+  let connecting = false;
+  try {
+    connecting = !standalone && sessionStorage.getItem('beluga.connect') === '1';
+    sessionStorage.removeItem('beluga.connect');
+  } catch {
+    // No storage here.
+  }
   const app = {
     standalone,
-    moves: location.hostname.endsWith('.trycloudflare.com'),
+    connecting,
+    // A phone being connected finds its computer by itself later, whatever becomes of this address.
+    moves: !connecting && web.direct === undefined && location.hostname.endsWith('.trycloudflare.com'),
     way: () => (offer ? 'prompt' : iPhone ? (/Safari\//.test(navigator.userAgent) || standalone ? 'iphone' : 'inside') : /; wv\)/.test(navigator.userAgent) ? 'inside' : 'menu'),
     install: async () => {
       if (!offer) return false;
@@ -124,6 +134,10 @@
   } catch {
     // No storage here: nothing is offered by itself.
   }
+
+  // Opened from the Home Screen for the first time: the computer's screen hears that this phone is all set.
+  if (standalone && !kept('beluga.app.home'))
+    fetch('/home', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => void (r.ok && kept('beluga.app.home', '1')), () => undefined);
 
   // An iPhone shows nothing but white while an app on the Home Screen opens, unless the page had a picture of exactly its
   // screen when it was added: Beluga's background with its icon, made here for this phone.

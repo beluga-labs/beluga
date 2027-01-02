@@ -300,6 +300,18 @@ shell, read and write your files. So the web port is treated as the most sensiti
   can't rebind its name to 127.0.0.1. The app is served with the Mac app's content security policy
   (only its own scripts and its own socket) and can't be framed.
 
+### Connecting a phone's browser (BLG-2008)
+
+- **Nothing that lets someone in is in the shared state.** Every screen sees how it goes; the link and starting, stopping or renewing it
+  are for the app and the command line alone (`WEB_ADMIN`), and the password is never kept.
+- **The way in is as public as the Cloudflare link**, behind the same gate: a good link and the password, the strict limits. It
+  closes by itself when nobody needs it.
+- **An iPhone's icon carries a sign-in over**: a token of 128 bits in the address it opens, for a day and for one use,
+  kept here as a hash, and given only to the let-in Safari it's for, over its own cookie. Whoever reads it before the app is first opened gets
+  a session as open as Safari's, so it's out of the address at once, and not given to Android phones, whose system sends the
+  address to the service that makes the app. The new session locks when Safari's does, is listed beside it, and goes with it. Wrong
+  tokens count as wrong links do.
+
 ### Companion in a browser (BLG-2004)
 
 `/companion/` is the phone app's screens for a browser that's let in. It opens nothing new: the page, its link and its files

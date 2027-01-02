@@ -288,7 +288,7 @@ export class BotVoice {
     if (ask.offer === 'reach' && (choice === REACH_PHONE || choice === REACH_PAIR)) {
       done();
       this.deps.reachPhone(sentinelId);
-      return this.says(s, choice === REACH_PHONE ? 'Done: I tell you on your phone too.' : `Open Settings › Devices › Phone on ${YOUR_COMPUTER} and press Pair a Phone…. Once it’s paired, I tell you there too.`, { kind: 'note' });
+      return this.says(s, choice === REACH_PHONE ? 'Done: I tell you on your phone too.' : `Open Settings › Devices › Phone on ${YOUR_COMPUTER} and press Connect a Phone…, then With the Beluga app. Once it’s paired, I tell you there too.`, { kind: 'note' });
     }
     if (ask.does && !ask.does[choice]) {
       done();
