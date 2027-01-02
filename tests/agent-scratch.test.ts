@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { onlyOf, scratchAgents } from '../packages/mac/src/layout/panel/scratch-threads.js';
+import { onlyOf, scratchAgents, scratchWorktrees } from '../packages/mac/src/layout/panel/scratch-threads.js';
 import { withAgentScratch } from '../src/agent/runtime/claude/subagents.js';
 import { findAgentScratch } from '../src/core/claude-code/output-files.js';
 import { SCRATCH_DIR } from '../src/shared/scratch-dir.js';
@@ -36,5 +36,16 @@ describe('a sub-agent’s own scratch folder', () => {
     expect(onlyOf(list, 'TmznyNn779').files).toHaveLength(200);
     expect(files.some((f) => f.path.endsWith('.agent.json'))).toBe(false);
     expect(findAgentScratch('/elsewhere', path.join(root, 'packages/mac'), call).root).toBe(root);
+  });
+
+  it('has its own entry in each of the chat’s worktrees, which are named by branch within one project', () => {
+    const tree = (id: string, project: string, name: string) => ({ ws: { id }, project, name });
+    const same = scratchWorktrees([tree('a', 'beluga', 'beluga · link'), tree('b', 'beluga', 'beluga · phone')], 'a');
+    expect([same.first, ...same.others.map((t) => t.title)]).toEqual(['link', 'phone']);
+    expect(scratchWorktrees([tree('a', 'beluga', 'beluga'), tree('b', 'site', 'site')], 'a').others.map((t) => t.title)).toEqual(['site']);
+    expect(scratchWorktrees([], 'a').others).toEqual([]);
+
+    const list = { files: [{ path: `${SCRATCH_DIR}/agents/x1/a.png`, size: 1, mtime: 1 }] };
+    expect([...scratchAgents(list), ...scratchAgents(list, undefined, 'b')].map((t) => [t.id, t.ws])).toEqual([['agent:x1', undefined], ['agent:b:x1', 'b']]);
   });
 });

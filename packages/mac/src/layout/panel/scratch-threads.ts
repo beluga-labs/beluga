@@ -1,6 +1,6 @@
 /**
- * The Scratch tab's other folders: those of the chat's sub-agents, inside its own scratch folder, and
- * of the threads it started (and theirs, in turn), each with its own worktree and so its own scratch
+ * The Scratch tab's other folders: those of the chat's other worktrees (a chat can work in several, each
+ * with its own scratch folder), of its sub-agents, inside those, and of the threads it started (and theirs, in turn), each with its own worktree and so its own scratch
  * folder. Pure: no React, so it's tested on its own.
  */
 
@@ -18,6 +18,22 @@ export interface ScratchThread {
   readonly depth: number;
   /** A sub-agent's: its folder's name in the chat's own scratch folder (`agents/<name>/`). */
   readonly agent?: string;
+  /** Another worktree the chat itself works in, not a thread's. */
+  readonly worktree?: true;
+  /** A sub-agent's: the other worktree its folder is in (undefined: the chat's first). */
+  readonly ws?: string;
+}
+
+/**
+ * The chat's worktrees as the tab names them, `first` (its working folder) and the `others`, from their
+ * names among each other ("beluga · fix-typos"): all in one project, the branch says enough.
+ */
+export function scratchWorktrees(several: readonly { readonly ws: { readonly id: string }; readonly project: string; readonly name: string }[], firstId: string): { readonly first?: string; readonly others: readonly ScratchThread[] } {
+  const oneProject = new Set(several.map((w) => w.project)).size === 1;
+  const named = several.map((w) => ({ id: w.ws.id, title: oneProject ? w.name.replace(`${w.project} · `, '') : w.name }));
+  const first = named.find((w) => w.id === firstId)?.title;
+  if (first === undefined) return { others: [] };
+  return { first, others: named.filter((w) => w.id !== firstId).map((w) => ({ ...w, depth: 1, worktree: true as const })) };
 }
 
 /** What a folder's listing says of its sub-agents: their files among the rest, and their titles by folder name. */
@@ -29,14 +45,15 @@ interface WithAgents {
 /**
  * The sub-agents that saved something in this folder, the one that saved first on the left (by its
  * oldest file, so a new file moves no chip). `titleOf`: for a folder made before they kept their title.
+ * `ws`: the chat's other worktree this folder is.
  */
-export function scratchAgents(list: WithAgents | null | undefined, titleOf: (name: string) => string | undefined = () => undefined): ScratchThread[] {
+export function scratchAgents(list: WithAgents | null | undefined, titleOf: (name: string) => string | undefined = () => undefined, ws?: string): ScratchThread[] {
   const first = new Map<string, number>();
   for (const f of list?.files ?? []) {
     const name = agentOfScratchPath(f.path);
     if (name) first.set(name, Math.min(first.get(name) ?? Infinity, f.mtime));
   }
-  return [...first].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([name]) => ({ id: `agent:${name}`, title: list?.agents?.[name] ?? titleOf(name) ?? `Sub-agent ${name.slice(-4)}`, depth: 1, agent: name }));
+  return [...first].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([name]) => ({ id: ws ? `agent:${ws}:${name}` : `agent:${name}`, title: list?.agents?.[name] ?? titleOf(name) ?? `Sub-agent ${name.slice(-4)}`, depth: 1, agent: name, ...(ws ? { ws } : {}) }));
 }
 
 /** A folder's listing with only what the chat itself saved (`agent` undefined), or only one sub-agent's. */

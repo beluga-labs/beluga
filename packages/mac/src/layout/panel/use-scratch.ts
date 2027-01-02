@@ -85,18 +85,18 @@ export function useScratchWhy(of: ScratchOf): string | undefined {
   return all.why(keyOf(of));
 }
 
-/** Several folders' files, in the order given; a folder not looked at yet is undefined. */
-export function useScratchMany(folders: readonly { readonly of: ScratchOf }[]): readonly Looked<Listing>[] {
+/** Several folders' files, in the order given; a folder not looked at yet is undefined. `every`: how often to look, when not as a list on screen. */
+export function useScratchMany(folders: readonly { readonly of: ScratchOf }[], every?: number): readonly Looked<Listing>[] {
   const api = useApi();
   const all = looksOf(api);
   const key = folders.map((f) => keyOf(f.of)).join('|');
   const ofs = useMemo(() => folders.map((f) => f.of), [key]);
   const subscribe = useCallback(
     (told: () => void) => {
-      const stops = ofs.map((of) => all.watch(keyOf(of), () => lookIn(api, of), pollOf(of), told));
+      const stops = ofs.map((of) => all.watch(keyOf(of), () => lookIn(api, of), every ?? pollOf(of), told));
       return () => stops.forEach((stop) => stop());
     },
-    [all, ofs],
+    [all, ofs, every],
   );
   // The same list while no folder changed, so nothing is drawn again for it.
   const was = useRef<readonly Looked<Listing>[]>([]);
@@ -107,16 +107,17 @@ export function useScratchMany(folders: readonly { readonly of: ScratchOf }[]): 
   });
 }
 
+const NO_FOLDERS: readonly { readonly of: ScratchOf }[] = [];
+
 /** How often a new-file dot looks for something new (while the window is in front). */
 const NEWEST_MS = 4000;
 
-/** When Claude last saved something to this scratch folder (0: nothing there; undefined: not looked yet). */
-export function useScratchNewest(of: ScratchOf | undefined): number | undefined {
-  const api = useApi();
-  const notYours = useNotYours(of);
-  const key = of && !notYours ? keyOf(of) : undefined;
-  const all = looksOf(api);
-  const subscribe = useCallback((told: () => void) => (of && key !== undefined ? all.watch(key, () => lookIn(api, of), NEWEST_MS, told) : nothing), [all, key]);
-  const list = useSyncExternalStore(subscribe, () => (key === undefined ? undefined : all.last(key)));
-  return useMemo(() => (list === undefined ? undefined : Math.max(0, ...(list?.files ?? []).filter((f) => !isSentPath(f.path)).map((f) => f.mtime))), [list]);
+/** When Claude last saved something to these scratch folders, one chat's (0: nothing there; undefined: not all looked at yet). */
+export function useScratchNewest(ofs: readonly ScratchOf[]): number | undefined {
+  const notYours = useNotYours(ofs[0]);
+  const lists = useScratchMany(notYours ? NO_FOLDERS : ofs.map((of) => ({ of })), NEWEST_MS);
+  return useMemo(() => {
+    if (!lists.length || lists.includes(undefined)) return undefined;
+    return Math.max(0, ...lists.flatMap((l) => l?.files ?? []).filter((f) => !isSentPath(f.path)).map((f) => f.mtime));
+  }, [lists]);
 }
