@@ -111,7 +111,7 @@ export function resolveInRoot(root: string, urlPath: string): string | undefined
 }
 
 /** Beluga's own files: never served, wherever the root points. */
-const PRIVATE_NAMES = new Set(['daemon.json', 'daemon.lock', 'web-sessions.json', 'web-password.json', 'settings.json', 'identity.json']);
+const PRIVATE_NAMES = new Set(['daemon.json', 'daemon.lock', 'web-sessions.json', 'web-password.json', 'web-push.json', 'settings.json', 'identity.json']);
 
 export class StaticFiles {
   /** Compressed copies, by file, encoding and modification time. */

@@ -5,7 +5,7 @@ import { type WebArgs, splitWebArgs, sshWords } from './daemon/web.js';
 import { type WebSessionInfo, WebSessions } from './daemon/web-sessions.js';
 import { forgetWebConfig, readWebConfig } from './daemon/web-access.js';
 import { publicWords } from './daemon/reach/public.js';
-import { TailscaleReach, tailscaleWords } from './daemon/reach/tailscale.js';
+import { TailscaleReach, funnelWords, tailscaleWords } from './daemon/reach/tailscale.js';
 import { WebPassword, passwordProblem } from './daemon/web-password.js';
 import { readLine } from './cli/prompt.js';
 import { qrLines } from './cli/qr.js';
@@ -17,9 +17,10 @@ import { qrLines } from './cli/qr.js';
  */
 
 export const WEB_USAGE = `beluga web [--listen host:port] [--allow-host name] [--insecure-http]   a link that lets a browser in (opens the web port, 127.0.0.1:7777)
-beluga web --public                                     a https link that works anywhere (a Cloudflare tunnel); a browser needs a join link and your password
+beluga web --public                                     a https link that works anywhere (a Cloudflare tunnel, a new address each time); a browser needs a join link and your password
+beluga web --funnel                                     the same at an address that stays, and nobody in between can read (Tailscale Funnel)
 beluga web --tailscale                                  https on your tailnet (Tailscale Serve); your own login gets in
-beluga web --off                                        browser access off: the web port, the public link, Tailscale Serve
+beluga web --off                                        browser access off: the web port, the public link, Tailscale
 beluga web link                                         another link from the Beluga that runs
 beluga web sessions                                     the browsers let in
 beluga web revoke <id or name>                          sign a browser out now
@@ -68,7 +69,7 @@ async function passwordCommand(rest: readonly string[], out: Out): Promise<void>
     if (next === undefined) {
       if (client) await client.call('web.password.clear');
       else {
-        if (readWebConfig()?.public) throw new Error('The public link needs its password. `beluga web --off` first.');
+        if (readWebConfig()?.public || readWebConfig()?.funnel) throw new Error('A public address needs its password. `beluga web --off` first.');
         new WebPassword().clear();
         new WebSessions().forgetAll();
       }
@@ -126,7 +127,8 @@ export async function webCommand(argv: readonly string[], out: Out = (t) => void
     const client = await attach();
     if (!client) {
       // Serve outlives Beluga (it's tailscaled's): stop it here too.
-      if (readWebConfig()?.tailscale) await new TailscaleReach().stop();
+      const was = readWebConfig();
+      if (was?.tailscale || was?.funnel) await new TailscaleReach().stop(was.funnel ? 'funnel' : 'serve');
       forgetWebConfig();
       return void out('Beluga isn’t running. Browser access stays off when it starts.\n');
     }
@@ -135,17 +137,18 @@ export async function webCommand(argv: readonly string[], out: Out = (t) => void
     } finally {
       client.close();
     }
-    return void out('Browser access is off: the web port, any public link and Tailscale Serve are closed. `beluga web` opens it again.\n');
+    return void out('Browser access is off: the web port, any public address and Tailscale are closed. `beluga web` opens it again.\n');
   }
   const link = sub === 'link';
   const { web, rest: daemonArgs } = splitWebArgs(link ? rest : argv);
   const client = await attach();
   // `web link` only asks: run over ssh (`beluga connect`), it must never keep a Beluga in that session.
   if (!client && link) throw new Error('Beluga isn’t running here. `beluga up` starts it.');
+  if (web.tailscale && web.funnel) throw new Error('--tailscale and --funnel share one address: pick one.');
   const askFirst = async (isSet: boolean, set: (password: string) => Promise<unknown>): Promise<void> => {
-    if (!web.public || isSet) return;
-    if (!process.stdin.isTTY) throw new Error('The public link needs a password first. Set one with `beluga web password`.');
-    out('The public link works from anywhere, so it needs a password besides the link.\n');
+    if ((!web.public && !web.funnel) || isSet) return;
+    if (!process.stdin.isTTY) throw new Error('A public address needs a password first. Set one with `beluga web password`.');
+    out('A public address works from anywhere, so it needs a password besides the link.\n');
     await set(await askPassword());
   };
   if (!client) {
@@ -154,14 +157,20 @@ export async function webCommand(argv: readonly string[], out: Out = (t) => void
     return { web, rest: daemonArgs };
   }
   try {
-    if (web.public) await askFirst((await client.call('web.sessions.list')).password.set, (p) => client.call('web.password.set', p));
+    if (web.public || web.funnel) await askFirst((await client.call('web.sessions.list')).password.set, (p) => client.call('web.password.set', p));
     const listen = argv.some((a) => a.startsWith('--listen')) ? `${web.host.includes(':') ? `[${web.host}]` : web.host}:${web.port}` : undefined;
     const opts = { ...(listen ? { listen } : {}), ...(web.allowedHosts.length ? { allowHosts: [...web.allowedHosts] } : {}), ...(web.insecureHttp ? { insecureHttp: true } : {}) };
-    if ((web.public || web.tailscale) && Object.keys(opts).length) await client.call('web.link', opts);
+    if ((web.public || web.tailscale || web.funnel) && Object.keys(opts).length) await client.call('web.link', opts);
     if (web.tailscale) {
       const t = await client.call('web.tailscale', true);
       if (!t) throw new Error('Tailscale gave no address.');
       out(tailscaleWords(t, process.stdout.isTTY ? qrLines(t.url) : []));
+      if (!web.public) return undefined;
+    }
+    if (web.funnel) {
+      const f = await client.call('web.funnel', true);
+      if (!f) throw new Error('Tailscale gave no address.');
+      out(funnelWords(f, process.stdout.isTTY ? qrLines(f.link.url) : []));
       if (!web.public) return undefined;
     }
     if (web.public) {

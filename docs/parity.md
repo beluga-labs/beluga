@@ -1176,6 +1176,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `web.window` | ✓ no control: the app sends its look, its lists' choices and that the welcome is done, so a browser opens on the same Beluga |
 | `web.welcomed` | ✓ no control: a browser that finished or skipped the welcome says so, so the next browser isn't shown it (a server has no app to say it) |
 | `web.tailscale` | ✓ Settings › Advanced › Web access › Reached from › Tailscale (the ts.net address, whose login gets in, a join link under it); `beluga web --tailscale` (with a QR), `beluga web --off`; `beluga status` shows it |
+| `web.funnel` | ✓ Settings › Advanced › Web access › Reached from › Public, steady address (what it exposes, its address, a join link under it; asks for a password when none is set); `beluga web --funnel`, `beluga web --off`; `beluga status` shows it |
 | `web.public` | ✓ Settings › Advanced › Web access › Reached from › Public link (what it exposes, its current address, refreshed while shown, so a new one after a cloudflared restart appears); `beluga web --public`, `beluga web --off`; `beluga status` shows the current address |
 | `web.download` | ✓ in a browser the web port served: a chat file's Download, Show in Finder / Open on a file, Save on a shared file (docs/web.md) |
 ## Sending while the agent works, and images

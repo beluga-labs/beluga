@@ -1,3 +1,4 @@
+import { Camera } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import { Lock } from 'lucide-react-native';
@@ -7,7 +8,7 @@ import { KeyboardEvents, KeyboardProvider } from 'react-native-keyboard-controll
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { useScheme } from '../lib/appearance';
-import { askBack, type FullState, leaveFull, onToPage, pageLoads, pageLook, pageReady, fullPort, keepFullPort, setWarmed, unlockFull, useFull, useFullAllowed, warmed } from '../lib/full';
+import { askBack, type FullState, leaveFull, onToPage, pageLoads, pageLook, pageReady, fullPort, keepFullPort, setWarmed, tellCamera, unlockFull, useFull, useFullAllowed, warmed } from '../lib/full';
 import { saveData, saveFromFull } from '../lib/full-save';
 import { useLink } from '../lib/hooks';
 import { store } from '../lib/store';
@@ -24,6 +25,7 @@ type FromPage =
   | { readonly t: 'look'; readonly bg: string; readonly dark: boolean }
   | { readonly t: 'companion' }
   | { readonly t: 'open'; readonly url: string }
+  | { readonly t: 'camera' }
   | { readonly t: 'copy'; readonly text: string }
   | { readonly t: 'haptic'; readonly kind?: 'tap' | 'ok' | 'warn' }
   | { readonly t: 'save'; readonly url: string; readonly name: string }
@@ -100,6 +102,8 @@ function Page({ full, origin, entry }: { readonly full: FullState; readonly orig
         return leaveFull();
       case 'open':
         return openOutside(String(m.url));
+      case 'camera':
+        return void Camera.requestCameraPermissionsAsync().then((p) => tellCamera(p.granted), () => tellCamera(false));
       case 'copy':
         return void Clipboard.setStringAsync(String(m.text));
       case 'haptic':

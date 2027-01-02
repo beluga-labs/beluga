@@ -143,7 +143,7 @@ describe('the password on the public address (BLG-1997)', () => {
     // Set: the same browser still has to give it.
     await web.setPassword(PASSWORD);
     expect((await via(port, 'GET', '/', { host, visitor: '203.0.113.9', headers })).body.toString()).toContain('Enter your password');
-    expect(() => web.clearPassword()).toThrow(/public link needs its password/);
+    expect(() => web.clearPassword()).toThrow(/needs its password/);
   });
 
   it('asks for it with a good link only, and a link takes five wrong ones, also when they come at once', async () => {

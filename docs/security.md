@@ -259,7 +259,7 @@ shell, read and write your files. So the web port is treated as the most sensiti
 - **Nothing before a session.** Without one the port answers with the Ask for a link page and
   refuses the socket; only the web app's manifest and icons are public.
 - **Your Tailscale login, and only on your tailnet.** `beluga web --tailscale` uses Tailscale
-  Serve, never Funnel. The machine owner's Tailscale login gets in without a join link, and with a password set it still has to give that; the
+  Serve, which only the tailnet reaches. The machine owner's Tailscale login gets in without a join link, and with a password set it still has to give that; the
   `Tailscale-User-Login` header that says so is believed only from loopback (tailscaled), under the
   `ts.net` name, while Serve is on. Another account on the same machine could forge it, so on a
   shared server set a password or use join links. A tagged machine trusts nobody's login.
@@ -268,13 +268,26 @@ shell, read and write your files. So the web port is treated as the most sensiti
   a join link together with the password gets in. Plain http there is sent to https (and a POST or a
   socket over it refused), and https answers carry HSTS. Wrong links through it are cut off harder (5 per visitor, 20 in all
   per 10 minutes). `beluga web --off` closes it, and it stays closed across restarts.
+- **The steady public address has the same guards.** `beluga web --funnel` opens the port to the internet through Tailscale
+  Funnel. Without a password it doesn't open. Wrong links are limited as on the Cloudflare link. While it's on, no
+  `Tailscale-User-Login` is believed, whoever sends it, and a request that tailscaled marks as Funnel's is public also when
+  someone turned Funnel on by hand (`tests/web-funnel.test.ts`). Https ends on your computer, so Tailscale passes on bytes it can't read.
+- **What an installed web app keeps.** Its worker keeps the page's code and the two pages, with the window's look in
+  them: no message, no file, no token. Kept pages show with no signal only until the session would lock by itself. When the
+  computer says that the browser isn't let in, all of it goes and the door shows: the first thing seen is the door, not what
+  was there. With no signal it can't be told, so a browser you revoke can still show Companion's last screens offline until
+  that time (12 hours with a password).
+- **Notifications go to browsers, and only to their makers' services.** The browser names the address that this computer posts to,
+  so only Google's, Apple's, Mozilla's and Microsoft's push hosts are taken, over https, with no redirects. Each belongs to the
+  session it was asked from: signed out or removed, it's forgotten. A locked browser hears that something waits, never what. The
+  push service sees when, how long and for which browser, not what it says (RFC 8291).
 - **Who can read the traffic.** On a hotel's or a café's Wi-Fi: nobody. The connection is https, so the
   network sees the host name and how much is sent, not the password, the cookie or what you do. **Cloudflare
   can**: with a public link, https ends at Cloudflare, which passes everything on through its tunnel to
   your computer. It could read all of it, the password included. Encrypting inside the page would not
   change that in earnest: the page's own code arrives the same way, so whoever can read it could also
   change it. When nobody in between may be able to read, use Tailscale (https ends on your
-  computer, inside WireGuard) or the phone app (Noise, end to end).
+  computer, inside WireGuard), the steady public address (https ends there too) or the phone app (Noise, end to end).
 - **A borrowed computer.** Sign Out (Settings › Advanced › Web access) makes Beluga forget the browser and clears
   what the page kept there. It can't help against a computer that records what you type.
 - **On a server, Claude's token stays put.** `beluga setup` keeps the `claude setup-token` token
@@ -292,7 +305,7 @@ shell, read and write your files. So the web port is treated as the most sensiti
 `/companion/` is the phone app's screens for a browser that's let in. It opens nothing new: the page, its link and its files
 need the same open session as the whole Beluga, from the page's own origin, and end with it. A browser there gets a
 phone's limits, which are narrower than its own; what a browser may never do, a phone may not either
-(`tests/web-companion.test.ts` checks the two lists). It's not a paired phone: no certificate, no push, no Full Beluga switch.
+(`tests/web-companion.test.ts` checks the two lists). It's not a paired phone: no certificate, no Full Beluga switch.
 Files it plays or saves go through the phone's file gate and never come as a page (a download, in a sandbox). The screens'
 last contents are kept in the browser's storage until it's signed out, revoked or locked.
 
@@ -304,13 +317,47 @@ everything you can, so:
 - **Two keys, and your word.** The phone's link key (paired, pinned, Noise end to end, also through the relay) and that you
   allowed this phone on the computer. The daemon checks both for every stream; the switch in the app decides nothing.
 - **Off by default, per phone; off again is at once.** A removed phone loses it too. A factory member's phone never has it.
-- **The page can't widen it.** It's a `web` screen: the switch, join links and the password are refused to it. As for a
+- **The page can't widen it.** It's a `web` screen: the switch, join links and the password are refused to it, and so is
+  adding another phone, computer or factory member, which would outlast its being turned off. As for a
   browser, that's a hurdle and not a wall, since it has a terminal: after losing a phone, remove it, then look through your
   phones and browsers.
 - **On the phone**, other apps can reach a loopback port, so a connection without the secret made for this run gets
   nothing. The web view loads that one origin; any other address opens in the phone's browser. The app asks for the
   phone's lock each time, and again after 5 minutes away.
-- **It says so here.** Asking for it, allowing it and its first opening each raise a notice on the computer.
+- **Nothing stays there.** Turned off, or signed out, the page clears what it kept as it closes. A page of another computer's
+  Beluga at the same address starts empty (`#beluga-web`'s `home`), so what you wrote to one never goes to the other.
+- **It says so here.** Asking for it, allowing it and its first page each raise a notice on the computer. The app fetching
+  the page's files ahead of time isn't an opening.
+
+An independent review, with probes against a demo and its phone link, found no way to a page, a stream or the socket for a
+phone that isn't allowed, and no way past the port's secret:
+
+| # | Finding | Severity | Fixed |
+| --- | --- | --- | --- |
+| 1 | After a long absence and a lost welcome, a page took a new record of it for its old one, and a call could run twice | medium | a page names the record it was told of (`resume.page`); another one knows none of its calls (`tests/web-coming-back.test.ts`) |
+| 2 | The phone's page could pair another phone or computer, which stayed after it was turned off | medium | refused to a phone's page (`LETS_IN` in `src/daemon/server.ts`) |
+| 3 | The notice of the first opening was used up by the files fetched ahead of time | medium | it goes with the page's socket |
+| 4 | The web view opened links with other schemes by itself, before the app's own check | low | every address is asked about; only web, mail, phone and map links leave |
+| 5 | Something you pressed could be done much later, sent again after a long drop | low | after 3 minutes it isn't, and you're told to check |
+| 6 | What the page kept stayed on the phone; two openings at once left a port behind; any app could hold many connections | low | cleared; one opening at a time; 24 connections without the secret at most |
+| 7 | Android's list of recent apps shows the last screen, and it can show for a moment before the lock after 5 minutes away | low | accepted, as in Companion, which shows the same chats; while locked nothing under it can be read out or pressed |
+
+### Review of Companion in a browser, plugins there, notifications and Funnel (BLG-1999)
+
+An independent review with probes against the code found that each keeps to the sessions, Origins and sandbox described
+above, but for these, all fixed and probed again:
+
+| # | Finding | Severity | Fixed |
+| --- | --- | --- | --- |
+| 1 | On a phone, the secret in a plugin frame's address opened all of Beluga: a first request made to fail left the connection unmarked | high | the phone says it as the connection opens (`web_open {frames}`); such a connection has no session, whatever is asked on it (`tests/companion-full.test.ts`) |
+| 2 | For a moment after a browser was removed or locked, Companion still did what it said | medium | frames on a closing socket are dropped, as on `/ws` |
+| 3 | Notifications went on with browser access turned off | medium | none go out then |
+| 4 | Through Funnel, a visitor who asked for `localhost` was counted as a local one: looser limits, no gate | medium | what tailscaled writes itself decides, not the name asked for (`tests/web-funnel.test.ts`) |
+| 5 | A plugin program's socket, or a long download, went on past the lock | low | both count as open and end with the session |
+| 6 | The worker could keep a new file under an old version's address; a failed request's ticket went to the log | low | only what never changes is kept; the ticket is left out |
+
+A phone your Tailscale login let in isn't in the list of browsers, so it can't be removed alone: turning Tailscale off, or
+setting a password, ends it and its notifications.
 
 ### Review (BLG-653)
 

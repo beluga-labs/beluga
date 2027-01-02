@@ -213,6 +213,13 @@ export class WebSessions {
     return s !== undefined && this.seen(s, false)?.state === 'open';
   }
 
+  /** Until when this browser stays let in if nobody touches it again (ms): what it kept may show with no signal until then. */
+  openUntil(id: string): number | undefined {
+    const s = this.byId(id);
+    if (!s || this.isLocked(s, this.now())) return undefined;
+    return this.needsPassword() ? Math.min(s.lastSeenAt + LOCK_IDLE_MS, (s.unlockedAt ?? 0) + LOCK_AFTER_MS) : s.lastSeenAt + IDLE_MS;
+  }
+
   /** The browsers whose sockets are open now: one whose time is up locks, and is cut off. An open socket isn't somebody using it. */
   lockDue(ids: readonly string[]): void {
     for (const s of [...this.sessions.values()]) if (ids.includes(s.id)) this.seen(s, false);

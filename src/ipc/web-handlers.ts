@@ -26,6 +26,11 @@ export const WEB_HANDLERS = {
     await webAccessOf(s).stopTailscale();
     return null;
   },
+  'web.funnel': async (s, on) => {
+    if (on) return webAccessOf(s).goFunnel();
+    await webAccessOf(s).stopTailscale();
+    return null;
+  },
   'web.public': async (s, on) => {
     if (on) return webAccessOf(s).goPublic();
     webAccessOf(s).stopPublic();

@@ -10,6 +10,8 @@ type ToApp =
   | { readonly t: 'look'; readonly bg: string; readonly dark: boolean }
   | { readonly t: 'companion' }
   | { readonly t: 'open'; readonly url: string }
+  /** May the page use the camera? The app asks Android, and says. */
+  | { readonly t: 'camera' }
   | { readonly t: 'copy'; readonly text: string }
   | { readonly t: 'haptic'; readonly kind?: 'tap' | 'ok' | 'warn' }
   | { readonly t: 'save'; readonly url: string; readonly name: string }
@@ -17,7 +19,7 @@ type ToApp =
   | { readonly t: 'data'; readonly name: string; readonly b64: string };
 
 /** What the app says: the phone's Back, its link is there again, go to what a notification was about. */
-export type FromApp = { readonly t: 'back' } | { readonly t: 'link' } | /** It was taken back, or you signed out: nothing of it stays on the phone. */ { readonly t: 'forget' } | { readonly t: 'go'; readonly topic?: string; readonly need?: string };
+export type FromApp = { readonly t: 'back' } | { readonly t: 'link' } | /** It was taken back, or you signed out: nothing of it stays on the phone. */ { readonly t: 'forget' } | { readonly t: 'camera'; readonly ok: boolean } | { readonly t: 'go'; readonly topic?: string; readonly need?: string };
 
 interface Bridge {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -69,3 +71,14 @@ export function onApp(l: (m: FromApp) => void): () => void {
   for (const m of waiting.splice(0)) l(m);
   return () => void listeners.delete(l);
 }
+
+/** Android's own web view has the camera in its picker only once the app may use it. */
+export const askCamera = (): Promise<boolean> =>
+  new Promise((resolve) => {
+    const off = onApp((m) => {
+      if (m.t !== 'camera') return;
+      off();
+      resolve(m.ok);
+    });
+    tellApp({ t: 'camera' });
+  });

@@ -318,7 +318,12 @@
   border-radius: 10px;
   background: var(--bg-raised);
   box-shadow: var(--shadow-pop);
+  width: max-content;
+  max-width: calc(100vw - 24px);
   transform: translateX(-50%);
+}
+.safe button {
+  flex: none;
 }
 
 /* ---- Settings › Plugins: a plugin and your projects' teams */
@@ -544,5 +549,11 @@
     flex-wrap: wrap;
     gap: 14px;
     padding: 14px;
+  }
+  .previewText {
+    flex: 1 0 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 }

@@ -22,7 +22,8 @@ type Bytes = Uint8Array;
 
 /** The link's side of it (CompanionClient). */
 export interface FullLink {
-  webOpen(id: number): void;
+  /** `frames`: a connection let in by the frames' secret, for plugins alone. */
+  webOpen(id: number, frames?: boolean): void;
   webData(id: number, data: Bytes): void;
   webAck(id: number, n: number): void;
   webClose(id: number): void;
@@ -36,8 +37,6 @@ export interface FullSocket extends MediaSocket {
 export const FULL_COOKIE = 'beluga_full';
 /** Read by Beluga's page (packages/mac/src/plugins/served.ts), which puts it in the address of a plugin's frame. */
 const FRAMES_COOKIE = 'beluga_frames';
-/** daemon/web-plugins.ts FRAMED_HEADER. */
-const FRAMED = 'X-Beluga-Framed';
 const MAX_HEAD = 32 * 1024;
 /** A connection that says nothing isn't kept. */
 const HEAD_WAIT_MS = 10_000;
@@ -49,6 +48,8 @@ interface Stream {
   readonly socket: FullSocket;
   /** What it said before the link was there. */
   waiting: Bytes[];
+  /** Let in by the frames' secret: for plugins alone. */
+  readonly frames: boolean;
   opened: boolean;
   /** Sent and not acked yet. */
   ahead: number;
@@ -77,10 +78,6 @@ const endOfHead = (bytes: Bytes): number => {
 };
 
 /** One more header, after the request's first line. */
-const withHeader = (head: Bytes, line: string): Bytes => {
-  const at = head.indexOf(10) + 1;
-  return b4a.concat([head.subarray(0, at), b4a.from(`${line}\r\n`, 'utf8'), head.subarray(at)]);
-};
 
 function answer(socket: FullSocket, status: string, headers: Record<string, string> = {}, body = ''): void {
   const bytes = b4a.from(body, 'utf8');
@@ -178,10 +175,10 @@ export class FullProxy {
         if (req.method !== 'GET' || !same(given, this.secret) || (to !== '' && to !== '/warm')) return answer(socket, '403 Forbidden');
         return answer(socket, '302 Found', { Location: to || '/', 'Set-Cookie': `${FULL_COOKIE}=${this.secret}; Path=/; HttpOnly; SameSite=Strict`, ...(this.frames ? { 'set-cookie': `${FRAMES_COOKIE}=${this.frames}; Path=/; SameSite=Strict` } : {}), 'Referrer-Policy': 'no-referrer' });
       }
-      // The computer is told, so this connection is for plugins alone.
-      const framed = !same(cookieOf(req.headers.cookie), this.secret) && this.forFrames(req.path);
-      if (framed) head = withHeader(head, `${FRAMED}: 1`);
-      else if (!same(cookieOf(req.headers.cookie), this.secret)) {
+      const own = same(cookieOf(req.headers.cookie), this.secret);
+      // The computer is told as the connection opens, before a word of what's said on it: it is for plugins alone.
+      const frames = !own && this.forFrames(req.path);
+      if (!own && !frames) {
         done = true;
         return answer(socket, '403 Forbidden');
       }
@@ -190,7 +187,7 @@ export class FullProxy {
         return answer(socket, '503 Service Unavailable');
       }
       known();
-      stream = { id: this.nextId++, socket, waiting: [head], opened: false, ahead: 0, owed: 0 };
+      stream = { id: this.nextId++, socket, waiting: [head], frames, opened: false, ahead: 0, owed: 0 };
       this.streams.set(stream.id, stream);
       if (this.link) this.open(stream, this.link);
       // Nothing more is read before the link is there: it stays in the socket.
@@ -201,7 +198,7 @@ export class FullProxy {
 
   private open(s: Stream, link: FullLink): void {
     s.opened = true;
-    link.webOpen(s.id);
+    link.webOpen(s.id, s.frames);
     const waiting = s.waiting;
     s.waiting = [];
     s.socket.resume();

@@ -16,9 +16,9 @@ export function PluginPages({ pages }: { readonly pages: readonly PluginPageView
   const w = useComputerWords();
   return (
     <View style={{ gap: 12 }}>
-      <RowCard>{pages.map((p) => <HomeRow key={p.topic} lead={<Mark icon={p.icon} />} title={p.title} line={p.plugin} onPress={() => void openFull({ topic: p.topic })} />)}</RowCard>
+      <RowCard>{pages.map((p) => <HomeRow key={p.topic} lead={<Mark icon={p.icon} />} title={p.title} line={p.plugin === p.title ? 'Plugin' : p.plugin} onPress={() => void openFull({ topic: p.topic })} />)}</RowCard>
       <T v="caption" c={color.text3} style={{ paddingHorizontal: 20 }}>
-        {`They open in Full Beluga. Turn plugins on and off on ${w.your}, in Settings › Plugins.`}
+        {`They open in Full Beluga. Turn plugins on and off there or on ${w.your}, in Settings › Plugins.`}
       </T>
     </View>
   );

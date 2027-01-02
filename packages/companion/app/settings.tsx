@@ -10,6 +10,7 @@ import { turnStayOn } from '../components/HomeRows';
 import { REACH, useReach } from '../components/Reach';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { AppOnlyRow } from '../components/AppOnly';
+import { InstallRow } from '../components/WebApp';
 import { Card, haptic, Pill, Row, T } from '../components/ui';
 import { askToAllow, openFull, setStartsFull, startsFull, useFull, useFullAllowed } from '../lib/full';
 import { appearance, type Choice } from '../lib/appearance';
@@ -165,6 +166,7 @@ export default function Settings() {
                 onPress={openAccessibilitySettings}
               />
             ) : null}
+            <InstallRow />
             {served() ? <AppOnlyRow /> : null}
             {update.release && update.phase !== 'current' ? (
               <Row Icon={ArrowDownToLine} tone="mint" label={`Update to Beluga ${update.release.version}`} sub={update.phase === 'downloading' ? `Downloading ${Math.round((update.progress ?? 0) * 100)}%` : update.phase === 'ready' ? 'Ready to install' : 'See what’s new'} onPress={() => setUpdateOpen(true)} />

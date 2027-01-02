@@ -1135,6 +1135,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'web.download': 'refuse',
   'web.public': 'refuse',
   'web.tailscale': 'refuse',
+  'web.funnel': 'refuse',
   'web.password.set': 'refuse',
   'web.password.clear': 'refuse',
   'web.password.suggest': 'refuse',

@@ -49,9 +49,10 @@ export async function download(client: SocketClient, target: { path: string } | 
 }
 
 /** The browser's own file picker: the files you choose (none when you cancel). */
-export function chooseLocalFiles(opts: { multiple?: boolean; accept?: string } = {}): Promise<File[]> {
+export function chooseLocalFiles(opts: { multiple?: boolean; accept?: string; /** The camera at once, on a phone. */ camera?: boolean } = {}): Promise<File[]> {
   return new Promise((resolve) => {
     const input = Object.assign(document.createElement('input'), { type: 'file', multiple: opts.multiple ?? false, accept: opts.accept ?? '' });
+    if (opts.camera) input.setAttribute('capture', 'environment');
     input.style.display = 'none';
     const finish = (files: File[]): void => {
       input.remove();

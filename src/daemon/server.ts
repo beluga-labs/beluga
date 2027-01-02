@@ -72,7 +72,7 @@ const byteLength = (raw: Buffer | ArrayBuffer | Buffer[]): number => (Array.isAr
 const EXTERNAL_MANAGERS: ReadonlySet<string> = new Set(['mac', 'cli', 'test']);
 export const mayCall = (kind: string, method: string): boolean => !method.startsWith('external.') || EXTERNAL_MANAGERS.has(kind);
 /** What only the Mac app and the command line may do: managing browsers' access (BLG-653). */
-export const WEB_ADMIN: ReadonlySet<string> = new Set(['web.link', 'web.sessions.revoke', 'web.stop', 'web.public', 'web.tailscale', 'web.password.set', 'web.password.clear', 'web.password.suggest', 'web.window', 'companion.devices.full']);
+export const WEB_ADMIN: ReadonlySet<string> = new Set(['web.link', 'web.sessions.revoke', 'web.stop', 'web.public', 'web.tailscale', 'web.funnel', 'web.password.set', 'web.password.clear', 'web.password.suggest', 'web.window', 'companion.devices.full']);
 /** And a phone's Full Beluga may not let in another device: that would outlast its being turned off (docs/security.md). */
 export const LETS_IN = /^(?:companion\.pair|machines\.(?:pair|invite|join))\.|^factory\.invite$|^machines\.(?:nearby\.add|ssh\.(?:pair|authorize))$/;
 

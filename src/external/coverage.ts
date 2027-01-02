@@ -977,6 +977,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'web.download': 'gated',
   'web.public': { refused: WEB_SESSION },
   'web.tailscale': { refused: WEB_SESSION },
+  'web.funnel': { refused: WEB_SESSION },
   'web.password.set': { refused: WEB_SESSION },
   'web.password.clear': { refused: WEB_SESSION },
   'web.password.suggest': { refused: WEB_SESSION },

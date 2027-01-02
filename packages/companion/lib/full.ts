@@ -46,7 +46,7 @@ const set = (patch: Partial<FullState>): void => {
   for (const l of [...listeners]) l();
 };
 /** What the page is told (FullLayer has the web view). */
-type ToPage = { readonly t: 'back' } | { readonly t: 'link' } | { readonly t: 'forget' } | { readonly t: 'go'; readonly topic?: string; readonly need?: string };
+type ToPage = { readonly t: 'back' } | { readonly t: 'link' } | { readonly t: 'forget' } | { readonly t: 'camera'; readonly ok: boolean } | { readonly t: 'go'; readonly topic?: string; readonly need?: string };
 const pageListeners = new Set<(m: ToPage) => void>();
 let waitingGo: Extract<ToPage, { t: 'go' }> | undefined;
 let hiddenAt: number | undefined;
@@ -68,17 +68,16 @@ export function setStartsFull(on: boolean): void {
   set({});
 }
 
-/** The phone's own lock: fingerprint, face, or its code. A phone with no lock can't open it. */
-async function unlock(): Promise<boolean> {
+/** Whether this phone has a lock to ask for. One without can't open it. */
+async function hasLock(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
-  const level = await Local.getEnrolledLevelAsync();
-  if (level === Local.SecurityLevel.NONE) {
-    store.toast({ text: 'Set a screen lock on this phone first: Full Beluga can do everything your computer’s Beluga can.', tone: 'warn' });
-    return false;
-  }
-  const r = await Local.authenticateAsync({ promptMessage: 'Open Full Beluga', cancelLabel: 'Cancel' });
-  return r.success;
+  if ((await Local.getEnrolledLevelAsync()) !== Local.SecurityLevel.NONE) return true;
+  store.toast({ text: 'Set a screen lock on this phone first: Full Beluga can do everything your computer’s Beluga can.', tone: 'warn' });
+  return false;
 }
+
+/** The phone's own lock: fingerprint, face, or its code. */
+const unlock = async (): Promise<boolean> => (await hasLock()) && (await Local.authenticateAsync({ promptMessage: 'Open Full Beluga', cancelLabel: 'Cancel' })).success;
 
 /** Open it (or come back to it), on what a notification was about when it says so. */
 export async function openFull(at?: { topic?: string; need?: string }): Promise<boolean> {
@@ -90,7 +89,7 @@ export async function openFull(at?: { topic?: string; need?: string }): Promise<
   if (!state.mounted && allowed === 'off') return false;
   opening = true;
   try {
-    if (!(await unlock())) return false;
+    if (!(await hasLock())) return false;
     await ending;
     if (at) waitingGo = { t: 'go', ...at };
     if (!state.origin) {
@@ -100,7 +99,13 @@ export async function openFull(at?: { topic?: string; need?: string }): Promise<
       set({ origin, entry });
     }
     hiddenAt = undefined;
-    set({ mounted: true, shown: true, locked: false });
+    // Its page loads behind the lock while you open that, so it's there when you're through.
+    set({ mounted: true, shown: true, locked: true });
+    if (!(await unlock())) {
+      waitingGo = undefined;
+      return leaveFull(), false;
+    }
+    set({ locked: false });
     if (state.ready) goNow();
     return true;
   } catch (e) {
@@ -139,7 +144,7 @@ export function endFull(why?: string): void {
 
 export const pageReady = (): void => {
   set({ ready: true, failed: false });
-  goNow();
+  if (!state.locked) goNow();
 };
 /** The page starts to load (again), or didn't. */
 export const pageLoads = (ok: boolean): void => set(ok ? { failed: false } : { failed: true, ready: false });
@@ -154,6 +159,10 @@ export function onToPage(l: (m: ToPage) => void): () => void {
   pageListeners.add(l);
   return () => void pageListeners.delete(l);
 }
+/** The page asked whether it may use the camera. */
+export const tellCamera = (ok: boolean): void => {
+  for (const l of pageListeners) l({ t: 'camera', ok });
+};
 export const askBack = (): void => {
   for (const l of pageListeners) l({ t: 'back' });
 };
@@ -219,7 +228,9 @@ export async function unlockFull(): Promise<void> {
   if (opening) return;
   opening = true;
   try {
-    if (await unlock()) set({ locked: false });
+    if (!(await unlock())) return;
+    set({ locked: false });
+    if (state.ready) goNow();
   } finally {
     opening = false;
   }

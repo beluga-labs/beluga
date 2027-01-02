@@ -8,7 +8,8 @@ import { MAX_FRAME_BYTES } from './frame-size.js';
 import { type WebPageData, pageWith } from './web-page.js';
 import { COMPANION_PAGE, COMPANION_SOCKET, isCompanionPage } from './web-companion.js';
 import type { PluginFrames } from './web-plugins.js';
-import { StaticFiles, defaultWebRoot, packed } from './web-static.js';
+import { IMMUTABLE, StaticFiles, defaultWebRoot, packed } from './web-static.js';
+import { UNTIL, isStamped, stamped } from './web-shell.js';
 
 /**
  * The web port: the whole Beluga UI for a browser, apart from the token socket the Mac app and
@@ -60,6 +61,8 @@ export interface WebServerOptions {
   readonly locked?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
   /** What the page gets with it (web-page.ts): the window's choices from the app on this computer, and what its first hello says. */
   readonly page?: () => WebPageData;
+  /** Until when this browser may see what it kept with no signal (web-shell.ts). */
+  readonly until?: (req: IncomingMessage) => number | undefined;
   /** Plugins' pages and programs (web-plugins.ts). */
   readonly plugins?: PluginFrames;
   /** Companion in this browser (web-companion.ts): takes its socket. None: it isn't served here. */
@@ -137,6 +140,9 @@ export class WebServer {
   private beat?: NodeJS.Timeout;
   /** Connections handed in, and whose each is. */
   private readonly known = new WeakMap<object, string>();
+  private readonly answers = new Map<string, Set<ServerResponse>>();
+  /** The ones for plugins' frames alone. */
+  private readonly forFrames = new WeakMap<object, string>();
   /** Open sockets by session, so a revoked one is cut off at once. */
   private readonly sockets = new Map<string, Set<WebSocket>>();
 
@@ -191,16 +197,22 @@ export class WebServer {
 
   /**
    * Serve a connection that came some other way than the port (a phone's, over its link: companion/full-door.ts). Who
-   * it is was settled there: `who` is its session, whatever its requests say.
+   * it is was settled there: `who` is its session, whatever its requests say. `frames`: it's for plugins' parts alone
+   * (web-plugins.ts) and counts as nobody's for the rest.
    */
-  take(stream: Duplex, who: string): void {
-    this.known.set(stream, who);
+  take(stream: Duplex, who: string, frames = false): void {
+    (frames ? this.forFrames : this.known).set(stream, who);
     (this.server ??= this.make()).emit('connection', stream);
   }
 
   /** The session of a connection that was handed in (`take`). */
   whoOf(req: IncomingMessage): string | undefined {
     return this.known.get(req.socket);
+  }
+
+  /** Whose plugins a connection handed in for their frames may ask for. */
+  framesOf(req: IncomingMessage): string | undefined {
+    return this.forFrames.get(req.socket);
   }
 
   /** Close every socket of this session (it was revoked). */
@@ -212,11 +224,14 @@ export class WebServer {
       setTimeout(() => ws.terminate(), 250).unref();
     }
     this.sockets.delete(session);
+    // A download or a video on its way ends too.
+    for (const res of this.answers.get(session) ?? []) res.destroy();
+    this.answers.delete(session);
   }
 
-  /** The sessions with a socket open now. */
+  /** The sessions with a socket, a download or something of a plugin open now. */
   openSessions(): string[] {
-    return [...this.sockets.keys()];
+    return [...new Set([...this.sockets.keys(), ...this.answers.keys(), ...(this.opts.plugins?.openSessions() ?? [])])];
   }
 
   async close(): Promise<void> {
@@ -235,6 +250,8 @@ export class WebServer {
   }
 
   private async request(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // One connection of a phone for one answer: what would come next on it may be the page's own, which this isn't for.
+    if (this.forFrames.has(req.socket)) res.setHeader('connection', 'close');
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     try {
       if (!this.hostAllowed(req.headers.host)) return end(res, 421, 'Unknown host');
@@ -243,7 +260,9 @@ export class WebServer {
       if (await this.opts.plugins?.route(req, res, url)) return;
       // Nothing of Beluga's, not even the UI's files, before a browser is let in.
       const open = (req.method === 'GET' || req.method === 'HEAD') && (this.opts.publicFiles?.(url.pathname) ?? false);
-      if (!open && !this.opts.authorize(req)) return this.opts.locked ? this.opts.locked(req, res, url) : end(res, 401, 'Not signed in');
+      const session = open ? undefined : this.opts.authorize(req);
+      if (!open && !session) return this.opts.locked ? this.opts.locked(req, res, url) : end(res, 401, 'Not signed in');
+      if (session) this.answering(session, res);
       for (const route of this.opts.authedRoutes ?? []) if (await route(req, res, url)) return;
       if (url.pathname === '/__beluga/endpoint') return json(res, 200, { web: true });
       if (req.method !== 'GET' && req.method !== 'HEAD') return end(res, 405, 'Method not allowed');
@@ -257,13 +276,23 @@ export class WebServer {
       const file = this.files.serve(url.pathname, { acceptEncoding: header(req, 'accept-encoding'), ifNoneMatch: header(req, 'if-none-match') });
       if (!file) return end(res, 404, 'Not found');
       const https = req.headers['x-forwarded-proto'] === 'https';
-      res.writeHead(file.status, { ...file.headers, 'content-security-policy': appCsp(req.headers.host!, https) });
+      res.writeHead(file.status, { ...file.headers, ...(isStamped(url, file.body) ? { 'cache-control': IMMUTABLE } : {}), 'content-security-policy': appCsp(req.headers.host!, https) });
       res.end(req.method === 'HEAD' ? undefined : file.body);
     } catch (err) {
-      this.opts.log?.(`web: ${req.method} ${req.url?.slice(0, 200)} failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.opts.log?.(`web: ${req.method} ${req.url?.slice(0, 200).replace(/^(\/__plugin(?:-run)?\/)[^/]+/, '$1…')} failed: ${err instanceof Error ? err.message : String(err)}`);
       if (!res.headersSent) end(res, 500, 'Something went wrong');
       else res.destroy();
     }
+  }
+
+  /** Until it has gone out, it's known whose answer this is, to end it with the session. */
+  private answering(session: string, res: ServerResponse): void {
+    const all = this.answers.get(session) ?? new Set();
+    this.answers.set(session, all.add(res));
+    res.once('close', () => {
+      all.delete(res);
+      if (!all.size && this.answers.get(session) === all) this.answers.delete(session);
+    });
   }
 
   /** The hashed files the page loads with, for a phone to keep ahead of time. */
@@ -273,12 +302,14 @@ export class WebServer {
 
   /** The app's page, with its data in it: never kept by the browser, as it changes with what you choose. */
   private page(req: IncomingMessage, res: ServerResponse, name: 'index.html' | 'companion/index.html' = 'index.html'): void {
-    const text = this.files?.text(name);
-    if (text === undefined) return end(res, 404, 'Not found');
+    const made = this.files?.text(name);
+    if (!this.files || made === undefined) return end(res, 404, 'Not found');
+    const text = stamped(made, this.files);
+    const until = this.opts.until?.(req);
     const session = this.opts.plugins && this.opts.authorize(req);
     const { body, encoding } = packed(Buffer.from(this.opts.page ? pageWith(text, { ...this.opts.page(), ...(this.companion ? { companion: true } : {}), ...(session ? { frames: this.opts.plugins!.ticket(session) } : {}) }) : text), header(req, 'accept-encoding'));
     const https = req.headers['x-forwarded-proto'] === 'https';
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', vary: 'Accept-Encoding', 'content-length': String(body.length), ...(encoding === 'identity' ? {} : { 'content-encoding': encoding }), 'content-security-policy': appCsp(req.headers.host!, https) });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', vary: 'Accept-Encoding', ...(until ? { [UNTIL]: String(until) } : {}), 'content-length': String(body.length), ...(encoding === 'identity' ? {} : { 'content-encoding': encoding }), 'content-security-policy': appCsp(req.headers.host!, https) });
     res.end(req.method === 'HEAD' ? undefined : body);
   }
 
@@ -395,6 +426,8 @@ export interface WebArgs {
   readonly public?: boolean;
   /** Also on the tailnet through Tailscale Serve (`--tailscale`, reach/tailscale.ts); remembered until turned off. */
   readonly tailscale?: boolean;
+  /** Public at the ts.net address through Tailscale Funnel (`--funnel`); remembered until turned off. */
+  readonly funnel?: boolean;
 }
 
 /**
@@ -431,6 +464,7 @@ export function splitWebArgs(argv: readonly string[]): { web: WebArgs; rest: str
   let insecureHttp = false;
   let pub = false;
   let tailnet = false;
+  let funnel = false;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -447,6 +481,10 @@ export function splitWebArgs(argv: readonly string[]): { web: WebArgs; rest: str
       tailnet = true;
       continue;
     }
+    if (flag === '--funnel') {
+      funnel = true;
+      continue;
+    }
     if (flag !== '--listen' && flag !== '--allow-host') {
       rest.push(arg);
       continue;
@@ -461,7 +499,7 @@ export function splitWebArgs(argv: readonly string[]): { web: WebArgs; rest: str
     host = listen.host ?? host;
     port = listen.port ?? port;
   }
-  return { web: { host, port, allowedHosts, ...(insecureHttp ? { insecureHttp } : {}), ...(pub ? { public: true } : {}), ...(tailnet ? { tailscale: true } : {}) }, rest };
+  return { web: { host, port, allowedHosts, ...(insecureHttp ? { insecureHttp } : {}), ...(pub ? { public: true } : {}), ...(tailnet ? { tailscale: true } : {}), ...(funnel ? { funnel: true } : {}) }, rest };
 }
 
 /** "0.0.0.0:7777", "7778", "::", "[::1]:7777", "100.64.0.1". */

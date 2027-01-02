@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { isCommandText } from '@beluga/core/commands.js';
 import { Icon } from '../components/Icon.js';
 import { inApp, webServed } from '../lib/boot.js';
+import { askCamera, inPhoneApp } from '../lib/phone-app.js';
+import { chooseLocalFiles } from '../lib/web-files.js';
 import { hiddenImage } from '../lib/clipboard-image.js';
 import { toast, useApi, useBeluga, useMachine, useScopedKey } from '../lib/beluga.js';
 import { cx } from '../components/ui.js';
@@ -168,7 +170,7 @@ export interface Attachments {
   /** Add image files (a paste, a drop). */
   readonly attach: (files: readonly File[]) => Promise<void>;
   /** The browser's own picker (a phone's has the camera in it), then as if they were dropped here. */
-  readonly choose: () => Promise<void>;
+  readonly choose: (what?: 'camera' | 'photos') => Promise<void>;
   /**
    * The message to send for what was typed: its images where their references are (those whose
    * reference was taken out go after it) and other files' paths. They leave the box; `putBack`
@@ -438,9 +440,11 @@ export function useAttachments({ channel, box, text, setText, chipLinks, finderD
     box.current?.focus();
   };
 
-  const choose = async (): Promise<void> => {
-    const { chooseLocalFiles } = await import('../lib/web-files.js');
-    const picked = await chooseLocalFiles({ multiple: true });
+  const choose = async (what?: 'camera' | 'photos'): Promise<void> => {
+    if (what === 'camera' && inPhoneApp() && !(await askCamera())) return toast(client, 'Beluga can’t use the camera. Allow it in this phone’s settings.', 'error');
+    // Android's question took the tap with it: a page may open a picker only from one.
+    if (what === 'camera' && !navigator.userActivation.isActive) return toast(client, 'Beluga can use the camera now. Tap Take a Photo again.');
+    const picked = await chooseLocalFiles({ multiple: what !== 'camera', ...(what ? { accept: 'image/*' } : {}), camera: what === 'camera' });
     const images = picked.filter((f) => f.type.startsWith('image/'));
     const others = picked.filter((f) => !f.type.startsWith('image/'));
     if (images.length) void attach(images);

@@ -39,7 +39,7 @@ import { companionOf } from '../companion/registry.js';
 import { webNotices } from './web-notices.js';
 import { adoptCompanion, companionMedia } from './web-companion.js';
 import { publicWords } from './reach/public.js';
-import { tailscaleWords } from './reach/tailscale.js';
+import { funnelWords, tailscaleWords } from './reach/tailscale.js';
 import { dropAppImageEnv } from '../core/appimage-env.js';
 import { dropGitLocalEnv } from '../core/git-env.js';
 import { startCommandsAside } from '../core/proc.js';
@@ -208,6 +208,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     if (remembered) webAt = await web.start(remembered).catch((err: unknown) => void log(`web port: ${errorText(err)}`));
     // The public link too, when it was on: in the background, Cloudflare takes a while.
     if (remembered?.public && webAt) void web.goPublic({ remembered: true }).catch((err: unknown) => log(`web: public link: ${errorText(err)}`));
+    if (remembered?.funnel && webAt) void web.goFunnel({ remembered: true }).catch((err: unknown) => log(`web: funnel: ${errorText(err)}`));
     if (remembered?.tailscale && webAt) void web.goTailscale().catch((err: unknown) => log(`web: tailscale: ${errorText(err)}`));
   }
   writeDaemonInfo({ pid: process.pid, port, token, version: opts.version, ipc: IPC_VERSION, room: core.room, roomKey: roomKeyOf(config), startedAt: Date.now(), keepAlive: opts.keepAlive, ...(belugaEnv('SERVICE') === '1' ? { service: true } : {}), workspaces: core.workspacesHome });
@@ -305,6 +306,12 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
         .goTailscale()
         .then((t) => opts.announce?.(`\n${tailscaleWords(t, opts.announceQr?.(t.url))}`))
         .catch((err: unknown) => opts.announce?.(`Not on the tailnet: ${errorText(err)}\n`));
+    }
+    if (opts.web.funnel) {
+      await daemon.web
+        .goFunnel()
+        .then((f) => opts.announce?.(`\n${funnelWords(f, opts.announceQr?.(f.link.url))}`))
+        .catch((err: unknown) => opts.announce?.(`Not public through Tailscale: ${errorText(err)}\n`));
     }
     if (opts.web.public) {
       opts.announce('\nOpening a public link through Cloudflare…\n');

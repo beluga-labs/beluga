@@ -3,10 +3,11 @@ import { BatteryWarning, BellOff, BellRing, ChevronRight, MoonStar, RefreshCw } 
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, Platform, View } from 'react-native';
 import { useComputerWords, useLink } from '../lib/hooks';
-import { quietNow, type Reach, reachNow } from '../lib/notice-rules';
+import { quietNow, type Reach, reachInBrowser, reachNow } from '../lib/notice-rules';
 import { permission, prefs } from '../lib/notifications';
 import { askBatteryUnrestricted, batteryUnrestricted, stayAvailable, stayOn } from '../lib/stay';
 import { color } from '../lib/theme';
+import { webApp } from '../../../src/shared/web-app';
 import type { IconLike } from './AgentMark';
 import { Card, Press, T } from './ui';
 
@@ -26,6 +27,7 @@ export function useReach(): { readonly reach: Reach | undefined; readonly again:
   }, []);
   const demo = link.mode !== 'bare';
   if (perm === undefined) return { reach: undefined, again };
+  if (webApp()) return { reach: reachInBrowser(perm, quietNow(prefs(), Date.now())), again };
   return { reach: reachNow({ permission: perm, canStay: stayAvailable() && !demo, stay: stayOn(), unrestricted: batteryUnrestricted(), linked: link.phase === 'open', quiet: quietNow(prefs(), Date.now()) }), again };
 }
 
@@ -35,6 +37,9 @@ export const REACH: Record<Reach, { readonly Icon: IconLike; readonly title: str
   quiet: { Icon: MoonStar, title: 'Do Not Disturb is on', line: () => 'Notifications wait in the list, without a sound.', tone: 'plain' },
   blocked: { Icon: BellOff, title: `Off in ${Platform.OS === 'ios' ? 'iPhone' : 'Android'} settings`, line: () => 'This phone blocks notifications from Beluga.', tone: 'warn' },
   'open-only': { Icon: BellOff, title: 'Only while Beluga is open', line: () => 'With the app closed, nothing reaches this phone.', tone: 'warn' },
+  'browser-off': { Icon: BellOff, title: 'Notifications are off', line: () => 'Turned on, they reach this phone with Beluga closed too.', tone: 'plain' },
+  'browser-blocked': { Icon: BellOff, title: 'This browser blocks them', line: () => 'Allow notifications for this page in the browser’s settings.', tone: 'warn' },
+  'browser-install': { Icon: BellOff, title: 'Add Beluga to your Home Screen first', line: () => 'An iPhone sends notifications only to an app there.', tone: 'plain' },
   battery: { Icon: BatteryWarning, title: 'They may stop at night', line: () => 'Android’s battery saver can cut the link.', tone: 'warn' },
 };
 

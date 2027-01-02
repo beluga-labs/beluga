@@ -2036,7 +2036,7 @@ export const PhoneFrame = z.discriminatedUnion('t', [
   z.object({ t: z.literal('tun_ack'), id: tunId, n: z.number().int().min(1).max(TUN_WINDOW) }),
   z.object({ t: z.literal('tun_close'), id: tunId, error: z.string().max(300).optional() }),
   /** 1.98: a page stream of Full Beluga (WEB_PIECE above). */
-  z.object({ t: z.literal('web_open'), id: tunId }),
+  z.object({ t: z.literal('web_open'), id: tunId, /** For a plugin's frame alone (daemon/web-plugins.ts): it has no session, and is refused everything else. */ frames: z.literal(true).optional() }),
   z.object({ t: z.literal('web_ack'), id: tunId, n: z.number().int().min(1).max(WEB_WINDOW) }),
   z.object({ t: z.literal('web_close'), id: tunId }),
   /**

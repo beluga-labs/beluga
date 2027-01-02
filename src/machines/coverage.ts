@@ -1129,6 +1129,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'web.download': 'drive',
   'web.public': 'refuse',
   'web.tailscale': 'refuse',
+  'web.funnel': 'refuse',
   'web.password.set': 'refuse',
   'web.password.clear': 'refuse',
   'web.password.suggest': 'refuse',

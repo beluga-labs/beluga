@@ -1,3 +1,4 @@
+import { tick } from '../lib/phone-app.js';
 import { type RefObject, useEffect } from 'react';
 import { drawerLands, isSideSwipe } from './drawer-swipe-model.js';
 
@@ -68,7 +69,9 @@ export function useDrawerSwipe(frame: RefObject<HTMLElement | null>, drawer: Ref
       if (!was?.moving) return;
       const dx = t ? t.clientX - was.x : 0;
       letGo();
-      setOpen(e.type === 'touchcancel' ? open : drawerLands({ open, dx, ms: e.timeStamp - was.at, width: width() }));
+      const lands = e.type === 'touchcancel' ? open : drawerLands({ open, dx, ms: e.timeStamp - was.at, width: width() });
+      if (lands !== open) tick();
+      setOpen(lands);
     };
     root.addEventListener('touchstart', start, { passive: true });
     root.addEventListener('touchmove', move, { passive: false });

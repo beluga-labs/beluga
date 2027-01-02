@@ -535,6 +535,8 @@ export const SETTINGS: readonly Entry[] = [
     ['Reached from', 'This computer, your network, or anywhere.', 'local network tunnel internet'],
     ['Password', 'What each browser gives besides its link.', 'password lock secure browser public'],
     ['Address', 'Where the browser opens Beluga.', 'url address link'],
+    ['Add to Home Screen', 'Beluga as an app on your phone.', 'install pwa web app icon phone iphone android'],
+    ['Notifications here', 'In this browser, also with Beluga closed.', 'push notify browser phone'],
     ['Let a browser in', 'A link that works once, for 10 minutes.', 'link browser login'],
   ]),
 

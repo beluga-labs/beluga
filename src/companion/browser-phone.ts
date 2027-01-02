@@ -35,6 +35,8 @@ export class BrowserSocket extends EventEmitter<{ open: []; message: [string]; c
   constructor(private readonly ws: WebSocket) {
     super();
     ws.on('message', (data, binary) => {
+      // It was signed out or locked and hasn't answered the close yet: what it still says counts for nothing.
+      if (!this.isOpen) return;
       if (binary) return ws.close(1003, 'Only words here');
       const text = data.toString();
       if (text === BEAT) {

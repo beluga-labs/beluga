@@ -539,6 +539,7 @@ between sees only ciphertext.
   once (`why: "off"`), and the app takes its page away. A factory member's phone never gets it. The phone can ask: a notice
   shows on the computer, once a minute at most. Allowing it raises a notice, and so does its first opening.
 - **The phone's lock.** The app asks for the fingerprint, face or code each time it opens, and again after 5 minutes away.
+  The page loads behind the lock meanwhile, where it can't be seen, read out or pressed, so it's there once you're through.
   A phone without a screen lock can't open it. This guards the phone in someone's hand; what the computer checks is the
   phone's key and that it's allowed.
 - **What the page is.** A `web` screen, as a browser is: who may come in (links, the password, browsers, this very switch)
@@ -549,8 +550,10 @@ between sees only ciphertext.
 - **The first opening.** Once it's allowed, the app fetches the page's files in the background (`/warm`), once for each
   version of Beluga on the computer. They're named by their contents, so an update brings only the changed ones.
 - **What the app does for the page** (`packages/mac/src/lib/phone-app.ts`): links open in the phone's apps, copying, saving files,
-  taps you feel, the colour of the bars, the phone's Back (Companion again when there's nothing left to go back to), and
+  taps you feel, asking Android for the camera, the colour of the bars, the phone's Back (Companion again when there's nothing left to go back to), and
   a notification opens what it's about here for who starts in Full Beluga.
+- **Your plugins** (BLG-2003). Companion draws none. Work › Plugins lists their screens (`HomeView.plugins`, only for a phone that
+  may open Full Beluga, and for a browser), and a tap opens one in Full Beluga (docs/plugins.md, "In a browser and on a phone").
 
 ## Any network
 

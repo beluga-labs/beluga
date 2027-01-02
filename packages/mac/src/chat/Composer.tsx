@@ -1067,6 +1067,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
         ref={boxRef}
         style={effects ? (fireVars(prefs.maxFire) as React.CSSProperties) : undefined}
         data-fire={burning ? prefs.maxFire.show : undefined}
+        data-composer-box=""
         className={cx(s.box, burning ? (prefs.maxFire.border ? m.max : m.maxPlain) : effects && m.fxOnly, pending && s.asking, readOnly && s.readOnly, att.dropping && s.dropping, (plan || tasksMode || aside || sched.on || answering === 'plan') && s.planning)}
         data-plan={plan || tasksMode || aside || sched.on || answering === 'plan' || undefined}
         data-mode={sched.on ? 'schedule' : aside ? 'btw' : answering === 'plan' ? 'plan' : mode}
@@ -1184,10 +1185,25 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
         </div>
         <div className={s.bar} data-busy={queueing || compose.busy ? '' : undefined}>
           {phone && webServed() && !readOnly ? (
-            // Nothing is dropped or pasted on a phone: its own picker, with the camera in it.
-            <button type="button" className={s.chip} aria-label="Add a photo or a file" onClick={() => void att.choose()}>
-              <Icon name="plus" size={15} />
-            </button>
+            // Nothing is dropped or pasted on a phone. An iPhone's own picker asks which; Android's goes one way at a time.
+            /Android/.test(navigator.userAgent) ? (
+              <ActionsDropdown
+                align="start"
+                items={[
+                  { label: 'Take a Photo', onSelect: () => void att.choose('camera') },
+                  { label: 'Photos', onSelect: () => void att.choose('photos') },
+                  { label: 'Files', onSelect: () => void att.choose() },
+                ]}
+              >
+                <button type="button" className={s.chip} aria-label="Add a photo or a file">
+                  <Icon name="plus" size={15} />
+                </button>
+              </ActionsDropdown>
+            ) : (
+              <button type="button" className={s.chip} aria-label="Add a photo or a file" onClick={() => void att.choose()}>
+                <Icon name="plus" size={15} />
+              </button>
+            )
           ) : null}
           {planHome && homePlan ? (
             <ActionsDropdown

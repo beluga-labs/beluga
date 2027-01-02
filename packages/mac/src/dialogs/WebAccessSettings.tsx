@@ -4,6 +4,7 @@ import { Alert } from '../components/Alert.js';
 import { Icon } from '../components/Icon.js';
 import { Button } from '../components/ui.js';
 import { webServed } from '../lib/boot.js';
+import { inPhoneApp } from '../lib/phone-app.js';
 import { copyText } from '../lib/copy.js';
 import { useClock } from '../lib/window-active.js';
 import { useBeluga } from '../lib/beluga.js';
@@ -14,23 +15,26 @@ import { Group, Row, Select, Switch } from './settings-controls.js';
 import { WebPasswordForm } from './WebPasswordForm.js';
 import s from './settings.module.css';
 import w from './web-password.module.css';
+import { ThisBrowserRows } from '../web/ThisBrowserRows.js';
 
 type WebApi = BelugaClient['api']['web'];
 type Status = Awaited<ReturnType<WebApi['sessions.list']>>;
 type Link = Awaited<ReturnType<WebApi['link']>>;
 type Ways = Awaited<ReturnType<WebApi['ways']>>;
-/** How browsers reach Beluga: this computer (and an SSH tunnel to it), the tailnet, or a public link. */
-type Way = 'local' | 'tailscale' | 'public';
+/** How browsers reach Beluga: this computer (and an SSH tunnel to it), the tailnet, or from anywhere: at an address that stays, or a link that needs no account. */
+type Way = 'local' | 'tailscale' | 'funnel' | 'public';
+const isPublic = (way: Way): boolean => way === 'public' || way === 'funnel';
 
 /** How often the list refreshes while it shows (last seen moves; a browser may join; a public address may move). */
 const REFRESH_MS = 10_000;
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-const wayOf = (st: Status | undefined): Way => (st?.public ? 'public' : st?.tailscale ? 'tailscale' : 'local');
+const wayOf = (st: Status | undefined): Way => (st?.public ? 'public' : st?.funnel ? 'funnel' : st?.tailscale ? 'tailscale' : 'local');
 
 /** What each way means, under the choice. */
 function wayDetail(way: Way, st: Status | undefined): string {
-  if (way === 'tailscale') return st?.tailscale?.login ? `Your own Tailscale login (${st.tailscale.login}) gets in without a link, on any of your devices${st.password.set ? ', once it gives the password' : ''}. Others on your tailnet need one.` : 'Only your tailnet reaches it (Tailscale Serve, never Funnel). Each browser needs a link.';
-  if (way === 'public') return 'Works from anywhere, through a Cloudflare tunnel. A browser needs a link and your password; the address alone shows nothing. Cloudflare carries the traffic and could read it: for a way nobody in between can read, use Tailscale or the phone app.';
+  if (way === 'tailscale') return st?.tailscale?.login ? `Your own Tailscale login (${st.tailscale.login}) gets in without a link, on any of your devices${st.password.set ? ', once it gives the password' : ''}. Others on your tailnet need one.` : 'Only your tailnet reaches it (Tailscale Serve). Each browser needs a link.';
+  if (way === 'funnel') return 'Works from anywhere, and the address never changes, so Beluga can be added to a phone’s Home Screen. A browser needs a link and your password; the address alone shows nothing. Tailscale passes the traffic on encrypted and can’t read it.';
+  if (way === 'public') return 'Works from anywhere, with no account. The address changes when the link restarts, so don’t add it to a Home Screen. A browser needs a link and your password. It goes through Cloudflare, which could read it.';
   return 'This computer’s browsers, or another computer through SSH: beluga connect you@this-computer. Nothing is opened to the network.';
 }
 
@@ -57,8 +61,8 @@ export function WebAccessSettings() {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();
-  /** The password's form is open: on its own, or on the way to the public link. */
-  const [asking, setAsking] = useState<'password' | 'public'>();
+  /** The password's form is open: on its own, or on the way to a public address. */
+  const [asking, setAsking] = useState<'password' | 'public' | 'funnel'>();
   const [removing, setRemoving] = useState(false);
   const [now, setNow] = useState(Date.now());
   const manage = !webServed();
@@ -110,16 +114,18 @@ export function WebAccessSettings() {
         });
 
   const choose = (next: Way, hasPassword = status?.password.set ?? false): Promise<void> => {
-    if (next === 'public' && !hasPassword) {
-      setAsking('public');
+    if ((next === 'public' || next === 'funnel') && !hasPassword) {
+      setAsking(next);
       return Promise.resolve();
     }
     setAsking(undefined);
-    return run(next === 'public' ? 'Opening a public link (this can take a minute)…' : next === 'tailscale' ? 'Serving on your tailnet…' : 'Closing the other ways in…', async () => {
+    return run(next === 'public' ? 'Opening a public link (this can take a minute)…' : next === 'funnel' ? 'Opening your public address…' : next === 'tailscale' ? 'Serving on your tailnet…' : 'Closing the other ways in…', async () => {
       show(undefined);
       if (way === 'tailscale' && next !== 'tailscale') await client.api.web.tailscale(false);
+      if (way === 'funnel' && next !== 'funnel') await client.api.web.funnel(false);
       if (way === 'public' && next !== 'public') await client.api.web.public(false);
       if (next === 'tailscale') show((await client.api.web.tailscale(true))?.link);
+      else if (next === 'funnel') show((await client.api.web.funnel(true))?.link);
       else if (next === 'public') show((await client.api.web.public(true))?.link);
       else show(await client.api.web.link());
     });
@@ -129,13 +135,14 @@ export function WebAccessSettings() {
 
   const live = link && link.expiresAt > now ? link : undefined;
   const sessions = status?.sessions ?? [];
-  const address = way === 'tailscale' ? status?.tailscale?.url : way === 'public' ? status?.public?.url : status?.url;
+  const address = way === 'tailscale' ? status?.tailscale?.url : way === 'funnel' ? status?.funnel?.url : way === 'public' ? status?.public?.url : status?.url;
   const password = status?.password;
-  const closed = way === 'public' && password?.set === false;
+  const closed = isPublic(way) && password?.set === false;
   const reopening = way === 'public' && status?.public && status.public.state !== 'on';
   const options = [
     { value: 'local' as const, label: 'This computer only' },
     ...(ways.tailscale || way === 'tailscale' ? [{ value: 'tailscale' as const, label: 'Tailscale' }] : []),
+    ...(ways.tailscale || way === 'funnel' ? [{ value: 'funnel' as const, label: 'Public, steady address' }] : []),
     { value: 'public' as const, label: 'Public link' },
   ];
   return (
@@ -154,12 +161,12 @@ export function WebAccessSettings() {
               password?.set
                 ? `${password.setAt ? `Set ${ago(password.setAt, now)}. ` : ''}Every browser gives it with its link, and again after 12 hours away or a week.`
                 : closed
-                  ? 'The public link stays closed until you set one.'
-                  : 'Besides its link, a browser then has to give this. The public link needs one.'
+                  ? 'The public address stays closed until you set one.'
+                  : 'Besides its link, a browser then has to give this. A public address needs one.'
             }
           >
             <span className={w.control}>
-              {password?.set && way !== 'public' ? (
+              {password?.set && !isPublic(way) ? (
                 <Button variant="quiet" disabled={!!busy} onClick={() => setRemoving(true)}>
                   Remove
                 </Button>
@@ -173,13 +180,13 @@ export function WebAccessSettings() {
             <WebPasswordForm
               api={client.api.web}
               changing={password?.set ?? false}
-              {...(asking === 'public' ? { saveLabel: 'Save and Open the Link' } : {})}
+              {...(asking !== 'password' ? { saveLabel: 'Save and Open It' } : {})}
               onCancel={() => setAsking(undefined)}
               onSaved={() => {
                 const next = asking;
                 setAsking(undefined);
                 refresh();
-                if (next === 'public') void choose('public', true);
+                if (next !== 'password') void choose(next, true);
               }}
             />
           ) : null}
@@ -230,7 +237,9 @@ export function WebAccessSettings() {
         </div>
       ) : null}
       {error ? <div className={p.error}>{error}</div> : null}
-      {manage ? null : (
+      {manage ? null : <ThisBrowserRows onError={setError} />}
+      {/* In the phone app it isn't a browser let in: the computer's Settings › Phone turns it off. */}
+      {manage || inPhoneApp() ? null : (
         <Row label="This browser" detail="On a computer that isn’t yours, sign out when you’re done. It needs a new link to come back.">
           <Button disabled={!!busy} onClick={() => void run('Signing out…', signOutHere)}>
             Sign Out

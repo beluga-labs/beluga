@@ -31,8 +31,12 @@ button{font:inherit;cursor:pointer;touch-action:manipulation}
 #go:active{opacity:.85}
 #go:disabled{opacity:.5;cursor:default}`;
 
-/** join: trade the link's secret (in the fragment, wiped first) for a session. unlock: give the password again. What Companion last showed here isn't kept behind a locked door. */
-const SCRIPT = `(function(){try{localStorage.removeItem('beluga-companion:views')}catch(e){}var d=document,$=function(i){return d.getElementById(i)},join=d.body.dataset.mode==='join',s='';
+/**
+ * join: trade the link's secret (in the fragment, wiped first) for a session. unlock: give the password again. What
+ * Companion last showed here, and the page the installed app keeps (sw.js), don't stay behind a locked door. ask: this
+ * browser isn't let in (any more), so nothing of Beluga's stays in it.
+ */
+const SCRIPT = `(function(){var d=document,mode=d.body.dataset.mode;try{if(mode==='ask'){localStorage.clear();sessionStorage.clear()}else localStorage.removeItem('beluga-companion:views');if(window.caches)caches.keys().then(function(ks){ks.forEach(function(k){if(k==='beluga-keep'||(mode==='ask'&&k.indexOf('beluga-')===0))caches.delete(k)})})}catch(e){}if(mode==='ask')return;var $=function(i){return d.getElementById(i)},join=mode==='join',s='';
 if(join){s=location.hash.slice(1);history.replaceState(null,'','/join')}
 var title=$('title'),text=$('text'),form=$('form'),pw=$('pw'),say=$('say'),go=$('go'),eye=$('eye'),tick,busy=false;
 function post(body){return fetch(join?'/join':'/unlock',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(b){b.ok=r.ok;return b})})}
@@ -58,7 +62,7 @@ const EYE = `<button id="eye" type="button" aria-pressed="false" aria-label="Sho
 /** The name field is for password managers: they keep a password under a name. */
 const form = (hidden: boolean): string => `<form id="form"${hidden ? ' hidden' : ''}><input type="text" name="username" autocomplete="username" value="Beluga" hidden><label for="pw">Password</label><div class="field"><input id="pw" name="password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="200" required aria-describedby="say">${EYE}</div><div id="say" role="alert"></div><button id="go" type="submit">Open Beluga</button></form>`;
 
-function page(opts: { title: string; text: string; body?: string; mode?: 'join' | 'unlock'; waitSeconds?: number }): string {
+function page(opts: { title: string; text: string; body?: string; mode?: 'join' | 'unlock' | 'ask'; waitSeconds?: number }): string {
   const data = opts.mode ? ` data-mode="${opts.mode}"${opts.waitSeconds ? ` data-wait="${Math.ceil(opts.waitSeconds)}"` : ''}` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#f4f5f9" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1e1e21" media="(prefers-color-scheme: dark)"><meta name="robots" content="noindex"><title>Beluga</title><link rel="icon" href="/icons/favicon-32.png"><link rel="manifest" href="/manifest.webmanifest"><style>${STYLE}</style></head>
 <body${data}><main><img src="/icons/icon-192.png" alt="" width="56" height="56"><h1 id="title">${opts.title}</h1><p id="text">${opts.text}</p>${opts.body ?? ''}</main>${opts.mode ? `<script>${SCRIPT}</script>` : ''}</body></html>`;
@@ -68,6 +72,7 @@ function page(opts: { title: string; text: string; body?: string; mode?: 'join' 
 export const ASK_PAGE = page({
   title: 'Ask for a link to open Beluga',
   text: 'This browser isn’t let in yet. On the computer Beluga runs on, open <b>Settings › Advanced › Web access</b> (or run <code>beluga web</code>) and open the link it gives you here. A link works once, for 10 minutes.',
+  mode: 'ask',
 });
 
 export const JOIN_PAGE = page({ title: 'Checking the link…', text: '', body: form(true), mode: 'join' });

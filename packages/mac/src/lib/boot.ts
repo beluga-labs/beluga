@@ -13,6 +13,7 @@ import { webSocket } from './web-socket.js';
 import { t } from '../i18n/index.js';
 import { setComputerPlatform } from './os-words.js';
 import { inPhoneApp, tellApp } from './phone-app.js';
+import { webApp } from '@beluga/shared/web-app.js';
 import { keyPlatform } from './shortcuts-model.js';
 
 /** Running inside the Tauri shell (otherwise: a browser, while developing). */
@@ -28,9 +29,12 @@ export interface Endpoint {
 
 /** The data block the web port puts in the page it serves (src/daemon/web-page.ts). */
 const servedPage = (): boolean => typeof document !== 'undefined' && document.getElementById('beluga-web') !== null;
-const pageData = (): { readonly platform?: string; readonly version?: string } => JSON.parse((typeof document === 'undefined' ? undefined : document.getElementById('beluga-web')?.textContent) ?? '{}') as { platform?: string; version?: string };
+const pageData = (): { readonly platform?: string; readonly version?: string; readonly kept?: boolean } => JSON.parse((typeof document === 'undefined' ? undefined : document.getElementById('beluga-web')?.textContent) ?? '{}') as { platform?: string; version?: string; kept?: boolean };
 /** The Beluga version this page's code came with, when the web port served it. */
 const pageVersion = pageData().version;
+/** The installed web app's worker opened this page with no answer from the computer (public/sw.js). */
+const kept = pageData().kept === true;
+export const keptPage = (): boolean => kept;
 export const servedVersion = (): string | undefined => pageVersion;
 let served = servedPage();
 if (served) {
@@ -131,7 +135,10 @@ export function capabilities(setZoom: (dir: 'in' | 'out' | 'reset') => { ok: boo
         return;
       }
       if (typeof Notification === 'undefined') return;
-      if (Notification.permission === 'default') await Notification.requestPermission();
+      // Served to a browser: it's asked only when you turn notifications on (web/ThisBrowserRows.tsx), and then the computer
+      // sends them itself, also with the page closed.
+      if ((await webApp()?.pushState()) === 'on') return;
+      if (Notification.permission === 'default' && !webApp()) await Notification.requestPermission();
       if (Notification.permission !== 'granted') return;
       const shown = new Notification(n.title, { body: n.body, silent: test || !n.sound });
       shown.onclick = () => {

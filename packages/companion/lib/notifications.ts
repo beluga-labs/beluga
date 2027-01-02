@@ -4,6 +4,7 @@ import { stayConnected } from '../modules/stay-connected';
 import { kv } from './kv';
 import { type Call, calls } from './link/calls';
 import { keyOfNudge, type NoticeKey, notifies, type NotifyPrefs, type NudgeFrame, readPrefs } from './notice-rules';
+import { type PushState, webApp } from '../../../src/shared/web-app';
 import { ink } from './theme';
 
 /**
@@ -13,10 +14,14 @@ import { ink } from './theme';
  */
 
 export const prefs = (): NotifyPrefs => readPrefs(kv.get<Partial<NotifyPrefs>>('notify'));
-export const setPrefs = (p: NotifyPrefs): void => kv.set('notify', p);
+export const setPrefs = (p: NotifyPrefs): void => {
+  kv.set('notify', p);
+  // A browser's are the computer's to follow: it decides what it sends (src/daemon/web-push.ts).
+  webApp()?.pushPrefs(p);
+};
 
-export async function permission(ask: boolean): Promise<'granted' | 'denied' | 'unsupported'> {
-  if (Platform.OS === 'web') return 'unsupported';
+export async function permission(ask: boolean): Promise<'granted' | 'denied' | 'unsupported' | PushState> {
+  if (Platform.OS === 'web') return (await webApp()?.pushState().catch(() => undefined)) ?? 'unsupported';
   try {
     const now = await Notifications.getPermissionsAsync();
     if (now.granted) {

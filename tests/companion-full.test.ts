@@ -55,7 +55,7 @@ async function rig(opts: { handler?: FullDoorPort['serve'] } = {}): Promise<Rig>
       },
     },
     authorize: (req) => server.whoOf(req),
-    plugins: new PluginFrames({ plugins: () => ({ served: () => ({ status: 200, type: 'text/plain', body: 'a plugin', csp: "default-src 'none'" }) }) as unknown as Plugins, whoOf: (req) => server.whoOf(req), alive: () => true }),
+    plugins: new PluginFrames({ plugins: () => ({ served: () => ({ status: 200, type: 'text/plain', body: 'a plugin', csp: "default-src 'none'" }) }) as unknown as Plugins, whoOf: (req) => server.whoOf(req) ?? server.framesOf(req), alive: () => true }),
   });
   cleanups.push(() => server.close());
   const proxy = new FullProxy(SECRET, (why) => refused.push(why), FRAMES);
@@ -74,10 +74,10 @@ async function rig(opts: { handler?: FullDoorPort['serve'] } = {}): Promise<Rig>
         later(() => mine.up && proxy.down(id, copy));
       },
     };
-    const d = new FullDoor(phone, { allowed: () => allowed.on, serve: opts.handler ?? ((stream, who) => server.take(stream, `phone:${who}`)) });
+    const d = new FullDoor(phone, { allowed: () => allowed.on, serve: opts.handler ?? ((stream, who, frames) => server.take(stream, `phone:${who}`, frames)) });
     door = d;
     const link: FullLink = {
-      webOpen: (id) => later(() => d.open(id)),
+      webOpen: (id, frames) => later(() => d.open(id, frames)),
       webData: (id, data) => later(() => d.data(id, Buffer.from(data))),
       webAck: (id, n) => later(() => {
         ahead.now -= n;
@@ -158,6 +158,15 @@ describe('Full Beluga through the phone’s own port', () => {
     });
     expect(raw).toContain('a plugin');
     expect(raw).not.toContain('<title>Beluga</title>');
+    // Whatever the first one is, and however it ends, the connection is nobody's for the rest: no socket on it.
+    for (const odd of ['Host: bad_host', 'Host: 127.0.0.1\r\nExpect: 200-ok']) {
+      const said = await new Promise<string>((resolve, reject) => {
+        const s = createConnection(r.port, '127.0.0.1', () => s.write(`GET ${page} HTTP/1.1\r\n${odd}\r\n\r\nGET /ws HTTP/1.1\r\nHost: 127.0.0.1:${r.port}\r\nOrigin: http://127.0.0.1:${r.port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`));
+        let all = '';
+        s.on('data', (d) => (all += d.toString())).on('close', () => resolve(all)).on('error', reject);
+      });
+      expect(said).not.toContain('101 Switching');
+    }
   });
 
   it('a connection made while the link is down waits for it, and one that was open ends with it', async () => {

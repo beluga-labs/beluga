@@ -11,7 +11,7 @@ export interface FullDoorPort {
   /** May this phone open Full Beluga now (Settings › Devices › Phone)? */
   allowed(deviceId: string): boolean;
   /** Serve this connection as the web port does. */
-  serve(stream: Duplex, deviceId: string): void;
+  serve(stream: Duplex, deviceId: string, frames: boolean): void;
 }
 
 /** What it needs of a linked phone (host.ts PhoneLink). */
@@ -100,7 +100,8 @@ export class FullDoor {
     private readonly port: FullDoorPort | undefined,
   ) {}
 
-  open(id: number): void {
+  /** `frames`: for plugins' parts alone, whatever is asked on it. */
+  open(id: number, frames = false): void {
     if (!this.port?.allowed(this.phone.deviceId)) return this.phone.send({ t: 'web_close', id, why: 'off' });
     if (this.streams.has(id) || this.streams.size >= MAX_WEB_STREAMS) return this.phone.send({ t: 'web_close', id });
     const stream = new PhoneStream(id, this.phone, () => {
@@ -108,7 +109,7 @@ export class FullDoor {
     });
     stream.on('error', () => undefined);
     this.streams.set(id, stream);
-    this.port.serve(stream, this.phone.deviceId);
+    this.port.serve(stream, this.phone.deviceId, frames);
   }
 
   data(id: number, data: Buffer): void {

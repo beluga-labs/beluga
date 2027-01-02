@@ -42,9 +42,6 @@ const MAX_STORED = 6 * 1024 * 1024;
 const MAX_COOKIES = 60;
 const MAX_HEAD = 64 * 1024;
 
-/** A phone's proxy says this of a connection that showed a ticket and not its own secret: it may ask for plugins' parts alone (companion/full-proxy.ts). */
-export const FRAMED_HEADER = 'x-beluga-framed';
-
 /** What a program hears of the request, and what a page hears of its answer: nothing that is Beluga's business, or could change it. */
 const NOT_ASKED = /^(cookie|host|connection|keep-alive|proxy-.*|te|trailer|transfer-encoding|upgrade|origin|referer|accept-encoding|forwarded|x-forwarded-.*|x-real-ip|x-beluga-.*|tailscale-.*|cf-.*|cdn-loop|true-client-ip)$/;
 const ANSWERED = /^(content-(type|disposition|language|range|length|encoding|security-policy)|accept-ranges|cache-control|expires|etag|last-modified|vary|retry-after|www-authenticate|x-(?!frame-options|xss-protection|dns-prefetch).*)$/;
@@ -82,7 +79,6 @@ export class PluginFrames {
   private readonly sessions = new Map<string, string>();
   /** Cookies of the programs, which their pages have no place for, by session and program. */
   private readonly cookies = new Map<string, ReadonlyMap<string, string>>();
-  private readonly framed = new WeakSet<object>();
   /** What is open for each session, to end with it. */
   private readonly open = new Map<string, Set<{ destroy(): unknown }>>();
 
@@ -102,6 +98,11 @@ export class PluginFrames {
     for (const k of [...this.cookies.keys()]) if (k.startsWith(`${session}\n`)) this.cookies.delete(k);
   }
 
+  /** The sessions with something of a plugin open now. */
+  openSessions(): string[] {
+    return [...this.open].flatMap(([session, all]) => (all.size ? [session] : []));
+  }
+
   private sessionOf(ticket: string, req: IncomingMessage): string | undefined {
     if (!TICKET.test(ticket)) return undefined;
     const known = this.opts.whoOf?.(req) ?? this.sessions.get(ticket);
@@ -112,10 +113,7 @@ export class PluginFrames {
   readonly route: WebRoute = (req, res, url) => {
     const files = url.pathname.startsWith(PLUGIN_FILES);
     const run = url.pathname.startsWith(PLUGIN_RUN);
-    if (req.headers[FRAMED_HEADER] !== undefined) this.framed.add(req.socket);
-    if (!files && !run) return this.framed.has(req.socket) && (say(res, 403, 'Only for plugins'), true);
-    // One connection of a phone for one answer: what comes next on it may be the page's own.
-    if (this.framed.has(req.socket)) res.setHeader('connection', 'close');
+    if (!files && !run) return false;
     if (files) this.file(req, res, url);
     else this.program(req, res);
     return true;
@@ -289,10 +287,8 @@ export class PluginFrames {
 
   /** A program's WebSocket → whether it was for one (or refused here). */
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
-    const mine = (req.url ?? '').startsWith(PLUGIN_RUN);
-    if (req.headers[FRAMED_HEADER] === undefined && !this.framed.has(req.socket) && !mine) return false;
+    if (!(req.url ?? '').startsWith(PLUGIN_RUN)) return false;
     const refuse = (status: number, text: string): true => (socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`), socket.destroy(), true);
-    if (!mine) return refuse(403, 'Forbidden');
     const at = this.runOf(req);
     if ('status' in at) return refuse(at.status, at.status === 403 ? 'Forbidden' : 'Bad Gateway');
     const up = connect(at.port, '127.0.0.1');

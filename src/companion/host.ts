@@ -21,7 +21,7 @@ import { ProjectIcons, type SmallIcon } from './icons.js';
 import type { MergeBook } from './merge.js';
 import { DevicePairing, type PairingInfo } from './pair.js';
 import { Uploads } from './uploads.js';
-import { isBrowserPhone } from './browser-phone.js';
+import { browserPhone, isBrowserPhone } from './browser-phone.js';
 import { type LocalVoice, sharedVoice, type Transcript } from '../core/voice.js';
 import { type ClaudeVoice, phoneClaudeVoice } from '../agent/claude-voice.js';
 import type { TerminalManager } from '../terminal/pty-host.js';
@@ -71,7 +71,7 @@ import { type Macro, PhoneMacros } from './phone-macros.js';
 import { type SystemPort, realSystem } from '../core/gateway/device.js';
 import { chatTopic, freshNeeds, pushNeeds } from './needs-you.js';
 import { NudgeBox, nudgeNeed } from './nudge-box.js';
-import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
+import { type BrowserPush, type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf, whaleFileView } from './views.js';
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { kindHereNow } from '../machines/kind.js';
@@ -148,6 +148,8 @@ export interface CompanionHostOptions {
   /** A phone looks at these conversations: keep their outputs fresh. */
   readonly watching?: (channels: readonly string[], linked: boolean) => void;
   readonly pusher?: Pusher;
+  /** Browsers told with their page closed (daemon/web-push.ts). */
+  readonly browserPush?: () => BrowserPush | undefined;
   /** How long since the Mac was last used (ms), when known. */
   readonly idleMs?: () => Promise<number | undefined>;
   /** Tests: a local testnet instead of the public DHT. */
@@ -185,7 +187,7 @@ export interface CompanionHostOptions {
   /** Your other devices (BLG-774, src/machines): apps and computers of your set come in here too. */
   readonly machines?: MachinesPort;
   /** Full Beluga on the phone (BLG-2000): which phones may, and what serves the page; none: no phone may. */
-  readonly full?: { readonly phones: FullPhones; readonly serve: (stream: Duplex, deviceId: string, opened: () => void) => void; readonly told: (what: 'asked' | 'allowed' | 'opened', phone: string) => void };
+  readonly full?: { readonly phones: FullPhones; readonly serve: (stream: Duplex, deviceId: string, frames: boolean, opened: () => void) => void; readonly told: (what: 'asked' | 'allowed' | 'opened', phone: string) => void };
   /**
    * This computer tells your phones what friends say (BLG-850): every computer of yours hears it, and
    * one of them tells (BLG-1486), so a phone linked to several hears it once.
@@ -529,7 +531,7 @@ class PhoneLink implements PhoneLinkHandle {
         return;
       }
       case 'web_open':
-        return this.full.open(frame.id);
+        return this.full.open(frame.id, frame.frames);
       case 'web_ack':
         return this.full.acked(frame.id, frame.n);
       case 'web_close':
@@ -781,7 +783,7 @@ export class CompanionHost {
     return {
       allowed: (id) => full.phones.has(id),
       // Its page is up (its files alone, fetched ahead of time, are nobody looking): said once since it was allowed.
-      serve: (stream, id) => full.serve(stream, id, () => void (full.phones.has(id) && full.phones.firstOpen(id) && full.told('opened', this.phoneRecord(id)?.cert.name ?? 'A phone'))),
+      serve: (stream, id, frames) => full.serve(stream, id, frames, () => void (full.phones.has(id) && full.phones.firstOpen(id) && full.told('opened', this.phoneRecord(id)?.cert.name ?? 'A phone'))),
     };
   }
 
@@ -1219,10 +1221,11 @@ export class CompanionHost {
     return cert ? setPhoneRecord(cert) : this.browsers().find((r) => deviceId(r.cert) === id);
   }
 
-  /** The browsers showing Companion now (browser-phone.ts): each its session's, kept nowhere. */
+  /** The browsers showing Companion now (browser-phone.ts), and those that asked to be told with the page closed: each its session's, kept nowhere. */
   private browsers(): DeviceRecord[] {
     const open = [...this.links].filter((l) => l.isOpen && isBrowserPhone(l.device.cert)).map((l) => l.device);
-    return [...new Map(open.map((r) => [r.cert.device, r])).values()];
+    const told = (this.opts.browserPush?.()?.to() ?? []).map((who) => browserPhone(who));
+    return [...new Map([...told, ...open].map((r) => [r.cert.device, r])).values()];
   }
 
   /** A browser let in at the web port opened Companion (daemon/web-companion.ts). */
@@ -1374,21 +1377,28 @@ export class CompanionHost {
       const linked = [...this.links].filter((l) => l.deviceId === id && l.hello);
       const onScreen = new Set<string>(linked.flatMap((l) => [...l.topics.keys()]));
       const inFront = linked.some((l) => l.inFront);
-      const leaves = this.leavesFriends(linked);
+      // A browser with its page out of sight shows nothing by itself: it's pushed to, when it asked for that.
+      const web = isBrowserPhone(record.cert) ? this.opts.browserPush?.() : undefined;
+      const byWeb = web?.to().find((who) => browserPhone(who).cert.device === record.cert.device);
+      const reached = byWeb ? inFront : linked.length > 0;
+      const canPush = Boolean(record.push || byWeb);
+      // No other computer of yours knows this browser.
+      const leaves = !byWeb && this.leavesFriends(linked);
       for (const nudge of nudges) {
         if (nudge.away && inFront) continue;
         if (nudge.friends && leaves) continue;
         // Out of reach, and nothing to push with: kept for when it's back (at the computer you see it there).
-        if (!linked.length && (nudge.away || !record.push)) {
+        if (!reached && ((nudge.away && !byWeb) || !canPush)) {
           if (here) this.hold(nudge);
           else this.box.add(id, nudge);
           continue;
         }
-        const how: Delivery = deliver(nudge, { linked: linked.length > 0, onScreen, inFront, macFront: state.attention.front, canPush: Boolean(record.push), ...(idle !== undefined ? { macIdleMs: idle } : {}) });
+        const how: Delivery = deliver(nudge, { linked: reached, onScreen, inFront, macFront: state.attention.front, canPush, ...(idle !== undefined ? { macIdleMs: idle } : {}) });
         if (how === 'nudge') {
           if (linked.some((l) => l.confirms)) this.box.add(id, nudge);
           for (const l of linked) l.send({ t: 'nudge', kind: nudge.kind, title: nudge.title, body: nudge.body, ...(nudge.topic ? { topic: nudge.topic } : {}), ...(l.confirms ? { ...(nudge.id ? { id: nudge.id } : {}), ...(nudge.at ? { at: nudge.at } : {}), ...(nudge.sort ? { sort: nudge.sort } : {}), ...(nudge.need ? { need: nudge.need } : {}) } : {}) });
         }
+        else if (how === 'push' && web && byWeb) await web.tell(byWeb.session, nudge, needsYou(state).length);
         else if (how === 'push' && record.push) await (this.opts.pusher ?? NO_PUSH).push({ deviceId: id, ...record.push, box: record.cert.box }, nudge).catch((err: unknown) => this.logLine(`push failed: ${String(err)}`));
         else if (how === 'held') this.hold(nudge);
       }

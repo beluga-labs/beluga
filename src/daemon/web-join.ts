@@ -86,7 +86,7 @@ export function locked(door: DoorOptions): (req: IncomingMessage, res: ServerRes
 /** A few words of JSON don't take longer, and nobody who isn't let in yet may hold a connection open. */
 const BODY_WAIT_MS = 10_000;
 
-function readBody(req: IncomingMessage, limit: number): Promise<string | undefined> {
+export function readBody(req: IncomingMessage, limit: number): Promise<string | undefined> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -111,7 +111,7 @@ function readBody(req: IncomingMessage, limit: number): Promise<string | undefin
 }
 
 /** Whether a POST may be heard: JSON, from this page itself. Any other site's form or fetch stops here (CSRF, login CSRF). */
-function fromOwnPage(req: IncomingMessage, res: ServerResponse): boolean {
+export function fromOwnPage(req: IncomingMessage, res: ServerResponse): boolean {
   const site = req.headers['sec-fetch-site'];
   if (!sameOrigin(req.headers.origin, req.headers.host) || (site !== undefined && site !== 'same-origin')) {
     json(res, 403, { error: 'Open the link in this browser’s address bar' });

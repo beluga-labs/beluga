@@ -634,8 +634,8 @@ export class CompanionClient extends Emitter<ClientEvents> {
     const v = this.welcome?.v;
     return Boolean(v && (v.major > COMPANION_PROTO.major || (v.major === COMPANION_PROTO.major && v.minor >= SINCE.full)));
   }
-  webOpen(id: number): void {
-    this.send({ t: 'web_open', id });
+  webOpen(id: number, frames?: boolean): void {
+    this.send({ t: 'web_open', id, ...(frames ? { frames: true } : {}) });
   }
   webData(id: number, data: Bytes): void {
     for (let off = 0; off < data.length; off += WEB_PIECE) this.sock?.sendBytes(id, data.subarray(off, off + WEB_PIECE));

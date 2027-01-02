@@ -96,7 +96,7 @@ import { attachMachines, detachMachines, machinesOf, screenDoorOf } from '../mac
 import { type SwappableIdentity, swappableIdentity } from '../core/identity.js';
 import { networkEnabled, networkSwitchOf, watchNetwork } from '../core/network.js';
 import { maybeStatsOf } from '../core/stats/counter.js';
-import { webAccessOf } from '../daemon/web-access.js';
+import { webAccessOf, webPushOf } from '../daemon/web-access.js';
 import { fullNotice } from './full-notice.js';
 import { FullPhones } from './full-phones.js';
 import type { Mesh } from '../net/mesh/mesh.js';
@@ -457,8 +457,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     lan: !opts.demo,
     ...(opts.log ? { log: opts.log } : {}),
     machines,
+    // Browsers told with their page closed (BLG-2005), by the same rules as a phone.
+    browserPush: () => webPushOf(opts.session),
     // Full Beluga on the phone (BLG-2000): the web port's page and socket, over the phone's own link.
-    full: { phones: new FullPhones(path.join(dir, 'full-phones.json')), serve: (stream, device, opened) => webAccessOf(opts.session).servePhone(stream, device, opened), told: (what, phone) => opts.session.notifier.notify(fullNotice(what, phone)) },
+    full: { phones: new FullPhones(path.join(dir, 'full-phones.json')), serve: (stream, device, frames, opened) => webAccessOf(opts.session).servePhone(stream, device, frames, opened), told: (what, phone) => opts.session.notifier.notify(fullNotice(what, phone)) },
     // Every computer of yours hears what friends say: one of them tells your phones (BLG-850, BLG-1486).
     tellsFriends: () => mesh?.duties.holds(PHONES_DUTY) ?? true,
     // A factory locked to its company's Tailscale (BLG-1582): nothing outside the tailnet comes in.

@@ -25,6 +25,7 @@ import { startWidgets } from '../lib/widgets';
 import '../lib/sends';
 import { allowTurning } from '../lib/fullscreen';
 import { color, stroke } from '../lib/theme';
+import { GO, takeGo, webApp } from '../../../src/shared/web-app';
 
 /**
  * How a screen comes in and goes back. Android slides from the right; iOS uses its own push, and
@@ -73,9 +74,19 @@ export default function Root() {
         if (href) setTimeout(() => router.push(href as never), 0);
       }
     });
+    // In a browser: what a notification or the icon's shortcut opened it for, now and while it's up (public/web-app.js).
+    const go = (): void => {
+      const to = takeGo();
+      if (to) setTimeout(() => router.push((to.do === 'new' ? '/ask' : to.need ? `/need/${encodeURIComponent(to.need)}` : (topicHref(to.topic) ?? '/inbox')) as never), 0);
+    };
+    if (webApp()) {
+      void store.boot().then(() => (gone ? undefined : go()));
+      document.addEventListener(GO, go);
+    }
     return () => {
       gone = true;
       off();
+      if (webApp()) document.removeEventListener(GO, go);
     };
   }, []);
   // A new theme remounts the screens (every color is read afresh); come back to where you were.

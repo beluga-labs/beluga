@@ -607,6 +607,7 @@ export const PHONE: Record<Method, Side> = {
   'web.stop': 'mac',
   'web.public': 'mac',
   'web.tailscale': 'mac',
+  'web.funnel': 'mac',
   'web.ways': 'mac',
   'web.window': 'mac',
   'web.welcomed': 'mac',

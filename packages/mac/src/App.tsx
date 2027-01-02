@@ -21,6 +21,7 @@ import { useRemoteWork } from './machines/use-remote.js';
 import { useRemoteAttentionWatch } from './machines/remote-attention.js';
 import { useMoveHereRunner } from './machines/RunsThere.js';
 import { LinkMark } from './layout/LinkMark.js';
+import { WebAppLayer } from './web/WebAppLayer.js';
 import { Workbench } from './layout/Workbench.js';
 import { WindowControls } from './layout/WindowControls.js';
 import { useActions } from './lib/actions.js';
@@ -287,6 +288,8 @@ export function App() {
       <UndoBar />
       {/* In a browser: its computer can't be reached now, and what you wrote that waits to go (docs/web.md). */}
       <LinkMark />
+      {/* On a phone's browser: Beluga on its Home Screen, and its notifications. */}
+      {welcome.open ? null : <WebAppLayer />}
       <ErrorLine />
       {/* In a browser: a dictation going on in a chat you left (BLG-1833). In the app, the pill over the screen shows it. */}
       <PagePill />
