@@ -6,7 +6,7 @@ import { span } from '../../../../src/shared/clock.js';
 import { resetWords } from '../../../../src/shared/run-failure.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
 import { type AwayThread, THREAD_WORDS, type ThreadState, isThreadWorking } from '../../../../src/shared/threads.js';
-import { type ThreadFamilyParent, mixedHarnesses, threadParent, threadRank, threadStateOf, threadStateWithin } from '../../../../src/ui/thread-tree.js';
+import { type ThreadFamilyParent, type ThreadProject, mixedHarnesses, otherProjectOf, threadParent, threadRank, threadStateOf, threadStateWithin } from '../../../../src/ui/thread-tree.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
 import { issueForWorkspace } from '../../../../src/core/board/model.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
@@ -32,6 +32,8 @@ export interface ThreadFamilyRow {
   readonly kind: 'thread' | 'agent' | 'worktree';
   readonly id: string;
   readonly title: string;
+  /** Where it works, when that isn't the project of the chat it is under. */
+  readonly project?: ThreadProject;
   readonly state: ThreadState;
   readonly mark: AgentMark;
   /** Its harness's runtime: a native sub-agent has its parent's. */
@@ -51,6 +53,8 @@ export interface ThreadFamilyRow {
 export interface ThreadStart {
   readonly id: string;
   readonly title: string;
+  /** Where it works, when that isn't this chat's project. */
+  readonly project?: ThreadProject;
   readonly ts: number;
   readonly mark: AgentMark;
   readonly agent: string;
@@ -121,7 +125,8 @@ export function threadStarts(state: Pick<ThreadFamilySource, 'prefs' | 'self' | 
     .filter((w) => w.thread?.parent === channel)
     .map((w) => {
       const harness = w.agent ?? defaultAgentOf(state.self);
-      return { id: w.id, title: w.name, ts: w.thread!.startedAt, mark: agentMark(harness), agent: agentName(harness), ...(w.archived ? { archived: true as const } : {}) };
+      const project = otherProjectOf(state.projects, w, channel);
+      return { id: w.id, title: w.name, ...(project ? { project } : {}), ts: w.thread!.startedAt, mark: agentMark(harness), agent: agentName(harness), ...(w.archived ? { archived: true as const } : {}) };
     })
     .sort((a, b) => a.ts - b.ts);
 }
@@ -151,7 +156,8 @@ export function startedHere(state: ThreadFamilySource, channel: string): Started
   const started = live.filter((w) => !w.thread && `${WS}${w.id}` !== channel && w.startedInChat === channel);
   const worktrees = started.flatMap((w) => {
     const row = startedWorktreeRow(state, w);
-    return row ? [row] : [];
+    const project = row && otherProjectOf(state.projects, w, channel);
+    return row ? [project ? { ...row, project } : row] : [];
   });
   const rows = orderRows([...threads, ...worktrees]);
   const finished = rows.filter((r) => !isThreadWorking(r.state)).sort((a, b) => (b.endedAt ?? b.since) - (a.endedAt ?? a.since));
@@ -227,11 +233,13 @@ export function threadFamilyRow(state: ThreadFamilySource, w: Workspace): Thread
   const thread = w.thread!;
   const stateNow = threadStateWithin(state, w) ?? 'queued';
   const model = w.model ?? harness.model;
+  const project = otherProjectOf(state.projects, w, thread.parent);
   const endedAt = !isThreadWorking(stateNow) ? thread.outcome?.at : undefined;
   return {
     kind: 'thread',
     id: w.id,
     title: w.name,
+    ...(project ? { project } : {}),
     state: stateNow,
     mark: agentMark(harness),
     runtime: harness.runtime,

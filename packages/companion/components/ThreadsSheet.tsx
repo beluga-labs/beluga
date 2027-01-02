@@ -83,7 +83,7 @@ export function ThreadsSheet({ threadFamily, visible, onClose }: { readonly thre
                 disabled={!topic}
                 scaleTo={0.99}
                 onPress={() => (topic ? open(topic) : undefined)}
-                accessibilityLabel={topic ? `Open ${c.title}, ${wordOf(c.state)}` : `Sub-agent ${c.title}, ${wordOf(c.state)}`}
+                accessibilityLabel={topic ? `Open ${c.title}${c.kind === 'thread' && c.project ? `, in ${c.project}` : ''}, ${wordOf(c.state)}` : `Sub-agent ${c.title}, ${wordOf(c.state)}`}
                 style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 8 }}
               >
                 {threadFamily?.marks === false ? <Bot color={color.text3} size={18} /> : <AgentMarkIcon mark={agentMark(c.harness)} size={18} color={color.text3} muted />}
@@ -93,6 +93,7 @@ export function ThreadsSheet({ threadFamily, visible, onClose }: { readonly thre
                   </T>
                   <T v="caption" numberOfLines={1}>
                     {c.kind === 'agent' ? 'sub-agent · ' : ''}
+                    {c.kind === 'thread' && c.project ? `in ${c.project} · ` : ''}
                     {c.harness.label} ·{' '}
                     <T v="caption" c={toneInk(tone)}>
                       {wordOf(c.state)}

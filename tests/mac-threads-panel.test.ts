@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ThreadRecord } from '../src/shared/threads.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
-import { type ThreadFamilySource, startedHere, startedWords, threadFamilyView, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
+import { type ThreadFamilySource, startedHere, startedWords, threadFamilyView, threadStarts, threadStateOf } from '../packages/mac/src/threads/threads-model.js';
 
 const thread = (parent: string, startedAt = 1, extra: Partial<ThreadRecord> = {}): ThreadRecord => ({ parent, parentTitle: 'parent', root: parent, depth: 1, task: 't', startedAt, owed: [], ...extra });
 const ws = (id: string, extra: Partial<Workspace> = {}): Workspace => ({ id, name: id, kind: 'chat', projectId: 'p', external: false, path: `/${id}`, projectRoot: '/p', createdAt: 1, ...extra }) as Workspace;
@@ -30,6 +30,20 @@ describe('the Threads panel', () => {
     expect(view.stoppable).toEqual(['grand', 'kid']);
     expect(view.rows.map((r) => r.id)).toEqual(['kid', 'over']);
     expect(view.running).toBe(1);
+  });
+
+  it('a thread in another project says which, in the panel, above the box and in the chat; one in the same project does not', () => {
+    const top = ws('top');
+    const away = ws('away', { kind: 'worktree', projectId: 'q', thread: thread('ws:top', 1) });
+    const near = ws('near', { kind: 'worktree', thread: thread('ws:top', 2) });
+    const nested = ws('nested', { kind: 'worktree', projectId: 'q', thread: thread('ws:away', 3) });
+    const st = panel([], { projects: [{ id: 'p', name: 'vaas', root: '/p', workspaces: [top, near] }, { id: 'q', name: 'beluga', root: '/q', workspaces: [away, nested] }] });
+    const said = (rows: readonly { id: string; project?: { name: string } }[]) => rows.map((r) => [r.id, r.project?.name]);
+    const expected = [['away', 'beluga'], ['near', undefined]];
+    expect(said(threadFamilyView(st, top, [])!.rows)).toEqual(expected);
+    expect(said(threadStarts(st, 'ws:top'))).toEqual(expected);
+    expect(said(startedHere(st, 'ws:top').rows)).toEqual(expect.arrayContaining(expected));
+    expect(said(threadFamilyView(st, away, [])!.rows)).toEqual([['nested', undefined]]);
   });
 
   it('threads.stop stops one child through the host, and refuses a chat that is no thread', () => {

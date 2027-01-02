@@ -38,6 +38,14 @@ describe('a chat’s Threads', () => {
   });
 });
 
+describe('a thread in another project', () => {
+  it('says which project on the phone; one in the same project does not', () => {
+    const projects = [{ id: 'p', name: 'vaas', root: '/p', workspaces: [ws('top'), ws('near', { thread: thread('ws:top', 1) })] }, { id: 'q', name: 'beluga', root: '/q', workspaces: [ws('away', { kind: 'worktree', projectId: 'q', thread: thread('ws:top', 2) })] }];
+    const children = conv(state([], true, { projects } as unknown as Partial<DomainState>), 'top').threadFamily!.children;
+    expect(children.map((c) => [c.id, c.project])).toEqual([['near', undefined], ['away', 'beluga']]);
+  });
+});
+
 describe('Stop from the phone', () => {
   const session = () => {
     const stopped: string[] = [];

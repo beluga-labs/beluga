@@ -1,6 +1,7 @@
 import type { ThreadState } from '@beluga/shared/threads.js';
 import { Icon } from '../components/Icon.js';
 import { Dot } from '../components/ui.js';
+import { ProjectMarks } from '../layout/ProjectMarks.js';
 import { useApp } from '../lib/beluga.js';
 import { type ThreadFamilyRow, mixedHarnesses, rowEnd } from './threads-model.js';
 import s from './threads.module.css';
@@ -26,11 +27,12 @@ export function FamilyMark({ row }: { row: ThreadFamilyRow }) {
   );
 }
 
-/** Its title; a native sub-agent says so, quietly. */
+/** Its title, with the icon of the project it works in when that isn't its chat's; a native sub-agent says so, quietly. */
 export function FamilyTitle({ row }: { row: ThreadFamilyRow }) {
   return (
     <span className={s.titleLine}>
       <span className={s.title}>{row.title}</span>
+      {row.project ? <ProjectMarks projects={[row.project]} /> : null}
       {row.kind === 'agent' ? <span className={s.kind}>sub-agent</span> : null}
     </span>
   );
