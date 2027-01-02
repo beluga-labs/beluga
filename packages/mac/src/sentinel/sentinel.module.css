@@ -362,6 +362,17 @@
   font-size: 11.5px;
   color: var(--text-3);
 }
+/* When a step has a condition: read in full, as it decides whether the step runs at all. */
+.stepOnly {
+  margin: 0;
+  padding: 0 8px 6px 68px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+input.amount {
+  flex: none;
+  width: 84px;
+}
 .stepLater {
   font-size: 11px;
   color: var(--warn);

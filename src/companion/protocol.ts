@@ -1367,12 +1367,14 @@ export const SentinelRunView = z.object({
   on: z.string().max(80).optional(),
   /** 1.84: the friend whose computer ran it. */
   ranBy: z.string().max(100).optional(),
+  /** Whether a step of it asked an agent (none: an older Beluga, or it did nothing). */
+  agent: z.boolean().optional(),
 });
 export type SentinelRunView = z.infer<typeof SentinelRunView>;
 
 /** 1.21: a sentinel's page: its summary, its steps (kind and name, never their commands), its last 30 runs (newest first) and what of it waits for you. */
 export const SentinelPageView = SentinelSummary.extend({
-  steps: z.array(z.object({ kind: z.string().max(20), name: z.string().max(100) })).max(40),
+  steps: z.array(z.object({ kind: z.string().max(20), name: z.string().max(100), /** What must hold for it to run, as a sentence. */ only: z.string().max(200).optional() })).max(40),
   runs: z.array(SentinelRunView).max(30),
   needsYou: z.array(NeedsYou).max(10),
   /** 1.25 (BLG-352): its workflow as a `beluga-graph` (JSON): what starts it, its steps, where results land, its last run's states. */

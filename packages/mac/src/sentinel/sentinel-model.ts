@@ -1,3 +1,4 @@
+import { agentWords, usedAgent } from '@beluga/core/sentinel/agent-use.js';
 import type { AddressKind } from '@beluga/core/sentinel/webhook-ways.js';
 import { silentOf } from '@beluga/core/sentinel/last-heard.js';
 import { CALENDAR_BEFORE, CALENDAR_VARIABLE, MAIL_VARIABLE } from '@beluga/core/sentinel/triggers/kinds.js';
@@ -305,8 +306,11 @@ export function byWords(run: Pick<RunSummary, 'by' | 'trigger'>, state: Pick<Sen
 /** Under a run's title: "Nightly tests · ran by schedule · Fri 2:00 · 4 min 12 s". */
 export function runLine(run: RunSummary, name: string | undefined, state: Pick<SentinelState, 'items' | 'runs'>, now: number): string {
   const took = run.endedAt !== undefined ? durationText(run.endedAt - run.startedAt) : `${durationText(now - run.startedAt)} so far`;
-  return [name ?? 'A whale', `ran by ${byWords(run, state)}`, whenText(run.startedAt, now), took].join(' · ');
+  return [name ?? 'A whale', `ran by ${byWords(run, state)}`, whenText(run.startedAt, now), took, agentOf(run, state)].filter(Boolean).join(' · ');
 }
+
+/** Whether a run used an agent, in words (none: it did nothing, or it can't be known). */
+export const agentOf = (run: RunSummary, state: Pick<SentinelState, 'items'>): string | undefined => agentWords(usedAgent(run, state.items.find((i) => i.id === run.sentinelId)?.steps ?? []));
 
 /** The history's dot strip: up to the last 30 runs, oldest first, each with its tone. */
 export function dotStrip(runs: readonly RunSummary[], keep = 30): Array<{ readonly id: string; readonly state: RunState; readonly tone: (typeof RUN_STATE_INFO)[RunState]['tone']; readonly label: string }> {
@@ -739,7 +743,7 @@ export const CLAUDE_PRESETS: ReadonlyArray<{ readonly id: string; readonly label
 ];
 
 /** The one line under a text field: what it can say. */
-export const TEMPLATE_HELP = '{{trigger}}, {{previous}}, {{steps.<name>}}, {{project}}, {{date}}; $VAR from Settings › Environment';
+export const TEMPLATE_HELP = '{{trigger}}, {{previous}}, {{steps.<name>}}, {{project}}, {{date}}, {{why}}; $VAR from Settings › Environment';
 
 export interface StepChoice {
   readonly kind: StepKind;

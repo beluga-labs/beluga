@@ -35,6 +35,8 @@ function ofStep(was: Step, next: Step, looks: boolean): MendLook {
   const keys = differ(was, next);
   const said: MendLook[] = keys.map((k): MendLook => {
     if (k === 'name') return { alone: true, changes: [] };
+    // When you hear from it is yours to say.
+    if (k === 'only') return { alone: false, changes: [`when ${name} runs`] };
     if (k === 'timeoutSec') {
       const [a, b] = [(was as { timeoutSec: number }).timeoutSec, (next as { timeoutSec: number }).timeoutSec];
       return { alone: b <= STEP_SECONDS_ALONE, changes: [`how long ${name} may take (${a} to ${b} seconds)`] };

@@ -5,6 +5,7 @@ import { type Carries, CarriesSchema } from './carry-model.js';
 import { BELUGA_OWN, HOME_PATH, LOCAL_FILE, LOCAL_HOST } from './cover.js';
 import { mendOf } from './mend.js';
 import { ACCESS, ACCESS_INFO, type MeasureStep, STEP_INFO, type Sentinel, type Step, type Trigger, scheduleMinutes, scheduleSentence } from './model.js';
+import { againSentence, onlySentence } from './condition.js';
 import { cronDaily } from './cron.js';
 import { triggerVariables } from './triggers/kinds.js';
 import { MANNERS } from './personality.js';
@@ -273,8 +274,8 @@ const rest = (x: object, not: readonly string[]): string => Object.entries(x).fl
 /** All of a step a person must see to know what it does: every field that isn't its id, name or kind. */
 export function stepText(st: Step): string {
   const main = st.kind === 'claude' ? st.prompt : st.kind === 'script' ? [st.command, st.code].filter(Boolean).join('\n\n') : st.kind === 'http' ? `${st.method} ${st.url}` : '';
-  const left = rest(st, ['id', 'name', 'kind', ...(st.kind === 'claude' ? ['prompt'] : st.kind === 'script' ? ['command', 'code'] : st.kind === 'http' ? ['method', 'url'] : [])]);
-  return [main, left].filter(Boolean).join('\n\n') || STEP_INFO[st.kind].label;
+  const left = rest(st, ['id', 'name', 'kind', 'only', ...(st.kind === 'claude' ? ['prompt'] : st.kind === 'script' ? ['command', 'code'] : st.kind === 'http' ? ['method', 'url'] : [])]);
+  return [st.only ? `${onlySentence(st.only)} (${againSentence(st.only).toLowerCase()})${st.only.when === 'found' && st.only.pick ? `, in ${st.only.pick}` : ''}` : '', main, left].filter(Boolean).join('\n\n') || STEP_INFO[st.kind].label;
 }
 
 // ---------------------------------------------------------------- where it can run

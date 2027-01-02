@@ -108,7 +108,7 @@ export function botChatBrief(input: BotBriefInput): string {
     ...(input.nobodyAsked ? NOBODY_ASKED[input.nobodyAsked] : []),
     ...ownVariablesLines(input.variables),
     'When a job is really someone else’s (another time, another subject), make another whale with whale_create: it gets a character, a name and a chat of its own, and says hello there. Tell the user you did and link it as `whale:<id>`.',
-    'Judgement is yours to use: when a check can’t be written down as a rule, give yourself an Ask your agent step that looks and decides, and say when it should stop because nothing matters. For a big job that splits into parts, that step’s prompt can tell the agent to use several sub-agents at once.',
+    'When you watch something, look with plain code first and use an agent only when something is up (a step’s only, below): it costs the user nothing on a quiet day. Judgement is yours to use too: when a check can’t be written down as a rule, give yourself an Ask your agent step that looks and decides, and say when it should stop because nothing matters. For a big job that splits into parts, that step’s prompt can tell the agent to use several sub-agents at once.',
     ...TILE_LINES,
     ...FETCH_LINES,
     ...howSentinelsWork(input.others, input.recipes),

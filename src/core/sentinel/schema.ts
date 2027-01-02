@@ -5,7 +5,7 @@ import { COLUMN_ENCODINGS, COLUMN_KINDS, FILES_KEEP_MAX } from './columns.js';
 import { COMPARE } from './metrics.js';
 import { MAX_FALLBACKS } from './fallback.js';
 import { RunsWith } from '../../shared/factory.js';
-import { ACCESS, BELUGA_EVENTS, INITIATIVES, LEARNED_AT_MOST, LEARNED_MAX, THINKS, USES_AT_MOST, KEEP_CHATS, BETTER, SCRIPT_CODE_MAX, SCRIPT_LANGUAGES, GITHUB_EVENTS, MEASURE_FROM, METRIC_KINDS, NOTIFY_WHERE, ROWS_KEPT, SCHEDULE_EVERY, SENTRY_EVENTS, STRIPE_EVENTS, COMPUTER_EVENTS } from './model.js';
+import { ACCESS, BELUGA_EVENTS, INITIATIVES, LEARNED_AT_MOST, LEARNED_MAX, THINKS, USES_AT_MOST, KEEP_CHATS, BETTER, SCRIPT_CODE_MAX, SCRIPT_LANGUAGES, GITHUB_EVENTS, MEASURE_FROM, METRIC_KINDS, NOTIFY_WHERE, ONLY_IS, ONLY_WAYS, ROWS_KEPT, SCHEDULE_EVERY, SENTRY_EVENTS, STRIPE_EVENTS, COMPUTER_EVENTS } from './model.js';
 import { CREATURE_TINTS, SPECIES, WEARS, lookOf } from '../../shared/creature.js';
 import { BOT_NAME_MAX } from './bot.js';
 import { MANNERS } from './personality.js';
@@ -106,6 +106,15 @@ const stepId = z.string().min(1).max(40).optional();
 const stepIn = z.union([z.object({ name: z.string().min(1).max(200), origin: z.string().max(500).optional() }), z.string().min(1).max(200).transform((name): { name: string; origin?: string | undefined } => ({ name }))]).optional();
 const stepName = z.string().max(80).optional();
 
+const again = z.literal('every-run').optional();
+/** What must hold for a step to run (condition.ts). Plain objects: your agent's tools take the same. */
+export const StepOnlySchema = z.discriminatedUnion('when', [
+  z.object({ when: z.literal('number'), metric: z.string().min(1).max(80), is: z.enum(ONLY_IS), than: z.number().finite(), again }),
+  z.object({ when: z.literal('change'), metric: z.string().min(1).max(80), way: z.enum(ONLY_WAYS), by: z.number().finite().min(0), percent: z.boolean().optional(), since: z.enum(COMPARE), again }),
+  z.object({ when: z.literal('found'), pick: z.string().max(400).optional(), again }),
+]);
+const only = StepOnlySchema.optional();
+
 /** A metric's unit: count, percent, ms, bytes, plain, or currency:<ISO code>. */
 export const MetricUnitSchema = z.union([z.enum(['count', 'percent', 'ms', 'bytes', 'plain']), z.custom<`currency:${string}`>((v) => typeof v === 'string' && /^currency:[A-Za-z]{3}$/.test(v), 'A currency like currency:USD')]);
 export const MetricNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,59}$/, 'A name like subscribers or failed-payments');
@@ -148,14 +157,14 @@ export const ModelChoiceSchema = z.object({ runtime: runtimeId.optional(), model
 
 /** A step as given: ids and names are filled in when missing. */
 export const StepInputSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('claude'), id: stepId, name: stepName, in: stepIn, prompt: text(20_000), where: z.enum(['project', 'worktree', 'mac']).default('project'), ...ModelChoiceSchema.shape, fallbacks: z.array(ModelChoiceSchema).max(MAX_FALLBACKS).optional() }),
+  z.object({ kind: z.literal('claude'), id: stepId, name: stepName, in: stepIn, only, prompt: text(20_000), where: z.enum(['project', 'worktree', 'mac']).default('project'), ...ModelChoiceSchema.shape, fallbacks: z.array(ModelChoiceSchema).max(MAX_FALLBACKS).optional() }),
   // Empty until it's filled in (a new step from Add a Step): a run says so.
-  z.object({ kind: z.literal('script'), id: stepId, name: stepName, in: stepIn, command: text(4000).default(''), code: text(SCRIPT_CODE_MAX).optional(), language: z.enum(SCRIPT_LANGUAGES).optional(), cwd: z.enum(['project', 'home']).default('project'), timeoutSec: z.number().int().min(1).max(3600).default(120) }),
-  z.object({ kind: z.literal('notify'), id: stepId, name: stepName, in: stepIn, title: text(200).optional(), body: text(4000).optional(), phone: z.boolean().default(false) }),
+  z.object({ kind: z.literal('script'), id: stepId, name: stepName, in: stepIn, only, command: text(4000).default(''), code: text(SCRIPT_CODE_MAX).optional(), language: z.enum(SCRIPT_LANGUAGES).optional(), cwd: z.enum(['project', 'home']).default('project'), timeoutSec: z.number().int().min(1).max(3600).default(120) }),
+  z.object({ kind: z.literal('notify'), id: stepId, name: stepName, in: stepIn, only, title: text(200).optional(), body: text(4000).optional(), phone: z.boolean().default(false) }),
   z.object({
     kind: z.literal('http'),
     id: stepId,
-    name: stepName, in: stepIn,
+    name: stepName, in: stepIn, only,
     method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).default('GET'),
     // Empty until it's filled in (the Groqbot preset's address): a run says so.
     url: text(2000),
@@ -164,16 +173,16 @@ export const StepInputSchema = z.discriminatedUnion('kind', [
     timeoutSec: z.number().int().min(1).max(600).default(30),
     preset: z.enum(['groqbot', 'slack', 'discord', 'url']).optional(),
   }),
-  z.object({ kind: z.literal('pr'), id: stepId, name: stepName, in: stepIn, draft: z.boolean().optional() }),
-  z.object({ kind: z.literal('merge'), id: stepId, name: stepName, in: stepIn, require: z.object({ checks: z.literal(true).default(true), approval: z.boolean().default(true) }).default({ checks: true, approval: true }), method: z.enum(['squash', 'merge']).default('squash') }),
+  z.object({ kind: z.literal('pr'), id: stepId, name: stepName, in: stepIn, only, draft: z.boolean().optional() }),
+  z.object({ kind: z.literal('merge'), id: stepId, name: stepName, in: stepIn, only, require: z.object({ checks: z.literal(true).default(true), approval: z.boolean().default(true) }).default({ checks: true, approval: true }), method: z.enum(['squash', 'merge']).default('squash') }),
   // Who it messages, asks or runs may be picked later (empty: a run says to pick one).
-  z.object({ kind: z.literal('message'), id: stepId, name: stepName, in: stepIn, to: z.string().regex(/^((dm|group):[\w-]{1,80})?$/, 'A chat: dm:<peer> or group:<id>').default(''), text: text(8000).default('') }),
+  z.object({ kind: z.literal('message'), id: stepId, name: stepName, in: stepIn, only, to: z.string().regex(/^((dm|group):[\w-]{1,80})?$/, 'A chat: dm:<peer> or group:<id>').default(''), text: text(8000).default('') }),
   // One of your own chats, by its ref (<you>/ws:<id>); empty until it's picked: a run says so.
-  z.object({ kind: z.literal('chat'), id: stepId, name: stepName, in: stepIn, to: text(400).default(''), text: text(20_000).default('') }),
-  z.object({ kind: z.literal('friend'), id: stepId, name: stepName, in: stepIn, peerId: z.string().max(80).default(''), prompt: text(20_000).default(''), project: text(200).optional() }),
-  z.object({ kind: z.literal('trigger'), id: stepId, name: stepName, in: stepIn, sentinelId: z.string().max(80).default('') }),
+  z.object({ kind: z.literal('chat'), id: stepId, name: stepName, in: stepIn, only, to: text(400).default(''), text: text(20_000).default('') }),
+  z.object({ kind: z.literal('friend'), id: stepId, name: stepName, in: stepIn, only, peerId: z.string().max(80).default(''), prompt: text(20_000).default(''), project: text(200).optional() }),
+  z.object({ kind: z.literal('trigger'), id: stepId, name: stepName, in: stepIn, only, sentinelId: z.string().max(80).default('') }),
   // Its source may be filled in later (none: a run says to pick one).
-  z.object({ kind: z.literal('measure'), id: stepId, name: stepName, in: stepIn, from: z.enum(MEASURE_FROM).default('previous'), source: SourceSchema.optional(), metrics: z.array(MetricSpecSchema).max(40).default([]), keep: z.number().int().min(1).max(ROWS_KEPT).optional(), filesKeepDays: z.number().int().min(1).max(FILES_KEEP_MAX).optional() }),
+  z.object({ kind: z.literal('measure'), id: stepId, name: stepName, in: stepIn, only, from: z.enum(MEASURE_FROM).default('previous'), source: SourceSchema.optional(), metrics: z.array(MetricSpecSchema).max(40).default([]), keep: z.number().int().min(1).max(ROWS_KEPT).optional(), filesKeepDays: z.number().int().min(1).max(FILES_KEEP_MAX).optional() }),
 ]);
 
 export const LimitsSchema = z.object({
