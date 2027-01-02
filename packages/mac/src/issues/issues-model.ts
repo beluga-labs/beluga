@@ -1,5 +1,6 @@
 import type { GhIssue, GhIssueState, GhPull } from '../../../../src/core/issues/model.js';
 import type { LogItem } from '../../../../src/core/store.js';
+import { isNoAnswer } from '../../../../src/shared/claude-notices.js';
 import { ago } from '../tasks/tasks-model.js';
 
 /**
@@ -64,7 +65,7 @@ export const agoWords = (ts: number, now = Date.now()): string => ago(ts, now).r
 export function lastReport(log: readonly LogItem[], channel: string): string | undefined {
   for (let i = log.length - 1; i >= 0; i--) {
     const l = log[i]!;
-    if (l.type === 'agent' && l.channel === channel && l.status === 'done' && l.text.trim() && l.text !== '(done)') return l.text;
+    if (l.type === 'agent' && l.channel === channel && l.status === 'done' && l.text.trim() && !isNoAnswer(l.text)) return l.text;
   }
   return undefined;
 }

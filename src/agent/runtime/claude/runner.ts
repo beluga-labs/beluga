@@ -23,7 +23,7 @@ import { compactEnv } from '../../../shared/context-usage.js';
 import { claudeShellSetup, heldEnvFile, zshCompatEnv } from './zsh-compat.js';
 import { progressCount } from '../../../shared/progress-count.js';
 import { resultText } from '../../../shared/steps.js';
-import { BackgroundAgents, BackgroundStops, type PromptContent, PromptQueue, SAYS_IDLE_ENV, TurnRouter, startedPrompt } from './live-run.js';
+import { BackgroundAgents, BackgroundStops, type PromptContent, PromptQueue, SAYS_IDLE_ENV, TurnRouter, isOwnTurn, startedPrompt } from './live-run.js';
 import { sideCalls } from '../../side-calls.js';
 import { claudeComplete } from './complete.js';
 import { askBtw } from './btw.js';
@@ -655,7 +655,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Streaming input keeps Claude Code alive after it answers while background agents still
       // work: a one-shot prompt would cut them off 10 minutes later, rejecting their next step.
       const prompts = new PromptQueue();
-      prompts.push(isCompactCommand(input.prompt) ? input.prompt.trim() : content(input), { uuid: input.promptId });
+      const firstPrompt = prompts.push(isCompactCommand(input.prompt) ? input.prompt.trim() : content(input), { uuid: input.promptId });
+      /** Claude Code took the request itself off its queue: until then, a turn that ends is not its answer (see isOwnTurn). */
+      let requestRead = false;
       const background = new BackgroundAgents();
       const stops = new BackgroundStops((task) => q.stopTask(task), (row) => subagents.taskOf(row));
       const turns = new TurnRouter({ onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}), ...(input.onAnswered ? { onDone: input.onAnswered } : {}) });
@@ -967,6 +969,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             // Claude Code took it off its queue into the running turn (between turns, read ignores it: it's a turn of its own).
             const started = startedPrompt(msg);
             if (started) turns.read([started]);
+            if (started !== undefined && started === firstPrompt) requestRead = true;
             apps?.observe(msg as TrackedMessage);
             recorder.observe(msg as RecorderMessage);
             if (msg.type === 'user' && Array.isArray(msg.message.content)) for (const block of msg.message.content) if (block.type === 'tool_result') passed.drop(block.tool_use_id);
@@ -1009,6 +1012,21 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             }
             if (msg.type === 'result') {
               remember(msg.session_id);
+              const tookIn = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
+              if (interrupting === undefined && isOwnTurn(msg, tookIn)) {
+                // Resumed after a cut-off background command, Claude Code takes that news in first: our request comes next.
+                if (!requestRead && !turns.answers.length) {
+                  tools.clear();
+                  launches.clear();
+                  continue;
+                }
+                // News it took in without a word: no turn of anyone's, and never the answer to a message that waits.
+                if (turns.between && msg.subtype === 'success' && !msg.is_error && !msg.result) {
+                  settle();
+                  continue;
+                }
+              }
+              requestRead = true;
               await report.result(msg.modelUsage, breakdownReader(q));
               const turn = turns.current();
               turn.onEvent('usage', JSON.stringify(usageOf(msg.modelUsage ?? {}, msg.total_cost_usd ?? 0, msg.session_id, msg.usage as Parameters<typeof usageOf>[3])));
@@ -1026,7 +1044,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               }
               const stopped = ok ? '' : failure({ result: failedResult, ...ends() }).message;
               // The prompts this turn took in: a message steered in mid-turn is answered by it.
-              const named = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
+              const named = tookIn;
               tools.clear();
               launches.clear();
               if (!ok && msg.subtype === 'success' && msg.api_error_status === 429 && opusGoesOn(named) && goOnWithOpus(named)) continue;

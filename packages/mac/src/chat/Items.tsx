@@ -8,7 +8,7 @@ import { formatDuration } from '@beluga/shared/text.js';
 import { splitImages } from '@beluga/shared/attachment-links.js';
 import { splitStarters } from '@beluga/shared/starters.js';
 import { whaleMessage } from '@beluga/shared/whale-message.js';
-import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, type SteeredMessage, isLimitNotice } from '@beluga/shared/claude-notices.js';
+import { NO_ANSWER, READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, type SteeredMessage, isLimitNotice, isNoAnswer } from '@beluga/shared/claude-notices.js';
 import { CONTINUE_PROMPT, type RunFailure, decodeFailure, failureTitle, resetWords } from '@beluga/shared/run-failure.js';
 import { autoContinueFor, chatsOff, limitResumeAt, sessionSkip } from '@beluga/shared/auto-continue.js';
 import { sentinelOfChannel } from '@beluga/core/sentinel/model.js';
@@ -613,6 +613,8 @@ function TurnCard({
   const answered = item.status === 'done' && Boolean(item.text);
   // A queued message Claude read mid-turn: its answer is the card above's.
   const steeredIn = (item.status === 'done' && item.text === STEERED_IN) || waitingNote;
+  // It finished and wrote nothing: Beluga says so, not the agent.
+  const noAnswer = item.status === 'done' && isNoAnswer(item.text);
   // Claude Code stopped at a plan limit: the newest card here (`latest`) offers to go on, in one click.
   const group = useApp((st) => st.peers.length > 1);
   // A run that failed on its own (a usage limit, a crash): what happened in words, and Continue.
@@ -685,7 +687,7 @@ function TurnCard({
               <span className={s.hoverActions}>
                 {/* Folded: anyone's steps show again; kept showing, only your own Claude's open further. */}
                 {hasSteps && (prefs.doneSteps === 'fold' || (mine && item.steps.length > 0)) ? <StepsToggle item={item} /> : null}
-                <CopyButton size="small" variant="quiet" what={item.text} />
+                {noAnswer ? null : <CopyButton size="small" variant="quiet" what={item.text} />}
               </span>
             ) : stoppable ? (
               <span className={s.hoverActions}>
@@ -721,6 +723,8 @@ function TurnCard({
           ))}
           {steeredIn ? (
             <div className={s.idle}>{item.text === STEERED_IN ? STEERED_BELOW : item.text}</div>
+          ) : noAnswer ? (
+            <div className={s.idle}>{NO_ANSWER}</div>
           ) : failure ? (
             <FailureNotice failure={failure} />
           ) : item.text ? (
