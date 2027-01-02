@@ -4,10 +4,9 @@ import { familyIds, handmadeIn, projectFamily, scratchGoing } from '../core/thre
 import { parentIdOf } from '../core/threads/holder.js';
 import { type RequestEnd, type ThreadLive, type ThreadNode, deriveThreadState, requestEnd, settleStale, subtree } from '../core/threads/model.js';
 import { type FamilyTally, type ThreadState, isThreadWorking } from '../shared/threads.js';
-import { listedProjectOf } from '../workspaces/listed-in.js';
-import type { Project, Workspace } from '../workspaces/types.js';
+import type { Workspace } from '../workspaces/types.js';
 import { isRunning } from './format.js';
-import { activityOf, findWorkspace, onlyProjectOf } from './workspace-models.js';
+import { activityOf } from './workspace-models.js';
 
 /**
  * Child threads as both screens read them: which chat holds which, how each is doing and what an
@@ -85,24 +84,7 @@ export function threadParent(state: LiveSource & Pick<AppState, 'assistant'>, ws
   return { title: parent.name, openId: parent.id, gone: false, ...(stateNow ? { state: stateNow } : {}) };
 }
 
-export interface ThreadProject {
-  readonly id: string;
-  readonly name: string;
-}
-
-/**
- * The project something a chat started works in, when that isn't the chat's own: its row sits under
- * that chat, so it says so. Undefined: the same project, or none. `parent`: the chat's channel.
- */
-export function otherProjectOf(projects: readonly Project[], ws: Workspace, parent: string): ThreadProject | undefined {
-  const projectOf = (w: Workspace): string => onlyProjectOf(projects, w) ?? listedProjectOf(projects, w);
-  const id = projectOf(ws);
-  const chat = parent.startsWith(WS) ? findWorkspace(projects, parent.slice(WS.length)) : undefined;
-  if (chat && projectOf(chat) === id) return undefined;
-  const project = projects.find((p) => p.id === id);
-  return project?.root ? { id, name: project.name } : undefined;
-}
-
+export { type OtherProject, otherProjectsOf } from '../workspaces/listed-in.js';
 export { threadRank } from '../shared/threads.js';
 
 /** What goes with the picked chats, for a dialog to say (core/threads/family.ts is what does it). */

@@ -1,7 +1,8 @@
 import { isPlanOwned } from '../plans/owner.js';
 import { isSentinelWork } from '../sentinel/whose.js';
 import type { DomainState } from '../store.js';
-import type { Workspace } from '../../workspaces/types.js';
+import { otherProjectsOf } from '../../workspaces/listed-in.js';
+import type { Project, Workspace } from '../../workspaces/types.js';
 
 /**
  * Whose row stands for a conversation that has none of its own: a thread's, a worktree a chat works
@@ -28,8 +29,10 @@ const known = new WeakMap<object, Held>();
 
 /**
  * Each conversation with no row (by workspace id) → the chat whose row stands for it, at the top of
- * its tree. A thread whose chat has no row itself (gone, archived, Your Mac, a main folder, a plan's
- * own) is not here: it keeps its row, so nothing is ever out of reach. Nor is one of a sentinel's, which has no row (sentinel/whose.ts). A worktree a chat's agent
+ * its tree. A thread that works in another project than its chat has its row in that project, and one that works in
+ * several has it in Chats, so they are not here.
+ * Nor is a thread whose chat has no row itself (gone, archived, Your Mac, a main folder, a plan's
+ * own): it keeps its row, so nothing is ever out of reach. Nor is one of a sentinel's, which has no row (sentinel/whose.ts). A worktree a chat's agent
  * made by hand is held by a plan's chat too (the plan's row stands for it). With Agent threads off, only the
  * worktrees a chat made are: no screen shows a chat's threads then.
  */
@@ -43,6 +46,12 @@ export function parentIdOf(ws: Pick<Workspace, 'thread'>): string | undefined {
   const parent = ws.thread?.parentGone ? undefined : ws.thread?.parent;
   return parent?.startsWith(WS) ? parent.slice(WS.length) : undefined;
 }
+
+/** The chat a thread's row sits under: none for one that works in another project or in several, which has a row of its own. */
+export const rowParentIdOf = (projects: readonly Project[], ws: Workspace): string | undefined => {
+  const id = parentIdOf(ws);
+  return id === undefined || otherProjectsOf(projects, ws, `${WS}${id}`).length ? undefined : id;
+};
 
 function heldOf(state: HolderSource): Held {
   const on = state.prefs.agentThreads === true;
@@ -59,7 +68,7 @@ function work(state: HolderSource, on: boolean): Pick<Held, 'holders' | 'held'> 
   const ofPlan = (id: string): boolean => homes.has(`${WS}${id}`) || isPlanOwned(state, id);
   const ofSentinel = (id: string): boolean => isSentinelWork(state, `${WS}${id}`);
   const chatOf = (w: Workspace): Workspace | undefined => {
-    const thread = on ? parentIdOf(w) : undefined;
+    const thread = on ? rowParentIdOf(state.projects, w) : undefined;
     // A worktree a chat works in is part of that chat (it has no conversation of its own).
     const id = thread ?? w.chat ?? w.inChat;
     const chat = id === undefined || w.archived ? undefined : byId.get(id);

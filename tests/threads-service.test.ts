@@ -120,6 +120,21 @@ describe('thread_start', () => {
     expect(t.chats.get(grand)!.thread).toMatchObject({ parent: `ws:${reader}`, readOnly: true, depth: 2 });
   });
 
+  it('projects starts one chat for several projects, and refuses an unknown one, one alone, or a mix', async () => {
+    const asked: unknown[] = [];
+    const t = setup({
+      projects: () => [{ ...PROJECT, workspaces: [] }, { id: 'p2', name: 'site', root: '/code/site', base: 'main', workspaces: [] }] as never,
+      newProjectsChat: async (projects, title, o) => (asked.push([projects, title, o.bases]), t.add('many', { kind: 'chat', projectId: 'chats', projectRoot: '', thread: o.thread })),
+    });
+    t.add('root', { branch: 'b/root' });
+    expect(await t.tools().start({ task: 'x', title: 'Both', projects: ['app', 'site'] })).toContain('a worktree in each of app, site');
+    expect(asked).toEqual([[['p1', 'p2'], 'Both', { p1: 'b/root' }]]);
+    await expect(t.tools().start({ task: 'x', projects: ['app', 'nope'] })).rejects.toThrow('no project "nope"');
+    await expect(t.tools().start({ task: 'x', projects: ['app', 'p1'] })).rejects.toThrow('two or more');
+    await expect(t.tools().start({ task: 'x', projects: ['app', 'site'], project: 'app' })).rejects.toThrow('leave out');
+    expect(asked).toHaveLength(1);
+  });
+
   it('from Your Mac the project is required; a named project works', async () => {
     const t = setup();
     await expect(t.tools('mac:assistant').start({ task: 'x' })).rejects.toThrow(/project.*app/);

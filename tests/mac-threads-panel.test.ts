@@ -38,12 +38,17 @@ describe('the Threads panel', () => {
     const near = ws('near', { kind: 'worktree', thread: thread('ws:top', 2) });
     const nested = ws('nested', { kind: 'worktree', projectId: 'q', thread: thread('ws:away', 3) });
     const st = panel([], { projects: [{ id: 'p', name: 'vaas', root: '/p', workspaces: [top, near] }, { id: 'q', name: 'beluga', root: '/q', workspaces: [away, nested] }] });
-    const said = (rows: readonly { id: string; project?: { name: string } }[]) => rows.map((r) => [r.id, r.project?.name]);
+    const said = (rows: readonly { id: string; projects?: readonly { name: string }[] }[]) => rows.map((r) => [r.id, r.projects?.[0]?.name]);
     const expected = [['away', 'beluga'], ['near', undefined]];
     expect(said(threadFamilyView(st, top, [])!.rows)).toEqual(expected);
     expect(said(threadStarts(st, 'ws:top'))).toEqual(expected);
     expect(said(startedHere(st, 'ws:top').rows)).toEqual(expect.arrayContaining(expected));
     expect(said(threadFamilyView(st, away, [])!.rows)).toEqual([['nested', undefined]]);
+  });
+
+  it('a chat waits on no thread that does not report back', () => {
+    const list = [ws('top'), ws('kid', { thread: thread('ws:top', 1, { silent: true }) })];
+    expect(startedWords(startedHere(panel(list, { log: [running('kid')] }), 'ws:top')).lead).toBe('1 thread working');
   });
 
   it('threads.stop stops one child through the host, and refuses a chat that is no thread', () => {

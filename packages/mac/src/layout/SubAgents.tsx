@@ -21,7 +21,6 @@ import { rowHolders } from '@beluga/core/threads/holder.js';
 import { workspaceSignal } from './attention-model.js';
 import { useFilterView } from './ChatFilter.js';
 import { allUnder, insideOf, nestingOf, shownUnder } from './nesting.js';
-import { worksInWords } from './ProjectMarks.js';
 import { Row } from './sidebar-parts.js';
 import { WorkspaceRow, type WorkspaceFold } from './workspace-row.js';
 import s from './subagents.module.css';
@@ -157,7 +156,7 @@ const FINISHED_IN_SIDEBAR = 2;
  * A worktree or chat in the sidebar with what it started under it: its row carries the arrow that
  * folds them (and ← → do too), so there's no extra row saying how many there are. With threads on,
  * its threads are here too, with its sub-agents, drawn as the Threads panel draws them: working and
- * waiting ones first, then the last few finished. A thread has no row of its own anywhere else.
+ * waiting ones first, then the last few finished. A thread in another project, or in several, has a row of its own instead.
  * Its worktrees come first, with threads on or off (nesting.ts): each its own row, with what is under it.
  * `tall`: its own row in two lines, as in Chats.
  */
@@ -205,7 +204,8 @@ function NestedWorktrees({ ws, nested, indent, folded }: { ws: Workspace; nested
 
 function WithAgents({ ws, indent, tall, nested }: { ws: Workspace; indent: number; tall?: boolean; nested: readonly Workspace[] }) {
   const { list, folded, toggle } = useSubAgentFold(ws);
-  const family = useApp((st) => threadFamilyView(st, ws, list)?.rows, sameDeep);
+  // A thread in another project, or in several, has a row of its own (core/threads/holder.ts).
+  const family = useApp((st) => threadFamilyView(st, ws, list)?.rows.filter((r) => !r.projects), sameDeep);
   // Two components, so the hooks of each stay the same while a chat gets its first thread.
   if (family?.length) return <WorkspaceWithFamily ws={ws} indent={indent} tall={tall} nested={nested} rows={family} list={list} folded={folded} toggle={toggle} />;
   return <WorkspaceWithSubAgents ws={ws} indent={indent} tall={tall} nested={nested} list={list} folded={folded} toggle={toggle} />;
@@ -279,9 +279,9 @@ function FamilyRow({ row, indent, selected, onOpen }: { row: ThreadFamilyRow; in
       selected={selected}
       className={cx(s.row, !isThreadWorking(row.state) && s.quiet)}
       icon={<FamilyMark row={row} />}
-      aria-label={`${row.kind === 'agent' ? 'Sub-agent' : 'Thread'} ${row.title}${row.project ? `, in ${row.project.name}` : ''}, ${word}`}
+      aria-label={`${row.kind === 'agent' ? 'Sub-agent' : 'Thread'} ${row.title}, ${word}`}
       label={<FamilyTitle row={row} />}
-      detail={[row.kind === 'agent' ? `Sub-agent: ${row.title}` : `Thread: ${row.title}`, row.agent, row.model, word].filter(Boolean).join(' · ') + worksInWords(row.project ? [row.project.name] : [])}
+      detail={[row.kind === 'agent' ? `Sub-agent: ${row.title}` : `Thread: ${row.title}`, row.agent, row.model, word].filter(Boolean).join(' · ')}
       onClick={onOpen}
       trailing={row.state === 'needs_you' ? <span className={s.needs}>Needs you</span> : <FamilyEnd row={row} now={now} />}
     />

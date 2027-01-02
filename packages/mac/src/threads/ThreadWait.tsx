@@ -8,7 +8,7 @@ import { sameDeep } from '../lib/stable.js';
 import { ProjectMarks } from '../layout/ProjectMarks.js';
 import { onMachine } from '../machines/pane-model.js';
 import { FamilyEnd, FamilyMark } from './FamilyRow.js';
-import { THREAD_WORDS, type ThreadFamilyRow, startedHere, startedWords } from './threads-model.js';
+import { THREAD_WORDS, type ThreadFamilyRow, isThreadWorking, projectWords, startedHere, startedWords } from './threads-model.js';
 import s from './thread-wait.module.css';
 
 /** How many threads show by name; the rest are in the "+N more" menu. */
@@ -34,7 +34,7 @@ export function ThreadWait({ channel }: { channel: string }) {
   const { lead, needs, working } = startedWords(here);
   return (
     <div className={s.wrap}>
-      <div className={cx(s.strip, !working && s.settled)} role="status" aria-label={lead} data-testid="thread-wait" title={working ? 'Each one reports back to this chat, and your agent picks it up from there.' : undefined}>
+      <div className={cx(s.strip, !working && s.settled)} role="status" aria-label={lead} data-testid="thread-wait" title={rows.some((r) => isThreadWorking(r.state) && !r.silent) ? 'Each one reports back to this chat, and your agent picks it up from there.' : undefined}>
         <Dot tone={working ? 'claude' : 'muted'} live={working} />
         <span className={s.lead}>
           {working && !here.busy ? <Shimmer>{lead}</Shimmer> : lead}
@@ -57,7 +57,7 @@ function More({ rows, className }: { rows: readonly ThreadFamilyRow[]; className
   const actions = useActions();
   if (!rows.length) return null;
   return (
-    <ActionsDropdown items={rows.map((row) => ({ label: `${row.title}${row.project ? ` · ${row.project.name}` : ''} · ${THREAD_WORDS[row.state]}`, onSelect: () => openThread(actions, row) }))}>
+    <ActionsDropdown items={rows.map((row) => ({ label: `${row.title}${row.projects ? ` · ${projectWords(row.projects)}` : ''} · ${THREAD_WORDS[row.state]}`, onSelect: () => openThread(actions, row) }))}>
       <button type="button" className={className} aria-label={`Show ${rows.length} more`}>
         +{rows.length} more
       </button>
@@ -70,10 +70,10 @@ function Chip({ row }: { row: ThreadFamilyRow }) {
   const actions = useActions();
   const now = useNow(row.state === 'running');
   return (
-    <button type="button" className={s.chip} data-state={row.state} aria-label={`Open ${row.kind === 'worktree' ? 'worktree' : 'thread'} ${row.title}${row.project ? `, in ${row.project.name}` : ''}`} title={`Open ${row.title}${row.project ? `, in ${row.project.name}` : ''}`} onClick={() => openThread(actions, row)}>
+    <button type="button" className={s.chip} data-state={row.state} aria-label={`Open ${row.kind === 'worktree' ? 'worktree' : 'thread'} ${row.title}${row.projects ? `, in ${projectWords(row.projects)}` : ''}`} title={`Open ${row.title}${row.projects ? `, in ${projectWords(row.projects)}` : ''}`} onClick={() => openThread(actions, row)}>
       <FamilyMark row={row} />
       <span className={s.name}>{row.title}</span>
-      {row.project ? <ProjectMarks projects={[row.project]} /> : null}
+      {row.projects ? <ProjectMarks projects={row.projects} /> : null}
       <FamilyEnd row={row} now={now} />
     </button>
   );

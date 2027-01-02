@@ -1919,12 +1919,12 @@ export class WorkspaceManager {
    * Give a chat a worktree to work in (it stays a chat): a new worktree of `opts.project` (unset: the
    * chat's own project), made like any other (branch from the latest origin or `opts.base`), linked
    * both ways. The first one (none live yet) becomes its primary, its agent's working folder, and gets
-   * the chat's Scratch. A thread's chat gets none: it has its own way (core/threads).
+   * the chat's Scratch. A read-only thread gets none; one that changes several projects gets its own as it starts (core/threads).
    */
   /** `opts.landOnBase`: Straight to main (see WorkspaceRecord.landOnBase), the project's When done default when it says so. */
   async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string; landOnBase?: boolean; sentinel?: SentinelMark } = {}): Promise<{ wt: Workspace; primary: boolean; start?: ChatStart }> {
     const chat = this.require(chatId);
-    if (chat.kind !== 'chat' || chat.thread) throw new WorkspaceError('Only a chat can work in a worktree');
+    if (chat.kind !== 'chat' || chat.thread?.readOnly) throw new WorkspaceError('Only a chat can work in a worktree');
     const sentinel = opts.sentinel ?? chat.sentinel;
     const project = opts.project ? this.projects.find((p) => (p.id === opts.project || p.name === opts.project) && p.root) : chat.projectRoot ? this.projectOf(chat) : undefined;
     if (!project) throw new WorkspaceError(opts.project ? 'Project not found' : 'Say which project this chat works in');
