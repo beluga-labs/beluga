@@ -65,7 +65,7 @@ import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assis
  * A run's steps, one after the other (docs/sentinel.md §4, "Runner"): Ask Claude, Run a script,
  * Notify me, Call a service, Open a pull request, Merge if acceptable (§5), Message a chat, Ask a
  * friend's Claude, Run another sentinel. A step's output is text; the run stops when a script exits
- * non-zero, a service answers an error, Claude calls sentinel_stop (skipped: nothing to do), the
+ * non-zero, a service answers an error, Claude calls whale_stop (skipped: nothing to do), the
  * time limit is reached, or you stop it. Steps of later phases are refused with a clear line.
  * Everything it needs is injected, so the tests fake it.
  */
@@ -367,7 +367,7 @@ export interface ActiveRun {
   deadline: number;
   /** The Claude step running now: its request, its conversation, and what Claude is told there. */
   claude?: { readonly stepId: string; readonly channel: string; readonly brief: string; requestId?: string };
-  /** Claude said there's nothing to do (sentinel_stop). */
+  /** Claude said there's nothing to do (whale_stop). */
   stopReason?: string;
   /** Places made in this run, reused by its later steps. */
   places: Record<string, SentinelPlace>;
@@ -381,7 +381,7 @@ export interface ActiveRun {
   readonly brief?: string;
   /** Its agent needed your yes, and nobody is there to give it: what for (a factory that covers for your computer). */
   asked?: string;
-  /** What its Claude kept with sentinel_measure, for a Keep the numbers step after it. */
+  /** What its Claude kept with whale_measure, for a Keep the numbers step after it. */
   measured?: Measured[];
 }
 
@@ -967,7 +967,7 @@ export class SentinelRunner {
 
   /**
    * Named numbers (or rows) from the step before's output, a view source, or what Claude kept with
-   * sentinel_measure, kept with the run's time. A name it can't find fails the step (it says which);
+   * whale_measure, kept with the run's time. A name it can't find fails the step (it says which);
    * its output is what it kept, in words.
    */
   private async measureStep(active: ActiveRun, step: MeasureStep, outputs: Outputs): Promise<StepEnd> {

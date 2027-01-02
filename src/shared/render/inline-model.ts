@@ -5,7 +5,7 @@ import { isTaskKey } from '../task-refs.js';
 /**
  * Small elements inside a sentence (docs/views.md › Inline): what an inline code span stands for.
  * A color value on its own is the color; `badge:…`, `kbd:…`, `progress:…`, `delta:…`, `spark:…`,
- * `time:…`, `colors:…`, `task:…`, `worktree:…`, `plan:…`, `sentinel:…`, `call:…` and `chat:…` are the rest. Anything that doesn't read as one stays code. Pure
+ * `time:…`, `colors:…`, `task:…`, `worktree:…`, `plan:…`, `whale:…` (`sentinel:…` before), `call:…` and `chat:…` are the rest. Anything that doesn't read as one stays code. Pure
  * (tested in tests/mac-views.test.ts).
  */
 
@@ -33,7 +33,7 @@ export type InlineElement =
 /** A worktree's or a plan's id, as Beluga makes them ("wt-1a2b3c4d-5e6", "pl_0123456789ab"). */
 const REF_ID = /^[\w-]{3,80}$/;
 
-const PREFIX = /^(color|colors|palette|badge|status|kbd|key|keys|progress|delta|change|spark|sparkline|time|date|task|worktree|plan|sentinel|call|chat):\s*(.+)$/is;
+const PREFIX = /^(color|colors|palette|badge|status|kbd|key|keys|progress|delta|change|spark|sparkline|time|date|task|worktree|plan|whale|sentinel|call|chat):\s*(.+)$/is;
 
 export function readInline(raw: string): InlineElement | undefined {
   const text = raw.trim();
@@ -95,8 +95,10 @@ export function readInline(raw: string): InlineElement | undefined {
       return isTaskKey(value) ? { kind: 'task', key: value.toUpperCase() } : undefined;
     case 'worktree':
     case 'plan':
-    case 'sentinel':
       return REF_ID.test(value) ? { kind, id: value } : undefined;
+    case 'whale':
+    case 'sentinel':
+      return REF_ID.test(value) ? { kind: 'sentinel', id: value } : undefined;
     case 'call':
       return /^[0-9a-f]{16}$/.test(value) ? { kind: 'call', id: value } : undefined;
     case 'chat': {

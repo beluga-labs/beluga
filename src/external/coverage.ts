@@ -74,7 +74,7 @@ const REASONS = {
   install: {
     INSTALLS: 'It downloads or runs a program on this computer: a person adds agents, in Settings.',
     PLUGINS: 'A plugin can change the app and run programs here: a person adds one and turns it on, in Settings › Plugins, or their own agent works with it (plugin_reload, plugin_start_program).',
-    VIEW_SOURCE: 'It runs a view\'s source, which can be a command: sentinel_try_source tries one under its own class.',
+    VIEW_SOURCE: 'It runs a view\'s source, which can be a command: whale_try_source tries one under its own class.',
     COMPUTER_INSTALL: 'It installs Beluga on another computer.',
     KEEP_RUNNING: 'Whether Beluga keeps running on this computer after you quit is a person\'s pick, in Settings › Devices.',
     COMPUTER_SETUP: 'It installs programs on another computer and signs them in: a person sets a computer up, in Settings › Devices.',
@@ -694,7 +694,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.webhookAddressSet': { refused: CONNECTIONS },
   'sentinel.envGet': 'gated',
   'sentinel.envSet': { refused: SECRET_VALUES },
-  // Its names are in what sentinel_env_get says of any whale.
+  // Its names are in what whale_env_get says of any whale.
   'sentinel.podEnvGet': 'covered',
   'sentinel.podEnvSet': { refused: SECRET_VALUES },
   'sentinel.metricRead': 'covered',

@@ -263,7 +263,7 @@ export interface AgentRunInput {
   readonly appTools?: import('./app-tools.js').AppTools;
   /** A sentinel's own run (it acts on what it watched): every run of yours has the sentinel tools, only this one is a sentinel's. */
   readonly sentinelRun?: boolean;
-  /** Your own runs: dashboards and the numbers sentinels keep (server `beluga_dashboard`; sentinel_measure inside a run). */
+  /** Your own runs: dashboards and the numbers sentinels keep (server `beluga_dashboard`; whale_measure inside a run). */
   readonly dashboardTools?: DashboardTools;
   /** Your own runs: the notes of calls you were in (core/calls, BLG-715), to look up, never pasted in. */
   readonly callNotesTools?: CallNotesTools;
@@ -334,7 +334,7 @@ export interface ShareTools {
   stop(ref: string): Promise<string>;
 }
 
-/** Sentinels as Claude's tools (agent/sentinel-tools.ts, server `beluga_sentinel`): each answers in words. */
+/** Sentinels as Claude's tools (agent/sentinel-tools.ts, server `beluga_pod`): each answers in words. */
 export interface SentinelTools {
   /** Inside a sentinel run only: nothing to do this time, the run ends as skipped with the reason. */
   stop?(reason: string): string;
@@ -354,7 +354,7 @@ export interface SentinelTools {
   placeFix?(): Promise<string>;
   list(): string;
   /**
-   * A new sentinel from a draft (it starts paused; the answer links it as `sentinel:<id>`). One with a
+   * A new sentinel from a draft (it starts paused; the answer links it as `whale:<id>`). One with a
    * source runs it once first (BLG-304): saved only when it works, answered with a preview.
    */
   create(draft: import('../core/sentinel/tool-draft.js').ToolDraft): string | Promise<string>;

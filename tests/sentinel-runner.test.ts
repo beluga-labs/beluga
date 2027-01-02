@@ -19,8 +19,8 @@ describe('Ask Claude, then Notify me', () => {
     const told = s.sentinels.forRun(asked.channel, 'p-me')!;
     expect(told).toMatchObject({ inRun: true, access: 'look' });
     expect(told.brief).toContain('This is a run of the whale “Morning brief”');
-    expect(told.brief).toContain('<sentinel_trigger>\nYou pressed Run');
-    expect(told.brief).toContain('label sentinel:morning-brief');
+    expect(told.brief).toContain('<whale_trigger>\nYou pressed Run');
+    expect(told.brief).toContain('label whale:morning-brief');
     expect(told.tools.stop).toBeDefined();
     expect(s.sentinels.forRun(asked.channel, 'p-friend')).toBeUndefined();
     expect(s.store.getState().sentinel.live[run.id]).toEqual({ stepId: made.steps[0]!.id, state: 'running' });
@@ -37,7 +37,7 @@ describe('Ask Claude, then Notify me', () => {
     // Other runs of yours: a short note, the tools, no stop.
     const other = s.sentinels.forRun('ws:else', 'p-me')!;
     expect(other).toMatchObject({ inRun: false });
-    expect(other.brief).toContain('sentinel_create');
+    expect(other.brief).toContain('whale_create');
     expect(other.tools.stop).toBeUndefined();
   });
 

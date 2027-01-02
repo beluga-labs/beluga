@@ -139,7 +139,7 @@ describe('the measure step', () => {
 });
 
 describe('beluga_dashboard', () => {
-  it('your own runs get the tools, never asking; sentinel_measure only inside a run', async () => {
+  it('your own runs get the tools, never asking; whale_measure only inside a run', async () => {
     const s = setup();
     const forRun = s.sentinels.forRun('ws:else', 'p-me')!;
     const defs = createDashboardToolDefs(forRun.dashboard);
@@ -147,7 +147,7 @@ describe('beluga_dashboard', () => {
     // Every dashboard tool just runs, deleting one too.
     for (const name of DASHBOARD_TOOL_NAMES) expect(decideTool(name, {}, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('allow');
     expect(s.sentinels.forRun('ws:else', 'p-friend')).toBeUndefined();
-    expect(forRun.brief).toMatch(/metric_read\(sentinel, name, since\)/);
+    expect(forRun.brief).toMatch(/metric_read\(whale, name, since\)/);
   });
 });
 

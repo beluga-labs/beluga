@@ -327,7 +327,7 @@ export interface TalkPort {
 
 export interface RunSentinel {
   readonly tools: SentinelTools;
-  /** Dashboards and numbers (sentinel_measure inside a run). */
+  /** Dashboards and numbers (whale_measure inside a run). */
   readonly dashboard: DashboardTools;
   readonly brief: string;
   /** This conversation is a sentinel run's Claude step (it gets the task tools, even in a main folder). */
@@ -1879,7 +1879,7 @@ export class Sentinels {
   private coveredBrief(active: ActiveRun): string {
     const tz = this.tzOf(active.sentinel.id);
     const zone = tz ? `\nFor the user it is ${new Date(this.now()).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: tz })} now (${tz}). This computer’s own clock may be in another time zone: go by theirs.` : '';
-    return `${active.claude?.brief ?? ''}\n${COVERED}. Nobody is here to allow anything or to answer: what isn’t allowed, go on without and say so in the report; a question for the user goes with sentinel_ask_user.${zone}`;
+    return `${active.claude?.brief ?? ''}\n${COVERED}. Nobody is here to allow anything or to answer: what isn’t allowed, go on without and say so in the report; a question for the user goes with whale_ask_user.${zone}`;
   }
 
   /**
@@ -2099,7 +2099,7 @@ export class Sentinels {
   /** That one can live on a factory, told to an agent whose user is in one. */
   private factoryLine(): string {
     const names = this.guests?.factories() ?? [];
-    return names.length ? `\nThe user is in ${names.length === 1 ? 'the factory' : 'the factories'} ${names.join(', ')}: an always-on computer their team shares. sentinel_create with on: "<its name>" makes a whale that lives there and runs while this computer is off; its results come back to the user’s Pod page. Each agent step can name its own model and its fallbacks.` : '';
+    return names.length ? `\nThe user is in ${names.length === 1 ? 'the factory' : 'the factories'} ${names.join(', ')}: an always-on computer their team shares. whale_create with on: "<its name>" makes a whale that lives there and runs while this computer is off; its results come back to the user’s Pod page. Each agent step can name its own model and its fallbacks.` : '';
   }
 
   /** An external agent's sentinel and dashboard tools: the lists show only what `visible` holds. They never turn one on, and run only one that is on. */
@@ -2119,7 +2119,7 @@ export class Sentinels {
     return x && silentWords(x, now);
   }
 
-  /** A sentinel's last run and next one, in a few words (sentinel_list, the chat's material). */
+  /** A sentinel's last run and next one, in a few words (whale_list, the chat's material). */
   private lastLine(s: Sentinel, scope?: Scope): string {
     const silent = this.silent(s);
     if (silent) return ` · not watching now: ${silent}`;
@@ -2205,7 +2205,7 @@ export class Sentinels {
   }
 
   /**
-   * Your Claude's change (sentinel_update). In a conversation you're in, it keeps the state it had:
+   * Your Claude's change (whale_update). In a conversation you're in, it keeps the state it had:
    * on stays on, paused stays paused. Made with nobody watching (`unwatched`: inside a sentinel run,
    * or by an external agent), a change to what it can do pauses it until you turn it on again.
    */
@@ -2845,7 +2845,7 @@ export class Sentinels {
     // A Notify step told it already (with its own words).
     else if (run.state === 'done' && (where === 'mac' || where === 'both') && !s.steps.some((st, i) => st.kind === 'notify' && run.steps[i]?.state === 'done')) this.deps.notify({ kind: 'done', tag: 'sentinel', title: s.name, body: run.headline, key: run.id, ...channel }, s);
     // The phone (where === 'phone' | 'both') is told by the companion host, from the state: a `done`
-    // nudge collapsed as `sentinel:<id>` (src/companion/views.ts sentinelDone), the report on its page.
+    // nudge collapsed as `whale:<id>` (src/companion/views.ts sentinelDone), the report on its page.
   }
 
   /** Sentinels that run after this one ("After “Nightly tests” fails"): started with its last output. */
@@ -3029,7 +3029,7 @@ export class Sentinels {
     if (a.type !== 'board_issue') return;
     const issue = a.issue;
     for (const active of this.active.values()) {
-      if (!issue.labels.includes(sentinelLabel(active.sentinel)) || issue.createdAt < active.run.startedAt || active.run.tasks.includes(issue.key)) continue;
+      if (!issue.labels.some((l) => l.replace(/^sentinel:/, 'whale:') === sentinelLabel(active.sentinel)) || issue.createdAt < active.run.startedAt || active.run.tasks.includes(issue.key)) continue;
       active.run = { ...active.run, tasks: [...active.run.tasks, issue.key] };
       this.record(active.run);
     }
@@ -3348,7 +3348,7 @@ export class Sentinels {
   }
 
   /**
-   * Delete several of a sentinel's runs at once (your agent's sentinel_delete_runs, always through your
+   * Delete several of a sentinel's runs at once (your agent's whale_delete_runs, always through your
    * approval): by id, or those that ended in a state and/or started before a time → how many, and how many stayed with
    * their chat archived (it has threads).
    */
@@ -3887,7 +3887,7 @@ export class Sentinels {
           const now = m.kind === 'rows' ? `${m.rows?.length ?? 0} rows${shared ? '' : ` (columns ${(m.columns ?? []).join(', ')})`}` : m.kind === 'series' ? `${m.series?.length ?? 0} points` : m.kind === 'output' ? `an output (${m.output?.format ?? 'text'})` : last ? formatMetric(last.value, m.unit) : 'none yet';
           return `  - ${m.name}${shared ? '' : `: ${m.label}`} · ${m.kind === 'number' ? `${m.unit}, better ${m.better}` : m.kind} · last ${now}${last ? ` on ${new Date(last.at).toLocaleDateString()}` : ''} · ${m.points.length} recent points`;
         });
-        return [`${this.byItsName(i).name} (id ${i.id}, ${i.paused ? 'paused' : 'on'}, \`sentinel:${i.id}\`):`, ...lines].join('\n');
+        return [`${this.byItsName(i).name} (id ${i.id}, ${i.paused ? 'paused' : 'on'}, \`whale:${i.id}\`):`, ...lines].join('\n');
       })
       .join('\n');
   }
@@ -4058,7 +4058,7 @@ export class Sentinels {
     this.keepNumbers(this.need(ref), runId, measured);
   }
 
-  /** Dashboards and numbers as Claude's tools: sentinels by id or name; sentinel_measure inside a run only. */
+  /** Dashboards and numbers as Claude's tools: sentinels by id or name; whale_measure inside a run only. */
   private dashboardTools(active: ActiveRun | undefined, building?: string, visible?: (sentinel: Sentinel) => boolean, scope?: Scope): DashboardTools {
     // An external agent reaches this computer's own only.
     const need = this.needFor(scope, !visible);
@@ -4224,7 +4224,7 @@ export class Sentinels {
     const unwatched = Boolean(active) || external || unasked;
     /** How it reaches the user is their word: nothing a run read makes it speak up, or go quiet. */
     const reachIsTheirs = (p: ToolPatch): void => {
-      if (unwatched && (p.aloud !== undefined || p.comes_by !== undefined)) throw new Error('Only the user decides how a whale reaches them: offer it with sentinel_ask_user');
+      if (unwatched && (p.aloud !== undefined || p.comes_by !== undefined)) throw new Error('Only the user decides how a whale reaches them: offer it with whale_ask_user');
     };
     /** The sentinel this conversation is of: its own variables count in a source it tries. */
     const itself = active?.sentinel.id ?? asking ?? sentinelOfBotChannel(this.items, here)?.id;
@@ -4273,7 +4273,7 @@ export class Sentinels {
         const parent = active?.sentinel ?? sentinelOfBotChannel(this.everyone(), here);
         const by = parent ? { madeBy: parent.id } : {};
         const draft: SentinelDraft = { ...fromToolDraft(d), ...refs };
-        const made = (s: Sentinel): string => `Made “${s.name}” (${scheduleSentence(s.trigger)}), paused: \`sentinel:${s.id}\`. Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ') || 'none'}. It runs once it is on: the user turns it on from its page, or you do with sentinel_resume when they ask.${heedPlan(s)}`;
+        const made = (s: Sentinel): string => `Made “${s.name}” (${scheduleSentence(s.trigger)}), paused: \`whale:${s.id}\`. Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ') || 'none'}. It runs once it is on: the user turns it on from its page, or you do with whale_resume when they ask.${heedPlan(s)}`;
         if (!(draft.steps ?? []).some(isSourceStep)) {
           const s = asOwner(() => this.create(draft, by));
           onMade?.(s.id);
@@ -4289,14 +4289,14 @@ export class Sentinels {
           const s = asOwner(() => this.create({ ...draft, steps }, by));
           onMade?.(s.id);
           const run = this.recordTest(s, 'claude', checks, `${this.yourAgent()} checked it when setting it up`);
-          return `${made(s)}\n\nIts ${checks.length === 1 ? 'source was' : 'sources were'} run once (a test run in its history${run.state === 'done' ? '; what it found is kept, so its tiles fill' : ''}). Show the user this preview before you say it’s done, and fix any flagged column (sentinel_update) or ask them what it means:\n\n${redactSecrets(describePreviews(checks.map((c) => c.preview)))}`;
+          return `${made(s)}\n\nIts ${checks.length === 1 ? 'source was' : 'sources were'} run once (a test run in its history${run.state === 'done' ? '; what it found is kept, so its tiles fill' : ''}). Show the user this preview before you say it’s done, and fix any flagged column (whale_update) or ask them what it means:\n\n${redactSecrets(describePreviews(checks.map((c) => c.preview)))}`;
         })();
       },
       test: async (ref: string) => {
         const s = need(ref);
         if (active?.sentinel.id === s.id) throw new Error('This run is that whale’s: it can’t test itself');
         const t = await this.test(s.id, 'claude');
-        return `${t.text}${t.runId ? `\n\nThis test is in “${s.name}”’s history (\`sentinel:${s.id}\`); it ${s.paused ? 'stays paused' : 'is on'}.` : ''}`;
+        return `${t.text}${t.runId ? `\n\nThis test is in “${s.name}”’s history (\`whale:${s.id}\`); it ${s.paused ? 'stays paused' : 'is on'}.` : ''}`;
       },
       trySource: async (source: unknown, project?: string) => {
         const parsed = SourceSchema.safeParse(source);
@@ -4313,15 +4313,15 @@ export class Sentinels {
         if (unasked && word?.by === s.id) throw new Error('The user did not ask for this turn: it can’t start itself from here. They can ask for it in this chat, and it runs when it is due');
         if (s.paused && unwatched) throw new Error(`“${s.name}” is paused: only the user, or their agent in one of their chats, runs a paused one`);
         const run = this.start(s.id, 'claude', undefined, undefined, !unwatched);
-        const still = s.paused ? ' It stays paused: sentinel_resume turns it on.' : '';
+        const still = s.paused ? ' It stays paused: whale_resume turns it on.' : '';
         if (run.id === ASKED_RUN) return `“${s.name}”: ${run.headline}`;
-        return run.state === 'queued' ? `“${s.name}” is running already: this run waits for it` : run.state === 'skipped' ? `“${s.name}” didn’t run: ${run.headline}` : `Started “${s.name}” (\`sentinel:${s.id}\`).${still}`;
+        return run.state === 'queued' ? `“${s.name}” is running already: this run waits for it` : run.state === 'skipped' ? `“${s.name}” didn’t run: ${run.headline}` : `Started “${s.name}” (\`whale:${s.id}\`).${still}`;
       },
       pause: (ref: string) => {
         const was = need(ref);
         if (was.paused) return `“${was.name}” is paused already`;
         const s = this.pause(was.id, true);
-        return `“${s.name}” is paused; sentinel_resume or its page turns it back on`;
+        return `“${s.name}” is paused; whale_resume or its page turns it back on`;
       },
       // Turning one on: your own agent in a chat you watch, yes; a sentinel run (what it read could steer it) or an external agent, never.
       resume: (ref: string) => {
@@ -4332,7 +4332,7 @@ export class Sentinels {
         if (!was.paused) return `“${was.name}” is on already`;
         const s = this.pause(was.id, false);
         const next = this.nextAtOf(s);
-        return `“${s.name}” is on (\`sentinel:${s.id}\`): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}${next ? `, next ${new Date(next).toLocaleString()}` : ''}.${heedPlan(s)}`;
+        return `“${s.name}” is on (\`whale:${s.id}\`): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}${next ? `, next ${new Date(next).toLocaleString()}` : ''}.${heedPlan(s)}`;
       },
       get: (ref: string) => {
         const s = need(ref);
@@ -4344,12 +4344,12 @@ export class Sentinels {
         // What it knows about you comes from you: what a run read can't write it.
         if (given.learned && (active || external || unasked)) throw new Error('Only the user, or their own agent in one of their chats, changes what a whale knows about them');
         // It uses their plan, and how far it goes by itself is their word: nothing a run read decides that.
-        if ((given.thinks_with || given.thinks || given.on_its_own) && (active || external || unasked)) throw new Error('Only the user decides what a whale thinks with, how often, and what it does by itself: offer it with sentinel_ask_user');
+        if ((given.thinks_with || given.thinks || given.on_its_own) && (active || external || unasked)) throw new Error('Only the user decides what a whale thinks with, how often, and what it does by itself: offer it with whale_ask_user');
         reachIsTheirs(given);
         if (given.unlocked !== undefined) throw new Error('Only a whale on a factory is locked or unlocked, by its owner: from its page, or their own agent on their computer');
         const said = (s: Sentinel, paused: boolean): string => {
           const changed = Object.keys(patch).filter((k) => patch[k as keyof ToolPatch] !== undefined);
-          return `Changed “${s.name}” (${changed.join(', ') || 'nothing'}): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}; ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}.${paused ? ' It changed what it can do, so it is paused now: the user turns it on again from its page (say so).' : s.paused ? ' It is paused: the user turns it on from its page, or you do with sentinel_resume when they ask.' : ' It stays on: its next run uses the change.'}${heedPlan(s)} \`sentinel:${s.id}\``;
+          return `Changed “${s.name}” (${changed.join(', ') || 'nothing'}): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}; ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}.${paused ? ' It changed what it can do, so it is paused now: the user turns it on again from its page (say so).' : s.paused ? ' It is paused: the user turns it on from its page, or you do with whale_resume when they ask.' : ' It stays on: its next run uses the change.'}${heedPlan(s)} \`whale:${s.id}\``;
         };
         const was = need(ref);
         const next = this.fromToolPatch(patch, was);
@@ -4369,7 +4369,7 @@ export class Sentinels {
           if (broken.length) throw new Error(this.clean(was.id, notSaved('Not changed', broken)));
           // The steps as checked (their ids kept), so what the preview says is what was saved.
           const { sentinel: s, paused } = this.claudeUpdate(was.id, steps ? { ...patch, steps: steps as unknown as ToolPatch['steps'] } : patch, { unwatched });
-          return `${said(s, paused)}\n\nThe ${checks.length === 1 ? 'source it changed was' : 'sources it changed were'} run once. Show the user this preview, and fix any flagged column or ask them what it means; sentinel_test keeps what it finds:\n\n${this.clean(was.id, describePreviews(checks.map((c) => c.preview)))}`;
+          return `${said(s, paused)}\n\nThe ${checks.length === 1 ? 'source it changed was' : 'sources it changed were'} run once. Show the user this preview, and fix any flagged column or ask them what it means; whale_test keeps what it finds:\n\n${this.clean(was.id, describePreviews(checks.map((c) => c.preview)))}`;
         })();
       },
       remove: (ref: string) => {
@@ -4458,7 +4458,7 @@ function limitsOf(l: Limits): Limits {
 
 const oneLine = (text: string, max: number): string => text.replace(/\s+/g, ' ').trim().slice(0, max);
 
-/** Rows a source tried alone (sentinel_try_source) shows: enough for a table's columns. */
+/** Rows a source tried alone (whale_try_source) shows: enough for a table's columns. */
 const TRY_ROWS = 60;
 
 /** What a check compares to see that a source step changed: its source and what it keeps. */
@@ -4472,7 +4472,7 @@ function notSaved(what: string, broken: readonly SourceCheck[]): string {
 const isThought = (a: ActiveRun): a is GoingThought => 'thinks' in a;
 
 /** What a turn it started itself gets when it tries to change something. */
-const ONLY_LOOKS = 'You started this turn yourself, so it only looks: nothing changes. Offer what you would do with sentinel_ask_user, and do it when the user taps it';
+const ONLY_LOOKS = 'You started this turn yourself, so it only looks: nothing changes. Offer what you would do with whale_ask_user, and do it when the user taps it';
 /** What a run gets on a factory that covers for a computer: that computer's sentinels, boards and tasks aren't here. */
 const COVERED = 'This run is on a factory while the user’s own computer is off. It makes no tasks and threads, and changes no whale or dashboard: put what should be done in the report';
 const refuses = (why: string) => (): never => {
@@ -4505,7 +4505,7 @@ function variablesLine(s: Sentinel, { own, pod, project, uses = [], yours }: Sen
     ...(project ? [`- ${project.name}’s: ${names(project.keys)} (its scripts and sources may get more, from the project’s .env)`] : []),
     ...uses.map((u) => `- ${u.name}’s, which it may use: ${u.here ? names(u.keys) : 'that project isn’t on this computer'}`),
     `- the user’s: ${names(yours)}`,
-    ...(elsewhere.length ? ['Not in its hands, but in other projects of the user’s:', ...elsewhere.slice(0, 12).map((u) => `- ${u.name}: ${names(u.keys.slice(0, 30))}`), 'When its job needs one of those, ask the user whether it may use that project’s variables, saying which and why. On their yes: sentinel_update with uses.'] : []),
+    ...(elsewhere.length ? ['Not in its hands, but in other projects of the user’s:', ...elsewhere.slice(0, 12).map((u) => `- ${u.name}: ${names(u.keys.slice(0, 30))}`), 'When its job needs one of those, ask the user whether it may use that project’s variables, saying which and why. On their yes: whale_update with uses.'] : []),
     'Only the user adds a new one: on its page (About › What I can use), for every whale in Pod › ••• › Variables, or for a project in Settings › Environment. When one is missing everywhere, say which name you need.',
   ].join('\n');
 }
@@ -4628,7 +4628,7 @@ export function fromToolDraft(d: ToolDraft): SentinelDraft {
   };
 }
 
-/** sentinel_create/update's word about a frequent schedule with an agent step (frequentAgentNote): for Claude to tell the user. */
+/** whale_create/update's word about a frequent schedule with an agent step (frequentAgentNote): for Claude to tell the user. */
 function heedPlan(s: Sentinel): string {
   const note = frequentAgentNote(s);
   return note ? ` Tell the user: ${note}` : '';

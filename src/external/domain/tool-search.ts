@@ -15,7 +15,7 @@ export interface SearchableTool {
 /** Ranks tool names for a query, best first; a tool that shares no word with it is left out. */
 export type ToolRanking = (query: string) => readonly string[];
 
-/** The name counts twice: `sentinel_remove` is about removing sentinels more than any word in its description. */
+/** The name counts twice: `whale_remove` is about removing sentinels more than any word in its description. */
 const NAME_WEIGHT = 2;
 /** Schema keys that say how, not what: never words to find a tool by. */
 const SCHEMA_SYNTAX = new Set(['type', 'pattern', 'format', '$schema', 'additionalProperties']);

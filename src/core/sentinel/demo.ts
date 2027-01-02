@@ -630,7 +630,7 @@ function seedChat(store: Store): void {
         '',
         'Want me to put the open pull requests on the Ops dashboard too?',
       ].join('\n'),
-      steps: ['mcp__beluga_sentinel__sentinel_list', 'mcp__beluga_dashboard__metric_list'],
+      steps: ['mcp__beluga_pod__whale_list', 'mcp__beluga_dashboard__metric_list'],
       ts: asked + 20_000,
       endTs: asked + 60_000,
     },

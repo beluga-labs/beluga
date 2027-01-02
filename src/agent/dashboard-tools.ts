@@ -2,19 +2,20 @@ import { tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import type { DashboardTools, ToolTile } from './types.js';
 import { TILE_INFO, TILE_KINDS } from '../core/sentinel/dashboard-model.js';
+import { inKeptWords } from '../shared/whale-words.js';
 import { CREATURE_TINTS } from '../shared/creature.js';
 
 /**
  * Dashboards and numbers as Claude's tools (server `beluga_dashboard`, docs/sentinel.md §10), in
  * your own runs only: the numbers sentinels keep (metric_list, metric_read, so "what were
  * subscribers a month ago" works in any chat), your dashboards and their tiles, and inside a
- * sentinel's run, sentinel_measure to keep a number it found.
+ * sentinel's run, whale_measure to keep a number it found.
  */
 
-export const DASHBOARD_TOOL_NAMES = ['sentinel_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_remove', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read'].map((n) => `mcp__beluga_dashboard__${n}`);
+export const DASHBOARD_TOOL_NAMES = ['whale_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_remove', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read'].map((n) => `mcp__beluga_dashboard__${n}`);
 
 const dashboard = z.string().min(1).max(80).describe('The dashboard’s id (dashboard_list) or its name');
-const sentinel = z.string().min(1).max(80).describe('The whale’s id or name');
+const whale = z.string().min(1).max(80).describe('The whale’s id or name');
 const metric = z.string().min(1).max(80).describe('The metric’s name (metric_list), like subscribers');
 const compare = z.enum(['previous', 'day', 'week', 'month']);
 
@@ -22,9 +23,9 @@ const TILE = {
   width: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(6)]).optional().describe('Columns of six: a number 1, a series, table or output 3 (4 or 6 for wide ones)'),
   height: z.union([z.literal(1), z.literal(2)]).optional().describe('2: tall, twice the room (a long report, a big chart)'),
   title: z.string().max(80).optional().describe('Its own title (a divider’s words); the metric’s label when none'),
-  sentinel: sentinel.optional().describe('The whale a tile draws from: a number’s, table’s or goal’s, the one that speaks (says), whose days or runs it shows (days, status; status without one shows all)'),
+  whale: whale.optional().describe('The whale a tile draws from: a number’s, table’s or goal’s, the one that speaks (says), whose days or runs it shows (days, status; status without one shows all)'),
   metric: metric.optional().describe('A number’s, table’s or output’s metric; a series tile’s series metric (its kept array)'),
-  metrics: z.array(z.object({ sentinel, metric })).max(8).optional().describe('A series tile’s metrics over time, one or several'),
+  metrics: z.array(z.object({ whale, metric })).max(8).optional().describe('A series tile’s metrics over time, one or several'),
   goal: z.number().positive().optional().describe('A goal tile: the number it is on its way to. Ask the user for it, or say which one you took'),
   by: z.string().min(1).max(80).optional().describe('A share or rank of rows: the column that names the parts (found when left out)'),
   of: z.string().min(1).max(80).optional().describe('A share or rank of rows: the column of numbers that says how much (left out: the first one, or how often each part comes)'),
@@ -58,7 +59,7 @@ export function createDashboardToolDefs(d: DashboardTools) {
     ...(measure
       ? [
           tool(
-            'sentinel_measure',
+            'whale_measure',
             'Keep a number this whale run found ("the channel has 1,204 subscribers"): its name (subscribers), the value, and its unit (count, currency:USD, percent, ms, bytes, plain). The run’s Keep the numbers step keeps it with the run’s time; it shows on the whale’s page and dashboards, compared with the past. Only real numbers you looked up, never a guess.',
             { name: z.string().min(1).max(60), value: z.union([z.number(), z.string().max(40, 'value is one number (a JSON number, or text up to 40 characters like "1,204" or "$3.20"); put words in label')]), unit: z.string().max(20).optional(), label: z.string().max(80).optional() },
             (a) => guarded(() => measure(a.name, a.value, a.unit, a.label)),
@@ -73,13 +74,13 @@ export function createDashboardToolDefs(d: DashboardTools) {
       'dashboard_add_tile',
 `Add a tile to a dashboard. Kinds: ${TILE_KINDS.map((k) => `${k} (${TILE_INFO[k].hint.replace(/^./, (c) => c.toLowerCase())})`).join('; ')}. Tiles name a whale and what it keeps, never a query, a URL or a key. A dashboard is for what is read at a glance: numbers, goals, shares, trends, days. Leave raw answers and long reports (output, text) in the whale’s chat unless the user asks for them here.`,
       { dashboard, kind: KIND, ...TILE },
-      ({ dashboard: ref, ...t }) => guarded(() => d.addTile(ref, t as ToolTile)),
+      ({ dashboard: ref, ...t }) => guarded(() => d.addTile(ref, inKeptWords<ToolTile>(t))),
     ),
     tool(
       'dashboard_update_tile',
       'Change a tile: only the fields given change (compare: null follows the dashboard’s again).',
       { dashboard, tile: z.string().min(1).max(40).describe('The tile’s id (dashboard_list)'), ...TILE, compare: compare.nullable().optional() },
-      ({ dashboard: ref, tile: tileId, ...patch }) => guarded(() => d.updateTile(ref, tileId, patch)),
+      ({ dashboard: ref, tile: tileId, ...patch }) => guarded(() => d.updateTile(ref, tileId, inKeptWords(patch))),
     ),
     tool(
       'dashboard_move_tile',
@@ -92,8 +93,8 @@ export function createDashboardToolDefs(d: DashboardTools) {
     tool(
       'metric_read',
       'A metric’s points over time (two years at most), oldest first: to answer "what were subscribers a month ago" or to see a trend.',
-      { sentinel, name: metric, since: z.string().max(40).optional().describe('From when: a date (2026-09-01) or a time back (7d, 4w, 3 months); none: all of it') },
-      (a) => guarded(() => d.metricRead(a.sentinel, a.name, a.since)),
+      { whale, name: metric, since: z.string().max(40).optional().describe('From when: a date (2026-09-01) or a time back (7d, 4w, 3 months); none: all of it') },
+      (a) => guarded(() => d.metricRead(a.whale, a.name, a.since)),
     ),
   ];
 }

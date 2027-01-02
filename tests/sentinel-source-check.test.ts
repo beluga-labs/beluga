@@ -6,8 +6,8 @@ import { setup, until } from './sentinel-fakes.js';
 
 /**
  * Setup checks the data before saving, and a paused sentinel can be test-run (BLG-302, BLG-304):
- * the preview (first rows, how empty each column is, flagged columns), sentinel_create refusing a
- * source that fails, sentinel_test keeping what it finds without turning anything on.
+ * the preview (first rows, how empty each column is, flagged columns), whale_create refusing a
+ * source that fails, whale_test keeping what it finds without turning anything on.
  */
 
 const JOBS = [
@@ -26,7 +26,7 @@ const jobsDraft = (query = 'select id, file, project, who from jobs') => ({
   steps: [{ kind: 'measure', name: 'Yesterday’s jobs', from: 'source', source: { kind: 'postgres', query }, metrics: [{ name: 'jobs', kind: 'rows', label: 'Jobs' }] }],
 });
 
-describe('sentinel_create with a source', () => {
+describe('whale_create with a source', () => {
   it('runs it once first, saves, keeps it as a test run and answers with the preview (flagging the empty column)', async () => {
     const asked: Array<{ byClaude?: boolean; cwd: string }> = [];
     const fetchSource: SourceFetch = async (_source, cwd, _signal, opts) => {
@@ -35,7 +35,7 @@ describe('sentinel_create with a source', () => {
     };
     const s = setup({ fetchSource });
     const defs = createSentinelToolDefs(s.sentinels.forRun('sentinel-chat:main', 'p-me')!.tools);
-    const out = await call(defs, 'sentinel_create', jobsDraft());
+    const out = await call(defs, 'whale_create', jobsDraft());
     expect(out.isError).toBeUndefined();
     const text = out.content[0]!.text;
     expect(text).toMatch(/^Made “Yesterday’s translations”/);
@@ -55,13 +55,13 @@ describe('sentinel_create with a source', () => {
     const s = setup({ fetchSource: async (source, _cwd, _signal, opts) => (opts?.byClaude ? { needsYes: (source as { command: string }).command } : { rows: [], columns: [] }) });
     const defs = createSentinelToolDefs(s.sentinels.forRun('sentinel-chat:main', 'p-me')!.tools);
     const draft = { ...jobsDraft(), steps: [{ kind: 'measure', name: 'Count', from: 'source', source: { kind: 'command', command: 'wc -l jobs.csv' }, metrics: [{ name: 'n' }] }] };
-    const out = await call(defs, 'sentinel_create', draft);
+    const out = await call(defs, 'whale_create', draft);
     expect(out.isError).toBeUndefined();
     expect(out.content[0]!.text).toContain('not checked: it runs wc -l jobs.csv, which waits for the user’s yes');
   });
 });
 
-describe('sentinel_test: a paused sentinel, tested without turning it on', () => {
+describe('whale_test: a paused sentinel, tested without turning it on', () => {
   it('runs only its sources, keeps what they find, stays paused and starts nothing after it', async () => {
     const s = setup({ fetchSource: async () => ({ rows: [{ n: 6 }], columns: ['n'] }) });
     const made = s.sentinels.create({
@@ -77,7 +77,7 @@ describe('sentinel_test: a paused sentinel, tested without turning it on', () =>
     const after = s.sentinels.create({ name: 'After it', trigger: { kind: 'after', sentinelId: made.id, on: 'always' }, steps: [{ kind: 'notify', name: 'Tell me', phone: false }] });
     s.sentinels.pause(after.id, false);
     const defs = createSentinelToolDefs(s.sentinels.forRun('sentinel-chat:main', 'p-me')!.tools);
-    const out = await call(defs, 'sentinel_test', { id: made.id });
+    const out = await call(defs, 'whale_test', { id: made.id });
     expect(out.isError).toBeUndefined();
     expect(out.content[0]!.text).toContain('Test: Kept Translations: 6');
     expect(out.content[0]!.text).toContain('it stays paused');

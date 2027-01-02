@@ -753,7 +753,7 @@ export interface StepChoice {
 export const withoutGitHub = (project: { readonly github?: boolean } | undefined): boolean => project !== undefined && !project.github;
 
 export function stepChoices(access: Access, noGitHub = false): StepChoice[] {
-  // Wake one of your chats is made by /schedule in that chat (BLG-400) or by your agent (sentinel_create): no Add step for it.
+  // Wake one of your chats is made by /schedule in that chat (BLG-400) or by your agent (whale_create): no Add step for it.
   return (Object.keys(STEP_INFO) as StepKind[]).filter((kind) => kind !== 'chat').map((kind) => {
     const info = STEP_INFO[kind];
     const later = !stepAvailable(kind);
@@ -874,18 +874,18 @@ export function askLine(ask: SentinelAsk | undefined, live: { readonly running: 
   return { who: 'done', text: ask.answer || 'Done' };
 }
 
-/** Claude's words with each `sentinel:<id>` it names said by name (“Open pull requests”), as a one-line status shows them. */
+/** Claude's words with each `whale:<id>` it names said by name (“Open pull requests”), as a one-line status shows them. */
 export function namedLine(text: string, nameOf: (id: string) => string | undefined): string {
-  return text.replace(/`sentinel:([\w-]+)`/g, (m, id: string) => {
+  return text.replace(/`(?:whale|sentinel):([\w-]+)`/g, (m, id: string) => {
     const name = nameOf(id);
     return name ? `“${name}”` : m;
   });
 }
 
-/** A tool step in plain words ("mcp__beluga_sentinel__sentinel_update" → "changing the whale"). */
+/** A tool step in plain words ("mcp__beluga_pod__whale_update" → "changing the whale"). */
 function toolWords(line: string): string {
-  if (/sentinel_update/.test(line)) return 'changing the whale';
-  if (/sentinel_get|sentinel_list/.test(line)) return 'reading the whale';
+  if (/(whale|sentinel)_update/.test(line)) return 'changing the whale';
+  if (/(whale|sentinel)_(get|list)/.test(line)) return 'reading the whale';
   return line.replace(/^mcp__\w+__/, '').slice(0, 120);
 }
 

@@ -338,7 +338,7 @@ function keepInStep(session: Session, sentinels: Sentinels, store: SentinelSync)
  * A Keep the numbers step's source, run as views run theirs (your environment, the source's own
  * checks: never a credential file), fresh each run. It's your own sentinel's, so it doesn't wait for a
  * yes the way a command in a chat does; a change by your Claude to it pauses the sentinel instead.
- * Your Claude checking or testing one alone (`byClaude`: before saving, sentinel_test) runs what's
+ * Your Claude checking or testing one alone (`byClaude`: before saving, whale_test) runs what's
  * read-only by itself (a database, a file, an address without your variables); a command, or an
  * address that would carry one of your variables, waits for your yes (Run Now, or a view's Run).
  */

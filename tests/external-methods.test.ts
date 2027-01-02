@@ -19,7 +19,7 @@ const LEVELS: readonly Level[] = ['blocked', 'ask', 'trusted', 'full'];
 const chat: ChatRef = { id: 'c1', kind: 'project', title: 'c1', projectId: 'p1', projectName: 'api', status: 'idle', createdBy: 'you', creationSource: 'beluga' };
 const reads = { projects: () => [{ id: 'p1', name: 'api' }], chats: () => [chat, { ...chat, id: 'dm:bob', kind: 'dm', projectId: undefined }, { ...chat, id: 'group:g1', kind: 'group', projectId: undefined }] } as unknown as ChatRead;
 /** Each argument a row can name for what it acts on, in scope. The rest of a row's arguments reach only a stub. */
-const ARGS: Record<string, unknown> = { task: 'BLG-1', plan: 'pl1', sentinel: 's1', dashboard: 'd1', board: 'b1', conversation: 'dm:bob', chat: 'c1', channel: 'ws:c1', project: 'p1', where: 'p1', request: 'r1', dialogue: { channel: 'ws:c1' }, file: 'a.ts', peer: 'bob', dm: 'dm:bob', group: 'g1' };
+const ARGS: Record<string, unknown> = { task: 'BLG-1', plan: 'pl1', whale: 's1', dashboard: 'd1', board: 'b1', conversation: 'dm:bob', chat: 'c1', channel: 'ws:c1', project: 'p1', where: 'p1', request: 'r1', dialogue: { channel: 'ws:c1' }, file: 'a.ts', peer: 'bob', dm: 'dm:bob', group: 'g1' };
 const grant = (level: Level, over: Partial<Grant> = {}): Grant => ({ id: 'g', name: 'GrokBot', clientId: 'c', redirectHost: 'h', route: 'local', level, projects: ['p1'], chats: { dms: true, groups: true }, createdAt: 0, expiresAt: Date.now() + 60_000, lastSeen: 0, ...over });
 
 describe('a method that leaves its answer in the state', () => {
