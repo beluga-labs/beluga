@@ -350,6 +350,7 @@ export const makeView: MakeView = (root, actions) => {
       was = s;
       where = whereOf(s, where);
       scene.be(moodOf(s), where);
+      if (s.at === 'welcome') scene.roam();
       if (up && before && keyOf(before) === keyOf(s)) {
         up.update?.(s as never);
         return;

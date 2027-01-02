@@ -13,6 +13,8 @@ export interface Scene {
   be(mood: Mood, where: number): void;
   /** Once: up out of the water and in again. */
   leap(): void;
+  /** It has nothing to do: it swims here and there, and leaps now and then. Until the next `be`. */
+  roam(): void;
 }
 
 const SKIN = 'M27 34.3C31 36.7 36.6 34 41 29.2C47.5 21.6 49 13.5 59 8C64.5 5 71.5 3.4 77.5 3.4C91.5 3.4 102.7 13.6 102.7 28.5C102.7 31 102.4 32.2 102.6 33.6C103 35.6 104 37 103.8 39.6C103.5 42.8 102 43.8 101 44.4C98.5 52 90.5 58.5 79 63C73 65.4 67 66.6 60 66.6C41 66.6 25 57 19.6 41.2Z';
@@ -51,27 +53,46 @@ export function makeScene(): Scene {
   el.className = 'scene';
   el.setAttribute('aria-hidden', 'true');
   // Constant markup only: nothing from a computer comes near it.
-  el.innerHTML = `${crest('back', 340, 9)}<div class="held"><div class="phone"><i></i></div></div><div class="lane"><div class="way"><div class="splash">${'<i></i>'.repeat(7)}</div><div class="leap"><div class="turn"><div class="bob">${WHALE}</div></div></div></div></div>${crest('front', 260, 8)}${crest('deep', 420, 10)}`;
+  el.innerHTML = `${crest('back', 340, 9)}<div class="held"><div class="splash">${'<i></i>'.repeat(7)}</div><div class="rises"><div class="tilts"><div class="phone"><b class="home"></b><b class="chats"></b><b class="chat"></b><b class="work"></b><i></i></div></div></div></div><div class="lane"><div class="way"><div class="splash">${'<i></i>'.repeat(7)}</div><div class="leap"><div class="turn"><div class="bob">${WHALE}</div></div></div></div></div>${crest('front', 260, 8)}${crest('deep', 420, 10)}`;
   const way = el.querySelector<HTMLElement>('.way')!;
   let at: number | undefined;
   let turning: ReturnType<typeof setTimeout> | undefined;
+  let next: ReturnType<typeof setTimeout> | undefined;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
 
-  return {
+  // The phone in the water leans a little towards the pointer.
+  const held = el.querySelector<HTMLElement>('.held')!;
+  const lean = (e: PointerEvent): void => {
+    if (e.pointerType !== 'mouse' || still.matches || !held.offsetWidth) return;
+    held.style.setProperty('--x', (e.clientX / innerWidth - 0.5).toFixed(3));
+    held.style.setProperty('--y', (e.clientY / innerHeight - 0.5).toFixed(3));
+  };
+  addEventListener('pointermove', lean, { passive: true });
+
+  const scene: Scene = {
     el,
+    roam() {
+      clearTimeout(next);
+      if (still.matches) return;
+      // On a computer there is open water between the words and the phone: there it leaps, and nowhere else.
+      const open = held.offsetWidth > 0;
+      let turn = 0;
+      const go = (): void => {
+        const leaps = open && turn % 4 === 1;
+        next = setTimeout(go, turn === 0 ? 3_400 : 5_500 + Math.random() * 3_000);
+        if (document.hidden) return;
+        if (leaps) scene.leap();
+        else swim(turn % 2 ? 0.1 + Math.random() * 0.25 : open ? 0.86 : 0.65 + Math.random() * 0.25);
+        turn++;
+      };
+      next = setTimeout(go, open ? 700 : 4_000);
+    },
     be(mood, where) {
+      clearTimeout(next);
       el.dataset.mood = mood;
       // The water runs faster past one that swims, without a jump.
       for (const a of el.getAnimations({ subtree: true })) if (a instanceof CSSAnimation && a.animationName === 'run') a.updatePlaybackRate(mood === 'swim' ? 3.2 : mood === 'rest' ? 0.6 : 1);
-      if (where === at) return;
-      const far = at === undefined ? 0 : Math.abs(where - at);
-      const back = at !== undefined && where < at;
-      at = where;
-      way.style.setProperty('--for', `${Math.round(Math.max(far ? 900 : 0, far * ACROSS_MS))}ms`);
-      way.style.setProperty('--at', String(where));
-      clearTimeout(turning);
-      way.classList.toggle('back', back);
-      // There: it faces the way on again.
-      if (back) turning = setTimeout(() => way.classList.remove('back'), Math.max(900, far * ACROSS_MS));
+      swim(where);
     },
     leap() {
       way.classList.remove('leaps');
@@ -80,4 +101,17 @@ export function makeScene(): Scene {
       setTimeout(() => way.classList.remove('leaps'), 1700);
     },
   };
+  function swim(where: number): void {
+    if (where === at) return;
+    const far = at === undefined ? 0 : Math.abs(where - at);
+    const back = at !== undefined && where < at;
+    at = where;
+    way.style.setProperty('--for', `${Math.round(Math.max(far ? 900 : 0, far * ACROSS_MS))}ms`);
+    way.style.setProperty('--at', String(where));
+    clearTimeout(turning);
+    way.classList.toggle('back', back);
+    // There: it faces the way on again.
+    if (back) turning = setTimeout(() => way.classList.remove('back'), Math.max(900, far * ACROSS_MS));
+  }
+  return scene;
 }

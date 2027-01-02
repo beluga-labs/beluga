@@ -916,7 +916,7 @@ form + .acts {
   [data-at='welcome'] .lane {
     right: auto;
     left: max(14px, 50% - var(--wide) / 2 - 12px);
-    width: 31rem;
+    width: calc(var(--wide) - 372px);
   }
   [data-at='welcome'] .held {
     position: absolute;
@@ -926,19 +926,31 @@ form + .acts {
     display: block;
     width: 308px;
   }
-  .phone {
+  /* Out of the water it comes, once; then it stands there, and sways. */
+  .rises {
     position: absolute;
     bottom: 0;
+    width: 100%;
+    animation: rise 1.7s 0.25s backwards;
+  }
+  .tilts {
+    transform: perspective(1100px) rotateY(calc(var(--x, 0) * 16deg)) rotateX(calc(var(--y, 0) * -9deg));
+    transform-origin: 50% 80%;
+    transition: transform 0.5s var(--out);
+  }
+  .phone {
+    position: relative;
     width: 100%;
     /* No higher than the page: what there is less of is under water anyway. */
     height: min(650px, 100vh - var(--sea) + 60px);
     border: 9px solid #17171a;
     border-bottom: 0;
     border-radius: 50px 50px 0 0;
-    background: #f4f4f5 url('/pictures/phone-light.webp') 50% 34px / 290px auto no-repeat;
+    background: #f4f4f5;
     box-shadow:
       0 0 0 1.5px #3b3b40,
       0 30px 60px -20px rgba(28, 45, 60, 0.28);
+    overflow: hidden;
     transform: rotate(3deg);
     transform-origin: 50% 100%;
     animation: sway 7.6s ease-in-out infinite;
@@ -953,14 +965,96 @@ form + .acts {
     background: #17171a;
     transform: translateX(-50%);
   }
+  /* Real pictures of Beluga, one after another as somebody would go: Home, Chats, one of them, Work. */
+  .phone b {
+    position: absolute;
+    inset: 0;
+    background: #f4f4f5 50% 34px / 290px auto no-repeat;
+    animation: 21s 3.2s infinite both;
+  }
+  .phone .home {
+    background-image: url('/pictures/home-light.webp');
+  }
+  .phone .chats {
+    background-image: url('/pictures/chats-light.webp');
+    animation-name: chats;
+  }
+  .phone .chat {
+    background-image: url('/pictures/chat-light.webp');
+    box-shadow: -12px 0 30px rgba(0, 0, 0, 0.12);
+    animation-name: chat;
+  }
+  .phone .work {
+    background-image: url('/pictures/work-light.webp');
+    animation-name: work;
+  }
+  .held .splash {
+    /* From behind it, to both sides. */
+    bottom: 92px;
+    left: 50%;
+    transform: scale(2.3, 1.5);
+  }
+  .held .splash i {
+    animation: drop 0.8s 0.62s forwards;
+  }
+  /* The words come in one after another. */
+  [data-at='welcome'] main:not(.in) > * {
+    animation: in 0.7s calc(var(--n, 0) * 70ms + 80ms) var(--out) backwards;
+  }
+  main > :nth-child(2) {
+    --n: 1;
+  }
+  main > :nth-child(3) {
+    --n: 2.4;
+  }
+  main > :nth-child(4) {
+    --n: 4;
+  }
+  main > :nth-child(5) {
+    --n: 5;
+  }
+  main > :nth-child(6) {
+    --n: 7;
+  }
 }
 @media (min-width: 900px) and (min-height: 620px) and (prefers-color-scheme: dark) {
   .phone {
-    background-color: #1c1c1e;
-    background-image: url('/pictures/phone-dark.webp');
+    background: #1c1c1e;
     box-shadow:
       0 0 0 1.5px #74747d,
       0 30px 60px -20px rgba(0, 0, 0, 0.5);
+  }
+  .phone b {
+    background-color: #1c1c1e;
+  }
+  .phone .home {
+    background-image: url('/pictures/home-dark.webp');
+  }
+  .phone .chats {
+    background-image: url('/pictures/chats-dark.webp');
+  }
+  .phone .chat {
+    background-image: url('/pictures/chat-dark.webp');
+  }
+  .phone .work {
+    background-image: url('/pictures/work-dark.webp');
+  }
+}
+@keyframes rise {
+  0% {
+    transform: translateY(104%) rotate(9deg);
+    animation-timing-function: cubic-bezier(0.2, 0.75, 0.35, 1);
+  }
+  58% {
+    transform: translateY(-3.5%) rotate(-1.5deg);
+    animation-timing-function: ease-in-out;
+  }
+  82% {
+    transform: translateY(1.2%) rotate(0.6deg);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: none;
   }
 }
 @keyframes sway {
@@ -970,6 +1064,54 @@ form + .acts {
   }
   50% {
     transform: translateY(-5px) rotate(2.3deg);
+  }
+}
+/* A tab: it's there at once, as in the app. A chat: it comes in from the side, and goes back there. */
+@keyframes chats {
+  0%,
+  18% {
+    opacity: 0;
+  }
+  19.2%,
+  68% {
+    opacity: 1;
+  }
+  69.2%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes chat {
+  0%,
+  34% {
+    visibility: hidden;
+    transform: translateX(104%);
+    animation-timing-function: cubic-bezier(0.22, 0.8, 0.3, 1);
+  }
+  36.4%,
+  60% {
+    visibility: visible;
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0.1, 0.4, 1);
+  }
+  62%,
+  100% {
+    visibility: hidden;
+    transform: translateX(104%);
+  }
+}
+@keyframes work {
+  0%,
+  68% {
+    opacity: 0;
+  }
+  69.2%,
+  94% {
+    opacity: 1;
+  }
+  95.2%,
+  100% {
+    opacity: 0;
   }
 }
 @media (hover: hover) {
