@@ -13,7 +13,7 @@ export type Opened = { readonly kind: 'visual'; readonly n: number } | { readonl
 
 export const openedId = (o: Opened): string => (o.kind === 'visual' ? `v${o.n}` : o.kind === 'task' ? `t:${o.key}` : `i:${o.path}`);
 
-const ICONS: Record<string, IconName> = { graph: 'graph', table: 'table', chart: 'chartLine', stats: 'gauge', code: 'file', colors: 'palette', gantt: 'gantt', heatmap: 'heat', calendar: 'calendar', tasks: 'task', source: 'file', comments: 'chat', diagram: 'graph', image: 'image', block: 'file' };
+const ICONS: Record<string, IconName> = { graph: 'graph', table: 'table', chart: 'chartLine', stats: 'gauge', code: 'file', colors: 'palette', gantt: 'gantt', events: 'lanes', heatmap: 'heat', calendar: 'calendar', tasks: 'task', source: 'file', comments: 'chat', diagram: 'graph', image: 'image', block: 'file' };
 
 /** A visual's block, fetched once per conversation and kept while the view is open. */
 const blocks = new Map<string, string | null>();

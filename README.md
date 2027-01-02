@@ -100,7 +100,7 @@ Ask about your data and your agent finds the database, connects and runs the que
     <img src="assets/mac/views-still.png" alt="Asking 'show me the payments dashboard': your agent answers with stat tiles (revenue, payments, failed rate, p95), an area chart of payments per day whose legend turns series off and on, and a table of the latest orders paged straight from the source" width="900">
   </picture>
 </p>
-<p align="center"><sub><b>Charts, stats and tables</b>: line, area, bar, pie, scatter, gantt, heatmap, calendar. A table pages, sorts and searches by itself, straight from a file, a database, a URL or a command. <a href="docs/views.md">More</a></sub></p>
+<p align="center"><sub><b>Charts, stats and tables</b>: line, area, bar, pie, scatter, gantt, timeline, heatmap, calendar. A table pages, sorts and searches by itself, straight from a file, a database, a URL or a command. <a href="docs/views.md">More</a></sub></p>
 
 <p align="center">
   <picture>

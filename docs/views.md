@@ -8,7 +8,7 @@ Your agent can show you data, not just tell you about it. Tables, charts, stat t
 
 ## When the agent uses them
 
-Most answers are words. The agent reaches for a view without being asked whenever what it's saying has that shape: rows (a table), a trend (a chart), work over time (a gantt), a grid of counts (a heatmap), activity by day (a calendar). It adds at most one or two per answer, and never one just for decoration.
+Most answers are words. The agent reaches for a view without being asked whenever what it's saying has that shape: rows (a table), a trend (a chart), work over dates (a gantt), what happened in order or went between processes, services or people (events: a timeline), a grid of counts (a heatmap), activity by day (a calendar). It adds at most one or two per answer, and never one just for decoration.
 
 **Plain Markdown tables already look like this.** Claude Code writes tables all the time. Any plain one in an answer (text, numbers, bold, code: no links or pictures) is drawn as a table view without the agent doing anything: sort by a heading, search a long one, switch it to a chart (`97.7%`, `$0.30` and `412 ms` read as numbers). Its tools show on hover. A cell that names a task, a worktree, a plan or a chat (`task:BLG-12`, `worktree:wt-…`, `plan:…`, `chat:…`, or a board key the words linked) shows its chip, on the Mac and the phone, and the table still sorts and searches by its text. A ref to nothing here stays as written (`src/shared/render/cell-refs.ts`).
 
@@ -22,7 +22,7 @@ The agent doesn't have to know about these: a code block is drawn as what it is 
 | ```` ```json ```` (or JSONC) | A colored tree that folds, each object and array with what it holds; Tree / Raw, Copy, Copy Beautified, Copy Minified, Copy Path |
 | A shell session (`$ npm test` and what it printed), ```` ```console ````, ```` ```output ````, or text with ANSI colors | A terminal: prompts apart, ANSI colors drawn, errors and warnings tinted, long output folded to its last lines; Copy Output, Copy Commands |
 | `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, ```` ```math ```` | Typeset math (KaTeX on the Mac, MathJax SVG on the phone). "$5 and $10" stays words |
-| ```` ```mermaid ```` | Our own graph (flowchart, sequence, state, ER, class: docs/graphs.md), a donut chart (pie) or a gantt; other kinds drawn by Mermaid |
+| ```` ```mermaid ```` | Our own graph (flowchart, state, ER, class: docs/graphs.md), a timeline (sequence), a donut chart (pie) or a gantt; other kinds drawn by Mermaid |
 
 A JSON block still being written shows as code until it's whole.
 
@@ -36,6 +36,7 @@ A JSON block still being written shows as code until it's whole.
 | `code` | a snippet or a whole file | line numbers from where it starts, highlighted lines, wrap, Copy; long code folds |
 | `colors` | swatches, or pickers with `"pick": true` | copy a value, check contrast with white and black text, change and add colors, copy as CSS or JSON, *Use These Colors* puts them in the message box |
 | `gantt` | a bar per row along time, in lanes | hover (tap on the phone) for dates, progress and status; a line at today |
+| `events` | a timeline of what happened, in order: a lane per process, service or person, arrows for what went between them; with one lane, a history | point at an event (tap on the phone) to follow its arrows and read its note |
 | `heatmap` | an x × y grid colored by a value | hover for the cell's value; a scale from least to most |
 | `calendar` | days in week columns, colored by a value | hover for the day; how many days had any, and the total |
 
@@ -172,7 +173,7 @@ Without the tool, the same JSON works in a fenced `beluga-view` block (or `belug
 
 | Field | Meaning |
 |---|---|
-| `type` | `table` (the default), `chart`, `stats`, `code`, `colors`, `gantt`, `heatmap`, `calendar` |
+| `type` | `table` (the default), `chart`, `stats`, `code`, `colors`, `gantt`, `events`, `heatmap`, `calendar` |
 | `title`, `summary` | shown at the top |
 | `data` | rows: objects, arrays (with `columns`), or CSV/TSV text (up to 500) |
 | `source` | where to fetch rows from (below) |
@@ -227,6 +228,38 @@ Only data: the agent gives the rows, the window draws them. Columns are found by
 | `calendar` | `x` (the date), `value`, `label` (words for a day); `min`, `max` | `date`/`day`; `value`/`count`; without a value each row counts once |
 
 `colors: [low, high]` picks the scale (hex); the default is a soft blue (heatmap) or green (calendar), light and dark. A chart with `"chart": "heatmap"` (or gantt, calendar) is read as that view. The plans are `src/shared/render/grid-model.ts`.
+
+### Events (a timeline)
+
+Rows are events, in order, and time runs down. No dates are needed: the order is enough. Use it for a concurrency schedule, messages between services, an incident or a history. Use a gantt for bars between dates.
+
+````
+```beluga-view
+{
+  "type": "events", "title": "A slow message", "lanes": ["P0", "P1"],
+  "data": [
+    { "lane": "P0", "event": "W(x)2", "id": "w2", "step": 1 },
+    { "lane": "P1", "event": "R(x)0", "step": 2 },
+    { "lane": "P1", "event": "x=2 arrives", "from": "w2", "step": 3 },
+    { "lane": "P1", "event": "R(x)0", "step": 4, "status": "stuck", "note": "x is 2 now" }
+  ]
+}
+```
+````
+
+| Column | Meaning |
+|---|---|
+| `event` | what happened (also `label`, `message`, `title`…; `label` on the view picks another column) |
+| `lane` | whose lane it's in (also `process`, `service`, `who`…; `group` on the view picks another column). One lane or none: a history, a dot per event |
+| `step` | its place in the order. Events with the same step sit side by side; without steps, each comes after the one before |
+| `time` | shown beside the row as written ("10:42", "t3"); full dates are shortened |
+| `id`, `from` | `from` names the `id` of the event this one came from: an arrow, long when it was slow. Several with commas |
+| `from`, `to` | two lanes instead: a message sent and received in one step. `kind` can be `reply` (dashed) or `async` (an open arrowhead) |
+| `status` | words like "failed", "stuck" or "lost" are marked with a cross, "late" with a warning, "ok" with a tick |
+| `note` | a smaller line under it |
+| `section` | on a row with no event: a line across the lanes that starts a part |
+
+`lanes` on the view gives the order of the lanes, and keeps one where nothing happens. `"type": "timeline"` is read as a gantt when its rows have a start or an end, else as events. A phone with an older app shows the rows as a table. The plan and the layout are `src/shared/render/events-model.ts`, the same on the Mac and the phone.
 
 ### Code and colors
 

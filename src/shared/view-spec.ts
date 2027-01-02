@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { planEvents } from './render/events-model.js';
 
 /**
  * `beluga-view`: the live elements Claude shows you (a fenced block of JSON in an answer, or what
@@ -12,7 +13,7 @@ import { z } from 'zod';
  */
 
 export const VIEW_FENCE = 'beluga-view';
-export const VIEW_TYPES = ['table', 'chart', 'stats', 'code', 'colors', 'gantt', 'heatmap', 'calendar'] as const;
+export const VIEW_TYPES = ['table', 'chart', 'stats', 'code', 'colors', 'gantt', 'events', 'heatmap', 'calendar'] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
 
 /** `beluga-view`, or a type's own tag (`beluga-table`, `beluga-chart`…) that says which it is. */
@@ -245,7 +246,7 @@ export type QueryPatch = { readonly sort?: { readonly key: string; readonly dir:
 
 const viewSchema = z.object({
   version: z.literal(1).optional(),
-  type: kindOf(VIEW_TYPES, { grid: 'table', list: 'table', graph: 'chart', plot: 'chart', kpi: 'stats', metrics: 'stats', snippet: 'code', palette: 'colors', colours: 'colors', timeline: 'gantt', roadmap: 'gantt', schedule: 'gantt', matrix: 'heatmap', heat: 'heatmap', activity: 'calendar', contributions: 'calendar', days: 'calendar' }, 'table'),
+  type: kindOf(VIEW_TYPES, { grid: 'table', list: 'table', graph: 'chart', plot: 'chart', kpi: 'stats', metrics: 'stats', snippet: 'code', palette: 'colors', colours: 'colors', history: 'events', sequence: 'events', swimlane: 'events', swimlanes: 'events', incident: 'events', roadmap: 'gantt', schedule: 'gantt', matrix: 'heatmap', heat: 'heatmap', activity: 'calendar', contributions: 'calendar', days: 'calendar' }, 'table'),
   title: clip(120).optional(),
   summary: clip(400).optional(),
   columns: z.array(columnSchema).max(MAX_COLUMNS).optional(),
@@ -305,6 +306,9 @@ const viewSchema = z.object({
   value: clip(80).optional(),
   min: z.number().optional(),
   max: z.number().optional(),
+  // ---- events (a row per event, in order, in lanes by "group")
+  /** The lanes in order, also those where nothing happens. */
+  lanes: z.array(short(80)).max(40).optional(),
   /** A gantt's line at today (on unless false). */
   today: z.boolean().optional(),
 });
@@ -355,6 +359,7 @@ export interface View {
   readonly min?: number;
   readonly max?: number;
   readonly today: boolean;
+  readonly lanes?: readonly string[];
 }
 
 export type ViewParse =
@@ -381,12 +386,24 @@ export function looksUnfinished(text: string): boolean {
   return inString || open.length > 0;
 }
 
+const GANTT_KEY = /^(start|starts?_?at|start_?date|begins?|end|ends?_?at|end_?date|finish|finishes|due|due_?date|deadline|duration|days)$/i;
+/** "timeline" says either: bars from a start to an end (or rows not here yet to tell by) are a gantt, things that happened are events. */
+function timelineType(raw: object): 'gantt' | 'events' {
+  const v = raw as { start?: unknown; end?: unknown; lanes?: unknown; data?: unknown };
+  if (v.lanes !== undefined) return 'events';
+  if (v.start !== undefined || v.end !== undefined) return 'gantt';
+  const keys = v.data === undefined ? [] : toRows(v.data).columns;
+  return !keys.length || keys.some((k) => GANTT_KEY.test(k)) ? 'gantt' : 'events';
+}
+
 /** Read a view from parsed JSON (the tool's input, or a block's). `type`: what the fence said. */
 export function readView(raw: unknown, type?: ViewType): ViewParse {
   const given = type && raw && typeof raw === 'object' && !Array.isArray(raw) ? { type, ...(raw as object) } : Array.isArray(raw) ? { type: type ?? 'table', data: raw } : raw;
-  // A chart "of kind" heatmap, gantt or calendar is that view.
+  // A chart "of kind" heatmap, gantt, events or calendar is that view.
   const asked = given && typeof given === 'object' ? (given as { chart?: unknown }).chart : undefined;
-  const input = typeof asked === 'string' && /^(heatmap|gantt|timeline|calendar)$/i.test(asked) ? { ...(given as object), type: asked.toLowerCase() === 'timeline' ? 'gantt' : asked.toLowerCase(), chart: undefined } : given;
+  const moved = typeof asked === 'string' && /^(heatmap|gantt|timeline|events|calendar)$/i.test(asked) ? { ...(given as object), type: asked.toLowerCase(), chart: undefined } : given;
+  const named = moved && typeof moved === 'object' ? (moved as { type?: unknown }).type : undefined;
+  const input = typeof named === 'string' && named.trim().toLowerCase() === 'timeline' ? { ...(moved as object), type: timelineType(moved as object) } : moved;
   const parsed = viewSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -424,7 +441,12 @@ function tidy(v: RawView): ViewParse {
   if (type === 'code' && v.code === undefined && !v.source) return { ok: false, error: 'a code view needs "code" or a "source"', incomplete: false };
   if (type === 'colors' && !swatches.length && !v.pick) return { ok: false, error: 'a colors view needs "swatches"', incomplete: false };
   if (type === 'stats' && !items.length && !kept.length && !v.source) return { ok: false, error: 'a stats view needs "items"', incomplete: false };
-  if ((type === 'table' || type === 'chart' || type === 'gantt' || type === 'heatmap' || type === 'calendar') && !kept.length && !v.source) return { ok: false, error: `a ${type} needs "data" or a "source"`, incomplete: false };
+  if ((type === 'table' || type === 'chart' || type === 'gantt' || type === 'events' || type === 'heatmap' || type === 'calendar') && !kept.length && !v.source) return { ok: false, error: `${type === 'events' ? 'an events view' : `a ${type}`} needs "data" or a "source"`, incomplete: false };
+  if (type === 'events' && kept.length) {
+    const plan = planEvents(v, kept, columns);
+    if (!plan && !v.source) return { ok: false, error: 'an events view needs an "event" (what happened) in its rows', incomplete: false };
+    if (plan?.unmatched.length) warnings.push(`No event has the id ${plan.unmatched.slice(0, 5).map((n) => `"${n}"`).join(', ')}, so its arrow is left out`);
+  }
   const view: View = {
     type,
     ...(v.title ? { title: v.title } : {}),
@@ -470,6 +492,7 @@ function tidy(v: RawView): ViewParse {
     ...(v.min !== undefined ? { min: v.min } : {}),
     ...(v.max !== undefined ? { max: v.max } : {}),
     today: v.today ?? true,
+    ...(v.lanes?.length ? { lanes: v.lanes } : {}),
   };
   return { ok: true, view, warnings };
 }
