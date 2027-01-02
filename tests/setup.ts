@@ -49,9 +49,19 @@ delete process.env.KLAUD_HOME;
 // Nor the developer's Codex sessions (deleting a worktree forgets the ones that ran there).
 process.env.CODEX_HOME = made('codex-home');
 
-// Hooks run last-registered first, so this comes after each file's own cleanup. A process still
-// holding a folder (Windows) only leaves it behind: never fail the file for it.
-afterAll(() => {
+// Hooks run last-registered first, so this comes after each file's own cleanup. A save still on its way
+// (place-file.ts) lands first: its folder is gone by now, and the warning it would log after the file is
+// done fails the whole run ("Closing rpc while onUserConsoleLog was pending"). Loaded here, not at the
+// top: a test that mocks a module must still get its own. A process still holding a folder (Windows)
+// only leaves it behind: never fail the file for it.
+const temps = [...new Set([os.tmpdir(), realpathSync(os.tmpdir())])];
+afterAll(async () => {
+  try {
+    const { landWaiting } = await import('../src/core/place-file.js');
+    for (const dir of temps) landWaiting(dir);
+  } catch {
+    // What can't be written belongs to a folder that is going anyway.
+  }
   try {
     fs.rmSync(homes, { recursive: true, force: true });
   } catch {

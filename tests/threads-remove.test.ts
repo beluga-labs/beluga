@@ -57,7 +57,7 @@ describe('a chat of its own that a chat started', () => {
     sh(root, 'init', '-b', 'main');
     sh(root, '-c', 'user.email=t@t', '-c', 'user.name=T', 'commit', '--allow-empty', '-m', 'init');
     await ctl.refresh();
-    return manager.list.find((p) => p.root.endsWith(`/${name}`))!.id;
+    return manager.list.find((p) => path.basename(p.root) === name)!.id;
   };
   const solo = (starter: string): ThreadRecord => ({ ...record(starter, 'Starter', starter, 1), own: true });
 
