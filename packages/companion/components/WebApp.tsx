@@ -2,7 +2,7 @@ import { SquarePlus } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Linking, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { APP_ONLY, APP_URL, INSTALL_CHANGED, INSTALL_SIGNS, INSTALL_STEPS, INSTALL_TITLE, INSTALL_WHY, type InstallStep, MOVES_TITLE, MOVES_WHY, NOTIFY_TITLE, NOTIFY_WHY, type WebApp, webApp } from '../../../src/shared/web-app';
+import { APP_ONLY, APP_URL, INSTALL_CHANGED, installShows, INSTALL_SIGNS, INSTALL_STEPS, INSTALL_TITLE, INSTALL_WHY, type InstallStep, MOVES_TITLE, MOVES_WHY, NOTIFY_TITLE, NOTIFY_WHY, type WebApp, webApp } from '../../../src/shared/web-app';
 import { prefs } from '../lib/notifications';
 import { store } from '../lib/store';
 import { color } from '../lib/theme';
@@ -81,6 +81,7 @@ export function InstallSheet({ visible, onClose }: { readonly visible: boolean; 
   useEffect(() => {
     if (!app || !visible) return;
     app.offered('install');
+    installShows();
     look();
     document.addEventListener(INSTALL_CHANGED, look);
     return () => document.removeEventListener(INSTALL_CHANGED, look);

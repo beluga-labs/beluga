@@ -6,6 +6,7 @@ import type { Duplex } from 'node:stream';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import { belugaHome } from '../core/home.js';
+import { computerOf, secretOf } from './code.js';
 import { Line, aroundOf, aroundPipe } from './line.js';
 import type { Dial } from './meeting.js';
 import { Points } from './points.js';
@@ -32,21 +33,33 @@ const Phone = z.object({
   at: z.number(),
   /** It has the page for itself and came straight once: it needs no address of this computer any more. */
   kept: z.boolean().optional(),
+  /** It opens Beluga at the start page (docs/web.md): its code comes from there, never from here. */
+  page: z.boolean().optional(),
   /** It was removed then: told so when it next asks, so it clears itself. */
   gone: z.number().optional(),
 });
 type Phone = z.infer<typeof Phone>;
-const Stored = z.object({ jwk: z.record(z.string(), z.unknown()), pub: z.string(), phones: z.array(Phone).max(400) });
+const Stored = z.object({ jwk: z.record(z.string(), z.unknown()), pub: z.string(), phones: z.array(Phone).max(400), expected: z.array(z.unknown()).optional() });
 /** A removed one is told for this long. */
 const GONE_MS = 90 * DAY_MS;
 /** How far a phone's clock may be off, and how long its message counts. */
 const FRESH_MS = 15 * 60_000;
 /** Connections of one browser at once (its tabs, and the ones it hasn't noticed are dead). */
 const MAX_LINES = 6;
+/** Calls of one phone at once, and how far apart they may be to be its tabs, not an older try. */
+const MAX_CALLS = 3;
+const TOGETHER_MS = 20_000;
 /** The way around waits this long for the phone to come in, and stays this long after the last one left. */
 const COME_MS = 3 * 60_000;
 const SPARE_MS = 2 * 60_000;
 const BORROW_MS = 3 * 60_000;
+/** Codes that are listened for at once: the link on the screen, the one before it, and iPhones' icons. */
+const MAX_EXPECTED = 40;
+/** Phones at the door by one code: whoever else saw it can't keep you out, nor fill the door for other codes. */
+const MAX_NEW = 3;
+/** Long enough to find the password. */
+const AT_DOOR_MS = 15 * 60_000;
+const NEW = 'new:';
 /** How often it looks whether the computer slept or changed its network. */
 const WATCH_MS = 8_000;
 const networkNow = (): string =>
@@ -92,6 +105,10 @@ interface Trying {
   asked?: boolean;
 }
 
+/** Somebody may come by a code (code.ts) until then: what they and this computer seal their first words with. */
+const Expected = z.object({ secret: z.string().regex(B64).max(60), until: z.number(), /** Also after this computer's Beluga starts again (an icon's). */ stays: z.boolean().optional() });
+type Expected = z.infer<typeof Expected>;
+
 /** What a browser is told when it becomes known, and again at each visit: where to look for this computer. */
 export interface DirectWords {
   readonly computer: string;
@@ -110,8 +127,13 @@ export class Direct {
   private readonly trying = new Map<string, Trying>();
   private readonly seen = new Map<string, number>();
   private called = new Set<string>();
+  /** When each phone last called, by its own clock. */
+  private readonly lastCall = new Map<string, number>();
   /** Where each phone leaves its words, yesterday's, today's and tomorrow's. */
-  private topics = new Map<string, Phone>();
+  private topics = new Map<string, Phone | Expected>();
+  private expected: readonly Expected[] = [];
+  /** By a code, not let in yet: a line of theirs reaches the door alone. */
+  private readonly newcomers = new Map<string, Phone & { readonly leaves: NodeJS.Timeout }>();
   private day?: NodeJS.Timeout;
   private watch?: NodeJS.Timeout;
   private looked?: { readonly at: number; readonly net: string };
@@ -128,6 +150,7 @@ export class Direct {
       const kept = Stored.parse(JSON.parse(readFileSync(this.file, 'utf8')));
       this.stored = { jwk: kept.jwk as JsonWebKey, pub: kept.pub };
       this.phones = kept.phones;
+      this.expected = z.array(Expected).max(MAX_EXPECTED).catch([]).parse(kept.expected ?? []);
     } catch {
       // No browser came this way yet.
     }
@@ -170,13 +193,56 @@ export class Direct {
     clearInterval(this.watch);
     this.points.stop();
     for (const t of this.trying.values()) this.forget(t);
+    for (const n of [...this.newcomers.keys()]) this.turnAway(n);
     for (const all of [...this.lines.values()]) for (const l of [...all]) l.end();
     this.closeAround();
   }
 
+  /** Listen for whoever has this word (a code's), until then. It lets them as far as the door, nothing more. */
+  async expect(word: string, until: number, stays = false): Promise<void> {
+    const secret = await secretOf(word);
+    const now = this.now();
+    this.expected = [...this.expected.filter((e) => e.until > now && e.secret !== secret), { secret, until, ...(stays ? { stays } : {}) }].slice(-MAX_EXPECTED);
+    await this.identity();
+    this.save();
+    if (this.on) await this.place();
+  }
+  /** Which computer this is, as a code says it. */
+  async id(): Promise<string> {
+    return computerOf((await this.identity()).pub);
+  }
+  /** Meeting points are reached: a code shown now works. */
+  ready(ms: number): Promise<boolean> {
+    return this.points.ready(ms);
+  }
+  isNew(session: string): boolean {
+    return session.startsWith(NEW);
+  }
+  /** Its code comes from the start page. */
+  byPage(session: string): boolean {
+    return this.isNew(session) || this.phones.some((p) => p.session === session && p.page === true);
+  }
+
+  /** The one behind this line gave what the door asks for: from now on it's this browser, on the line it's on. */
+  async adopt(newcomer: string, session: string): Promise<(DirectWords & { readonly secret: string }) | undefined> {
+    const who = this.newcomers.get(newcomer);
+    if (!who) return undefined;
+    clearTimeout(who.leaves);
+    this.newcomers.delete(newcomer);
+    const words = await this.know(session, who.key, true);
+    const lines = this.lines.get(newcomer);
+    this.lines.delete(newcomer);
+    if (lines?.size) {
+      for (const l of lines) l.session = session;
+      this.lines.set(session, lines);
+      this.opts.onLine?.(session, true);
+    }
+    return words;
+  }
+
   /** Whether any browser may come this way. */
   get any(): boolean {
-    return this.phones.some((p) => !p.gone);
+    return this.phones.some((p) => !p.gone) || this.expected.length > 0;
   }
   isKnown(session: string): boolean {
     return this.phones.some((p) => p.session === session && !p.gone);
@@ -200,10 +266,10 @@ export class Direct {
   }
 
   /** This browser, let in just now over its page, may come straight from now on. Its key is its own; the secret is new. */
-  async know(session: string, key: string): Promise<DirectWords & { readonly secret: string }> {
+  async know(session: string, key: string, page = false): Promise<DirectWords & { readonly secret: string }> {
     if (!B64.test(key) || key.length > 200) throw new Error('That isn’t a key');
     await readPublic(key);
-    const phone: Phone = { session, key, secret: toB64(random(32)), at: this.now() };
+    const phone: Phone = { session, key, secret: toB64(random(32)), at: this.now(), ...(page ? { page, kept: true } : {}) };
     this.phones = [...this.phones.filter((p) => p.session !== session), phone];
     await this.identity();
     this.save();
@@ -244,14 +310,17 @@ export class Direct {
 
   private async place(): Promise<void> {
     const today = dayOf(this.now());
-    const topics = new Map<string, Phone>();
-    for (const p of this.phones) for (const d of [today - 1, today, today + 1]) topics.set(await topicOf(p.secret, 'computer', d), p);
+    const topics = new Map<string, Phone | Expected>();
+    this.expected = this.expected.filter((e) => e.until > this.now());
+    for (const p of [...this.phones, ...this.expected]) for (const d of [today - 1, today, today + 1]) topics.set(await topicOf(p.secret, 'computer', d), p);
     this.topics = topics;
     if (this.on) this.points.listen([...topics.keys()]);
   }
 
   private async say(phone: Phone, said: Said): Promise<void> {
-    await this.points.leave(await topicOf(phone.secret, 'phone', dayOf(this.now())), await seal(phone.secret, 'phone', await this.identity(), said));
+    const me = await this.identity();
+    const signed = this.isNew(phone.session) ? ({ ...said, key: me.pub } as Said) : said;
+    await this.points.leave(await topicOf(phone.secret, 'phone', dayOf(this.now())), await seal(phone.secret, 'phone', me, signed));
   }
 
   /** The same word comes by every meeting point: heard once. */
@@ -264,12 +333,16 @@ export class Direct {
   }
 
   private async hear(topic: string, content: string): Promise<void> {
-    const phone = this.topics.get(topic);
-    if (!phone) return;
-    const said = await unseal(phone.secret, 'computer', await readPublic(phone.key), content);
+    const to = this.topics.get(topic);
+    if (!to) return;
+    const said = await unseal(to.secret, 'computer', 'session' in to ? await readPublic(to.key) : 'own', content);
     if (!said || !this.fresh(said)) return;
     const now = this.now();
-    if (phone.gone || !this.opts.known(phone.session)) {
+    const phone = 'session' in to ? to : this.newcomer(to, said);
+    if (!phone) return;
+    if (this.isNew(phone.session)) {
+      if (said.k === 'offer') return this.offered(phone, said);
+    } else if (phone.gone || !this.opts.known(phone.session)) {
       this.sweep();
       return void (said.k === 'offer' && (await this.say(phone, { k: 'gone', n: toHex(random(16)), call: said.call, at: now })));
     }
@@ -284,6 +357,46 @@ export class Direct {
     }
   }
 
+  /** Who it is that came by a code: the same one as long as its key is. */
+  private newcomer(by: Expected, said: Said): Phone | undefined {
+    const key = (said as { key?: string }).key ?? '';
+    if (by.until <= this.now() || !B64.test(key) || key.length > 200) return undefined;
+    const there = [...this.newcomers.values()].find((p) => p.key === key && p.secret === by.secret);
+    if (there || said.k !== 'offer') return there;
+    // The oldest makes room.
+    const [oldest, ...more] = [...this.newcomers.values()].filter((p) => p.secret === by.secret);
+    if (oldest && more.length >= MAX_NEW - 1) this.turnAway(oldest.session);
+    const session = `${NEW}${toHex(random(8))}`;
+    const leaves = setTimeout(() => this.turnAway(session), Math.min(by.until - this.now(), AT_DOOR_MS));
+    leaves.unref();
+    const phone = { session, key, secret: by.secret, at: this.now(), leaves };
+    this.newcomers.set(session, phone);
+    return phone;
+  }
+
+  /** It came by a code and isn't let in: its place, and its connection, go. */
+  private turnAway(newcomer: string): void {
+    clearTimeout(this.newcomers.get(newcomer)?.leaves);
+    this.newcomers.delete(newcomer);
+    this.lastCall.delete(newcomer);
+    for (const t of [...this.trying.values()]) if (t.phone.session === newcomer) this.forget(t);
+    for (const l of [...(this.lines.get(newcomer) ?? [])]) l.end();
+  }
+
+  /** Nobody comes by this word any more: it was used up, or there is a newer one. */
+  async unexpect(word: string): Promise<void> {
+    const secret = await secretOf(word);
+    this.expected = this.expected.filter((e) => e.secret !== secret);
+    for (const p of [...this.newcomers.values()]) if (p.secret === secret) this.turnAway(p.session);
+    this.save();
+    if (this.on) await this.place();
+  }
+
+  /** What stands for the code a newcomer came by: its tries count together, whatever key it has each time. */
+  codeOf(newcomer: string): string | undefined {
+    return this.newcomers.get(newcomer)?.secret.slice(0, 12);
+  }
+
   private async offered(phone: Phone, offer: Extract<Said, { k: 'offer' }>): Promise<void> {
     if (!/^[0-9a-f]{32}$/.test(offer.call)) return;
     // It didn't hear the answer yet, or a meeting point says an old call again: one try has one answer.
@@ -293,8 +406,12 @@ export class Direct {
     if (this.called.has(offer.call)) return;
     this.called.add(offer.call);
     if (this.called.size > 500) this.called = new Set([...this.called].slice(-250));
-    // A phone that dials again gave up on its last try.
-    for (const old of [...this.trying.values()]) if (old.phone.session === phone.session && this.now() - old.offer.at > 20_000) this.forget(old);
+    // Meeting points say older calls again when this computer comes back: only the latest of a phone counts (its tabs may call together).
+    const last = this.lastCall.get(phone.session) ?? 0;
+    if (offer.at < last - TOGETHER_MS) return;
+    this.lastCall.set(phone.session, Math.max(last, offer.at));
+    const mine = [...this.trying.values()].filter((t) => t.phone.session === phone.session).sort((a, b) => b.offer.at - a.offer.at);
+    for (const [i, old] of mine.entries()) if (i >= MAX_CALLS - 1 || old.offer.at < offer.at - TOGETHER_MS) this.forget(old);
     if (this.trying.size >= 40) return;
     const n = toHex(random(16));
     const eph = await newEphemeral();
@@ -311,7 +428,7 @@ export class Direct {
           open: (pipe) => {
             clearTimeout(t.timer);
             this.trying.delete(n);
-            this.arrived(new Line('direct', pipe, phone.session, this.opts.serve, (l) => this.left(phone.session, l)), phone);
+            this.arrived(new Line('direct', pipe, phone.session, this.opts.serve, (l) => this.left(l)), phone);
           },
           late: (cands) => void (told ? late(cands) : early.push(...cands)),
           failed: () => undefined,
@@ -345,7 +462,8 @@ export class Direct {
     if (first) this.opts.onLine?.(phone.session, true);
   }
 
-  private left(session: string, line: Line): void {
+  private left(line: Line): void {
+    const { session } = line;
     const all = this.lines.get(session);
     all?.delete(line);
     if (all && !all.size) {
@@ -423,7 +541,7 @@ export class Direct {
         clearTimeout(t.timer);
         clearTimeout(late);
         t.answering?.close();
-        const line = new Line('around', aroundPipe(ws, lanes), t.phone.session, this.opts.serve, (l) => this.left(t.phone.session, l));
+        const line = new Line('around', aroundPipe(ws, lanes), t.phone.session, this.opts.serve, (l) => this.left(l));
         this.arrived(line, t.phone);
         // It says nothing more before it hears this.
         line.tell('pong');
@@ -456,7 +574,7 @@ export class Direct {
     if (!this.stored) return;
     mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ ...this.stored, phones: this.phones }), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify({ ...this.stored, phones: this.phones, expected: this.expected.filter((e) => e.stays) }), { mode: 0o600 });
     renameSync(tmp, this.file);
   }
 

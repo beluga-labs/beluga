@@ -8,6 +8,8 @@ export interface Kept {
   readonly secret: string;
   readonly points: readonly string[];
   readonly ice: readonly string[];
+  /** It knows the computer by a scanned code alone (src/direct/code.ts): which one it has to be, whoever answers. `computer` isn't known yet. */
+  readonly code?: string;
   /** The last time, only the way around worked. */
   readonly around?: boolean;
 }

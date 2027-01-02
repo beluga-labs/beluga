@@ -341,6 +341,33 @@ An independent review with probes confirmed the rest: the meeting points and any
 browser; locked and removed browsers; the borrowed address. What it found besides the address above, all fixed: in this mode the worker still asked the old
 address while not connected (and could have kept a false file); a tunnel for the way around that had died was handed out again; an icon past the hundredth browser spoiled the list; a factory locked to its tailnet while it ran let a straight browser go on.
 
+### The start page (BLG-2009)
+
+How it works: [docs/web.md](web.md), "The start page". All phones open the same address, and one phone may keep the keys of several computers
+there. So its rule is that **a computer sends data, and never code**.
+
+- **A computer that means harm**, or one that was broken into, can show you what it likes in its own Beluga. It can't run code at that address, so it
+  can't reach another computer's keys. Every request goes through the worker: scripts, styles, workers and manifests come from the
+  published list or not at all. What a computer sends loses its type when that could run, has a sandbox policy, and is a file to save when
+  something opens it as a page. Its data is put in the page part by part, each of the kind it has to be.
+- **Who sees your code** (a photo of the screen) can come as far as the password: five tries, then the code is dead. It can't pretend to be your
+  computer, as the code names its key. Three phones may be at the door by one code, the newest first, for 15 minutes at most, and
+  their tries count together.
+- **Somebody else's code** sent to you would connect you to their computer, where they see what you type. So the page asks whether the code is on your own
+  screen when the phone has a computer already, and for a first one it always asks for the password you chose. A computer that
+  lets you in without one isn't believed. An icon's code is only believed in an app on the Home Screen that has nothing yet.
+- **An iPhone's icon** carries a sign-in with no password: one at a time, for an hour, good once, as open as the browser it came from.
+  While its steps show it's in the address bar, so a photo or a synced tab of that moment could be used in its place.
+- **Meeting points and Cloudflare** learn what they learn in "Browsers that come straight to this computer". The first visit, with the
+  password, goes past both. What was left to trust there, the tunnel's old address, doesn't exist here.
+- **Who publishes is who you trust.** The one who can push to the site's repository decides what code runs on every phone that uses it. Its
+  source is open and each build can be compared with your own, but a phone can't tell a wrong build by itself. What protects the repository, and what
+  doesn't, is in `packages/start/repo/LOCKDOWN.md`. GitHub sees who opens the page, never which computer or what is done there.
+
+An independent review attacked it before it went online. All of this is fixed: a published page opened by its bare address ran without its rules, and
+could have been made to load a hostile computer's code; a link with an icon's code connected without a question; one code could fill the door for all; an
+icon's code was made at every visit and lasted a day; two tabs on two computers could answer for each other; another GitHub page of the organisation would have shared the address.
+
 ### Companion in a browser (BLG-2004)
 
 `/companion/` is the phone app's screens for a browser that's let in. It opens nothing new: the page, its link and its files

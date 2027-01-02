@@ -241,6 +241,71 @@ it finds the computer by itself wherever either of them is. Nobody has an addres
   Cloudflare, which could read and change it, as on the public link: this is the one thing that doesn't stay between the two.
 - **WebRTC on the computer** is `node-datachannel` (libdatachannel), loaded when a phone first asks. Where it can't be, the way around is left.
 
+### The start page
+
+A fixed address, `https://beluga-labs.github.io`, where a phone opens Beluga (BLG-2009). Its source is `packages/start`. It holds
+nothing but Beluga's published code: no account, no server of Beluga's, nobody's data. **Code comes only from that site, and a
+computer only ever sends data.**
+
+```beluga-graph
+{"title": "Who sends what", "direction": "right",
+ "nodes": [
+  {"id": "site", "type": "external", "label": "The start page", "sublabel": "GitHub Pages, public source"},
+  {"id": "phone", "type": "client", "label": "The phone", "sublabel": "keeps the code and its keys", "emphasis": true},
+  {"id": "mac", "type": "service", "label": "Your computer", "sublabel": "src/daemon, src/direct"},
+  {"id": "points", "type": "external", "label": "Meeting points", "sublabel": "open relays, sealed words"}],
+ "edges": [
+  {"from": "site", "to": "phone", "label": "code only", "kind": "flow"},
+  {"from": "phone", "to": "points", "label": "where are you?", "kind": "async"},
+  {"from": "mac", "to": "points", "label": "here", "kind": "async"},
+  {"from": "mac", "to": "phone", "label": "data only", "kind": "data"}]}
+```
+
+1. **The code.** `https://beluga-labs.github.io/?c#…` holds a join link's one-time word and the fingerprint of the computer's key
+   (`src/direct/code.ts`). What is after the `#` is never sent to the site. Nothing has to be opened first, so the code shows at once.
+2. **Finding each other.** The phone calls at the meeting points, sealed with the code's word, and believes only an answer signed by the key
+   in the fingerprint. Then the two connect as in "Straight to your computer", or go around through a tunnel when the network
+   lets nothing through. Until the password is given, that line reaches the door alone (`new:` sessions in `src/direct/direct.ts`).
+3. **The password** is always asked. Then the two agree on a secret of their own on the same line, and the code is worth nothing.
+4. **Beluga's code.** The computer says which build it runs. The phone gets that build from the site, checks each file against the
+   build's list, and keeps it. The next start opens from the phone.
+
+- **When it's used.** Connect a Phone asks the site whether it has this Beluga's build. If not (built from source, Beluga Pre, the site
+  can't be reached, or your own meeting points are set with `BELUGA_MEETING`), it makes a Cloudflare link by itself, as above.
+- **The worker** (`src/sw.ts`) serves the published files and hands the rest to the page's connection. What comes back
+  is made into data first (`src/data.ts`): a script, a style or a worker is refused, and something opened as a page is saved as a file.
+- **Plugins.** Their pages work, in frames over a borrowed tunnel. A mod, which is code inside Beluga's own page, doesn't run here.
+- **Several computers.** Each has its own key, secret and data on the phone. One is open at a time; opening another
+  empties what Beluga's page kept, and every tab goes along. Notifications come from the one that is open. Settings › Advanced › Web access ›
+  Your computers switches.
+- **An iPhone's icon** starts with an empty storage, so it's made with a code of its own in its address: for one hour, good once, made only
+  while the steps to the Home Screen show. An Android phone needs none.
+- **A newer Beluga on the computer** is noticed at the next connection, and its code comes first.
+- **To try it:** `node scripts/publish-start-page.mjs --out <folder>`, serve that folder at `http://localhost:<port>`, and start Beluga with
+  `BELUGA_START_PAGE=http://localhost:<port>`.
+
+### Publishing the start page
+
+The start page is a site of plain files on GitHub Pages, in a repository of its own (`beluga-labs/beluga-labs.github.io`). Its source is `packages/start`, and `scripts/publish-start-page.mjs` builds the whole site. Nothing is edited there by hand.
+
+- **What's in it.** The start page itself, and a copy of the web page of the newest 30 versions. `/v/<version>.json` names a version's build. `/v/<build>/files.json` lists everything that build's page can ask for: the address the page uses (`path`), where the file is (`url`), its size, SHA-256 and type, and whether it is needed to open (`start`; `companion` for Companion's page).
+- **The build's name** is 16 hex digits made from the page's contents (`webBuildOf` in `src/daemon/web-build.ts`). The computer and the publisher work it out in the same way, so the computer can say which copy its phone needs.
+- **Nothing changes under its address.** Files named by their contents (`/assets/`, `/companion/`) are shared by all builds. The small scripts without a hash are in the build's own folder, and the rest (the PDF reader's files, icons) is in `/files/`, also named by contents. The publisher refuses a file that is there with other contents.
+- **Releasing** does it by itself ([updates.md](updates.md#releasing)). By hand:
+
+  ```sh
+  node scripts/publish-start-page.mjs --out ~/start-site            # the site in a folder, to look at
+  node scripts/publish-start-page.mjs --push                        # from a release's tag: says what would change
+  node scripts/publish-start-page.mjs --push --yes                  # publishes it, waits and checks it
+  node scripts/publish-start-page.mjs --check https://beluga-labs.github.io/ --version 3.17.0
+  ```
+
+  `--root` names the built web page (default `packages/mac/dist`, with Companion's from `npm run build:web` in `companion/`).
+- **The two pages are `.txt`.** Opened by their own address they are text, so nobody gets to Beluga's page without the worker that gives it its rules and data.
+- **No other repository of the organisation may have a page**: it would be at the same address, and could read what phones keep there. The publisher looks, and refuses.
+- **Taking a version back:** remove its `/v/<build>/` folder. A phone asks for the list each time a computer names a build, and doesn't open one that is gone.
+- **Anyone can compare.** The same tag builds the same files: `packages/start/repo/README.md` has the steps. Who may push, and what protects the repository, is in `packages/start/repo/LOCKDOWN.md`.
+
 ### Which way, compared
 
 | Way | Who can read the traffic | Does the address stay | Direct or relayed | As an installed app |

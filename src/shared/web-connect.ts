@@ -33,6 +33,8 @@ export interface PhoneView {
   readonly id: string;
   readonly at: PhoneAt;
   readonly startedAt: number;
+  /** What its code opens: the start page, or a link made for it. */
+  readonly via?: 'page' | 'public' | 'funnel';
   /** When it came to `at`. */
   readonly since: number;
   /** Counts up with each new link (one works for 10 minutes): ask for it again (`web.connect.link`). */

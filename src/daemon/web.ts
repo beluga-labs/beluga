@@ -5,8 +5,9 @@ import type { Duplex } from 'node:stream';
 import { gzip } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { AROUND } from '../direct/line.js';
+import { appCsp, straightTo } from '../shared/app-csp.js';
 import { MAX_FRAME_BYTES } from './frame-size.js';
-import { type WebPageData, pageWith } from './web-page.js';
+import { type WebPageData, pageData, pageWith } from './web-page.js';
 import { COMPANION_PAGE, COMPANION_SOCKET, isCompanionPage } from './web-companion.js';
 import type { PluginFrames } from './web-plugins.js';
 import { readyPage } from './web-pack.js';
@@ -90,18 +91,7 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'permissions-policy': 'accelerometer=(), bluetooth=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()',
 };
 
-/**
- * The app's own policy (the Mac app's, tauri.conf.json, without Tauri's parts): only its own
- * scripts, its own socket. On the web port a single injected script would be a shell, so it's sent
- * with every file. The socket's origin is named too, for browsers whose 'self' doesn't cover ws:.
- */
-export function appCsp(host: string, https: boolean, also: readonly string[] = []): string {
-  const socket = [`${https ? 'wss' : 'ws'}://${host}`, ...also].join(' ');
-  return `default-src 'self'; connect-src 'self' ${socket};${also.length ? " frame-src 'self' blob: https://*.trycloudflare.com;" : ''} img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
-}
-
-/** What a page that finds its computer by itself may open besides: the meeting points, and a tunnel for the way around. */
-export const straightTo = (points: readonly string[]): string[] => [...points.filter((p) => /^wss:\/\/[\w.-]+(?::\d+)?$/.test(p)), 'wss://*.trycloudflare.com'];
+export { appCsp, straightTo } from '../shared/app-csp.js';
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 export const isLoopbackAddress = (address: string | undefined): boolean => !!address && (LOOPBACK_ADDRESSES.has(address) || address.startsWith('127.'));
@@ -327,6 +317,12 @@ export class WebServer {
       all.delete(res);
       if (!all.size && this.answers.get(session) === all) this.answers.delete(session);
     });
+  }
+
+  /** What the app's page needs in it, for a phone that has the page itself from the start page (web-start.ts). */
+  dataFor(req: IncomingMessage): object {
+    const session = this.opts.plugins && this.opts.authorize(req);
+    return pageData({ ...(this.opts.page?.() ?? { version: 'web', window: {} }), ...(this.companion ? { companion: true } : {}), ...(session ? { frames: this.opts.plugins!.ticket(session) } : {}) });
   }
 
   /** The hashed files the page loads with, for a phone to keep ahead of time. */

@@ -63,6 +63,19 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: packages/mac
+      # The start page (beluga-labs.github.io) has a copy of the page as the Mac built it, and a phone takes its code
+      # only from there: every computer of this version must have the same build. An older release has none.
+      - name: The web page as the release has it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx Beluga-web.tar.gz; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern Beluga-web.tar.gz --dir web-in
+            mkdir web-built
+            tar -xzf web-in/Beluga-web.tar.gz -C web-built
+            echo "BELUGA_WEB_BUILT=web-built" >> "$GITHUB_ENV"
+          fi
       - name: Beluga's engine and Node, bundled
         if: runner.os != 'Windows'
         env:
@@ -172,6 +185,19 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: packages/mac
+      # The start page (beluga-labs.github.io) has a copy of the page as the Mac built it, and a phone takes its code
+      # only from there: every computer of this version must have the same build. An older release has none.
+      - name: The web page as the release has it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx Beluga-web.tar.gz; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern Beluga-web.tar.gz --dir web-in
+            mkdir web-built
+            tar -xzf web-in/Beluga-web.tar.gz -C web-built
+            echo "BELUGA_WEB_BUILT=web-built" >> "$GITHUB_ENV"
+          fi
       - run: node scripts/build-server.mjs --os ${{ matrix.os }} --arch ${{ matrix.arch }} --out server-out
       - name: It installs and runs (where it was built for this computer)
         if: matrix.os == 'linux'

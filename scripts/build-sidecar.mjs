@@ -60,10 +60,13 @@ copyFileSync(path.join(root, 'scripts/patch-hyperdht.mjs'), path.join(out, 'scri
 // The UI for a browser, beside the engine (dist/../web, where src/daemon/web-static.ts looks): the
 // app's web port serves it. Source maps stay out (most of the build's size, never needed to run).
 // --no-web: scripts/build-server.mjs ships its own copy.
+// BELUGA_WEB_BUILT: a folder with it built already, as a release's other builds get the Mac's (release-desktop.yml).
+// The start page has a copy of that one build, so every computer of a version must have the same.
 if (!process.argv.includes('--no-web')) {
-  run('npm', ['run', 'build'], { cwd: path.join(root, 'packages/mac') });
-  cpSync(path.join(root, 'packages/mac/dist'), path.join(out, 'web'), { recursive: true, filter: (src) => !src.endsWith('.map') });
-  companionWeb(path.join(out, 'web/companion'));
+  const built = process.env.BELUGA_WEB_BUILT && path.resolve(root, process.env.BELUGA_WEB_BUILT);
+  if (!built) run('npm', ['run', 'build'], { cwd: path.join(root, 'packages/mac') });
+  cpSync(built || path.join(root, 'packages/mac/dist'), path.join(out, 'web'), { recursive: true, filter: (src) => !src.endsWith('.map') });
+  if (!built) companionWeb(path.join(out, 'web/companion'));
 }
 
 // 2. Its production dependencies, installed for this architecture (prebuilt native modules).

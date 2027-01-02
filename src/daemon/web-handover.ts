@@ -43,11 +43,11 @@ export class Handovers {
   }
 
   /** A token for this browser's app. */
-  give(session: string): string {
+  give(session: string, ttl = HAND_TTL_MS): string {
     const token = randomBytes(16).toString('base64url');
     const live = this.kept.filter((k) => k.until > this.now());
     const mine = live.filter((k) => k.session === session).slice(-(MAX_EACH - 1));
-    this.keep([...live.filter((k) => k.session !== session), ...mine, { hash: sha256(token), session, until: this.now() + HAND_TTL_MS }].slice(-MAX_ALL));
+    this.keep([...live.filter((k) => k.session !== session), ...mine, { hash: sha256(token), session, until: this.now() + ttl }].slice(-MAX_ALL));
     return token;
   }
 
@@ -85,6 +85,8 @@ export interface HandoverOptions {
   readonly limitFor: LimitFor;
   /** The built UI's folder: where the plain manifest is. */
   readonly root: () => string | undefined;
+  /** It came by the icon's code (direct/code.ts): what it finds this computer with from here on. */
+  readonly bind?: (req: IncomingMessage, session: string) => Promise<object | undefined>;
   /** Beluga was opened from the Home Screen of the phone this browser is on. */
   readonly onHome: (session: string, app?: string) => void;
   readonly log?: (line: string) => void;
@@ -128,7 +130,8 @@ export function handoverRoute(o: HandoverOptions): WebRoute {
       return true;
     }
     o.log?.(`web: ${made.session.name} opened from the Home Screen (${made.session.id}, of ${from})`);
-    json(res, 200, { ok: true }, { 'set-cookie': setCookie(made.cookie, (req.headers.origin ?? '').startsWith('https:')) });
+    const direct = await o.bind?.(req, made.session.id);
+    json(res, 200, { ok: true, ...(direct ? { direct } : {}) }, { 'set-cookie': setCookie(made.cookie, (req.headers.origin ?? '').startsWith('https:')) });
     o.onHome(from, made.session.id);
     return true;
   };

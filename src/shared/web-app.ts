@@ -37,6 +37,11 @@ export interface WebApp {
 
 /** Undefined in the desktop app, in the phone app, and on a development server. */
 export const webApp = (): WebApp | undefined => (globalThis as { belugaApp?: WebApp }).belugaApp;
+/**
+ * The steps to the Home Screen show. An iPhone's icon starts with nothing, so at the start page (docs/web.md) it's made
+ * with a code of its own, good once and for an hour: only from here on, and for as long as somebody may be at it.
+ */
+export const installShows = (): void => (globalThis as { belugaLink?: { icon?: () => void } }).belugaLink?.icon?.();
 /** The page heard that it can be installed now, or was. */
 export const INSTALL_CHANGED = 'beluga:install';
 /** A notification was tapped while the page was there: `takeGo` has where to. */

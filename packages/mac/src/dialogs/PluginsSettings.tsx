@@ -9,7 +9,7 @@ import { Button, Segmented, cx } from '../components/ui.js';
 import { PlacesPreview } from '../layout/PlacesBar.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useBeluga } from '../lib/beluga.js';
-import { inApp, webServed } from '../lib/boot.js';
+import { inApp, publishedPage, webServed } from '../lib/boot.js';
 import { openFolderInFinder } from '../lib/files.js';
 import { revealLabel } from '../lib/os-words.js';
 import { setPrefs, usePrefs } from '../lib/prefs.js';
@@ -111,7 +111,7 @@ function PluginRow({ plugin: p, paused, onAsk, attempt }: { plugin: PluginView; 
   const [sheet, setSheet] = useState<'remove' | 'kept'>();
   const on = p.status === 'on' || p.status === 'asks';
   const count = p.problems.length;
-  const line = p.status === 'broken' ? 'Can’t be read' : p.status === 'asks' ? 'Wants to do more. Waits for your yes.' : paused && on ? 'Paused' : (p.manifest?.description ?? p.dir);
+  const line = p.status === 'broken' ? 'Can’t be read' : p.status === 'asks' ? 'Wants to do more. Waits for your yes.' : paused && on ? 'Paused' : publishedPage() && on && p.manifest?.mod ? 'Its pages work here. The part that changes Beluga itself works only on your computer.' : (p.manifest?.description ?? p.dir);
   return (
     <div className={s.item} data-plugin-row={p.id}>
       <div className={s.itemRow}>

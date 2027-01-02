@@ -255,8 +255,8 @@ function Following({ phone, chosen, onClose }: { readonly phone: PhoneView; read
   const past = (at: PhoneView['at']): boolean => ORDER.indexOf(phone.at) > ORDER.indexOf(at);
   const line = (at: PhoneView['at'], text: string, note?: string): StepLine => ({ key: at, text, state: past(at) ? 'done' : phone.at === at ? 'now' : 'later', ...(phone.at === at ? { note } : {}) });
   const lines: StepLine[] = [
-    // Open: its steps are one line, and the code has the room.
-    ...(phone.at === 'way' ? wayLines(way, now) : [{ key: 'way', text: 'A secure way in is open', state: 'done' as const }]),
+    // Open: its steps are one line, and the code has the room. At the start page nothing had to open.
+    ...(phone.at === 'way' ? wayLines(way, now) : phone.via === 'page' ? [] : [{ key: 'way', text: 'A secure way in is open', state: 'done' as const }]),
     line('ready', 'Scan the code with your phone'),
     line('password', 'Type the password on the phone'),
     ...(!phone.os || hasHome(phone.os) ? [line('in', 'Add Beluga to its Home Screen', 'The phone shows how.')] : []),

@@ -54,6 +54,8 @@ export interface DoorOptions {
   readonly isPublic?: (req: IncomingMessage) => boolean;
   /** Whose connection this is, where that was settled before any request (straight to this computer: direct/direct.ts). */
   readonly direct?: (req: IncomingMessage) => string | undefined;
+  /** It came by a code (direct/code.ts) and is let in now: what it finds this computer with from here on. */
+  readonly bind?: (req: IncomingMessage, session: string) => Promise<object | undefined>;
   /** A new browser was let in. */
   readonly onSignIn?: (browser: WebSessionInfo) => void;
   /** A good link was opened (web-connect.ts follows it on the computer's screen): its password is asked for, was wrong, or too often. */
@@ -228,14 +230,15 @@ function joinRoute(door: DoorOptions): WebRoute {
     }
     // A browser that was let in before and locked is the same one, open again.
     const back = at && sessions.unlock(at.id);
-    letIn(door, req, res, back ?? sessions.admit(req.headers['user-agent']), !back);
+    await letIn(door, req, res, back ?? sessions.admit(req.headers['user-agent']), !back);
     return true;
   };
 }
 
-function letIn(door: DoorOptions, req: IncomingMessage, res: ServerResponse, joined: { cookie: string; session: WebSessionInfo }, isNew: boolean): void {
+async function letIn(door: DoorOptions, req: IncomingMessage, res: ServerResponse, joined: { cookie: string; session: WebSessionInfo }, isNew: boolean): Promise<void> {
+  const direct = await door.bind?.(req, joined.session.id);
   door.log?.(`web: ${joined.session.name} ${isNew ? 'joined' : 'gave the password'} (${joined.session.id})`);
-  json(res, 200, { ok: true, name: joined.session.name }, { 'set-cookie': setCookie(joined.cookie, overHttps(req)) });
+  json(res, 200, { ok: true, name: joined.session.name, ...(direct ? { direct } : {}) }, { 'set-cookie': setCookie(joined.cookie, overHttps(req)) });
   if (isNew) door.onSignIn?.(joined.session);
 }
 
@@ -280,7 +283,7 @@ function unlockRoute(door: DoorOptions): WebRoute {
     }
     if (login) sessions.clearLogin(login);
     const joined = at ? sessions.unlock(at.id) : sessions.admit(req.headers['user-agent']);
-    if (joined) letIn(door, req, res, joined, !at);
+    if (joined) await letIn(door, req, res, joined, !at);
     else json(res, 401, { error: 'This browser is signed out of Beluga', signedOut: true });
     return true;
   };

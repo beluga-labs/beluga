@@ -141,7 +141,11 @@ The script ([scripts/release-mac.mjs](../scripts/release-mac.mjs)) does the foll
 1. Refuses a version that isn't newer than GitHub's latest release.
 2. Builds with `npm run app:build`, signing the update, and makes the `.dmg` (`packages/mac/scripts/make-dmg.mjs`).
 3. Writes `latest.json` with the version, notes, `pub_date`, and `platforms["darwin-aarch64"]`. That entry holds the signature and the URL of the `.app.tar.gz` asset.
-4. Creates the release, or updates it if it exists, and marks it latest.
+4. Packs the web page it built (`Beluga-web.tar.gz`, for the release).
+5. Pushes the release's tag, puts this version on the start page (<https://beluga-labs.github.io/>) and checks every file there. This comes before anyone is offered the version: a phone takes Beluga's code only from that page. GitHub needs some minutes to show it. When this step fails, nothing is released: fix what it says and run it again with `--skip-build`. `--no-start-page` releases without it, and phones then open that version over the public link. More in [web.md](web.md#publishing-the-start-page).
+6. Creates the release, or updates it if it exists, and marks it latest.
+
+The Linux, Windows and server builds (`release-desktop.yml`) take the web page from `Beluga-web.tar.gz` and don't build their own, so every computer of a version has the build that is on the start page. A `--dry-run` makes the site in the build's `release/start-page` folder and pushes nothing.
 
 The app's version is `version` in [packages/mac/src-tauri/tauri.conf.json](../packages/mac/src-tauri/tauri.conf.json); the window reads it from there. `packages/mac/package.json` must match, and a test checks that.
 
@@ -156,6 +160,8 @@ GitHub release and no CI job for it. It runs beside Beluga, with its own:
 - service (`beluga-pre.service` on Linux, its own launchd label on a Mac).
 
 It has no widgets and never updates itself from GitHub.
+
+Its page isn't on the start page either, as nobody else can build the same one from a release. A phone opens Beluga Pre over the public link.
 
 To build it, run this in `packages/mac`:
 

@@ -1,10 +1,10 @@
 import type { DataChannel, PeerConnection } from 'node-datachannel';
+import { STUN } from './code.js';
 import type { Pipe } from './line.js';
 
 /** WebRTC on this computer (libdatachannel, no browser): answers one offer, and gives the data channel the page opened. */
 
-/** As in calls (packages/mac/src/call/ice.ts): only to learn one's own outside address. */
-export const STUN = ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] as const;
+export { STUN } from './code.js';
 /** Addresses found within this go with the answer; the rest follow. */
 const GATHER_MS = 350;
 /** Never connected by then: given up. */
