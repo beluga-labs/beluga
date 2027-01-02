@@ -148,6 +148,13 @@ export class WebAccess {
   /** The public link: a Cloudflare tunnel to the web port, while asked for. */
   readonly public: PublicReach;
   private publicWanted = false;
+  private leftPublic(): void {
+    const gone = this.leansOnPublic;
+    this.leansOnPublic = undefined;
+    gone?.();
+  }
+  /** The way around uses the public link: told when that goes. */
+  private leansOnPublic?: (() => void) | undefined;
   /** It was opened for a phone (web-connect.ts), not turned on in Settings: it goes by itself. */
   private publicForPhones = false;
   /** Connecting a phone's browser, step by step. */
@@ -167,12 +174,12 @@ export class WebAccess {
   constructor(private readonly opts: WebAccessOptions) {
     this.password = opts.password ?? new WebPassword();
     this.sessions = opts.sessions ?? new WebSessions({ onRevoke: (id) => this.cutOff(id), needsPassword: () => this.password.isSet });
-    this.public = new PublicReach({ ...(opts.log ? { log: opts.log } : {}), onStep: (step, bytes) => this.connect.step(step, bytes), ...opts.publicReach });
+    this.public = new PublicReach({ ...(opts.log ? { log: opts.log } : {}), onStep: (step, bytes) => this.connect.step(step, bytes), onChange: (state) => void (state?.state !== 'on' && this.leftPublic()), ...opts.publicReach });
     this.handovers = new Handovers();
     this.direct = new Direct({
       known: (id) => this.sessions.isKnown(id),
-      serve: (stream, session) => (this.server ? this.server.takeDirect(stream, session) : void stream.destroy()),
-      openAround: () => this.openAround(),
+      serve: (stream, session) => (this.server && !this.opts.offTailnetRefused?.() ? this.server.takeDirect(stream, session) : void stream.destroy()),
+      openAround: (gone) => this.openAround(gone),
       onLine: (session, on) => void (this.direct.findsUs(session) && this.connect.onDirect(session, on ? 'up' : 'down')),
       points: meetingPoints,
       ...(opts.log ? { log: opts.log } : {}),
@@ -304,12 +311,15 @@ export class WebAccess {
   }
 
   /** A tunnel for one phone whose network lets nothing straight through: the one there is, or one that opens only /around/ and closes again. */
-  private async openAround(): Promise<WayAround> {
+  private async openAround(gone: () => void): Promise<WayAround> {
     const refused = this.opts.offTailnetRefused?.();
     if (refused) throw new Error(refused);
     const up = this.public.state;
-    if (up?.state === 'on' && up.url) return { url: up.url, close: () => undefined };
-    const tunnel = await openTunnel('cloudflared', this.loopbackPort('The way around'));
+    if (up?.state === 'on' && up.url) {
+      this.leansOnPublic = gone;
+      return { url: up.url, close: () => undefined };
+    }
+    const tunnel = await openTunnel('cloudflared', this.loopbackPort('The way around'), { onDied: gone });
     if (!tunnel) throw new Error('cloudflared opened no tunnel');
     if (!(await waitUntilReachable(tunnel.publicUrl))) {
       tunnel.close();
@@ -509,7 +519,7 @@ export class WebAccess {
   /** Close this browser's sockets now (it was revoked, or locked): its page comes back at the door. */
   cutOff(id: string): void {
     this.push?.sweep();
-    // Removed, not only locked: its icon opens nothing any more.
+    // Removed, not only locked: its icon opens nothing any more. (Of a locked one, it opens at the password.)
     if (!this.sessions?.list().some((s) => s.id === id)) this.handovers?.forget(id);
     this.server?.drop(id);
     this.direct?.sweep();

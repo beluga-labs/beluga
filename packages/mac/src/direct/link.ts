@@ -13,8 +13,8 @@ export type LinkPhase = { readonly state: 'looking' | 'on' | 'away'; readonly wa
 
 /** Addresses found within this go with the offer; the rest follow. */
 const GATHER_MS = 350;
-/** No answer yet: say it again, and at every point anyone knows. */
-const REPEAT_MS = 3_000;
+/** No answer yet: say it again, at the other points too, and then less and less often: they are other people's. */
+const REPEAT_MS = [3_000, 6_000, 12_000, 20_000] as const;
 /** They heard each other and still aren't connected: ask for the way around, and keep trying. */
 const STUCK_MS = 3_500;
 const SILENT_MS = 3_000;
@@ -25,7 +25,8 @@ const ANSWER_MS = 4_000;
 const LOOKED_MS = 1_500;
 /** The browser's own: main.ts puts another in its place for this page's address. */
 const NativeSocket = globalThis.WebSocket;
-const backoff = (n: number): number => Math.min(15_000, 400 * 2 ** n);
+/** Between tries while you look at the page. Nobody looks: none at all. */
+const backoff = (n: number): number => [400, 5_000, 20_000, 60_000, 180_000][Math.min(n, 4)]!;
 
 export class Link {
   private streams?: Streams;
@@ -45,7 +46,7 @@ export class Link {
     addEventListener('online', () => this.now());
     // Another network under the same page (Wi-Fi to mobile): what it had is dead, though nothing says so yet.
     (navigator as { connection?: EventTarget }).connection?.addEventListener('change', () => void this.look(LOOKED_MS));
-    document.addEventListener('visibilitychange', () => void (document.visibilityState === 'visible' && this.look(LOOKED_MS)));
+    document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? void this.look(LOOKED_MS) : this.deaf()));
     addEventListener('pageshow', (e) => void (e.persisted && this.look(LOOKED_MS)));
     this.dial();
   }
@@ -57,7 +58,6 @@ export class Link {
   /** What's open now, or the next one; rejects after `ms`. */
   async open(ms = 30_000): Promise<Streams> {
     if (this.streams) return this.streams;
-    if (!this.cancel) this.now();
     return new Promise((resolve, reject) => {
       const done = (s: Streams | undefined): void => {
         clearTimeout(late);
@@ -81,6 +81,7 @@ export class Link {
     this.round++;
     this.cancel?.();
     clearTimeout(this.timer);
+    this.deaf();
     this.drop();
   }
 
@@ -103,9 +104,33 @@ export class Link {
 
   private lost(): void {
     this.drop();
-    this.say({ state: 'looking' });
     this.tries = 0;
-    this.dial();
+    if (document.visibilityState === 'visible') return this.dial();
+    // Nobody looks: it calls when somebody does.
+    this.say({ state: 'away' });
+  }
+
+  /** The computer is off, or away: it says so itself when it's back, at the points it was last at. */
+  private listen(): void {
+    if (this.ears) return;
+    const ears: { stop: () => void } = { stop: () => undefined };
+    this.ears = ears;
+    void (async () => {
+      const today = dayOf(Date.now());
+      const mine = await Promise.all([today - 1, today, today + 1].map((d) => topicOf(this.kept.secret, 'phone', d)));
+      const from = await readPublic(this.kept.computer);
+      if (this.ears !== ears) return;
+      const at = (this.kept.points.length ? this.kept.points : KNOWN_POINTS).slice(0, 3).map((url) => {
+        const m = new Meeting(url, (u) => new NativeSocket(u) as never, (_, content) => void unseal(this.kept.secret, 'phone', from, content).then((said) => void (said?.k === 'here' && Math.abs(Date.now() - said.at) < 15 * 60_000 && !this.told.has(said.n) && (this.told.add(said.n), this.now()))));
+        m.listen(mine);
+        return m;
+      });
+      ears.stop = () => at.forEach((m) => m.close());
+    })().catch(() => undefined);
+  }
+  private deaf(): void {
+    this.ears?.stop();
+    this.ears = undefined;
   }
 
   private drop(): void {
@@ -122,7 +147,11 @@ export class Link {
   }
 
   private startedAt = 0;
+  /** The computer's words that it's back, each heard once. */
+  private readonly told = new Set<string>();
+  private ears: { stop: () => void } | undefined;
   private dial(): void {
+    this.deaf();
     this.cancel?.();
     const round = ++this.round;
     this.startedAt = performance.now();
@@ -152,7 +181,9 @@ export class Link {
         if (round !== this.round) return;
         this.cancel = undefined;
         this.say({ state: 'away' });
-        this.timer = setTimeout(() => this.dial(), backoff(this.tries++));
+        if (document.visibilityState === 'visible') this.listen();
+        // The computer is off, or away. It's called again less and less, and not at all while this page isn't seen (`look` calls at once).
+        this.timer = setTimeout(() => (document.visibilityState === 'visible' ? this.dial() : undefined), backoff(this.tries++));
       },
     );
   }
@@ -260,7 +291,7 @@ function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; ca
           answer = said;
           const first = said;
           if (first.sdp) await pc.setRemoteDescription({ type: 'answer', sdp: first.sdp }).catch(() => undefined);
-          for (const c of early.splice(0)) await add(c);
+          for (const e of early.splice(0)) if (e.re === first.id) for (const c of e.cands) await add(c);
           if (late.length) void leave({ k: 'more', n: toHex(random(16)), re: first.id, at: Date.now(), from: 'phone', cands: late.splice(0) });
           after(first.sdp ? STUCK_MS : 0, () => {
             void leave({ k: 'around', n: toHex(random(16)), re: first.id, at: Date.now() });
@@ -268,11 +299,15 @@ function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; ca
             after(SILENT_MS, () => void (soon || socket || fail('It went quiet')));
           });
         }
-        if (said.k === 'more' && said.from === 'computer') for (const c of said.cands) answer ? await add(c) : early.push(c);
+        // (A meeting point may say an old one again: only this try's count.)
+        if (said.k === 'more' && said.from === 'computer') {
+          if (!answer) early.push(said);
+          else if (said.re === answer.id) for (const c of said.cands) await add(c);
+        }
         if (said.k === 'soon' && said.re === answer?.id) soon = true;
         if (said.k === 'way' && answer && said.re === answer.id && !socket) await goAround(said.url, said.re);
       };
-      const early: { c: string; m: string }[] = [];
+      const early: Extract<Said, { k: 'more' }>[] = [];
       const add = (c: { c: string; m: string }): Promise<void> => pc.addIceCandidate({ candidate: c.c, sdpMid: c.m }).catch(() => undefined);
 
       const goAround = async (url: string, re: string): Promise<void> => {
@@ -327,6 +362,7 @@ function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; ca
 
       goTo(kept.points.length ? kept.points : KNOWN_POINTS);
       let sent = false;
+      let said = 0;
       const gathered = new Promise<void>((r) => {
         pc.onicecandidate = (e) => {
           if (!e.candidate) return r();
@@ -344,7 +380,9 @@ function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; ca
         const sdp = pc.localDescription!.sdp;
         sent = true;
         await leave({ k: 'offer', n, call, at: Date.now(), sdp, eph: eph.pub, ...(kept.around ? { around: true } : {}) });
-        after(REPEAT_MS, () => {
+        const wait = REPEAT_MS[said++];
+        if (wait === undefined) return;
+        after(wait, () => {
           goTo([...kept.points, ...KNOWN_POINTS]);
           void offer();
         });

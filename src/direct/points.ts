@@ -4,17 +4,20 @@ import { random, toHex } from './seal.js';
 
 /**
  * The computer's meeting points (docs/web.md, "Straight to your computer"): it stays at a few that work, found by trying
- * them: a word left at a topic of its own has to come back. One that closes is tried again, and another takes its place
+ * them: a word left at a topic of its own has to come back, once. One that closes is tried again, and another takes its place
  * meanwhile. Only while some phone may look for it there.
+ *
+ * They are other people's, and there are many Belugas: each computer picks its own few by chance, so no one of them has all
+ * of them, and from then on it only listens. Whether one is still there is asked without leaving anything.
  */
 
 /** So many at once: one may go down without anyone noticing. */
-const WANTED = 4;
+const WANTED = 3;
 const PROBE_MS = 8_000;
 /** Those that didn't work are tried again after this long, longer each time. */
 const AGAIN_MS = [30_000, 120_000, 600_000, 3_600_000];
 /** A connection through a home's router goes quiet without a word now and then. */
-const LOOK_MS = 4 * 60_000;
+const LOOK_MS = 10 * 60_000;
 
 export const dialPoint: Dial = (url) => new WebSocket(url, { handshakeTimeout: PROBE_MS, maxPayload: 1024 * 1024 }) as unknown as SocketLike;
 
@@ -42,6 +45,8 @@ export class Points {
   private timer?: NodeJS.Timeout;
   private on = false;
   private readonly changed = new Set<() => void>();
+  /** The known ones in an order of this computer's own. */
+  private readonly known = [...KNOWN_POINTS].sort(() => Math.random() - 0.5);
 
   constructor(private readonly opts: PointsOptions) {}
 
@@ -102,10 +107,10 @@ export class Points {
   private fill(): void {
     if (!this.on) return;
     const now = Date.now();
-    const all = [...new Set([...(this.opts.first?.() ?? []), ...KNOWN_POINTS])].filter((u) => !this.at.has(u) && (this.failed.get(u)?.until ?? 0) <= now);
+    const all = [...new Set([...(this.opts.first?.() ?? []), ...this.known])].filter((u) => !this.at.has(u) && (this.failed.get(u)?.until ?? 0) <= now);
     // All at once at the start: the first that work stay.
     const room = WANTED - this.working.length;
-    if (room > 0) for (const url of all.slice(0, room + 4)) this.tryOne(url);
+    if (room > 0) for (const url of all.slice(0, room + 2)) this.tryOne(url);
   }
 
   private tryOne(url: string): void {
@@ -148,12 +153,13 @@ export class Points {
     meeting.listen([...this.topics, own]);
   }
 
-  /** Does each still pass on a word? One that stays quiet is as good as gone. */
+  /** Is each still there? It's asked to say again what it listens for, which it confirms; one that stays quiet is as good as gone. */
   private look(): void {
     const asked = Date.now();
     for (const [url, k] of this.at) {
       if (!k.works) continue;
-      void k.meeting.leave(k.own, 'here');
+      void k.meeting.ready().then(() => (k.heardAt = Date.now()));
+      k.meeting.listen([...this.topics, k.own]);
       setTimeout(() => {
         if (this.at.get(url) !== k || k.heardAt >= asked) return;
         this.opts.log?.(`direct: ${url} went quiet`);

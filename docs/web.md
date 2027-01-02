@@ -180,9 +180,66 @@ iPhone's app was opened from the Home Screen, or an hour went by. It's opened ag
 
 **An iPhone's icon** starts an app with a storage of its own, without what Safari was let in with. So the manifest that a let-in Safari
 gets names a start address with a token (`src/daemon/web-handover.ts`): good once, for a day, kept as a hash. The app
-trades it (`POST /home`, only when it runs from the Home Screen) for a session of its own, and takes it out of the address. That session is locked
-when Safari's is, and goes when that one is removed. An Android phone shares its browser's storage and gets the plain
+trades it (`POST /home`, only when it runs from the Home Screen) for a session of its own, and takes it out of the address. That session is as open as
+Safari's was, for no longer after the password was typed, then locks by its own use; it goes when Safari's is removed. A token used after
+Safari locked opens at the password. An Android phone shares its browser's storage and gets the plain
 manifest. Opening from the Home Screen also tells the computer that the phone is all set.
+
+### Straight to your computer
+
+A browser that came by the public link needs it once (BLG-2007, `src/direct/`). Cloudflare brings Beluga's page; then the
+phone and the computer connect to each other, and the tunnel closes. The phone keeps the page, so it opens from there, and
+it finds the computer by itself wherever either of them is. Nobody has an address to keep.
+
+```beluga-graph
+{"title": "From a link for one visit to a connection that stays", "direction": "right",
+ "nodes": [
+  {"id": "page", "type": "client", "label": "Beluga on the phone", "sublabel": "kept by its worker · sw.js", "group": "phone"},
+  {"id": "link", "type": "service", "label": "/link.js", "sublabel": "packages/mac/src/direct", "group": "phone", "emphasis": true},
+  {"id": "phone", "type": "group", "label": "Your phone"},
+  {"id": "cf", "type": "external", "label": "Cloudflare tunnel", "sublabel": "the first visit only"},
+  {"id": "meet", "type": "external", "label": "Meeting points", "sublabel": "open Nostr relays · sealed words"},
+  {"id": "direct", "type": "service", "label": "Direct", "sublabel": "src/direct/direct.ts", "group": "pc", "emphasis": true},
+  {"id": "web", "type": "service", "label": "Web port's server", "sublabel": "sessions, password, pages", "group": "pc"},
+  {"id": "pc", "type": "group", "label": "Your computer"}],
+ "edges": [
+  {"from": "page", "to": "cf", "label": "link, password, the page", "kind": "call"},
+  {"from": "cf", "to": "web", "kind": "call"},
+  {"from": "page", "to": "link", "label": "every request and socket", "kind": "call"},
+  {"from": "link", "to": "meet", "label": "offer", "kind": "async"},
+  {"from": "direct", "to": "meet", "label": "answer", "kind": "async"},
+  {"from": "link", "to": "direct", "label": "WebRTC, encrypted end to end", "kind": "data"},
+  {"from": "direct", "to": "web", "label": "a connection of that browser's", "kind": "call"}],
+ "steps": [
+  {"title": "1. Once over the link", "text": "The browser is let in as ever, with the link and the password. It makes a key that can't leave it, and the two agree on a secret.", "focus": ["page", "cf", "web"]},
+  {"title": "2. Finding each other", "text": "The phone leaves a sealed, signed offer at a few meeting points. The computer, which listens there, answers.", "focus": ["link", "meet", "direct"]},
+  {"title": "3. Straight", "text": "They connect to each other. Each request is a connection of the same web server, so the sessions, the password and removing work the same.", "focus": ["link", "direct", "web"]}]}
+```
+
+- **The first visit** gets everything Beluga starts with in one answer (`src/daemon/web-pack.ts`, `public/ready.js`), with its
+  progress: Cloudflare's quick tunnel refuses more than some 200 requests at a time, and the page asks for more files than that.
+- **Becoming known.** `POST /__beluga/direct` from Beluga's page over the public link, with the browser's public key. It
+  counts once it has worked: the worker has the page and its code, a connection came about, and `…/direct/kept` was said
+  over it. Only then does the tunnel count as not needed (`findsUs`).
+- **Meeting points** (`meeting.ts`, `points.ts`) pass on a few words that they don't keep. They belong to volunteers, and there is
+  no account and no Beluga server in this. So any may be gone tomorrow, and none should carry all Belugas: each computer picks by chance,
+  stays at three that passed on a word of its own, and then only listens. It looks whether they're there every ten minutes, and after
+  a sleep or a change of network, and tells each phone which they are. A phone that gets no answer in three seconds asks at all it
+  knows, then less and less often, and never while nobody looks at the page. When the computer is off, the phone waits and listens; the
+  computer says once that it's back (`here`), and the phone calls. `BELUGA_MEETING` (wss:// addresses) puts others first. Nothing goes there while no
+  browser is known.
+- **The way around.** Some networks let nothing straight through (strict offices, some carriers). When they heard each other and
+  aren't connected after 3.5 s, the computer opens a tunnel, tells the phone its name in a sealed word, and they meet at
+  `/around/<id>` with each message sealed (`Lane`), so Cloudflare carries what it can't read. That tunnel is the quick tunnel any computer may open
+  with no account, so it costs nobody anything; there is no relay of Beluga's. It closes two minutes after the last
+  phone left. A phone remembers that it needed it.
+- **The worker in this mode** (`sw.js`, `direct`) asks the old address for nothing: pages are the kept ones, code comes from its
+  store, and the rest goes to the page, which has the connection. When a page may not show (the password is due), a small one
+  connects and the computer says what's next. Removed, it says so, and everything kept is gone.
+- **Plugins' frames** have no origin, so neither the worker nor the connection reaches them. While one shows, the computer lends
+  an address for frames alone (`Direct.borrow`), for three minutes at a time. What a plugin's page loads then passes through
+  Cloudflare, which could read and change it, as on the public link: this is the one thing that doesn't stay between the two.
+- **WebRTC on the computer** is `node-datachannel` (libdatachannel), loaded when a phone first asks. Where it can't be, the way around is left.
 
 ### Which way, compared
 
@@ -191,7 +248,8 @@ manifest. Opening from the Home Screen also tells the computer that the phone is
 | This computer, or SSH | nobody: it stays on the computer, or goes inside ssh | yes | direct | on that computer |
 | Tailscale (Serve) | nobody: https ends on your computer, inside WireGuard | yes | direct, or Tailscale's relay when the networks don't allow it | yes, with Tailscale on the phone |
 | Public, steady address (Funnel) | nobody in the middle: https ends on your computer. Tailscale runs the name, so it could get a certificate for it, which public certificate logs would show | yes | relayed by Tailscale | yes |
-| Public link (Cloudflare) | Cloudflare | no: a new one each time the link restarts | relayed by Cloudflare | no: the icon stops working |
+| Public link (Cloudflare), the first visit | Cloudflare | no, and it needn't: the browser goes straight from then on | relayed by Cloudflare | yes |
+| The same browser after that | nobody: encrypted end to end, the meeting points and the way around too | no address at all | direct, else around through Cloudflare, sealed | yes |
 | The phone app's own link | nobody: Noise, end to end | no address at all | direct first, then a relay that sees only encrypted bytes | it is the app |
 
 ### Your own domain

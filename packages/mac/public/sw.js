@@ -70,7 +70,8 @@ async function direct(e, url) {
     }
     return request.mode === 'navigate' ? boot() : Response.error();
   }
-  if (url.pathname === LINK) return (await (await caches.open(DIRECT)).match(LINK)) ?? fetch(request);
+  // Never this address: who answers there now may not be the one that did (docs/security.md, "The old address").
+  if (url.pathname === LINK) return (await (await caches.open(DIRECT)).match(LINK)) ?? Response.error();
   if (url.pathname === '/__beluga/gone.js') return new Response('location.reload()', { headers: { 'content-type': 'text/javascript' } });
   const name = request.mode === 'navigate' && request.method === 'GET' ? pageOf(url.pathname) : undefined;
   if (name) return straightPage(name, url);
@@ -111,28 +112,23 @@ const clean = (from) => {
   return headers;
 };
 
-/** A request goes to a page of ours, which has the connection. While it has none and this address still answers, that does too. */
+/** A request goes to a page of ours, which has the connection, and nowhere else: this address isn't asked any more, whoever has it. */
 async function viaPage(request, url, clientId) {
   const own = clientId ? await clients.get(clientId) : undefined;
   const at = own ?? (await windows())[0];
-  if (!at) return fetch(request);
+  if (!at) return Response.error();
   const { port1: port, port2 } = new MessageChannel();
   const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.blob();
-  const plain = request.method === 'GET' ? request.clone() : undefined;
   return new Promise((resolve, reject) => {
     let out;
     let settled = false;
-    const stop = new AbortController();
     const done = (fn) => {
       settled = true;
       fn();
     };
     port.onmessage = ({ data }) => {
-      if ('on' in data) {
-        // Only to look something up, and only an answer that's really from there.
-        if (!data.on && plain) fetch(plain, { signal: stop.signal }).then((res) => (!settled && (res.ok || res.status === 404) && res.headers.get('x-content-type-options') === 'nosniff' ? done(() => (port.postMessage('stop'), resolve(res))) : undefined), () => undefined);
-        return;
-      }
+      // The page heard it; the answer follows once it is connected.
+      if ('on' in data) return;
       if (data.error) return out ? out.error(new TypeError(data.error)) : settled ? undefined : done(() => reject(new TypeError(data.error)));
       if (data.chunk) {
         out?.enqueue(new Uint8Array(data.chunk));
@@ -141,7 +137,6 @@ async function viaPage(request, url, clientId) {
       if (data.end) return out?.close();
       if (settled) return;
       done(() => {
-        stop.abort();
         let n = 0;
         const empty = data.status === 204 || data.status === 304 || request.method === 'HEAD';
         const stream = new ReadableStream({ start: (c) => void (out = c), pull: () => void port.postMessage(n++), cancel: () => port.postMessage('stop') }, new ByteLengthQueuingStrategy({ highWaterMark: 1024 * 1024 }));

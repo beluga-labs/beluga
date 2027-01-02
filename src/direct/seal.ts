@@ -69,6 +69,8 @@ export type Said =
   /** It's opening one: wait for it. */
   | { readonly k: 'soon'; readonly n: string; readonly re: string; readonly at: number }
   | { readonly k: 'way'; readonly n: string; readonly re: string; readonly at: number; readonly url: string }
+  /** The computer started, or woke: a phone that waits for it may call now. */
+  | { readonly k: 'here'; readonly n: string; readonly at: number }
   /** This phone was removed: it forgets everything. */
   | { readonly k: 'gone'; readonly n: string; readonly call: string; readonly at: number };
 

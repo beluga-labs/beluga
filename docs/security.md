@@ -312,6 +312,35 @@ shell, read and write your files. So the web port is treated as the most sensiti
   address to the service that makes the app. The new session locks when Safari's does, is listed beside it, and goes with it. Wrong
   tokens count as wrong links do.
 
+### Browsers that come straight to this computer (BLG-2007)
+
+How it works: [docs/web.md](web.md), "Straight to your computer". What it adds to trust, and what not:
+
+- **Who a phone is** was settled over Beluga's own page, with a session that was open: the link and the password came first. It
+  makes a P-256 key that its browser won't give out, and the two get a secret of 256 bits. Nothing else can make a key
+  known: not another address, not a connection that is straight already, not a browser that is locked.
+- **Meeting points are strangers.** Each message is sealed (AES-256-GCM, from that secret), signed by the one who wrote it,
+  and padded to one length. It's left at a topic that changes each day, under a key made for that one message. A meeting point sees the
+  addresses of the two, when, and how much. A message counts once, for 15 minutes.
+- **The connection** is WebRTC's own encryption (DTLS), and both certificates are named in the signed messages, so nobody in between can
+  take a side. The way around has keys agreed anew for each try, in those same signed messages, and every message on it is sealed in
+  order: one that was changed, repeated or left out ends it. Whoever connects there first is nobody until a message opens.
+- **It gives no more than the session had.** A connection is known to be that browser's and goes through the same door: locked, it gets
+  the password page; removed, nothing, and the phone is told, so it clears itself. What a request says of itself (its host, its origin,
+  that it came over https) lets it do nothing more.
+- **Cloudflare sees the first visit**, the password included, as on any public link (see above). It carries nothing it can read later,
+  but for plugins' frames (docs/web.md). For a first visit that nobody in between can read, use Tailscale or the phone app.
+- **The old address is what's left to trust.** The page on the phone belongs to the tunnel's name for good. Beluga never asks that address
+  for anything again, but a browser looks there by itself for a newer worker. So whoever answers at that name later can change the page on
+  the phone, and use the phone's connection as the page does: read what the page kept, and with an unlocked session do what you can do here. That is
+  Cloudflare, which has the name and its certificate. The names are random and nobody can ask for one, so a stranger would have to be
+  given this very one. The password after 12 hours away limits it; removing the phone ends it. Only a page that lives at an address of its own
+  closes this; the phone app, whose page comes over its own link, doesn't have it.
+
+An independent review with probes confirmed the rest: the meeting points and anyone in between can't read, change, replay or pretend, nor let in another
+browser; locked and removed browsers; the borrowed address. What it found besides the address above, all fixed: in this mode the worker still asked the old
+address while not connected (and could have kept a false file); a tunnel for the way around that had died was handed out again; an icon past the hundredth browser spoiled the list; a factory locked to its tailnet while it ran let a straight browser go on.
+
 ### Companion in a browser (BLG-2004)
 
 `/companion/` is the phone app's screens for a browser that's let in. It opens nothing new: the page, its link and its files

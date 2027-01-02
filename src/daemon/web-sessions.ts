@@ -208,6 +208,9 @@ export class WebSessions {
     const { browser, os } = describeBrowser(userAgent);
     // Put in directly, unlike a stranger's (`admit`): the times are its parent's, never newer.
     const stored: Stored = { id: randomBytes(6).toString('hex'), hash: sha256(cookie), name: this.uniqueName(`Beluga on ${os}`), browser, os, createdAt: now, lastSeenAt: from.lastSeenAt, of: from.of ?? from.id, ...(open ? { unlockedAt: from.unlockedAt! } : {}) };
+    // As many as `admit` lets there be: the least recently seen other one goes.
+    const over = [...this.sessions.values()].filter((s) => s.id !== from.id).sort((a, b) => b.lastSeenAt - a.lastSeenAt).slice(MAX_SESSIONS - 2);
+    for (const gone of over) this.forget(gone.id);
     this.put(stored);
     return { cookie, session: this.info(stored) };
   }

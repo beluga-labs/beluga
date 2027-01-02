@@ -39,7 +39,7 @@ export function straightRoute(on: {
     if (url.pathname.endsWith('/frames')) {
       const ticket = on.ticket(session);
       if (!straight || !ticket) return json(res, 403, { error: 'This address shows them itself' }), true;
-      const base = await on.direct.borrow(String(req.headers.origin)).catch(() => undefined);
+      const base = await on.direct.borrow(new URL(String(req.headers.origin)).origin).catch(() => undefined);
       if (base) json(res, 200, { base, ticket });
       else json(res, 503, { error: 'No way in for plugins now' });
       return true;

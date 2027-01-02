@@ -68,7 +68,7 @@ export interface DirectOptions {
   /** A connection for the web port's server, known to be this browser's. */
   readonly serve: (stream: Duplex, session: string) => void;
   /** Open a tunnel to the web port, for a phone whose network lets nothing straight through. */
-  readonly openAround: () => Promise<WayAround>;
+  readonly openAround: (gone: () => void) => Promise<WayAround>;
   /** Its first connection came, or its last one went. */
   readonly onLine?: (session: string, on: boolean) => void;
   readonly points?: () => readonly string[];
@@ -135,6 +135,7 @@ export class Direct {
 
   /** Listen for the phones it knows. Nothing goes out while it knows none. */
   async start(): Promise<void> {
+    const was = this.on;
     this.on = true;
     await this.place();
     clearInterval(this.day);
@@ -143,13 +144,24 @@ export class Direct {
     clearInterval(this.watch);
     this.watch = setInterval(() => this.look(), WATCH_MS);
     this.watch.unref();
+    if (!was) void this.sayHere();
   }
 
   /** It slept, or is on another network: its meeting points are dead, though nothing says so. */
   private look(): void {
     const was = this.looked;
     this.looked = { at: Date.now(), net: networkNow() };
-    if (was && (this.looked.at - was.at > 4 * WATCH_MS || this.looked.net !== was.net)) this.points.again();
+    if (!was || (this.looked.at - was.at <= 4 * WATCH_MS && this.looked.net === was.net)) return;
+    this.points.again();
+    void this.sayHere();
+  }
+
+  /** It's back: said once to each phone that isn't connected, so none has to keep calling. */
+  private async sayHere(): Promise<void> {
+    if (!(await this.points.ready(20_000))) return;
+    // A moment for the others to be there too: a phone listens at one or two of them.
+    await new Promise((r) => setTimeout(r, 1_500));
+    for (const p of this.phones) if (this.on && !p.gone && !this.lines.has(p.session)) await this.say(p, { k: 'here', n: toHex(random(16)), at: this.now() }).catch((err: unknown) => this.log(err));
   }
 
   stop(): void {
@@ -349,7 +361,7 @@ export class Direct {
     if (t.asked) return;
     t.asked = true;
     clearTimeout(this.around?.spare);
-    this.around ??= { way: this.opts.openAround() };
+    this.around ??= { way: this.opts.openAround(this.aroundGone) };
     const mine = this.around;
     try {
       const { url } = await mine.way;
@@ -369,7 +381,7 @@ export class Direct {
   async borrow(page: string): Promise<string> {
     this.borrowed = { until: this.now() + BORROW_MS, pages: new Set([...(this.borrowed && this.borrowed.until > this.now() ? this.borrowed.pages : []), page]) };
     clearTimeout(this.around?.spare);
-    this.around ??= { way: this.opts.openAround() };
+    this.around ??= { way: this.opts.openAround(this.aroundGone) };
     const mine = this.around;
     try {
       const { url } = await mine.way;
@@ -382,6 +394,9 @@ export class Direct {
       this.maySpare();
     }
   }
+
+  /** It closed by itself, or whoever opened it closed it: the next one who needs it gets a new one. */
+  private readonly aroundGone = (): void => this.closeAround();
 
   /** Who may frame what is asked for at this host: pages that borrowed it. undefined: it isn't ours, or nobody did. */
   framesAt(host: string | undefined): string | undefined {
