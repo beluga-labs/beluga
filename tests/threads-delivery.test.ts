@@ -124,6 +124,25 @@ describe('one wake for close results', () => {
   });
 });
 
+describe('a thread that does not report back', () => {
+  it('wakes nobody and merges nothing, keeps its answer, and reports again once its chat asks it to', async () => {
+    const carried: string[] = [];
+    const t = setup(undefined, undefined, { carry: async (child) => void carried.push(child.id) as undefined });
+    const answer = await t.tools().start({ task: 'alone', report: false });
+    expect(answer).toContain('does not come back to this chat');
+    const first = t.asks.at(-1)!;
+    const id = first.channel.slice(3);
+    t.finish(first.channel, first.id);
+    await settle();
+    expect([t.wakes, carried]).toEqual([[], []]);
+    expect(JSON.parse(await t.tools().status({ id }))).toMatchObject({ state: 'done', report: false, answer: `Result of ${first.channel}` });
+    await t.tools().message({ id, text: 'and tell me', report: true });
+    const second = t.asks.at(-1)!;
+    t.finish(second.channel, second.id);
+    await waitFor(() => t.wakes.length === 1);
+  });
+});
+
 describe('when the parent is busy', () => {
   it('a busy parent gets the results after its turn ends', async () => {
     const t = setup();
@@ -403,6 +422,22 @@ describe('BLG-334: with agentThreads off, no parent wakes for a thread result', 
 });
 
 describe('a thread’s work goes back to its parent (BLG-1614)', () => {
+  it('a thread in several projects brings each worktree’s work, in one result', async () => {
+    const carried: string[] = [];
+    const t = setup(new Map(), freshStore(), {
+      carry: async (child) => (carried.push(child.id), { branch: child.branch!, project: child.id, commits: 1, uncommitted: 0, pushed: false, back: { kind: 'apart' } }),
+    });
+    const k = await t.start('a');
+    t.add('one', { branch: 'b/one', chat: k.id });
+    t.add('two', { branch: 'b/two', chat: k.id });
+    t.chats.set(k.id, { ...t.chats.get(k.id)!, kind: 'chat', worktrees: ['one', 'two'] });
+    t.finish(k.channel, k.request);
+    await waitFor(() => t.wakes.length === 1);
+    expect(carried).toEqual(['one', 'two']);
+    expect(t.wakes[0]!.prompt).toContain('branch b/one');
+    expect(t.wakes[0]!.prompt).toContain('branch b/two');
+  });
+
   it('starts on the parent’s branch, and the wake says where its commits went', async () => {
     const carried: Array<{ child: string; parent?: string }> = [];
     const t = setup(new Map(), freshStore(), {

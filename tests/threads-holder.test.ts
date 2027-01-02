@@ -56,8 +56,14 @@ describe('which scratch projects a delete takes', () => {
 });
 
 describe('whose row stands for a thread', () => {
-  it('a thread in another project is under the chat that started it, at any depth', () => {
+  it('a thread in another project has its own row there, and holds the threads it starts in that project', () => {
     const s = state([ws('top'), ws('kid', { ...inApp, thread: thread('top') }), ws('grand', { ...inApp, thread: thread('kid', { depth: 2 }) })]);
+    expect(holders(s)).toEqual({ grand: 'kid' });
+    expect(heldIn(s, 'top')).toEqual([]);
+  });
+
+  it('a thread in its chat’s project is under that chat, at any depth', () => {
+    const s = state([ws('top', inApp), ws('kid', { ...inApp, thread: thread('top') }), ws('grand', { ...inApp, thread: thread('kid', { depth: 2 }) })]);
     expect(holders(s)).toEqual({ kid: 'top', grand: 'top' });
     expect([...heldIn(s, 'top')].sort()).toEqual(['grand', 'kid']);
     expect(heldIn(s, 'kid')).toEqual([]);
@@ -85,7 +91,7 @@ describe('whose row stands for a thread', () => {
 
   it('a worktree a plan’s checker made by hand is held by that checker, and the checker’s threads keep their rows (BLG-1377)', () => {
     const plan = { id: 'p1', home: 'ws:home', status: 'running', runs: { m1: { checker: 'chk' } }, activity: [], createdAt: 0 } as never;
-    const list = [ws('home'), ws('chk'), ws('hand', { ...inApp, external: true, inChat: 'chk' }), ws('kid', { ...inApp, thread: thread('chk') })];
+    const list = [ws('home'), ws('chk', inApp), ws('hand', { ...inApp, external: true, inChat: 'chk' }), ws('kid', { ...inApp, thread: thread('chk') })];
     const s = state(list);
     const withPlan = { ...s, plans: { ...s.plans, plans: [plan] } };
     expect(holders(withPlan)).toEqual({ hand: 'chk' });

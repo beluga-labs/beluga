@@ -134,12 +134,13 @@ function membersOf(state: Pick<DomainState, 'projects'>, id: string): Workspace[
 
 /**
  * The news in a thread that its chat's row must tell you: its run failed and you have not seen it, or
- * a person wrote there. That it finished is the parent agent's news, not yours.
+ * a person wrote there. That it finished is the parent agent's news, not yours, unless it reports to nobody.
  */
 export function heldNews(state: Pick<DomainState, 'log' | 'unread'>, w: Workspace): 'failed' | 'message' | undefined {
   const channel = `${WS}${w.id}`;
   if (!state.unread[channel]) return undefined;
   const last = lastIn(state.log, channel);
+  if (last?.type === 'agent' && w.thread?.silent && w.thread.outcome?.state === 'done') return 'message';
   if (last?.type === 'agent') return (w.thread ? w.thread.outcome?.state === 'failed' : last.status === 'error') ? 'failed' : undefined;
   return last?.type === 'chat' && !last.byAgent ? 'message' : undefined;
 }

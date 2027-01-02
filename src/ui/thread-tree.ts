@@ -84,6 +84,7 @@ export function threadParent(state: LiveSource & Pick<AppState, 'assistant'>, ws
   return { title: parent.name, openId: parent.id, gone: false, ...(stateNow ? { state: stateNow } : {}) };
 }
 
+export { type OtherProject, otherProjectsOf } from '../workspaces/listed-in.js';
 export { threadRank } from '../shared/threads.js';
 
 /** What goes with the picked chats, for a dialog to say (core/threads/family.ts is what does it). */

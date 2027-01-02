@@ -29,7 +29,7 @@ export interface ThreadDeliveryDeps {
   /** `member`: on a factory, whom the threads that report were started for and acted for (undefined: nobody, or not all the same). */
   readonly wake: (parent: string, prompt: string, line: string, requestId: string, member: string | undefined) => void;
   /** Bring a worktree thread's work back to its parent (BLG-1614), and say where it went. Run before the wake, one thread at a time. */
-  readonly carry?: (node: ThreadNode) => Promise<ThreadWork | undefined>;
+  readonly carry?: (node: ThreadNode) => Promise<readonly ThreadWork[] | undefined>;
   readonly wakeMs?: number;
 }
 
@@ -125,7 +125,7 @@ export class ThreadDelivery {
     const out: ThreadResult[] = [];
     for (const [i, n] of due.entries()) {
       const work = await this.deps.carry!(n).catch(() => undefined);
-      out.push(work ? { ...results[i]!, work } : results[i]!);
+      out.push(work?.length ? { ...results[i]!, work } : results[i]!);
     }
     return out;
   }
