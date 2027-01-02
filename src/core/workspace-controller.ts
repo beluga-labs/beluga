@@ -120,7 +120,7 @@ export interface ControllerDeps {
    * Beluga itself asks your agent in `channel` (Session.noticeToOwnClaude): `line` shows as a small line of
    * Beluga's, never as your message, and the prompt says Beluga sent it. Unset: askClaude with no echo.
    */
-  readonly noticeClaude?: (prompt: string, channel: string, line: string) => void;
+  readonly noticeClaude?: (prompt: string, channel: string, line: string) => string | undefined;
   /** Generate a title from recent chat content with a separate side call. */
   readonly titleChat?: (content: string, channel?: string) => Promise<string | undefined>;
   /** Plan with Tasks in a conversation: an empty draft plan, written from what's said there next (throws where plans can't be made). */
@@ -1606,7 +1606,7 @@ export class WorkspaceController {
 
   /** A chat that may get worktrees to work in: yours, not a thread's (a thread has its own way). */
   attaches(ws: Workspace): boolean {
-    return ws.kind === 'chat' && !ws.thread && !ws.archived && ws.purpose !== 'sync_main';
+    return ws.kind === 'chat' && (!ws.thread || (ws.thread.own === true && !ws.thread.readOnly)) && !ws.archived && ws.purpose !== 'sync_main';
   }
 
   /**
@@ -1947,6 +1947,55 @@ export class WorkspaceController {
     return ws;
   }
 
+  /**
+   * A chat of its own that an agent started, with a worktree in each of `projects`: in one project it
+   * is listed there, in several in Chats, and it can get more worktrees later like any chat of yours.
+   * All or none: when one can't be made, the chat and the others go again.
+   */
+  async newOwnChat(projects: readonly string[], title: string, opts: { readonly base?: string; readonly thread?: ThreadRecord; readonly titleFrom?: string; readonly failed?: (why: string) => void } = {}): Promise<Workspace | undefined> {
+    const chat = await this.newChat(projects.length === 1 ? projects[0]! : CHATS_PROJECT, title, undefined, { quiet: true, ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.titleFrom ? { titleFrom: opts.titleFrom } : {}) });
+    if (!chat) return undefined;
+    this.deps.manager.setFree(chat.id);
+    for (const project of projects) {
+      const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(chat.id, slugify(title) || 'worktree', { project, ...(opts.base ? { base: opts.base } : {}), ...(this.landsByDefault(project) ? { landOnBase: true } : {}), ...withMark(this.sentinelFor(opts.thread)) }), undefined, opts.failed ? { failed: opts.failed } : {});
+      if (!made) {
+        await this.remove(chat.id, { quiet: true });
+        return undefined;
+      }
+      this.created(made.wt, { from: chat.id, ...(opts.thread ? { about: opts.thread.task } : {}) });
+    }
+    return this.deps.manager.find(chat.id);
+  }
+
+  /** newOwnChat for work another computer of yours starts here, with its first message sent (`workspaces.startWork`). */
+  async startWork(projects: readonly string[], firstMessage: string, opts: { readonly name?: string; readonly agent?: AgentRef; readonly failed?: (why: string) => void } & OwnPick = {}): Promise<Workspace | undefined> {
+    const ws = await this.newOwnChat([...new Set(projects)], opts.name?.trim() || chatTitleFrom(firstMessage), opts.failed ? { failed: opts.failed } : {});
+    if (!ws) return undefined;
+    if (opts.agent) this.deps.manager.setAgent(ws.id, opts.agent);
+    this.keepPick(ws.id, opts);
+    this.deps.askClaude(firstMessage, `${WS_PREFIX}${ws.id}`);
+    return this.deps.manager.find(ws.id) ?? ws;
+  }
+
+  /** Chats whose turn ends for another worktree, until the turn that goes on there is sent. */
+  private readonly movingOn = new Set<string>();
+  private readonly movedListeners = new Set<(id: string, requestId: string | undefined) => void>();
+
+  isMovingOn(id: string): boolean {
+    return this.movingOn.has(id);
+  }
+
+  /** Hear which request goes on with a chat's work after it got a worktree (undefined: none was sent). → stop. */
+  onTurnMoved(fn: (id: string, requestId: string | undefined) => void): () => void {
+    this.movedListeners.add(fn);
+    return () => void this.movedListeners.delete(fn);
+  }
+
+  private movedOn(id: string, requestId: string | undefined): void {
+    for (const fn of this.movedListeners) fn(id, requestId);
+    this.movingOn.delete(id);
+  }
+
   /** Set the workspace name (a worktree's branch follows) and publish it at once: the scan of every project comes after. */
   async rename(id: string, name: string): Promise<RenameResult> {
     const done = await this.deps.manager.renameByUser(id, name);
@@ -2167,7 +2216,7 @@ export class WorkspaceController {
       this.deps.toast(!source ? 'That conversation no longer exists' : chat ? (opts.project ? `There is no project “${opts.project}”` : 'Pick the project this chat works in') : 'Only conversations in a project can continue in a worktree', 'warn');
       return undefined;
     }
-    if (chat && source.thread) {
+    if (chat && source.thread && !this.attaches(source)) {
       this.deps.toast('A thread has its own worktree', 'warn');
       return undefined;
     }
@@ -2257,24 +2306,30 @@ export class WorkspaceController {
     if (listed !== listedBefore) this.deps.store.dispatch({ type: 'system', channel, text: listedLine(this.deps.manager.list.find((p) => p.id === listed)?.name ?? project.name) });
     this.deps.toast(wt.landOnBase ? `Working in ${wt.name} in ${project.name}, straight to ${into}` : `Working in ${wt.name} in ${project.name}`, 'success');
     this.created(wt, { from: source.id, about: opts.about });
+    if (opts.after) this.movingOn.add(source.id);
     void (async () => {
-      // Beluga ends that run itself (agent-host.ts endMoved), so this never waits for good. Going earlier would put the task into that run, in the main folder.
-      if (opts.after) await opts.after;
-      // Said again here: an agent that starts fresh never saw the note that came with the message.
-      const theirs = made.start ? `\n\n<note>\nThis worktree starts from the user’s own version, brought from their computer (${made.start.tip.slice(0, 9)})${made.start.work ? ', with their changes in it, not committed' : ''}. That is their work: build on it and never throw it away.\n</note>` : '';
-      const prompt = (opts.task || CONTINUE_PROMPT) + theirs;
-      // A conversation that goes on keeps the instructions it began with (a main folder's: questions only, never
-      // commit), so the worktree's own rules go with this message, unseen: a Plastic task's check-in above all (B2-102).
-      const place = goesOn ? this.place(channel) : undefined;
-      const rules = place && !place.askOnly ? buildCommitAppend(place.openPr, place.landsOn, place.shipped ? undefined : (place.mergedPr ?? place.mergedHere), place.plastic, place.plasticTask, place.carried).trim() : '';
-      const where = place ? `Your working folder is ${place.cwd}${place.alsoEdit?.length ? `; you may also change ${place.alsoEdit.join(', ')}` : ''}.` : '';
-      const first = rules ? `${prompt}\n\n<note>\nThis chat works in a worktree now: you can change files there. ${where} These rules replace the earlier ones.\n${rules}\n</note>` : prompt;
-      // Beluga goes on with the task, not you: a small line of Beluga's, never a message that looks like yours.
-      const text = goesOn ? first : this.handedOff(fromName, channel, prompt);
-      const line = goesOnLine(project.name, opts.task ? clipLine(opts.task) : 'the task so far');
-      if (!this.inChannel(channel)) return;
-      if (this.deps.noticeClaude) this.deps.noticeClaude(text, channel, line);
-      else this.deps.askClaude(text, channel, { echo: false });
+      let sent: string | undefined;
+      try {
+        // Beluga ends that run itself (agent-host.ts endMoved), so this never waits for good. Going earlier would put the task into that run, in the main folder.
+        if (opts.after) await opts.after;
+        // Said again here: an agent that starts fresh never saw the note that came with the message.
+        const theirs = made.start ? `\n\n<note>\nThis worktree starts from the user’s own version, brought from their computer (${made.start.tip.slice(0, 9)})${made.start.work ? ', with their changes in it, not committed' : ''}. That is their work: build on it and never throw it away.\n</note>` : '';
+        const prompt = (opts.task || CONTINUE_PROMPT) + theirs;
+        // A conversation that goes on keeps the instructions it began with (a main folder's: questions only, never
+        // commit), so the worktree's own rules go with this message, unseen: a Plastic task's check-in above all (B2-102).
+        const place = goesOn ? this.place(channel) : undefined;
+        const rules = place && !place.askOnly ? buildCommitAppend(place.openPr, place.landsOn, place.shipped ? undefined : (place.mergedPr ?? place.mergedHere), place.plastic, place.plasticTask, place.carried).trim() : '';
+        const where = place ? `Your working folder is ${place.cwd}${place.alsoEdit?.length ? `; you may also change ${place.alsoEdit.join(', ')}` : ''}.` : '';
+        const first = rules ? `${prompt}\n\n<note>\nThis chat works in a worktree now: you can change files there. ${where} These rules replace the earlier ones.\n${rules}\n</note>` : prompt;
+        // Beluga goes on with the task, not you: a small line of Beluga's, never a message that looks like yours.
+        const text = goesOn ? first : this.handedOff(fromName, channel, prompt);
+        const line = goesOnLine(project.name, opts.task ? clipLine(opts.task) : 'the task so far');
+        if (!this.inChannel(channel)) return;
+        if (this.deps.noticeClaude) sent = this.deps.noticeClaude(text, channel, line);
+        else this.deps.askClaude(text, channel, { echo: false });
+      } finally {
+        this.movedOn(source.id, sent);
+      }
     })();
     return wt;
   }

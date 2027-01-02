@@ -91,6 +91,6 @@ describe('carryThreadWork', () => {
     const lines = workLines(work);
     expect(lines[0]).toContain('NOT shipped');
     expect(lines[1]).toContain('1 uncommitted file');
-    expect(threadBatchLine([{ id: 'x', title: 'child', agent: 'Claude', state: 'done', summary: '', ...(work ? { work } : {}) }])).toContain('1 with work not shipped yet');
+    expect(threadBatchLine([{ id: 'x', title: 'child', agent: 'Claude', state: 'done', summary: '', ...(work ? { work: [work] } : {}) }])).toContain('1 with work not shipped yet');
   });
 });

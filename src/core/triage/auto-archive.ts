@@ -7,7 +7,7 @@ import { triageKey } from './model.js';
 /**
  * Which of your chats archive by themselves now: settled for more than `archiveSettledDays` days
  * (0: never). Only your own chats and worktrees: a friend's chat isn't yours to put away, and a
- * plan's row follows its plan. A thread follows its chat, so it never goes alone. A running turn
+ * plan's row follows its plan. A thread follows its chat, so it never goes alone, unless it is a chat of its own. A running turn
  * waits, and so does a thread that works or needs you. It reads only state, like autoSettle.
  */
 

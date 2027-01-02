@@ -74,6 +74,7 @@ import {
 } from './sentinel-model.js';
 import { CronField } from './CronField.js';
 import { EventControls, OnceControls } from './EventControls.js';
+import { OnlyFields, OnlyLine } from './OnlyFields.js';
 import { MeasureFields } from './MeasureFields.js';
 import { useDraft } from './use-draft.js';
 import { StepModelFields } from './StepModels.js';
@@ -432,8 +433,10 @@ function StepItem({
           <IconButton size="small" icon="more" label={`More for “${step.name}”`} />
         </ActionsDropdown>
       </div>
+      <OnlyLine steps={item.steps} index={index} />
       {open && !later ? (
         <div className={s.stepFields}>
+          <OnlyFields steps={item.steps} index={index} change={change} />
           <StepProjectField item={item} step={step} change={change} />
           {step.kind === 'claude' ? <ClaudeFields step={step} item={item} change={change} /> : null}
           {step.kind === 'script' ? <ScriptFields step={step} change={change} /> : null}
@@ -547,7 +550,7 @@ function ScriptFields({ step, change }: { step: ScriptStep; change: (patch: Part
             <span className={s.fieldLabel}>Script</span>
             <CodeEditor value={code.text} onChange={code.change} onBlur={code.flush} lang={language} minRows={8} aria-label="Script" />
             <span className={s.help}>
-              Runs with {SCRIPT_LANGUAGE_INFO[language].run} in the folder below. What it prints is what the next step reads (a number, JSON or CSV); a non-zero exit stops the run. It gets $VAR from Settings › Environment, $WHALE_PREVIOUS (the step before’s output), $WHALE_PREVIOUS_FILE and $WHALE_RUN_DIR.
+              Runs with {SCRIPT_LANGUAGE_INFO[language].run} in the folder below. What it prints is what the next step reads (a number, JSON or CSV); a non-zero exit fails the run. Nothing to do this time? Write why in the file $WHALE_STOP, and the run ends there quietly, with no agent. It gets $VAR from Settings › Environment, $WHALE_PREVIOUS (the step before’s output), $WHALE_PREVIOUS_FILE and $WHALE_RUN_DIR.
             </span>
           </div>
           <div className={s.field}>

@@ -460,7 +460,7 @@ export interface ThreadTools {
   start(input: ThreadStartInput): Promise<string>;
   status(input: { readonly id?: string; readonly waitSec?: number }): Promise<string>;
   /** A promise when the thread was archived: Beluga restores it first. */
-  message(input: { readonly id: string; readonly text: string; readonly mode?: ChatSendMode }): string | Promise<string>;
+  message(input: { readonly id: string; readonly text: string; readonly mode?: ChatSendMode; readonly report?: boolean }): string | Promise<string>;
   /** A promise for a thread on another place (BLG-1683): it's stopped there. */
   stop(input: { readonly id: string; readonly reason?: string }): string | Promise<string>;
   /** Archive a thread under this chat, with the threads under it (lossless). */
@@ -474,6 +474,12 @@ export interface ThreadStartInput {
   readonly title?: string;
   readonly agent?: { readonly runtime: string; readonly model?: string; readonly effort?: Effort };
   readonly project?: string;
+  /** A chat of its own, not part of the chat that starts it. Always so in another project. */
+  readonly own?: boolean;
+  /** Several projects: one chat of its own with a worktree in each. */
+  readonly projects?: readonly string[];
+  /** false: its result does not come back to the chat that starts it. */
+  readonly report?: boolean;
   readonly where?: 'worktree' | 'read';
   readonly base?: string;
   readonly plan?: boolean;

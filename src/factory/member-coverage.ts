@@ -139,6 +139,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workspaces.newChat': 'all',
   'workspaces.startChat': 'all',
   'workspaces.startWorktree': 'all',
+  'workspaces.startWork': 'all',
   'workspaces.branches': 'owner',
   'workspaces.takeOver': 'owner',
   'workspaces.fork': 'owner',

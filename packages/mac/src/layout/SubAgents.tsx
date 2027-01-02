@@ -156,7 +156,7 @@ const FINISHED_IN_SIDEBAR = 2;
  * A worktree or chat in the sidebar with what it started under it: its row carries the arrow that
  * folds them (and ← → do too), so there's no extra row saying how many there are. With threads on,
  * its threads are here too, with its sub-agents, drawn as the Threads panel draws them: working and
- * waiting ones first, then the last few finished. A thread has no row of its own anywhere else.
+ * waiting ones first, then the last few finished. A chat of its own that it started has its own row instead.
  * Its worktrees come first, with threads on or off (nesting.ts): each its own row, with what is under it.
  * `tall`: its own row in two lines, as in Chats.
  */
@@ -204,7 +204,8 @@ function NestedWorktrees({ ws, nested, indent, folded }: { ws: Workspace; nested
 
 function WithAgents({ ws, indent, tall, nested }: { ws: Workspace; indent: number; tall?: boolean; nested: readonly Workspace[] }) {
   const { list, folded, toggle } = useSubAgentFold(ws);
-  const family = useApp((st) => threadFamilyView(st, ws, list)?.rows, sameDeep);
+  // A chat of its own that this one started has its own row (core/threads/holder.ts).
+  const family = useApp((st) => threadFamilyView(st, ws, list)?.rows.filter((r) => !r.own), sameDeep);
   // Two components, so the hooks of each stay the same while a chat gets its first thread.
   if (family?.length) return <WorkspaceWithFamily ws={ws} indent={indent} tall={tall} nested={nested} rows={family} list={list} folded={folded} toggle={toggle} />;
   return <WorkspaceWithSubAgents ws={ws} indent={indent} tall={tall} nested={nested} list={list} folded={folded} toggle={toggle} />;

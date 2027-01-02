@@ -1,5 +1,6 @@
 import { type Graph, type GraphEdge, type GraphNode, type GraphStatus, type GraphStep, MAX_NODES, MAX_STEPS, cleanId } from '../../shared/graph-spec.js';
 import { type Dashboard, tileRefs } from './dashboard-model.js';
+import { againSentence, onlySentence } from './condition.js';
 import { labelOf } from './metrics.js';
 import { type RunSummary, type Sentinel, type Step, type StepKind, type StepState, ACCESS_INFO, SCRIPT_LANGUAGE_INFO, STEP_INFO, scheduleSentence, stepSentence } from './model.js';
 import { ASSISTANT_TITLE } from '../../shared/assistant.js';
@@ -54,8 +55,9 @@ function handsOn(st: Step): string {
 }
 
 /** A step's card, in Markdown: what it does and how (never a secret: headers are names only). */
-function stepDetails(st: Step): string {
+function stepDetails(st: Step, all: readonly Step[]): string {
   const lines = [`**${STEP_INFO[st.kind].label}** · ${stepSentence(st)}`];
+  if (st.only) lines.push(`${onlySentence(st.only, all)}. ${againSentence(st.only)}.`, '');
   if (st.kind === 'claude') lines.push(`Works ${st.where === 'worktree' ? 'in a new worktree (later steps share it)' : st.where === 'mac' ? `on ${ASSISTANT_TITLE}` : 'in the project, reading only'}.`, '', `> ${st.prompt.split('\n').slice(0, 6).join('\n> ').slice(0, 1200)}`);
   if (st.kind === 'script') lines.push(st.code?.trim() ? `${SCRIPT_LANGUAGE_INFO[st.language ?? 'sh'].label}, ${st.code.split('\n').length} lines${st.command.trim() ? `, with \`${st.command.trim().slice(0, 80)}\`` : ''}.` : `\`${st.command.slice(0, 200)}\``);
   if (st.kind === 'http') lines.push(`\`${st.method} ${st.url.slice(0, 200)}\`${Object.keys(st.headers).length ? `\n\nHeaders: ${Object.keys(st.headers).join(', ')}` : ''}`);
@@ -67,8 +69,10 @@ function stepDetails(st: Step): string {
 }
 
 /** A step's line under its name: its last run's state and time when there's one, else what it does. */
-function sublabelOf(st: Step, ran: RunSummary['steps'][number] | undefined): string {
+function sublabelOf(st: Step, ran: RunSummary['steps'][number] | undefined, all: readonly Step[]): string {
   if (ran?.state === 'failed' && ran.why) return `Failed: ${ran.why}`.slice(0, 120);
+  if (ran?.state === 'skipped' && ran.checked) return `Not now: ${ran.checked.why}`.slice(0, 120);
+  if (!ran && st.only) return onlySentence(st.only, all).slice(0, 120);
   if (ran?.startedAt && ran.endedAt && ran.state === 'done') {
     const ms = ran.endedAt - ran.startedAt;
     return `${STEP_INFO[st.kind].label} · ${ms < 1000 ? '<1 s' : ms < 120_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`}`;
@@ -124,12 +128,12 @@ export function sentinelGraph(s: Sentinel, opts: WorkflowOptions = {}): Graph {
       id: stepIds[i]!,
       type: NODE_TYPE[st.kind],
       label: st.name.slice(0, 80),
-      sublabel: sublabelOf(st, ran),
+      sublabel: sublabelOf(st, ran, s.steps),
       tag: `${i + 1}`,
       ...(status ? { status } : {}),
       ...(ran?.state === 'failed' ? { emphasis: true } : {}),
       ...(inWorktree ? { group: 'worktree' } : {}),
-      details: stepDetails(st),
+      details: stepDetails(st, s.steps),
     });
     const prev = i > 0 ? s.steps[i - 1] : undefined;
     edge({ from: before, to: id, ...(prev ? { label: handsOn(prev), kind: 'data' as const } : { label: 'starts', kind: 'flow' as const }), ...(ran?.state === 'running' ? { animated: true } : {}) });
@@ -170,7 +174,7 @@ export function sentinelGraph(s: Sentinel, opts: WorkflowOptions = {}): Graph {
 
   const steps: GraphStep[] = [
     { title: 'What starts it', text: scheduleSentence(s.trigger, nameOf), focus: [on] },
-    ...s.steps.map((st, i) => ({ title: `${i + 1}. ${st.name}`.slice(0, 80), text: stepSentence(st, nameOf).slice(0, 600), focus: [stepIds[i]!, ...(i ? [`${stepIds[i - 1]}->${stepIds[i]}`] : [`on->${stepIds[i]}`])] })),
+    ...s.steps.map((st, i) => ({ title: `${i + 1}. ${st.name}`.slice(0, 80), text: `${st.only ? `${onlySentence(st.only, s.steps)}: ` : ''}${stepSentence(st, nameOf)}`.slice(0, 600), focus: [stepIds[i]!, ...(i ? [`${stepIds[i - 1]}->${stepIds[i]}`] : [`on->${stepIds[i]}`])] })),
   ].slice(0, MAX_STEPS);
   const last = opts.run ? ` · last run ${opts.run.state}` : '';
   return { title: s.name.slice(0, 120), summary: `${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}, in order${last}`.slice(0, 400), direction: 'right', nodes, edges, steps };

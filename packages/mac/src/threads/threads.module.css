@@ -70,6 +70,11 @@
 .titleLine .title {
   min-width: 0;
 }
+/* The project's icon, centred on the title; the line's gap is its space. */
+.titleLine > :global([data-project-marks]) {
+  align-self: center;
+  margin-left: 0;
+}
 /* A native sub-agent's kind word: quieter than its title. */
 .kind {
   flex: none;

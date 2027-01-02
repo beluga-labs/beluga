@@ -24,7 +24,7 @@ export function createThreadToolDefs(threads: ThreadTools) {
   return [
     tool(
       'thread_start',
-      'Start a child thread: a new chat where another agent does one task. Use a thread to change files in a project: Beluga makes a git worktree and a branch there. Do not run git worktree add by hand. The thread belongs to this chat: the Threads panel shows it, and it is archived, restored and deleted with this chat (or on its own with thread_archive and thread_delete). The result comes back to this chat when the turn of the child ends. When this chat is a worktree in the same project, the child starts on the branch of this chat, and Beluga merges its commits into this branch when its result comes back. Work in another project stays on the branch of the child until someone merges or pushes it. You can end your turn after this call. The task must hold all the context that the child needs, because the child does not see this chat.',
+      'Start a child thread: a new chat where another agent does one task. Use a thread to change files in a project: Beluga makes a git worktree and a branch there. Do not run git worktree add by hand. A thread is one of two things. Part of this chat (the default in the project of this chat): it is shown under this chat, and it is archived, stopped and deleted with this chat. A chat of its own (own=true, and always in another project or in several): it has its own row and its own life, it can get worktrees in more projects later, and nothing that happens to this chat touches it. The result comes back to this chat when the turn of the child ends, unless you set report to false. When this chat is a worktree and the thread is part of it, the child starts on the branch of this chat, and Beluga merges its commits into this branch when its result comes back. Work in another project stays on the branch of the child until someone merges or pushes it. You can end your turn after this call. The task must hold all the context that the child needs, because the child does not see this chat.',
       {
         task: z.string().min(1).max(TEXT_MAX).describe('The full task for the child'),
         title: z.string().min(1).max(80).optional().describe('A short name for the chat'),
@@ -37,6 +37,9 @@ export function createThreadToolDefs(threads: ThreadTools) {
           .optional()
           .describe('Who does the task. If you do not set this, the default agent of the person does it'),
         project: z.string().min(1).max(80).optional().describe(`The name of a project that Beluga knows. It can be a different project from the project of this chat. The default is the project of this chat. ${ASSISTANT_TITLE} and a chat with no project must set this for a worktree`),
+        projects: z.array(z.string().min(1).max(80)).min(2).max(6).optional().describe('For one task that changes several projects: their names. It is one chat of its own with a worktree in each. Do not set project or base with it'),
+        own: z.boolean().optional().describe('true: a chat of its own in the project of this chat, for work that is not part of what this chat does. In another project it always is one'),
+        report: z.boolean().optional().describe('Whether the result comes back to this chat. true (default): you need the result to go on, or must tell the person about it. false: the work stands on its own and this chat does not need the result. The thread keeps its answer and its branch, and Beluga merges nothing into this chat'),
         where: z.enum(['worktree', 'read']).optional().describe('worktree (default): a new git worktree and branch in the project, to change files. read: a read-only chat, for questions'),
         base: z.string().min(1).max(200).optional().describe('The branch that a new worktree starts from. The default is the branch of this chat when it is a worktree in the same project, else the base of the project'),
         plan: z.boolean().optional().describe('true: the child plans first. If this chat is in plan mode, its children must also be in plan mode'),
@@ -59,13 +62,14 @@ export function createThreadToolDefs(threads: ThreadTools) {
     ),
     tool(
       'thread_message',
-      'Send a message to a thread under this chat. The result of that turn comes back to this chat. By default a thread at work reads the message in its running turn. mode changes that. A thread that cannot take the mode you chose takes the message in a gentler way, and the answer says what happened. An archived thread is restored first.',
+      'Send a message to a thread under this chat. The result of that turn comes back to this chat, unless the thread does not report. By default a thread at work reads the message in its running turn. mode changes that. A thread that cannot take the mode you chose takes the message in a gentler way, and the answer says what happened. An archived thread is restored first.',
       {
         id: THREAD_ID,
         text: z.string().min(1).max(TEXT_MAX),
         mode: z.enum(['steer', 'queue', 'interrupt']).optional().describe('steer (default): into the running turn, read at the next step, without stopping the work. queue: after the current turn. Use it when the message is not urgent, or matters only after the current work. interrupt: stops the current step and the message is next. Use it only when the work now is wrong, or cannot wait for the next step'),
+        report: z.boolean().optional().describe('Change whether its results come back to this chat, from this message on. The default is what the thread does now'),
       },
-      (a) => guarded(() => threads.message({ id: a.id, text: a.text, ...(a.mode ? { mode: a.mode } : {}) })),
+      (a) => guarded(() => threads.message({ id: a.id, text: a.text, ...(a.mode ? { mode: a.mode } : {}), ...(a.report !== undefined ? { report: a.report } : {}) })),
       CHANGES_ONLY_CHATS,
     ),
     tool(

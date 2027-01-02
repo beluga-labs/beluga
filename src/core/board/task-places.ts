@@ -23,6 +23,10 @@ export interface TaskPlace {
 export interface AwayStart {
   /** The project here (its id): found there by its origin, or made ready there. */
   readonly project: string;
+  /** Other projects here that it works in too, each made ready there. */
+  readonly with?: readonly string[];
+  /** A chat of its own there, that can work in more projects later; unset: a worktree. */
+  readonly own?: true;
   readonly name: string;
   readonly prompt: string;
   readonly agent?: AgentRef;

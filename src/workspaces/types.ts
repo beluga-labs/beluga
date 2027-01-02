@@ -166,6 +166,8 @@ export interface WorkspaceRecord {
   /** Set on forks until their first run, so Claude branches the parent's conversation. */
   readonly forkFromSession?: string;
   readonly forkedFrom?: string;
+  /** A chat an agent started on its own work: it is of its first project only while it works in no other (WorkspaceManager.attachWorktree). */
+  readonly free?: true;
   /** Local changes that came along from another workspace as it started (B2-57, carried.ts): never committed or checked in while they are as they came. */
   readonly carried?: Carried;
   /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147), each with its hash in the folder once set aside ('' : none there): they wait in its carried pack and come back after (layCarriedBack), unless the folder's file changed meanwhile. A git worktree's, while Beluga rebases it to land (carried-git.ts): each with its blob in HEAD then; still here at the next land, Beluga was stopped midway and they go back first. */

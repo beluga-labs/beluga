@@ -143,6 +143,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.newChat': 'mac',
   'workspaces.startChat': 'phone', // Includes the optional first-message plan mode.
   'workspaces.startWorktree': 'phone',
+  'workspaces.startWork': 'mac',
   'workspaces.branches': 'mac',
   'workspaces.fork': 'mac',
   'workspaces.takeOver': 'phone',
