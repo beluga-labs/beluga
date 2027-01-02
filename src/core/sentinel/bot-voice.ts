@@ -50,7 +50,7 @@ export interface BotVoiceDeps {
   readonly metrics: (sentinelId: string) => readonly MetricSeries[];
   /** Whether a dashboard shows something of it already. */
   readonly onDashboard: (sentinelId: string) => boolean;
-  /** Its numbers on a dashboard → the dashboard's name. */
+  /** Its numbers on the dashboard that fits it → which one, in words. */
   readonly addTiles: (sentinelId: string, desktop?: boolean) => string;
   /** You let it make the change it offered (and it runs again), or not. */
   readonly mended: (sentinelId: string, yes: boolean) => void;
@@ -296,8 +296,10 @@ export class BotVoice {
       return this.says(s, 'All right.', { kind: 'note' });
     }
     if (ask.offer === 'tile') {
+      // Put there first: when that fails, the question stays open.
+      const on = choice === TILE_YES || choice === TILE_DESK ? this.deps.addTiles(sentinelId, choice === TILE_DESK) : undefined;
       done();
-      this.says(s, choice === TILE_YES ? `Done: it’s on ${this.deps.addTiles(sentinelId)}, and it changes each time I run.` : choice === TILE_DESK ? `Done: it’s on your desktop, and on ${this.deps.addTiles(sentinelId, true)}. Drag it where you like.` : 'All right. Ask me any time.', { kind: 'note' });
+      this.says(s, on === undefined ? 'All right. Ask me any time.' : choice === TILE_DESK ? `Done: it’s on your desktop, and on ${on}. Drag it where you like.` : `Done: it’s on ${on}, and it changes each time I run.`, { kind: 'note' });
       return;
     }
     if (!this.deps.ask) throw new Error('Answering needs the Beluga app with your agent on');

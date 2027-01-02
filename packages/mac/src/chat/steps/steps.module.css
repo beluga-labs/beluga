@@ -517,6 +517,13 @@ button.head:focus-visible {
   display: inline-flex;
   color: color-mix(in srgb, var(--ok) 70%, var(--text-3));
 }
+/* Some of the folded steps failed: no check, and how many, quietly. */
+.foldIconMixed {
+  color: var(--text-3);
+}
+.foldFailed {
+  color: color-mix(in srgb, var(--error) 65%, var(--text-3));
+}
 .iconPerson {
   width: 15px;
   justify-content: center;

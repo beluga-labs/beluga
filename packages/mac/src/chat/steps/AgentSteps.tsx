@@ -13,7 +13,7 @@ import { Avatar, Button, Dot, cx } from '../../components/ui.js';
 import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { usePrefs } from '../../lib/prefs.js';
 import { useDisclosure } from './step-memory.js';
-import { type Entry, foldOf, movedTogether, ownStepsOf, subRowView, timelineOf, workIn } from './timeline.js';
+import { failedIn, type Entry, foldOf, movedTogether, ownStepsOf, subRowView, timelineOf, workIn } from './timeline.js';
 import { usePresence } from '../../layout/panel/ResizeHandle.js';
 import { Shimmer, StepRow, usePersonId } from './StepRow.js';
 import { Markdown } from '../Markdown.js';
@@ -229,6 +229,7 @@ export const AgentSteps = memo(function AgentSteps({
   const latestSaid = remarks.length ? `remark:${remarks.at(-1)!.ts}` : undefined;
   const olderSteps = older.flatMap((e) => (e.kind === 'step' ? [e.step] : []));
   const olderWork = workIn(older);
+  const olderFailed = failedIn(older);
   const span = olderSteps.length === olderWork ? spanOf(olderSteps) : undefined;
 
   return (
@@ -249,14 +250,14 @@ export const AgentSteps = memo(function AgentSteps({
                     Hide earlier steps
                   </button>
                 ) : (
-                  <button type="button" className={s.fold} onClick={() => setEarlier(true)} aria-expanded="false" aria-label={olderWork ? `Show ${olderWork} earlier steps` : SAID_LABEL} data-folded-count={olderWork}>
+                  <button type="button" className={s.fold} onClick={() => setEarlier(true)} aria-expanded="false" aria-label={olderWork ? `Show ${olderWork} earlier steps${olderFailed ? `, ${olderFailed} failed` : ''}` : SAID_LABEL} data-folded-count={olderWork}>
                     <span className={s.chev}>
                       <Icon name="chevronRight" size={9} />
                     </span>
                     {olderWork ? (
                       <>
-                        <span className={s.foldIcon}>
-                          <Icon name="check" size={11} />
+                        <span className={cx(s.foldIcon, olderFailed > 0 && s.foldIconMixed)}>
+                          <Icon name={olderFailed ? 'rows' : 'check'} size={11} />
                         </span>
                         <span className={s.count}>
                           <span key={olderWork} className={s.countNow}>
@@ -265,6 +266,7 @@ export const AgentSteps = memo(function AgentSteps({
                         </span>
                         {olderWork === 1 ? 'step' : 'steps'}
                         {span ? ` · ${span}` : ''}
+                        {olderFailed ? <span className={s.foldFailed}>· {olderFailed} failed</span> : null}
                       </>
                     ) : (
                       SAID_LABEL
