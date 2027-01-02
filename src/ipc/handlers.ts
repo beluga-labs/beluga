@@ -233,7 +233,7 @@ export const HANDLERS = {
     const channel = `ws:${id}`;
     const live = liveFrom(s.store.getState());
     const end = lastEnd(s.store.getState().log, channel) ?? lastEnd(ctl(s)!.manager.loadHistory<LogItem>(id), channel);
-    return { running: live.busy(channel) || live.asking(channel), ...(end ? { end } : {}) };
+    return { running: live.busy(channel) || live.asking(channel) || ctl(s)!.isMovingOn(id), ...(end ? { end } : {}) };
   },
   'host.cancelQueued': (s, requestId) => s.host.cancelQueued(requestId),
   'host.reorderQueued': (s, requestId, index) => s.host.reorderQueued(requestId, index),
@@ -352,6 +352,12 @@ export const HANDLERS = {
       if (preset) s.env.forgetWorktree(opts!.id!);
       throw err;
     }
+  },
+  'workspaces.startWork': async (s, projects, text, opts) => {
+    let why: string | undefined;
+    const ws = await byYourHand(text, () => ctl(s)?.startWork(projects, text, { ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...ownPick(opts), ...keptFirst(s, opts?.runsWith), failed: (w: string) => (why = w) }));
+    if (!ws) throw new Error(why ?? 'The chat couldn’t be made');
+    return ws.id;
   },
   'workspaces.branches': (s, projectId) => ctl(s)?.branches(projectId),
   'workspaces.takeOver': (s, id) => ctl(s)?.takeOver(id),

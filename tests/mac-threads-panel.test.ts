@@ -51,6 +51,16 @@ describe('the Threads panel', () => {
     expect(startedWords(startedHere(panel(list, { log: [running('kid')] }), 'ws:top')).lead).toBe('1 thread working');
   });
 
+  it('lists a chat of its own only while it works and will report back', () => {
+    const top = ws('top');
+    const own = (extra: Partial<ThreadRecord>) => ws('kid', { thread: thread('ws:top', 1, { own: true, ...extra }) });
+    const shown = (kid: Workspace, log: unknown[]) => startedHere(panel([top, kid], { log }), 'ws:top').rows.map((r) => r.id);
+    expect(shown(own({}), [running('kid')])).toEqual(['kid']);
+    expect(shown(own({ silent: true }), [running('kid')])).toEqual([]);
+    expect(shown(own({ outcome: done() }), [])).toEqual([]);
+    expect(threadFamilyView(panel([top, own({})], { log: [running('kid')] }), top, [])!.stoppable).toEqual([]);
+  });
+
   it('threads.stop stops one child through the host, and refuses a chat that is no thread', () => {
     const stopped: string[] = [];
     const session = { host: { stopRun: (c: string) => stopped.push(c) }, workspaces: { manager: { find: (id: string) => (id === 'kid' ? ws('kid', { thread: thread('ws:top') }) : ws(id)) } } };

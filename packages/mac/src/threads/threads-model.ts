@@ -6,7 +6,7 @@ import { span } from '../../../../src/shared/clock.js';
 import { resetWords } from '../../../../src/shared/run-failure.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
 import { type AwayThread, THREAD_WORDS, type ThreadState, isThreadWorking } from '../../../../src/shared/threads.js';
-import { type OtherProject, type ThreadFamilyParent, mixedHarnesses, otherProjectsOf, threadParent, threadRank, threadStateOf, threadStateWithin } from '../../../../src/ui/thread-tree.js';
+import { type OtherProject, type ThreadFamilyParent, listedWith, mixedHarnesses, otherProjectsOf, threadParent, threadRank, threadStateOf, threadStateWithin } from '../../../../src/ui/thread-tree.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
 import { issueForWorkspace } from '../../../../src/core/board/model.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
@@ -42,6 +42,8 @@ export interface ThreadFamilyRow {
   readonly model?: string;
   /** When its current turn began. */
   readonly since: number;
+  /** A chat of its own: it has a row in the sidebar, and no place under this one there. */
+  readonly own?: true;
   /** Its chat asked for no report: nothing waits on it. */
   readonly silent?: true;
   readonly endedAt?: number;
@@ -60,6 +62,7 @@ export interface ThreadStart {
   readonly ts: number;
   readonly mark: AgentMark;
   readonly agent: string;
+  readonly own?: true;
   /** It has no page to open now. */
   readonly archived?: true;
 }
@@ -77,18 +80,18 @@ export function threadFamilyView(state: ThreadFamilySource, ws: Workspace, agent
   if (!state.prefs.agentThreads) return undefined;
   const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
   const channel = `${WS}${ws.id}`;
-  const children = live.filter((w) => w.thread?.parent === channel);
-  const away = (state.awayThreads ?? []).filter((t) => t.parent === channel);
+  const children = live.filter((w) => listedWith(state, w, channel));
+  const away = awayWith(state, channel);
   if (!ws.thread && !children.length && !agents.length && !away.length) return undefined;
   const rows = orderRows([...children.map((w) => threadFamilyRow(state, w)), ...away.map((t) => awayFamilyRow(state, t)), ...agents.map((sub) => agentFamilyRow(state, ws, sub))]);
-  const nodes = live.flatMap((w): ThreadNode[] => (w.thread ? [{ id: w.id, channel: `${WS}${w.id}`, thread: w.thread }] : []));
+  const nodes = live.flatMap((w): ThreadNode[] => (w.thread && !w.thread.own ? [{ id: w.id, channel: `${WS}${w.id}`, thread: w.thread }] : []));
   const byId = new Map(live.map((w) => [w.id, w]));
   const parent = ws.thread ? threadParent(state, ws, byId) : undefined;
   return {
     ...(parent ? { parent } : {}),
     rows,
     running: rows.filter((r) => isThreadWorking(r.state)).length,
-    stoppable: [...stopOrder(nodes, channel).map((n) => n.id).filter((id) => isThreadWorking(threadStateOf(state, byId.get(id)!) ?? 'done')), ...away.filter((t) => t.state === 'running' && !t.stopped).map((t) => t.id)],
+    stoppable: [...stopOrder(nodes, channel).map((n) => n.id).filter((id) => isThreadWorking(threadStateOf(state, byId.get(id)!) ?? 'done')), ...away.filter((t) => t.state === 'running' && !t.stopped && !t.own).map((t) => t.id)],
   };
 }
 
@@ -128,10 +131,13 @@ export function threadStarts(state: Pick<ThreadFamilySource, 'prefs' | 'self' | 
     .map((w) => {
       const harness = w.agent ?? defaultAgentOf(state.self);
       const projects = otherProjectsOf(state.projects, w, channel);
-      return { id: w.id, title: w.name, ...(projects.length ? { projects } : {}), ts: w.thread!.startedAt, mark: agentMark(harness), agent: agentName(harness), ...(w.archived ? { archived: true as const } : {}) };
+      return { id: w.id, title: w.name, ...(projects.length ? { projects } : {}), ts: w.thread!.startedAt, mark: agentMark(harness), agent: agentName(harness), ...(w.thread!.own ? { own: true as const } : {}), ...(w.archived ? { archived: true as const } : {}) };
     })
     .sort((a, b) => a.ts - b.ts);
 }
+
+/** listedWith for the threads on other places. */
+const awayWith = (state: ThreadFamilySource, channel: string): readonly AwayThread[] => (state.awayThreads ?? []).filter((t) => t.parent === channel && (!t.own || (!t.silent && t.state === 'running')));
 
 /** What a chat started, for the strip above its box, and whether its own agent works now. */
 export interface StartedHere {
@@ -143,7 +149,7 @@ export interface StartedHere {
 /**
  * What a chat (any channel: a worktree, a chat in Chats, the room, a Your Mac chat) started: all its
  * child threads until they are archived, settled or not and wherever they run, so there is always a
- * way to them from the chat, also while its own agent works. With them, the worktrees it started with
+ * way to them from the chat, also while its own agent works. A chat of its own is there only while this one waits for its answer. With them, the worktrees it started with
  * task_start whose run works or waits for you (their end wakes its agent). A worktree that only posts
  * a note back here (askedFrom: start_worktree, work asked in a chat) never shows: the agent ended its
  * turn without listening. Needs you first, then working by start, then finished with the newest first.
@@ -153,7 +159,7 @@ export function startedHere(state: ThreadFamilySource, channel: string): Started
   const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
   if (channel.startsWith(WS) && !live.some((w) => `${WS}${w.id}` === channel)) return { rows: [], busy };
   const threads = state.prefs.agentThreads
-    ? [...live.filter((w) => w.thread?.parent === channel).map((w) => threadFamilyRow(state, w)), ...(state.awayThreads ?? []).filter((t) => t.parent === channel).map((t) => awayFamilyRow(state, t))]
+    ? [...live.filter((w) => listedWith(state, w, channel)).map((w) => threadFamilyRow(state, w)), ...awayWith(state, channel).map((t) => awayFamilyRow(state, t))]
     : [];
   const started = live.filter((w) => !w.thread && `${WS}${w.id}` !== channel && w.startedInChat === channel);
   const worktrees = started.flatMap((w) => {
@@ -252,6 +258,7 @@ export function threadFamilyRow(state: ThreadFamilySource, w: Workspace): Thread
     ...(model ? { model } : {}),
     since: isThreadWorking(stateNow) ? (activityOf(state.log, `${WS}${w.id}`).startedAt ?? thread.startedAt) : thread.startedAt,
     ...(endedAt !== undefined ? { endedAt } : {}),
+    ...(thread.own ? { own: true as const } : {}),
     ...(thread.silent ? { silent: true as const } : {}),
     ...(stateNow === 'waiting_limit' && thread.limit ? { resumesAt: thread.limit.at } : {}),
   };
@@ -271,6 +278,8 @@ export function awayFamilyRow(state: Pick<ThreadFamilySource, 'self'>, t: AwayTh
     ...(t.model ? { model: t.model } : {}),
     since: t.startedAt,
     ...(t.state !== 'running' && t.outcome ? { endedAt: t.outcome.at } : {}),
+    ...(t.own ? { own: true as const } : {}),
+    ...(t.silent ? { silent: true as const } : {}),
     away: { place: t.place, placeName: t.placeName, worktree: t.worktree },
   };
 }
