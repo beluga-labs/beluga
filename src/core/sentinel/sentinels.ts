@@ -134,7 +134,7 @@ import { FactoryAgent, type RunsWith } from '../../shared/factory.js';
 import type { SentinelGuests } from './guests.js';
 import { withGuests } from './guest-tools.js';
 
-import { checksFirst } from './agent-use.js';
+import { checksFirst, onlyWatches } from './agent-use.js';
 import { onlyTrouble } from './condition.js';
 import { type StepProject, awayWords, sameProject } from './model.js';
 import { findProject } from './find-project.js';
@@ -983,8 +983,8 @@ export class Sentinels {
     const item: Sentinel = {
       id,
       name: oneLine(draft.name, 80) || 'New whale',
-      // A new one thinks by itself, a few times a day at most; one from before does once you say so.
-      bot: { ...face, thinks: 'calm', ...draft.bot, ...(draft.bot?.name ? { name: oneLine(draft.bot.name, BOT_NAME_MAX) || face.name } : {}) },
+      // A new one thinks by itself, a few times a day at most, unless it only watches; one from before does once you say so.
+      bot: { ...face, thinks: onlyWatches({ access, steps }) ? 'off' : 'calm', ...draft.bot, ...(draft.bot?.name ? { name: oneLine(draft.bot.name, BOT_NAME_MAX) || face.name } : {}) },
       ...(by.madeBy ? { madeBy: by.madeBy } : {}),
       // Nothing to do yet: it is chosen once it has (update).
       ...(draft.remember !== undefined ? { remember: draft.remember } : steps.length ? { remember: autoRemember(trigger) } : {}),
@@ -1100,6 +1100,8 @@ export class Sentinels {
     const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), ...(patch.bot?.visits !== undefined ? { visits: patch.bot.visits } : {}), ...(patch.bot?.initiative ? { initiative: patch.bot.initiative } : {}), ...(patch.bot?.thinks ? { thinks: patch.bot.thinks } : {}), ...(patch.bot?.manner ? { manner: patch.bot.manner } : {}), ...(patch.bot?.voice !== undefined ? { voice: patch.bot.voice } : {}), ...(patch.bot?.minds ? { minds: mindsOf(patch.bot.minds) } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
     const firstJob = !was.steps.length && steps.length > 0 && was.remember === undefined;
     const job = patch.name !== undefined ? oneLine(patch.name, 80) || was.name : was.name;
+    // One made empty learns only now what it does: how often it thinks is as for one made with its steps, unless you chose.
+    const begun: Bot = firstJob && !patch.bot?.thinks && named.thinks === 'calm' && onlyWatches({ access, steps }) ? { ...named, thinks: 'off' } : named;
     const next: Sentinel = {
       ...rest,
       ...(team ? { team } : {}),
@@ -1107,7 +1109,7 @@ export class Sentinels {
       ...(patch.name !== undefined ? { name: job } : {}),
       ...(itsPlaces ? { places: itsPlaces } : {}),
       ...(patch.icon ? { icon: patch.icon } : {}),
-      ...(patch.bot || firstJob ? { bot: firstJob ? dressed(named, job) : named } : {}),
+      ...(patch.bot || firstJob ? { bot: firstJob ? dressed(begun, job) : named } : {}),
       ...(patch.remember !== undefined ? { remember: patch.remember } : firstJob ? { remember: autoRemember(patch.trigger ?? was.trigger) } : {}),
       ...(patch.learned ? { learned: learnedOf(patch.learned) } : {}),
       ...(projectId ? { projectId } : {}),

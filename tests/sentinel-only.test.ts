@@ -128,6 +128,32 @@ describe('a step with a condition', () => {
   });
 });
 
+describe('thinking by itself', () => {
+  const pace = (s: Sentinel) => s.bot?.thinks;
+  const always: StepDraft = { kind: 'claude', name: 'Brief me', where: 'project', prompt: 'Brief me' };
+  const stops: StepDraft = { kind: 'script', name: 'Look', command: 'echo fine > "$WHALE_STOP"', cwd: 'home', timeoutSec: 60 };
+
+  it('is off for a new whale that only watches, and for no other', () => {
+    const { sentinels } = setup();
+    const made = (steps: StepDraft[], access: Sentinel['access'] = 'look') => pace(sentinels.create({ name: 'One', projectId: 'api', access, steps }));
+    expect([made([keep, ask(under14), tell]), made([stops, always]), made([keep])]).toEqual(['off', 'off', 'off']);
+    expect([made([always]), made([keep, always]), made([always, ask({ when: 'found' })]), made([keep, ask(under14)], 'work'), made([])]).toEqual(['calm', 'calm', 'calm', 'calm', 'calm']);
+  });
+
+  it('is settled by the first steps of one made empty; your choice, and one that is there already, stay', () => {
+    const { sentinels } = setup();
+    const empty = () => sentinels.create({ name: 'New' }).id;
+    const steps = [keep, ask(under14)];
+    const a = empty();
+    expect(pace(sentinels.update(a, { steps }))).toBe('off');
+    expect(pace(sentinels.update(a, { bot: { thinks: 'calm' } }))).toBe('calm');
+    expect(pace(sentinels.update(a, { steps: [...steps, tell] }))).toBe('calm');
+    expect(pace(sentinels.update(empty(), { steps, bot: { thinks: 'calm' } }))).toBe('calm');
+    const was = sentinels.create({ name: 'Brief', projectId: 'api', steps: [always] });
+    expect(pace(sentinels.update(was.id, { steps }))).toBe('calm');
+  });
+});
+
 describe('a script with nothing to do', () => {
   const steps: StepDraft[] = [{ kind: 'script', name: 'Look', command: 'check', cwd: 'home', timeoutSec: 60 }, { kind: 'claude', name: 'Say it', where: 'project', prompt: 'Say it' }];
 

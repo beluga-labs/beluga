@@ -1,4 +1,4 @@
-import type { RunSummary, Step, StepRun } from './model.js';
+import type { Access, RunSummary, Step, StepRun } from './model.js';
 
 /**
  * Whether a whale asks an agent on every run, or checks with plain code first (docs/sentinel.md §1,
@@ -31,5 +31,11 @@ export const gateOf = (steps: readonly Step[], at: number): Step | undefined => 
 /** A whale that checks first ends quietly by itself, so one that breaks must be heard however it tells you. */
 export const checksFirst = (s: { readonly steps: readonly Step[] }): boolean => s.steps.some((st) => st.only !== undefined || canStop(st));
 
-/** Whether an agent step runs on every run, with nothing before it that could say there is no need. */
-export const asksEveryRun = (steps: readonly Step[]): boolean => steps.some((st, i) => st.kind === 'claude' && !gateOf(steps, i) && !steps.slice(0, i).some(canStop));
+/** Whether a step runs on every run: nothing before it could say there is no need. */
+const everyRun = (steps: readonly Step[], at: number): boolean => !gateOf(steps, at) && !steps.slice(0, at).some(canStop);
+
+/** Whether an agent step runs on every run. */
+export const asksEveryRun = (steps: readonly Step[]): boolean => steps.some((st, i) => st.kind === 'claude' && everyRun(steps, i));
+
+/** A whale that only watches: it may only look, and no step of it asks an agent on every run. A new one doesn't think by itself. */
+export const onlyWatches = (s: { readonly access: Access; readonly steps: readonly Step[] }): boolean => s.access === 'look' && s.steps.length > 0 && !s.steps.some((st, i) => AGENT_KINDS.has(st.kind) && everyRun(s.steps, i));

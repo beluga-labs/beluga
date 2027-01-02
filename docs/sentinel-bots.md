@@ -125,9 +125,11 @@ How often is yours to choose (`Bot.thinks`):
 
 | Choice | Thoughts |
 | --- | --- |
-| **Never** | None. A sentinel from before this starts here |
-| **Now and then** (a new one) | Three a day at most, two hours apart |
+| **Never** (a new one that only watches) | None. A sentinel from before this starts here |
+| **Now and then** (any other new one) | Three a day at most, two hours apart |
 | **Whenever it matters** | Twelve a day at most, twenty minutes apart |
+
+**Only watches** (`onlyWatches` in `agent-use.ts`): it has Look access and steps, and none of them asks an agent on every run. A step that asks an agent (Ask your agent, Wake one of your chats, Ask a friend's agent, Merge) needs a condition of its own or before it, or a script before it that can end the run through `$WHALE_STOP` (docs/sentinel.md, Only when). Thinking would be the only agent such a whale uses on a quiet day. It is decided once, when the whale gets its first steps. A later change of its steps, or a whale that was there already, keeps what it has. You turn it on in **About › On my mind**, or by saying so.
 
 It waits when your plan's five-hour window is 80% used, while it runs, and while a question of its waits for you (12 hours at most). Kept on several of your computers, one of them thinks.
 
