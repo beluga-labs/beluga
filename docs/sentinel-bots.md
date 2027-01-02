@@ -125,9 +125,11 @@ How often is yours to choose (`Bot.thinks`):
 
 | Choice | Thoughts |
 | --- | --- |
-| **Never** | None. A sentinel from before this starts here |
-| **Now and then** (a new one) | Three a day at most, two hours apart |
+| **Never** (a new one that only watches) | None. A sentinel from before this starts here |
+| **Now and then** (any other new one) | Three a day at most, two hours apart |
 | **Whenever it matters** | Twelve a day at most, twenty minutes apart |
+
+**Only watches** (`onlyWatches` in `agent-use.ts`): it has Look access and steps, and none of them asks an agent on every run. A step that asks an agent (Ask your agent, Wake one of your chats, Ask a friend's agent, Merge) needs a condition of its own or before it, or a script before it that can end the run through `$WHALE_STOP` (docs/sentinel.md, Only when). Thinking would be the only agent such a whale uses on a quiet day. It is decided once, when the whale gets its first steps. A later change of its steps, or a whale that was there already, keeps what it has. You turn it on in **About › On my mind**, or by saying so.
 
 It waits when your plan's five-hour window is 80% used, while it runs, and while a question of its waits for you (12 hours at most). Kept on several of your computers, one of them thinks.
 
@@ -204,7 +206,7 @@ What a run leaves behind is anybody's words, so the line between 2's two halves 
 
 It has at most as many thoughts for this as a calm one has a day. **Tell you** (About › On my mind) keeps it to telling. When the failure pauses it, it says so in the same message, with what must be right before you wake it.
 
-No failure stays unsaid. The run is kept as owed (`owed` in `chats.json`) until you were told, or its second try worked. Beluga says it in its own words when your plan has no room, a question of its is open, it ends without deciding, or Beluga was closed in between. A failure because no model was free is always said that way.
+No failure stays unsaid. A whale that checks with plain code first (docs/sentinel.md, Only when) tells a failure also with Notify off: it is quiet when all is well, so its silence must not mean that it broke. The run is kept as owed (`owed` in `chats.json`) until you were told, or its second try worked. Beluga says it in its own words when your plan has no room, a question of its is open, it ends without deciding, or Beluga was closed in between. A failure because no model was free is always said that way.
 
 **It checks its own work.** A run's agent goes over each thing it is about to say and makes sure it saw it in that run. It looks a second time at a number that jumped or an answer that came back empty. When it says it will look at something later, it sets a moment for it.
 

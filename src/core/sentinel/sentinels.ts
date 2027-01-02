@@ -134,6 +134,8 @@ import { FactoryAgent, type RunsWith } from '../../shared/factory.js';
 import type { SentinelGuests } from './guests.js';
 import { withGuests } from './guest-tools.js';
 
+import { checksFirst, onlyWatches } from './agent-use.js';
+import { onlyTrouble } from './condition.js';
 import { type StepProject, awayWords, sameProject } from './model.js';
 import { findProject } from './find-project.js';
 import { DASHBOARD_RECIPES } from './dashboard-recipes.js';
@@ -634,6 +636,8 @@ export class Sentinels {
       ...(deps.serviceEnv ? { serviceEnv: deps.serviceEnv } : {}),
       ...(deps.ready ? { ready: deps.ready } : {}),
       ...(deps.as ? { as: deps.as } : {}),
+      numbers: (id, metric) => this.metricFiles.read(id, metric),
+      past: this.pastOf,
       keep: (active, measured) => this.keepNumbers(active.sentinel, active.run.id, measured),
       // A step's model's effort levels, as its runtime lists them (Claude's: Claude Code's own); your default's aren't known here.
       efforts: (agent, project) => {
@@ -979,8 +983,8 @@ export class Sentinels {
     const item: Sentinel = {
       id,
       name: oneLine(draft.name, 80) || 'New whale',
-      // A new one thinks by itself, a few times a day at most; one from before does once you say so.
-      bot: { ...face, thinks: 'calm', ...draft.bot, ...(draft.bot?.name ? { name: oneLine(draft.bot.name, BOT_NAME_MAX) || face.name } : {}) },
+      // A new one thinks by itself, a few times a day at most, unless it only watches; one from before does once you say so.
+      bot: { ...face, thinks: onlyWatches({ access, steps }) ? 'off' : 'calm', ...draft.bot, ...(draft.bot?.name ? { name: oneLine(draft.bot.name, BOT_NAME_MAX) || face.name } : {}) },
       ...(by.madeBy ? { madeBy: by.madeBy } : {}),
       // Nothing to do yet: it is chosen once it has (update).
       ...(draft.remember !== undefined ? { remember: draft.remember } : steps.length ? { remember: autoRemember(trigger) } : {}),
@@ -1096,6 +1100,8 @@ export class Sentinels {
     const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), ...(patch.bot?.visits !== undefined ? { visits: patch.bot.visits } : {}), ...(patch.bot?.initiative ? { initiative: patch.bot.initiative } : {}), ...(patch.bot?.thinks ? { thinks: patch.bot.thinks } : {}), ...(patch.bot?.manner ? { manner: patch.bot.manner } : {}), ...(patch.bot?.voice !== undefined ? { voice: patch.bot.voice } : {}), ...(patch.bot?.minds ? { minds: mindsOf(patch.bot.minds) } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
     const firstJob = !was.steps.length && steps.length > 0 && was.remember === undefined;
     const job = patch.name !== undefined ? oneLine(patch.name, 80) || was.name : was.name;
+    // One made empty learns only now what it does: how often it thinks is as for one made with its steps, unless you chose.
+    const begun: Bot = firstJob && !patch.bot?.thinks && named.thinks === 'calm' && onlyWatches({ access, steps }) ? { ...named, thinks: 'off' } : named;
     const next: Sentinel = {
       ...rest,
       ...(team ? { team } : {}),
@@ -1103,7 +1109,7 @@ export class Sentinels {
       ...(patch.name !== undefined ? { name: job } : {}),
       ...(itsPlaces ? { places: itsPlaces } : {}),
       ...(patch.icon ? { icon: patch.icon } : {}),
-      ...(patch.bot || firstJob ? { bot: firstJob ? dressed(named, job) : named } : {}),
+      ...(patch.bot || firstJob ? { bot: firstJob ? dressed(begun, job) : named } : {}),
       ...(patch.remember !== undefined ? { remember: patch.remember } : firstJob ? { remember: autoRemember(patch.trigger ?? was.trigger) } : {}),
       ...(patch.learned ? { learned: learnedOf(patch.learned) } : {}),
       ...(projectId ? { projectId } : {}),
@@ -2840,7 +2846,8 @@ export class Sentinels {
       this.deps.notify({ kind: 'problems', tag: 'sentinel', title: `${s.name} is paused after ${s.failures} failures`, body: run.why ? `The last one: ${run.why}` : 'Resume it from its page', key: `${run.id}:paused`, ...channel }, s);
       return;
     }
-    if (where === 'off') return;
+    // One that checks first is quiet when all is well, so silence must not also mean it broke.
+    if (where === 'off' && !(run.state === 'failed' && checksFirst(s))) return;
     if (run.state === 'failed') this.deps.notify({ kind: 'problems', tag: 'sentinel', title: `${s.name} failed`, body: run.headline, key: `${run.id}:failed`, ...channel }, s);
     // A Notify step told it already (with its own words).
     else if (run.state === 'done' && (where === 'mac' || where === 'both') && !s.steps.some((st, i) => st.kind === 'notify' && run.steps[i]?.state === 'done')) this.deps.notify({ kind: 'done', tag: 'sentinel', title: s.name, body: run.headline, key: run.id, ...channel }, s);
@@ -4273,6 +4280,7 @@ export class Sentinels {
         const parent = active?.sentinel ?? sentinelOfBotChannel(this.everyone(), here);
         const by = parent ? { madeBy: parent.id } : {};
         const draft: SentinelDraft = { ...fromToolDraft(d), ...refs };
+        sound(draft.steps);
         const made = (s: Sentinel): string => `Made “${s.name}” (${scheduleSentence(s.trigger)}), paused: \`whale:${s.id}\`. Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ') || 'none'}. It runs once it is on: the user turns it on from its page, or you do with whale_resume when they ask.${heedPlan(s)}`;
         if (!(draft.steps ?? []).some(isSourceStep)) {
           const s = asOwner(() => this.create(draft, by));
@@ -4355,6 +4363,7 @@ export class Sentinels {
         const next = this.fromToolPatch(patch, was);
         if (given.thinks_with?.talk !== undefined) this.talkWith(was, given.thinks_with.talk);
         const steps = next.steps ? this.stepsOf(next.steps, next.access ?? was.access) : undefined;
+        sound(steps);
         const moved = next.projectId !== undefined;
         // The sources it adds or changes (all of them in another project) run once before it's saved.
         const changed = (steps ?? (moved ? was.steps : [])).filter((st) => isSourceStep(st) && (moved || sourceOf(was.steps.find((w) => w.id === st.id)) !== sourceOf(st)));
@@ -4583,6 +4592,12 @@ const toolStep = (given: ToolStep): StepDraft => {
 };
 
 const toolFields = (st: ToolStep): object => (st.kind === 'merge' ? { ...st, require: { checks: true, approval: true } } : st.kind === 'claude' ? { ...st, ...accountOf(st), ...(st.fallbacks ? { fallbacks: st.fallbacks.map((f) => ({ ...f, ...accountOf(f) })) } : {}) } : st);
+
+/** An agent's steps whose condition could never be looked at: it hears why, and nothing is saved. */
+function sound(steps: readonly StepDraft[] | undefined): void {
+  const why = steps && onlyTrouble(steps.map((st) => ({ ...st, id: st.id ?? '', name: st.name ?? STEP_INFO[st.kind].label }) as Step));
+  if (why) throw new Error(why);
+}
 
 /** A tool's `account` on a factory, as the step keeps it. */
 function accountOf({ runtime, account }: { readonly runtime?: string | undefined; readonly account?: 'mine' | 'factory' | undefined }): { readonly runsWith?: RunsWith } {

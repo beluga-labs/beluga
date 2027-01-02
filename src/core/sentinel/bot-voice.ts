@@ -5,6 +5,7 @@ import type { Store } from '../store.js';
 import type { SentinelChats } from './chat.js';
 import { type Notice, noticeOf } from './bot-notice.js';
 import { NOT_NOW, REACH, REACH_PAIR, REACH_PHONE, givesWay, reachQuestion, tipOf } from './bot-tips.js';
+import { checksFirst } from './agent-use.js';
 import { botChannel, botOf, isNewborn, sentinelOfBotChannel, worthSaying } from './bot.js';
 import type { CoverSaid } from './cover-model.js';
 import { type LooseEnd, withoutMarks } from './ends.js';
@@ -137,7 +138,7 @@ export class BotVoice {
     // One from while you were away comes with the others, in one line.
     if (before !== undefined) return;
     // That it stopped is told however it tells you.
-    if (failedRun ? s.notify !== 'off' || s.paused : s.notify === 'mac' || s.notify === 'both') this.deps.notify({ kind: failedRun ? 'problems' : 'done', tag: 'sentinel', title: botOf(s).name, body: firstLine(withoutMarks(text), 240), key, channel: botChannel(s.id) }, s);
+    if (failedRun ? s.notify !== 'off' || s.paused || checksFirst(s) : s.notify === 'mac' || s.notify === 'both') this.deps.notify({ kind: failedRun ? 'problems' : 'done', tag: 'sentinel', title: botOf(s).name, body: firstLine(withoutMarks(text), 240), key, channel: botChannel(s.id) }, s);
   }
 
   /** It put itself right, and the run that shows it worked: what was wrong and what it changed, with the way back (`key`). */
