@@ -94,6 +94,9 @@ export function settleStale(thread: ThreadRecord, endOf: (id: string) => Request
   return { ...thread, owed: [], outcome: end && known ? { state: end.state, summary: end.summary, at: known.at, delivered } : { state: 'interrupted', summary: STALE_SUMMARY, at: now, delivered } };
 }
 
+/** The threads that are part of the chat that started them: a stop, and the working mark, go no further. */
+export const partsOf = (nodes: readonly ThreadNode[]): readonly ThreadNode[] => nodes.filter((n) => !n.thread.own);
+
 export function childrenOf(nodes: readonly ThreadNode[], channel: string): ThreadNode[] {
   return nodes.filter((n) => n.thread.parent === channel);
 }
@@ -147,7 +150,7 @@ const workingUnder = new WeakMap<readonly LogItem[], { readonly projects: unknow
 export function chatsWithThreadsWorking(state: Pick<DomainState, 'log' | 'projects'>): ReadonlySet<string> {
   const known = workingUnder.get(state.log);
   if (known?.projects === state.projects) return known.value;
-  const nodes = state.projects.flatMap((p) => p.workspaces.flatMap((w) => (w.thread ? [{ id: w.id, channel: `ws:${w.id}`, thread: w.thread }] : [])));
+  const nodes = state.projects.flatMap((p) => p.workspaces.flatMap((w) => (w.thread && !w.thread.own ? [{ id: w.id, channel: `ws:${w.id}`, thread: w.thread }] : [])));
   const value = nodes.length ? threadsWorkingUnder(nodes, busyChannels(state.log)) : new Set<string>();
   workingUnder.set(state.log, { projects: state.projects, value });
   return value;
@@ -192,8 +195,11 @@ export function threadEndOf(event: string, text: string): { readonly state: Thre
 }
 
 /** What a child reads first. It works for an agent, so it knows who gets its answer. */
-export function threadTaskPrompt(parentTitle: string, task: string, worktree = false, silent = false): string {
-  if (silent) return `A task from the agent in the chat “${parentTitle}” (another agent, not the user). You run in a chat of your own. That agent does not wait for your answer: the user reads it here.${worktree ? ' Commit your changes before your turn ends.' : ''}\n\n${task}`;
+export function threadTaskPrompt(parentTitle: string, task: string, worktree = false, how: { readonly own?: boolean; readonly silent?: boolean } = {}): string {
+  const from = `A task from the agent in the chat “${parentTitle}” (another agent, not the user).`;
+  const commits = worktree ? ' Commit your changes before your turn ends.' : '';
+  if (how.silent) return `${from} ${how.own ? 'You run in a chat of your own.' : 'You run in a child thread.'} That agent does not wait for your answer: the user reads it here.${commits}\n\n${task}`;
+  if (how.own) return `${from} You run in a chat of your own. When your turn ends, your final answer goes to that agent as data. Write in that answer what you did and what you found.${commits}\n\n${task}`;
   const commit = worktree ? ' Commit your changes before your turn ends: Beluga brings your commits back to that agent, and uncommitted changes stay behind in this worktree.' : '';
   return `A task from the agent in the chat “${parentTitle}” (another agent, not the user). You run in a child thread. When your turn ends, your final answer goes to that agent as data. Write in that answer what you did and what you found.${commit}\n\n${task}`;
 }

@@ -260,6 +260,8 @@ function real() {
       setThread: manager.setThread,
       refresh: async () => undefined,
       isLeaving: () => false,
+      isMovingOn: () => false,
+      onTurnMoved: () => () => undefined,
       goWith: async () => false,
       ensureLoaded: () => undefined,
       newWorktree: async (_p: string, name: string, o: { thread: Workspace['thread'] }) => add(`t${++n}`, { name, thread: o.thread }),

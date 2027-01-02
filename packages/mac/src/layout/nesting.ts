@@ -1,7 +1,7 @@
 import type { AppState } from '../../../../src/core/store.js';
 import { isPlanOwned } from '../../../../src/core/plans/owner.js';
 import { isSentinelWork, sentinelWork } from '../../../../src/core/sentinel/whose.js';
-import { rowHolders, rowParentIdOf } from '../../../../src/core/threads/holder.js';
+import { parentIdOf, rowHolders } from '../../../../src/core/threads/holder.js';
 import { laterUntil } from '../../../../src/core/triage/facts.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
 import { onlyProjectOf } from '../../../../src/ui/workspace-models.js';
@@ -13,7 +13,7 @@ import { isAgentWorktree } from '../claude-code/subagents-model.js';
  * started as tasks and (threads off) its threads, each a conversation of its own. One the chat works
  * in, or that its agent made by hand, has no conversation: it is part of the chat (`inside`) and is
  * drawn nowhere; the chat's row, header and Info panel show it. With threads on, its threads are drawn there by the Threads panel's rule (threads-model.ts).
- * A thread in another project than its chat has its row in that project, with threads on or off.
+ * A chat of its own that another chat started has its own row, with threads on or off.
  * Only where a row is drawn: whose record, unread and category speak for it stays core/threads/holder.ts.
  * Pure (tests/mac-nesting.test.ts).
  */
@@ -95,7 +95,7 @@ function work(state: NestSource): Nesting {
   const ofOther = (w: Workspace): boolean => isPlanOwned(state, w.id) || homes.has(`${WS}${w.id}`) || isSentinelWork(state, `${WS}${w.id}`) || isAgentWorktree(w);
   const later = (w: Workspace): boolean => laterUntil(state, `${WS}${w.id}`) !== undefined;
   /** Drawn by the Threads panel's rule, as a thread's line: nothing sits under that. */
-  const isLine = (w: Workspace): boolean => threads && rowParentIdOf(state.projects, w) !== undefined && holders.has(w.id);
+  const isLine = (w: Workspace): boolean => threads && parentIdOf(w) !== undefined && holders.has(w.id);
 
   /** Part of its chat: `holders` has it only while a chat's row stands for it, so none is out of reach. */
   const isInside = (w: Workspace): boolean => holders.has(w.id) && !isLine(w) && (w.chat !== undefined || (w.external && w.inChat !== undefined));
@@ -104,12 +104,12 @@ function work(state: NestSource): Nesting {
     if (isInside(w) || w.archived || w.kind === 'main' || isLine(w) || ofOther(w)) return undefined;
     const held = holders.has(w.id);
     const started = w.startedInChat?.startsWith(WS) ? w.startedInChat.slice(WS.length) : undefined;
-    const id = held ? (w.chat ?? w.inChat) : ((threads ? undefined : rowParentIdOf(state.projects, w)) ?? (w.thread ? undefined : started));
+    const id = held ? (w.chat ?? w.inChat) : ((threads ? undefined : parentIdOf(w)) ?? (w.thread ? undefined : started));
     let chat = id === undefined ? undefined : byId.get(id);
     // Its chat is itself a thread's line, or a worktree that is part of a chat: the chat that one goes with.
     for (const seen = new Set<string>(); chat && (isLine(chat) || isInside(chat)) && !seen.has(chat.id); ) {
       seen.add(chat.id);
-      chat = byId.get((isLine(chat) ? rowParentIdOf(state.projects, chat) : (chat.chat ?? chat.inChat))!);
+      chat = byId.get((isLine(chat) ? parentIdOf(chat) : (chat.chat ?? chat.inChat))!);
     }
     if (!chat || chat.id === w.id || chat.archived || chat.kind === 'main' || isLine(chat) || ofOther(chat) || flat.has(chat.projectId)) return undefined;
     // It moved to a project the chat that started it isn't in: its row is in that project's list, not under that chat.

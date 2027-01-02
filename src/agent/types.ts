@@ -474,7 +474,9 @@ export interface ThreadStartInput {
   readonly title?: string;
   readonly agent?: { readonly runtime: string; readonly model?: string; readonly effort?: Effort };
   readonly project?: string;
-  /** Several projects: one chat with a worktree in each. */
+  /** A chat of its own, not part of the chat that starts it. Always so in another project. */
+  readonly own?: boolean;
+  /** Several projects: one chat of its own with a worktree in each. */
   readonly projects?: readonly string[];
   /** false: its result does not come back to the chat that starts it. */
   readonly report?: boolean;

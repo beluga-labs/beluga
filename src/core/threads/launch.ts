@@ -45,7 +45,8 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     // A thread comes with no When done pick: the project's default (shared/when-done.ts).
     newWorktree: (projectId, name, o) => controller.newWorktree(projectId, name, { quiet: true, ...(controller.landsByDefault(projectId) ? { land: true } : {}), ...o }),
     newChat: (projectId, title, o) => controller.newChat(projectId, title, undefined, { quiet: true, ...o }),
-    newProjectsChat: (projects, title, o) => controller.newThreadInProjects(projects, title, o),
+    newOwnChat: (projects, title, o) => controller.newOwnChat(projects, title, o),
+    moving: (id) => controller.isMovingOn(id),
     setAgent: (id, agent) => manager.setAgent(id, agent),
     followPick: (id, parent) => session.subscriptions.followPick(`ws:${id}`, parent),
     setEffort: (id, effort) => manager.setEffort(id, effort),
@@ -94,6 +95,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     awayFile: path.join(belugaHome(), 'away-threads.json'),
   });
   all.set(session, service);
+  const offMoved = controller.onTurnMoved((id, requestId) => service.turnMoved(`ws:${id}`, requestId));
   // What a restart left: reports still on their way, and turns that no run finishes now.
   void controller.refresh().then(() => service.recover()).catch(() => undefined);
   // What other chats handed a chat goes when it is deleted.
@@ -102,6 +104,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
   });
   return () => {
     offRemoved?.();
+    offMoved();
     all.delete(session);
     service.stop();
   };

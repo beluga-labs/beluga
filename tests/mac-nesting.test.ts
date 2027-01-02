@@ -40,10 +40,10 @@ describe('worktrees under their chat', () => {
   });
 });
 
-describe('a thread in another project than its chat', () => {
-  it('has its own row in that project, with Agent threads on or off; one in the same project sits under the chat', () => {
+describe('a chat of its own that another chat started', () => {
+  it('has its own row, with Agent threads on or off; a thread that is part of the chat sits under it', () => {
     for (const agentThreads of [true, false]) {
-      const s = state([chat('top'), kid, ws('near', { projectId: 'web', thread: thread('top') })], { agentThreads });
+      const s = state([chat('top'), { ...kid, thread: { ...thread('top'), own: true } }, ws('near', { projectId: 'web', thread: thread('top') })], { agentThreads });
       const nesting = nestingOf(s);
       expect([nesting.under.has('kid'), hasOwnRow(nesting, 'kid'), rowHolders(s).has('kid')]).toEqual([false, true, false]);
       expect(hasRowsInside(s, s.projects[2]!, [])).toBe(true);
@@ -55,7 +55,7 @@ describe('a thread in another project than its chat', () => {
 
 describe('a thread in several projects', () => {
   it('has a row in Chats, with its projects, and none under its chat or in a project', () => {
-    const many = chat('many', { projectId: 'chats', projectRoot: '', worktrees: ['a', 'b'], thread: thread('top') });
+    const many = chat('many', { projectId: 'chats', projectRoot: '', worktrees: ['a', 'b'], thread: { ...thread('top'), own: true } });
     const s = state([chat('top'), many, ws('a', { chat: 'many' }), ws('b', { chat: 'many', projectId: 'docs' })], { agentThreads: true });
     expect([rowHolders(s).has('many'), hasOwnRow(nestingOf(s), 'many'), rowHolders(s).get('a'), rowHolders(s).get('b')]).toEqual([false, true, 'many', 'many']);
     expect(s.projects.filter((p) => guestsOf(s, p.id).length)).toEqual([]);
