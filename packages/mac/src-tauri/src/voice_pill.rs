@@ -96,8 +96,7 @@ struct Model {
     /// The page hears its keys. Until then the press that made it waits here.
     ready: bool,
     waiting: Option<String>,
-    /// Counts the times it listened, so an old one's time limit leaves a newer one alone.
-    listened: u64,
+    return_key: ReturnKey,
 }
 
 fn with<R: Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&mut Model) -> T) -> Option<T> {
@@ -215,41 +214,101 @@ fn hold_escape(app: &AppHandle, on: bool) {
     }
 }
 
-/// Return is the pill's only while it listens. Whatever happens to its page, the keyboard has it
-/// back a little after its page last said it listens.
-fn hold_return(app: &AppHandle, on: bool) {
-    let keys = app.global_shortcut();
-    let turn = with(app, |m| {
-        m.listened += 1;
-        m.listened
-    });
-    if !on {
-        let _ = keys.unregister("Enter");
-        crate::list_keys::hold(app, false);
-        return;
+/// Who wants Return: the pill's page, which listens or asks, or Beluga's window, which listens while
+/// you're in another app. One letting go never takes it from the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wants {
+    Pill,
+    Beluga,
+}
+
+#[derive(Debug, Default)]
+struct ReturnKey {
+    pill: bool,
+    beluga: bool,
+    /// Counts what each said, so an old one's time limit leaves a newer one alone.
+    said: [u64; 2],
+}
+impl ReturnKey {
+    /// → which time it said something this is.
+    fn say(&mut self, who: Wants, on: bool) -> u64 {
+        match who {
+            Wants::Pill => self.pill = on,
+            Wants::Beluga => self.beluga = on,
+        }
+        let said = &mut self.said[who as usize];
+        *said += 1;
+        *said
     }
-    if !keys.is_registered("Enter") {
+    fn held(&self) -> bool {
+        self.pill || self.beluga
+    }
+}
+
+/// One at a time: what's wanted and what the system holds stay the same. Never on the main thread,
+/// which the system's keys are asked on.
+static RETURN_TURN: Mutex<()> = Mutex::new(());
+
+/// `if_still`: only when this was the last it said.
+fn want_return(app: &AppHandle, who: Wants, on: bool, if_still: Option<u64>) -> Option<u64> {
+    let _one = RETURN_TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (turn, held) = with(app, |m| {
+        if if_still.is_some_and(|t| m.return_key.said[who as usize] != t) {
+            return None;
+        }
+        Some((m.return_key.say(who, on), m.return_key.held()))
+    })
+    .flatten()?;
+    let keys = app.global_shortcut();
+    if !held {
+        let _ = keys.unregister("Enter");
+    } else if !keys.is_registered("Enter") {
         let _ = keys.on_shortcut("Enter", |app, _, event| {
-            if event.state == ShortcutState::Pressed {
+            if event.state != ShortcutState::Pressed {
+                return;
+            }
+            if with(app, |m| m.return_key.pill) == Some(true) {
                 tell(app, "enter");
+            } else {
+                let _ = app.emit_to("main", KEY, "enter");
             }
         });
+    }
+    Some(turn)
+}
+
+/// Return, only while one of them wants it. Whatever happens to its page, the keyboard has it back a
+/// little after that page last said it listens.
+fn hold_return(app: &AppHandle, who: Wants, on: bool) {
+    let turn = want_return(app, who, on, None);
+    if !on {
+        if who == Wants::Pill {
+            crate::list_keys::hold(app, false);
+        }
+        return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(SAID_WITHIN);
-        if with(&app, |m| m.listened) == turn {
-            let _ = app.global_shortcut().unregister("Enter");
+        if want_return(&app, who, false, turn).is_some() && who == Wants::Pill {
             crate::list_keys::hold(&app, false);
         }
     });
+}
+
+/// Beluga's window listens while you're in another app: Return there finishes it.
+#[tauri::command]
+pub async fn voice_pill_away_return(app: AppHandle, on: bool) {
+    hold_return(&app, Wants::Beluga, on);
 }
 
 /// The page listens or asks (`on`), or neither. While it asks, clicks reach its buttons. `list`: your
 /// past dictations are open, so what you type is its too (list_keys.rs).
 #[tauri::command]
 pub async fn voice_pill_listening(app: AppHandle, on: bool, asks: bool, list: bool) {
-    hold_return(&app, on);
+    hold_return(&app, Wants::Pill, on);
     crate::list_keys::hold(&app, on && list);
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.set_ignore_cursor_events(!asks);
@@ -260,7 +319,7 @@ pub async fn voice_pill_listening(app: AppHandle, on: bool, asks: bool, list: bo
 #[tauri::command]
 pub async fn voice_pill_copy(app: AppHandle, text: String) -> Result<(), String> {
     hold_escape(&app, false);
-    hold_return(&app, false);
+    hold_return(&app, Wants::Pill, false);
     app.clipboard().write_text(text).map_err(|e| e.to_string())
 }
 
@@ -449,7 +508,7 @@ pub async fn voice_pill_hide(app: AppHandle) {
     }
     with(&app, |m| m.history = false);
     hold_escape(&app, false);
-    hold_return(&app, false);
+    hold_return(&app, Wants::Pill, false);
     if let Some(w) = app.get_webview_window(LABEL) {
         crate::popup::hide_quietly(&w);
     }
@@ -461,7 +520,7 @@ pub async fn voice_pill_hide(app: AppHandle) {
 #[tauri::command]
 pub async fn voice_pill_paste(app: AppHandle, text: String, marked: bool) -> Result<&'static str, String> {
     hold_escape(&app, false);
-    hold_return(&app, false);
+    hold_return(&app, Wants::Pill, false);
     let copy = |app: &AppHandle| {
         app.clipboard()
             .write_text(text.clone())
@@ -955,7 +1014,19 @@ pub(crate) mod put {
 
 #[cfg(test)]
 mod tests {
-    use super::Look;
+    use super::{Look, ReturnKey, Wants};
+
+    #[test]
+    fn return_stays_held_while_either_wants_it() {
+        let mut key = ReturnKey::default();
+        let first = key.say(Wants::Beluga, true);
+        // The pill's page loads, and says it doesn't listen itself.
+        key.say(Wants::Pill, false);
+        assert!(key.held());
+        assert_eq!(key.said[Wants::Beluga as usize], first);
+        key.say(Wants::Beluga, false);
+        assert!(!key.held());
+    }
 
     #[test]
     fn stays_on_the_screen_wherever_it_is_put() {

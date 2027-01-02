@@ -39,7 +39,8 @@ import { microphoneSettings, thisComputer } from './os-words.js';
  *
  * It belongs to the chat it began in, not to the text field on screen: go to another page or another
  * app and it listens on, shown by the pill over the screen (dictation-away.ts); come back and the
- * message box shows it again. Finished while you're away, the words wait in that chat's box.
+ * message box shows it again. Return, wherever you are by then, writes it in right there. Finished
+ * another way while you're away, the words wait in that chat's box.
  * With no message box on screen (Work, Pod, Files), or in another text field, the pill shows it from
  * the start, and the words go where you're typing (else on the clipboard).
  */
@@ -111,7 +112,7 @@ interface Target {
   /** Takes the words itself, not into a box (the pill over other apps). */
   readonly take?: (words: string) => void;
   /** No message box: the words go into this text field, or where you're typing by then. */
-  readonly anywhere?: { readonly field: HTMLElement | undefined; /** Into a page in a frame (a plugin's): false when it is gone. */ readonly put?: (words: string) => boolean; /** Its field is on the screen, with the strings on it (plugins/PageVoice.tsx). */ readonly shows?: () => boolean };
+  readonly anywhere?: { readonly field: HTMLElement | undefined; /** Into a page in a frame (a plugin's): false when it is gone. */ readonly put?: (words: string) => boolean; /** Its field is on the screen, with the strings on it (plugins/PageVoice.tsx). */ readonly shows?: () => boolean; /** You were in another app when you were done: they're pasted there. */ readonly otherApp?: boolean };
   readonly send: () => void;
   /** The conversation (or project page) it writes into, for your stats. */
   readonly channel: () => string | undefined;
@@ -266,6 +267,21 @@ function pickTarget(prefer?: HTMLTextAreaElement | null): Target {
   if (field && !isTerminal(field)) return boxless(field);
   const seen = live.filter((t) => shows(t.el()));
   return (lastTarget && seen.includes(lastTarget) ? lastTarget : seen[0]) ?? boxless(field);
+}
+
+/** Return while you're away from its chat: where you're typing now takes the words. Nowhere to type in Beluga: its chat's box does, as ever. */
+function whereYouAre(): Target | undefined {
+  // A plugin's page waits for its words: they stay its.
+  if (into?.anywhere?.put) return undefined;
+  if (inApp() && !document.hasFocus()) return { ...boxless(), anywhere: { field: undefined, otherApp: true } };
+  const field = typingIn();
+  if (!field) return undefined;
+  return isTerminal(field) ? boxless(field) : pickTarget();
+}
+/** Into the app in front (src-tauri/src/voice_pill.rs). False: they're on the clipboard. */
+async function putInOtherApp(words: string): Promise<boolean> {
+  const how = await (await import('@tauri-apps/api/core')).invoke<string>('voice_pill_paste', { text: words, marked: false });
+  return how === 'pasted';
 }
 
 /** Words of a dictation without a message box: into its text field, else where you're typing now, else a message box on screen by now. False: nowhere. */
@@ -772,18 +788,30 @@ export function pickWriter(by: VoiceWriter): void {
 export const writerName = (by: VoiceWriter): string => (by === 'claude' ? 'Claude' : VOICE_MODELS[by].label);
 
 /** Something was said: words, or enough sound for one. */
-const heardSpeech = (): boolean => phrases.length > 0 || Boolean(draft?.text) || held.length > 0 || (cutter?.underway.speechMs ?? 0) >= 450;
+export const heardSpeech = (): boolean => phrases.length > 0 || Boolean(draft?.text) || held.length > 0 || (cutter?.underway.speechMs ?? 0) >= 450;
 
 /** Stop listening; when the last phrases are written down, the words go in (and are sent, when asked or set). */
-export async function finishDictation(opts: { send?: boolean } = {}): Promise<void> {
-  if (state.kind === 'getting') return cancelDictation();
+export async function finishDictation(opts: { send?: boolean; /** They go here instead of where it began. */ to?: Target | undefined } = {}): Promise<void> {
+  if (state.kind === 'getting') {
+    if (!heardSpeech()) return cancelDictation();
+    // You spoke while it got ready: the recording has it.
+    return endRecording(opts.send ?? getPrefs().voiceSend);
+  }
   if (state.kind === 'writing' && opts.send && !state.asks) return set({ ...state, send: true });
   if (state.kind !== 'listening' || !client) return;
   // How long you spoke, and where, for your stats (the Usage tab): only the time, never the words.
   const spokeMs = Math.min(3_600_000, Math.round(Date.now() - state.since));
   const spokeIn = place?.channel;
   if (spokeMs > 0) void client.api.stats.note({ kind: 'dictation', ms: spokeMs, ...(spokeIn ? { channel: spokeIn } : {}) }).catch(() => undefined);
+  if (opts.to) goInto(opts.to);
   await endRecording(opts.send ?? getPrefs().voiceSend);
+}
+
+/** Return while you're away from its chat: the words go where you are. Never sent from there. */
+function finishHere(): void {
+  if (state.kind !== 'listening') return;
+  keyDownAt = undefined;
+  void finishDictation({ send: false, to: whereYouAre() });
 }
 
 /** The microphone closes, and what it heard since the last pause is the last phrase. */
@@ -879,6 +907,12 @@ async function land(send: boolean): Promise<void> {
     return target.take(words);
   }
   if (target.anywhere) {
+    // Back in Beluga meanwhile: into what you're typing in here.
+    if (target.anywhere.otherApp && !document.hasFocus()) {
+      const pasted = await putInOtherApp(words).catch(() => undefined);
+      if (mine !== run) return;
+      return pasted === undefined ? askToKeep(words) : over({ ended: pasted ? 'field' : 'copied' });
+    }
     if (target.anywhere.put ? target.anywhere.put(words) : putAnywhere(words, target.anywhere.field)) return over({ ended: 'field' });
     const copied = await copyText(words).then(() => true, () => false);
     if (mine !== run) return;
@@ -1041,7 +1075,7 @@ export const gettingLine = (s: Coming): string =>
 
 /* ---------- The shortcut ---------- */
 
-/** Return and esc are the dictation's in its own chat. On another page, or in another chat's box beside it, they're what they always are there. */
+/** ⌘↩ and esc are the dictation's in its own chat. On another page, or in another chat's box beside it, they're what they always are there. Return alone finishes it there too (finishHere). */
 const keysAreIts = (): boolean => (dictatingBoxless() || homeShows()) && ![...targets].some((t) => t.el() && t.el() === document.activeElement && !isHome(t.el()));
 
 /** The shortcut pressed: start (and note when, for push-to-talk), or, listening already, write it in. */
@@ -1105,12 +1139,24 @@ export function useDictationSetup(c: SocketClient): void {
           e.stopPropagation();
           return e.repeat ? undefined : answerDictation(state.kind === 'kept' ? 'copy' : 'retry');
         }
+        if (e.key === 'Enter' && state.kind === 'getting' && !e.isComposing && keysAreIts() && heardSpeech()) {
+          e.preventDefault();
+          e.stopPropagation();
+          return void finishDictation(e.metaKey || e.ctrlKey ? { send: true } : {});
+        }
         if (e.key === 'Enter' && (state.kind === 'listening' || state.kind === 'writing') && !e.isComposing) {
           e.preventDefault();
           e.stopPropagation();
           // ⌘↩ sends it, even while the last phrase is still being written down.
           return void finishDictation(e.metaKey || e.ctrlKey ? { send: true } : {});
         }
+      }
+      // Away from its chat (the pill shows it). A dialog keeps its own Return.
+      const plainReturn = e.key === 'Enter' && !e.isComposing && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+      if (plainReturn && state.kind === 'listening' && !keysAreIts() && !document.activeElement?.closest('[role="dialog"], [role="menu"]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        return finishHere();
       }
       if (historyAccel && !e.repeat && matchesAccel(historyAccel, e)) {
         e.preventDefault();
@@ -1197,10 +1243,12 @@ export function useDictationSetup(c: SocketClient): void {
     let off: (() => void) | undefined;
     let gone = false;
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
-      off = await listen<'down' | 'up' | 'settings' | DictationAnswer>('voice-pill-key', ({ payload }) => {
+      off = await listen<'down' | 'up' | 'enter' | 'settings' | DictationAnswer>('voice-pill-key', ({ payload }) => {
         // The history's shortcut, pressed in Beluga.
         if (payload === 'history') return isRecording() ? undefined : toggleHistory();
         if (payload === 'settings') return void document.dispatchEvent(new Event(VOICE_SETTINGS));
+        // Return in another app, while the pill shows this window's dictation there.
+        if (payload === 'enter') return finishHere();
         // Your answer on the pill to what this window asks.
         if (payload !== 'down' && payload !== 'up') return answerDictation(payload);
         if (isRecording()) return;
