@@ -138,6 +138,7 @@ import { checksFirst, onlyWatches } from './agent-use.js';
 import { onlyTrouble } from './condition.js';
 import { type StepProject, awayWords, sameProject } from './model.js';
 import { findProject } from './find-project.js';
+import { GENERAL_DASHBOARD, fittingDashboard, sameWork } from './fitting-dashboard.js';
 import { DASHBOARD_RECIPES } from './dashboard-recipes.js';
 import type { ProjectRef, SentinelChange, SentinelSyncPort } from './account-sync.js';
 
@@ -771,12 +772,22 @@ export class Sentinels {
   /** Every sentinel you have: here, and on the factories you're in. */
   private everyone = (): readonly Sentinel[] => [...this.items, ...(this.guests?.state().items ?? [])];
 
-  /** What a sentinel keeps, on your first dashboard (made when there is none) → its name. */
-  /** Its numbers on the first dashboard; `desktop`: the first of them on your desktop too. → the dashboard's name. */
+  /** The project a whale works in, as any computer finds it; none: no project. */
+  private projectOf(s: Sentinel): StepProject | undefined {
+    return this.projectRef(s.projectId) ?? s.away ?? (s.from?.project ? { name: s.from.project } : undefined);
+  }
+
+  /** Its numbers on the dashboard that fits it, or a new one (fitting-dashboard.ts); `desktop`: the first of them on your desktop too. → where they are, in words. */
   private addTilesOf(id: string, desktop = false): string {
-    const d = this.dashboards.list()[0] ?? this.dashboards.create('Overview');
-    for (const { id: _id, ...tile } of autoTiles(Object.values(this.metricsOf(id) ?? {}), () => '').slice(0, 6).map((t, i) => (desktop && !i ? { ...t, desktop: true } : t))) this.dashboards.addTile(d.id, tile as TileInput);
-    return d.name;
+    const tiles = autoTiles(Object.values(this.metricsOf(id) ?? {}), () => '').slice(0, 6);
+    const all = this.everyone();
+    const own = all.find((s) => s.id === id);
+    const project = own && this.projectOf(own);
+    const siblings = project ? all.filter((s) => s.id !== id && sameWork(this.projectOf(s), project)).map((s) => s.id) : [];
+    const fits = fittingDashboard(this.dashboards.list(), { whaleId: id, ...(project ? { project: project.name } : {}), siblings: new Set(siblings), tiles: tiles.length });
+    const d = fits ?? this.dashboards.create(project?.name ?? GENERAL_DASHBOARD);
+    for (const [i, { id: _id, ...tile }] of tiles.entries()) this.dashboards.addTile(d.id, (desktop && !i ? { ...tile, desktop: true } : tile) as TileInput);
+    return fits ? `“${d.name}”` : `a new dashboard, “${d.name}”`;
   }
 
   private metricsOf = (id: string): Readonly<Record<string, MetricSeries>> | undefined => this.metrics[id] ?? this.guests?.state().metrics[id];
