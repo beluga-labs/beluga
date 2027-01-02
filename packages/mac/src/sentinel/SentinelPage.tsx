@@ -44,6 +44,7 @@ import {
   perDayLabel,
   runDuration,
   whenText,
+  agentOf,
 } from './sentinel-model.js';
 import { useDraft } from './use-draft.js';
 import { AccountsBanner, FollowedBanner, LockButton, PlaceTag, WhoSees, useShareItem } from './place.js';
@@ -202,7 +203,7 @@ function History({ item }: { item: Sentinel }) {
                   <span className={cx(s.runHeadline, live && s.runLive)}>{live ? `${live}…` : headlineOf(r)}</span>
                   <span className={s.runTook}>{durationText(runDuration(r, now))}</span>
                   <span className={s.runWhen}>
-                    {whenText(r.startedAt, now)} · {byWords(r, state)}
+                    {[whenText(r.startedAt, now), byWords(r, state), agentOf(r, state)].filter(Boolean).join(' · ')}
                   </span>
                 </button>
               );

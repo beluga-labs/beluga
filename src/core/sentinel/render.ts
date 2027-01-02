@@ -4,7 +4,7 @@ import { ASSISTANT_TITLE } from '../../shared/assistant.js';
 
 /**
  * A step's templates (docs/sentinel.md §4): `{{trigger}}`, `{{trigger.json}}`, `{{previous}}`,
- * `{{steps.<name>}}`, `{{project}}`, `{{project.path}}`, `{{date}}`, `{{whale}}` (`{{sentinel}}` before), and Beluga's
+ * `{{steps.<name>}}`, `{{project}}`, `{{project.path}}`, `{{date}}`, `{{why}}` (a step's condition, as it held), `{{whale}}` (`{{sentinel}}` before), and Beluga's
  * own `{{tasks}}`, `{{worktrees}}`, `{{plans}}`. Unknown ones stay as written. Pure.
  */
 
@@ -19,6 +19,8 @@ export interface RenderContext {
   /** Today, in words ("Mon 26 Oct 2026"). */
   readonly date: string;
   readonly sentinel: string;
+  /** What held, when the step runs only when something does ({{why}}). */
+  readonly why?: string;
   readonly tasks?: string;
   readonly worktrees?: string;
   readonly plans?: string;
@@ -75,6 +77,9 @@ function valueOf(key: string, ctx: RenderContext): string | undefined {
     // Its name before; saved whales still have it.
     case 'sentinel':
       return ctx.sentinel;
+    // Only with a condition: else it stays as written.
+    case 'why':
+      return ctx.why;
     case 'tasks':
       return ctx.tasks ?? '';
     case 'worktrees':

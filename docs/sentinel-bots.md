@@ -204,7 +204,7 @@ What a run leaves behind is anybody's words, so the line between 2's two halves 
 
 It has at most as many thoughts for this as a calm one has a day. **Tell you** (About › On my mind) keeps it to telling. When the failure pauses it, it says so in the same message, with what must be right before you wake it.
 
-No failure stays unsaid. The run is kept as owed (`owed` in `chats.json`) until you were told, or its second try worked. Beluga says it in its own words when your plan has no room, a question of its is open, it ends without deciding, or Beluga was closed in between. A failure because no model was free is always said that way.
+No failure stays unsaid. A whale that checks with plain code first (docs/sentinel.md, Only when) tells a failure also with Notify off: it is quiet when all is well, so its silence must not mean that it broke. The run is kept as owed (`owed` in `chats.json`) until you were told, or its second try worked. Beluga says it in its own words when your plan has no room, a question of its is open, it ends without deciding, or Beluga was closed in between. A failure because no model was free is always said that way.
 
 **It checks its own work.** A run's agent goes over each thing it is about to say and makes sure it saw it in that run. It looks a second time at a number that jumped or an answer that came back empty. When it says it will look at something later, it sets a moment for it.
 

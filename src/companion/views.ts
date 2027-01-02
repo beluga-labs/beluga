@@ -40,6 +40,8 @@ import { type BotMark, type RunSummary, type Sentinel, type SentinelState, activ
 import { type Dashboard, type Tile, autoTiles, metricOf, outputLook, tileColumns, tileCompare, tileDays, tileLines, tileMetrics, tileParts, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
 import { documentMime, isDocumentKind, storageName, storageSources } from '../core/sentinel/columns.js';
 import { MADE_KEPT, type RunMade, baseName } from '../core/sentinel/whale-file-model.js';
+import { usedAgent } from '../core/sentinel/agent-use.js';
+import { onlySentence } from '../core/sentinel/condition.js';
 import { sentinelGraph } from '../core/sentinel/workflow.js';
 import { livesWords } from '../core/friend-share/whale-model.js';
 import { widgetSnapshot } from '../core/sentinel/widgets.js';
@@ -1900,6 +1902,7 @@ function sentinelRunView(s: SentinelState, sn: Sentinel, r: RunSummary, ctx?: Vi
     startedAt: Math.round(r.startedAt),
     ...(r.endedAt !== undefined ? { endedAt: Math.round(r.endedAt) } : {}),
     ...(r.why && (r.state === 'failed' || r.state === 'stopped' || r.state === 'skipped') ? { why: firstLine(r.why, 500) } : {}),
+    ...(usedAgent(r, sn.steps) === undefined ? {} : { agent: usedAgent(r, sn.steps)! }),
     ...(r.pr ? { pr: { number: r.pr.number, url: clip(r.pr.url, 500) } } : {}),
     ...(step ? { step: clip(step, 100) } : {}),
     ...(report ? { report } : {}),
@@ -1915,7 +1918,7 @@ export function sentinelPageView(state: DomainState, id: string, ctx?: ViewConte
   const tiles = ownTiles(state, sn, ctx);
   return {
     ...summary,
-    steps: sn.steps.slice(0, 40).map((st) => ({ kind: st.kind, name: clip(st.name, 100) })),
+    steps: sn.steps.slice(0, 40).map((st) => ({ kind: st.kind, name: clip(st.name, 100), ...(st.only ? { only: clip(onlySentence(st.only, sn.steps), 200) } : {}) })),
     runs: runsOf(s, sn.id)
       .slice(0, 30)
       .map((r) => sentinelRunView(s, sn, r, ctx)),
