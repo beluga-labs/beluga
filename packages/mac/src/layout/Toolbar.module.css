@@ -248,7 +248,7 @@
 /* A phone (BLG-6): the bar keeps to the sidebar button, the title and the few buttons every page needs. */
 @media (max-width: 700px) {
   .toolbar,
-  .noSidebar {
+  :global(html) .toolbar.noSidebar {
     gap: 2px;
     padding: 0 4px;
   }
@@ -263,7 +263,8 @@
   }
   /*
    * The name gets the first row, with ⋯ and the few buttons every page needs. A page's main action and
-   * its branch (Create PR, Merge, who's here) take a slim row under it, and only when there are any.
+   * its branch (Create PR, Merge, who's here) take a slim row under it, and only when there are any: the
+   * branch's name at its start, its button small at its end.
    */
   .toolbar {
     flex-wrap: wrap;
@@ -281,9 +282,23 @@
     display: contents;
   }
   .extra > :not(.tools, .divider) {
-    --control-h-large: 34px;
+    --control-h-large: 32px;
+    --control-radius-large: 16px;
+    --control-text-large: 13px;
     order: 10;
-    margin: 0 4px 8px;
+    margin: 0 8px 8px 0;
+  }
+  .extra > .strip {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 32px;
+    margin: 0 10px 8px 14px;
+    color: var(--text-3);
+    font-size: 0.92rem;
+    white-space: nowrap;
   }
   /* A friend's or a group's chat has only icons (its call, who's in it, ⋯): they stay beside the name. */
   .extra:not(:has(.tools, .primaryWrap)) > * {
@@ -304,8 +319,14 @@
     min-height: var(--titlebar-h);
   }
   .metaState {
+    display: block;
     flex: 0 1 auto;
     overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .metaState > :first-child {
+    margin-right: 5px;
+    vertical-align: middle;
   }
   .subtitle > .meta:only-child:not(.metaState, .metaBranch, .metaPr) {
     display: block;
