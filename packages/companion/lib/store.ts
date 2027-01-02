@@ -101,7 +101,7 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 /** A terminal's output or status, as the Mac sends it (1.7). */
 export type TermFrame = Extract<MacFrame, { t: 'term_data' | 'term_status' }>;
 /** A fetch in flight. Pictures come piece by piece (`asm` asks for the next), into `sink`; `timer` fails it if a piece doesn't come. */
-type Fetch = { key: string; ref: string; variant: 'thumb' | 'full' | 'text'; parts: string[]; base: string; got: number; asm?: Assembly; sink?: Sink; timer?: ReturnType<typeof setTimeout>; save?: Saving };
+type Fetch = { key: string; ref: string; variant: 'thumb' | 'full' | 'text'; base: string; got: number; asm?: Assembly; sink?: Sink; timer?: ReturnType<typeof setTimeout>; save?: Saving };
 /** A copy being fetched to save on the phone (lib/saved.ts): it ends one way or the other. */
 type Saving = { resolve: (uri: string) => void; reject: (e: Error) => void };
 
@@ -125,6 +125,8 @@ class Store {
   private subTimer: ReturnType<typeof setTimeout> | undefined;
   private pending = new Map<number, Pending>();
   private fetches = new Map<number, Fetch>();
+  /** Copies being saved when the link closed (the screen went off): they go on from there once it's back. */
+  private held: Fetch[] = [];
   private files = new Map<string, FileState>();
   private deferred = new Map<string, { ref: string; variant: 'thumb' | 'full' | 'text'; more: boolean }>();
   private outbox: OutboxItem[] = kv.get<OutboxItem[]>('outbox') ?? [];
@@ -416,6 +418,7 @@ class Store {
   }
 
   private dropTransport(): void {
+    this.dropHeld();
     this.computerLinks?.dispose();
     this.computerLinks = undefined;
     this.computerWork = undefined;
@@ -539,6 +542,7 @@ class Store {
       if (stayed) t.send({ t: 'sub', topics: this.topics() });
       // The Mac stops a terminal's stream while the app is away: its screen draws afresh now.
       this.reattachTerms();
+      this.resumeHeld();
       this.probe();
       return;
     }
@@ -726,16 +730,18 @@ class Store {
     this.pending.clear();
     for (const [id, f] of this.fetches) {
       this.fetches.delete(id);
-      this.endFetch(f);
       if (f.save) {
-        this.failSave(f, `${this.words().Your} went away. Try again.`);
+        clearTimeout(f.timer);
+        this.held.push(f);
         continue;
       }
+      this.endFetch(f);
       if (this.files.get(f.key)?.status === 'loading') {
         this.deferred.set(f.key, { ref: f.ref, variant: f.variant, more: false });
         this.setFile(f.key, { status: 'error', got: 0, error: `${this.words().Your} is away` });
       }
     }
+    if (phase === 'unreachable' || phase === 'refused') this.dropHeld();
   }
 
   private onFrame(f: MacFrame): void {
@@ -750,6 +756,7 @@ class Store {
         if (older) this.transport?.send({ t: 'sub', topics: this.topics() });
         this.welcomed = !outdated;
         if (!outdated) this.flushOutbox();
+        if (!outdated) this.resumeHeld();
         if (!outdated) this.reportControl();
         this.emit('linked');
         return;
@@ -1160,7 +1167,7 @@ class Store {
     }
     const off = more ? (have?.got ?? 0) : 0;
     const id = this.seq++;
-    const fetch: Fetch = { key, ref, variant, parts: [], base: more ? (have?.text ?? '') : '', got: off, ...(variant === 'text' ? {} : { asm: new Assembly(undefined, this.words().your) }) };
+    const fetch: Fetch = { key, ref, variant, base: more ? (have?.text ?? '') : '', got: off, ...(variant === 'text' ? {} : { asm: new Assembly(undefined, this.words().your) }) };
     this.fetches.set(id, fetch);
     this.setFile(key, { ...(have ?? { got: 0 }), status: 'loading', error: undefined });
     this.ask(id, fetch, off);
@@ -1172,6 +1179,8 @@ class Store {
     fetch.timer = setTimeout(() => {
       if (this.fetches.get(id) !== fetch) return;
       this.fetches.delete(id);
+      // The phone slept, its timers too: back in front, the save goes on.
+      if (fetch.save && this.awayAt !== undefined) return void this.held.push(fetch);
       this.endFetch(fetch);
       if (fetch.save) return this.failSave(fetch, `${this.words().Your} took too long to send it.`);
       this.setFile(fetch.key, { status: 'error', got: 0, error: `${this.words().Your} took too long to send it.` });
@@ -1189,13 +1198,12 @@ class Store {
     const fetch = this.fetches.get(f.id);
     if (!fetch) return;
     if (fetch.asm) return this.onPicturePiece(f.id, fetch, fetch.asm, f);
-    fetch.parts.push(f.b64);
-    if (!f.eof) return;
+    // One ask, one piece of text: the file page asks for the rest (waiting for `eof` here never ended for a text over 192 KB).
     this.fetches.delete(f.id);
     this.endFetch(fetch);
-    const bytes = fromB64(fetch.parts.join(''));
+    const bytes = fromB64(f.b64);
     const text = fetch.base + fromUtf8(bytes);
-    this.setFile(fetch.key, { status: 'ready', text, got: fetch.got + bytes.length, size: f.size, mime: f.mime });
+    this.setFile(fetch.key, { status: 'ready', text, got: f.next ?? fetch.got + bytes.length, size: f.size, mime: f.mime });
   }
 
   /**
@@ -1212,7 +1220,7 @@ class Store {
     };
     if (step.t === 'fail') return fail(step.error);
     // Full pictures go to a file as they come; thumbnails are small.
-    fetch.sink ??= fetch.variant === 'full' ? fileSink(fetch.ref, f.mime, fetch.save ? 'save' : 'picture') : memorySink();
+    fetch.sink ??= fetch.save || fetch.variant === 'full' ? fileSink(fetch.ref, f.mime, fetch.save ? 'save' : 'picture') : memorySink();
     fetch.sink.add(f.b64);
     if (step.t === 'next') {
       this.setFile(fetch.key, { status: 'loading', got: step.got, size: step.size, mime: f.mime });
@@ -1232,15 +1240,16 @@ class Store {
   /**
    * The whole of an output in a file on the phone, to save it (BLG-123): a video or a file that
    * isn't on the phone yet, piece by piece like a full picture (bigger ones allowed: MAX_SAVE_BYTES).
+   * A text comes as `text`, its secrets redacted: never the raw bytes, which `full` would be.
    * How far it got is `file(ref, 'save')`; the copy is the caller's to delete.
    */
-  saveCopy(ref: string): Promise<string> {
+  saveCopy(ref: string, variant: 'full' | 'text' = 'full'): Promise<string> {
     const key = `${ref}#save`;
-    if ([...this.fetches.values()].some((f) => f.key === key)) return Promise.reject(new Error('Already saving it.'));
+    if ([...this.fetches.values(), ...this.held].some((f) => f.key === key)) return Promise.reject(new Error('Already saving it.'));
     if (this.state.phase !== 'open' || !this.transport) return Promise.reject(new Error(`Saving needs ${this.words().your}: it’s away.`));
     return new Promise<string>((resolve, reject) => {
       const id = this.seq++;
-      const fetch: Fetch = { key, ref, variant: 'full', parts: [], base: '', got: 0, asm: new Assembly(MAX_SAVE_BYTES, this.words().your), save: { resolve, reject } };
+      const fetch: Fetch = { key, ref, variant, base: '', got: 0, asm: new Assembly(MAX_SAVE_BYTES, this.words().your), save: { resolve, reject } };
       this.fetches.set(id, fetch);
       this.setFile(key, { status: 'loading', got: 0 });
       this.ask(id, fetch, 0);
@@ -1259,6 +1268,21 @@ class Store {
       if (!key.endsWith('#full') || f.status === 'loading') continue;
       this.files.delete(key);
       this.emit(`file:${key}`);
+    }
+  }
+
+  private resumeHeld(): void {
+    for (const f of this.held.splice(0)) {
+      const id = this.seq++;
+      this.fetches.set(id, f);
+      this.ask(id, f, f.asm?.got ?? 0);
+    }
+  }
+
+  private dropHeld(): void {
+    for (const f of this.held.splice(0)) {
+      this.endFetch(f);
+      this.failSave(f, `${this.words().Your} went away. Try again.`);
     }
   }
 

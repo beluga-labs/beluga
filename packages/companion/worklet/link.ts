@@ -289,7 +289,7 @@ function onFrame(json: string): void {
       return;
     case 'get':
       c.get(f.ref, f.variant, f.off).then(
-        (piece) => frame({ t: 'chunk', id: f.id, off: piece.off, b64: b4a.toString(piece.bytes, 'base64'), eof: piece.eof, size: piece.size, mime: piece.mime }),
+        (piece) => frame({ t: 'chunk', id: f.id, off: piece.off, b64: b4a.toString(piece.bytes, 'base64'), eof: piece.eof, size: piece.size, mime: piece.mime, ...(piece.next !== undefined ? { next: piece.next } : {}) }),
         (e: Error) => frame({ t: 'result', id: f.id, ok: false, error: e.message.slice(0, 2000) }),
       );
       return;

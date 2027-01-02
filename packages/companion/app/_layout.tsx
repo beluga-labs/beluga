@@ -38,6 +38,7 @@ const stack = () => ({
   ...(Platform.OS === 'ios' ? { animation: 'default' as const, fullScreenGestureEnabled: true, keyboardHandlingEnabled: true } : { animation: 'slide_from_right' as const }),
 });
 
+/** A page over the screen. On iOS it may come up over a modal, which shows a pushed page as a lowered card: there it is full screen. */
 const page = { animation: 'slide_from_bottom' as const, ...(Platform.OS === 'ios' ? { presentation: 'fullScreenModal' as const } : {}) };
 
 /** The app: one store (lib/store.ts), a stack of screens over the tabs, toasts on top. */
@@ -124,16 +125,13 @@ export default function Root() {
             <Stack.Screen name="(tabs)" options={{ animation: 'fade', gestureEnabled: false }} />
             {/* Content that moves sideways (a terminal, code, the inbox's rows you swipe): back is the edge swipe only, so a swipe moves the content. */}
             <Stack.Screen name="terminal" options={{ fullScreenGestureEnabled: false }} />
-            <Stack.Screen name="source" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="inbox" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="sentinel/[id]" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="ask" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
             <Stack.Screen name="share" options={{ animation: 'none' }} />
             <Stack.Screen name="viewer" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
             <Stack.Screen name="need/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
-            {/* Opened from the viewer too, which is a modal: iOS then shows a pushed page as a lowered card, so there it is full screen. */}
-            <Stack.Screen name="reader" options={page} />
-            <Stack.Screen name="document" options={page} />
+            <Stack.Screen name="file" options={{ ...page, fullScreenGestureEnabled: false }} />
             <Stack.Screen name="data" options={{ animation: 'fade_from_bottom' }} />
           </Stack>
           <Toasts />

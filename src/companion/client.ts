@@ -337,6 +337,8 @@ export interface Chunk {
   readonly eof: boolean;
   readonly size: number;
   readonly mime: string;
+  /** 1.100: where a text's next piece starts. */
+  readonly next?: number;
 }
 
 interface ClientEvents extends Record<string, unknown[]> {
@@ -526,7 +528,7 @@ export class CompanionClient extends Emitter<ClientEvents> {
     for (;;) {
       const c = await this.get(ref, variant, off);
       parts.push(c.bytes);
-      off += c.bytes.length;
+      off = c.next ?? off + c.bytes.length;
       if (c.eof || !c.bytes.length || off >= max) return { bytes: b4a.concat(parts), mime: c.mime, size: c.size };
     }
   }
@@ -733,7 +735,7 @@ export class CompanionClient extends Emitter<ClientEvents> {
         const c = this.calls.get(f.id);
         if (!c?.chunk) return;
         this.calls.delete(f.id);
-        c.chunk({ off: f.off, bytes: b4a.from(f.b64, 'base64'), eof: f.eof, size: f.size, mime: f.mime });
+        c.chunk({ off: f.off, bytes: b4a.from(f.b64, 'base64'), eof: f.eof, size: f.size, mime: f.mime, ...(f.next !== undefined ? { next: f.next } : {}) });
         return;
       }
       case 'bye':

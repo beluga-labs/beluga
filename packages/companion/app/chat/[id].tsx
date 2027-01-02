@@ -10,7 +10,8 @@ import Animated, { LinearTransition, FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Composer } from '../../components/Composer';
 import { SendStatus } from '../../components/SendStatus';
-import { Thumb } from '../../components/Outputs';
+import { FileRows, Thumb } from '../../components/Outputs';
+import { hasThumb } from '../../lib/file-shape';
 import { TaskWords } from '../../components/render/TaskChip';
 import { Header, Screen, useScrolled } from '../../components/Screen';
 import { JumpToLatest } from '../../components/ConvChrome';
@@ -428,6 +429,12 @@ function WroteHeader({ m }: { m: ChatMessageView }) {
   );
 }
 
+/** A file in a message: a picture or a video as itself, any other as its row. */
+function Attached({ o, group, radius }: { o: OutputView; group: readonly OutputView[]; radius: number }) {
+  if (hasThumb(o)) return <Thumb o={o} group={group} w={220} h={170} style={{ borderRadius: radius }} />;
+  return <FileRows items={[o]} style={{ width: 220, borderRadius: radius }} />;
+}
+
 function Bubble({ m, first, last, group, pics, me, chips }: { m: ChatMessageView; first: boolean; last: boolean; group: boolean; pics: OutputView[]; me?: string | undefined; chips?: React.ReactNode }) {
   const mine = m.mine;
   const files = m.files ?? [];
@@ -444,7 +451,7 @@ function Bubble({ m, first, last, group, pics, me, chips }: { m: ChatMessageView
     return (
       <ClaudeRow owner={mine && me ? me : owner} label={agentLabel(m.agent, owner, mine, { capital: mine })} badge={agentBadge(m.agent)} mark={agentMark(m.agent)} badgeMark={m.agent?.model ? modelMark(m.agent.model, m.agent.runtime) : undefined} first={first}>
         {files.map((f) => (
-          <Thumb key={f.ref} o={f} group={pics} w={f.kind === 'image' ? 220 : 200} h={f.kind === 'image' ? 170 : 92} style={{ borderRadius: 18 }} />
+          <Attached key={f.ref} o={f} group={pics} radius={18} />
         ))}
         {m.text ? (
           <T v="body" c={color.text} style={{ fontSize: 15.5 }}>
@@ -469,7 +476,7 @@ function Bubble({ m, first, last, group, pics, me, chips }: { m: ChatMessageView
         ) : null}
         {/* Files alone stand as their cards; with words, both go in one bubble (files on top) so they read as one. */}
         {!m.text
-          ? files.map((f) => <Thumb key={f.ref} o={f} group={pics} w={f.kind === 'image' ? 220 : 200} h={f.kind === 'image' ? 170 : 92} style={{ borderRadius: 18 }} />)
+          ? files.map((f) => <Attached key={f.ref} o={f} group={pics} radius={18} />)
           : null}
         {m.text ? (
           <View
@@ -484,7 +491,7 @@ function Bubble({ m, first, last, group, pics, me, chips }: { m: ChatMessageView
           >
             {m.wrote ? <WroteHeader m={m} /> : null}
             {files.map((f) => (
-              <Thumb key={f.ref} o={f} group={pics} w={f.kind === 'image' ? 220 : 200} h={f.kind === 'image' ? 170 : 92} style={{ borderRadius: 15 }} />
+              <Attached key={f.ref} o={f} group={pics} radius={15} />
             ))}
             <T v="body" c={color.text} style={{ fontSize: 15.5, ...(m.wrote ? { paddingHorizontal: 13, paddingTop: 8, paddingBottom: 10 } : files.length ? { maxWidth: 220, paddingHorizontal: 9, paddingTop: 2, paddingBottom: 4 } : {}) }}>
               {/* Task keys as chips in your own messages only: a friend's key may be on their board (BLG-109). */}

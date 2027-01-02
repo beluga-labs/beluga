@@ -114,9 +114,9 @@ export function createRoomToolDefs(bridge: RoomBridge) {
       ),
       tool(
         'send_file',
-        "Send a file from this computer to a peer (for example the result of work they asked for), at any size, whole (never split it into parts). It's saved in their Downloads folder; a big one waits for their yes. Returns a transfer id (x_…) to wait_for or cancel. Use it to send results back to whoever asked you.",
+        "Send a file from this computer to a peer (for example the result of work they asked for), at any size, whole (never split it into parts). It's saved in their Downloads folder; a big one waits for their yes. Returns a transfer id (x_…) to wait_for or cancel. Use it to send results back to whoever asked you. To give your own user a file (they ask for it in the chat, often from their phone), use peer \"me\": any type and its real name, up to 1 GB. It shows under your answer on their phone, where they save it. The answer says what to tell them.",
         {
-          peer: z.string().describe('Name from list_peers (or @name, or their peer id)'),
+          peer: z.string().describe('Name from list_peers (or @name, or their peer id); "me" is your own user'),
           path: z
             .string()
             .min(1)

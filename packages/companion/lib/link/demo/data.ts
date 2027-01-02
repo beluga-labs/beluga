@@ -164,6 +164,10 @@ export function makeWorld(now = Date.now()): DemoWorld {
     return view;
   };
 
+  // A file you asked your agent for (1.100): an empty zip, to save.
+  const build: OutputView = { ref: ref('pixel-weather-0.4.zip'), name: 'pixel-weather-0.4.zip', kind: 'file', handed: true, size: 22, ts: now - 3 * MIN };
+  files.set(build.ref, { view: build, mime: 'application/zip', b64: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==' });
+
   // Last jobs' documents (the dashboard's typed table, BLG-386).
   for (const d of JOB_DOCS) files.set(d.ref, { view: { ref: d.ref, name: d.name, kind: d.text ? 'text' : 'file' }, mime: d.mime, ...(d.text !== undefined ? { text: d.text } : {}), ...(d.b64 ? { b64: d.b64 } : {}) });
 
@@ -399,6 +403,8 @@ export function makeWorld(now = Date.now()): DemoWorld {
     turns: [
       { id: 'a1', who: 'you', name: 'You', ts: now - 4 * MIN, prose: { text: 'Take a screenshot and send it to me', code: [] } },
       { id: 'a2', who: 'claude', name: MY_AGENT_NAME, ts: now - 4 * MIN, endTs: now - 3 * MIN, status: 'done', steps: 1, trail: [{ tool: 'tool', text: 'Took a screenshot of the main display' }], outputs: [screen], prose: { text: 'Here’s your screen: Xcode on the left, the radar build running in the Simulator on the right.', code: [] } },
+      { id: 'a5', who: 'you', name: 'You', ts: now - 3 * MIN, prose: { text: 'Send me the newest build of pixel-weather, I’m on my phone', code: [] } },
+      { id: 'a6', who: 'claude', name: MY_AGENT_NAME, ts: now - 3 * MIN, endTs: now - 3 * MIN + 8000, status: 'done', steps: 1, trail: [{ tool: 'tool', text: 'Put pixel-weather-0.4.zip in this chat' }], outputs: [build], prose: { text: 'Here is `pixel-weather-0.4.zip`. Tap it, then Save.', code: [], files: { 'pixel-weather-0.4.zip': build } } },
       { id: 'a3', who: 'you', name: 'You', ts: now - 2 * MIN, prose: { text: 'Start a worktree in pixel-weather for the login bug', code: [] } },
       { id: 'a4', who: 'claude', name: MY_AGENT_NAME, ts: now - 2 * MIN, endTs: now - 2 * MIN + 9000, status: 'done', steps: 2, trail: [{ tool: 'tool', text: 'Listed your projects' }, { tool: 'tool', text: 'Started a worktree' }], prose: { text: 'Started `worktree:wt-login-bug` in pixel-weather. Its agent is reading the redirect code now; I’ll leave it to it.', code: [] } },
     ],

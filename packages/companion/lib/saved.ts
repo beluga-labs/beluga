@@ -99,6 +99,62 @@ export async function pickFolder(): Promise<Directory | undefined> {
 
 const isText = (o: OutputView): boolean => o.kind === 'text' || o.kind === 'json' || o.kind === 'markdown';
 
+/** A file on the phone with the whole output in it, and whether it's ours to delete after. */
+async function localCopy(o: OutputView): Promise<{ file: File; temp: boolean }> {
+  const full = o.kind === 'image' ? store.file(o.ref, 'full') : undefined;
+  if (full?.status === 'ready' && full.uri?.startsWith('file:')) return { file: new File(full.uri), temp: false };
+  return { file: new File(await store.saveCopy(o.ref, isText(o) ? 'text' : 'full')), temp: true };
+}
+
+/**
+ * Save an output on the phone (components/SaveButton.tsx). Says how it went in a toast; resolves once it's
+ * done or failed. A file you asked your agent for is yours to keep: it doesn't go with its conversation.
+ */
+export async function saveOutput(o: OutputView, topic?: string): Promise<void> {
+  if (Platform.OS === 'web') return saveInBrowser(o);
+  let folder: Directory | undefined;
+  if (keepsTrack) {
+    folder = savedFolder();
+    if (!folder) {
+      store.toast({ text: 'Pick a folder for what you save: make one called Beluga in Pictures.', tone: 'info' });
+      folder = await pickFolder();
+      if (!folder) return;
+    }
+  }
+  let stage: Directory | undefined;
+  let copy: { file: File; temp: boolean } | undefined;
+  try {
+    copy = await localCopy(o);
+    const name = freeName(o.name, new Set(folder?.list().map((e) => e.name)));
+    // Copied under its own name (a copy into a folder, and the share sheet, keep the name it has).
+    stage = new Directory(Paths.cache, CACHE_DIRS.save, `to-${Date.now()}`);
+    stage.create({ intermediates: true, idempotent: true });
+    const named = new File(stage, name);
+    if (copy.temp) await copy.file.move(named);
+    else await copy.file.copy(named);
+    if (!folder) {
+      // iPhone: the share sheet saves it (Save Image, Save to Files).
+      await Share.share({ url: named.uri });
+      return;
+    }
+    await named.copy(folder);
+    const saved = folder.list().find((e): e is File => e instanceof File && e.name === name);
+    if (saved) setList([...list, { uri: saved.uri, name, kind: o.kind, size: named.size || o.size || 0, at: Date.now(), ...(topic && !o.handed ? { topic } : {}) }]);
+    store.toast({ text: `Saved ${name} to ${folder.name || 'your folder'}`, tone: 'ok' });
+  } catch (e) {
+    const why = (e as Error).message;
+    store.toast({ text: /permission|denied|security/i.test(why) ? 'The app can’t write to that folder any more: pick it again in Settings › Storage.' : `Couldn’t save it: ${why}`, tone: 'error' });
+  } finally {
+    store.doneSaving(o.ref);
+    try {
+      if (stage?.exists) stage.delete();
+      if (copy?.temp && copy.file.exists) copy.file.delete();
+    } catch {
+      // the next launch empties the cache
+    }
+  }
+}
+
 /**
  * A text output whole, as the reader shows it: page by page, with the secrets a log printed
  * redacted by the Mac (never the raw bytes, which `full` would be).
@@ -124,72 +180,6 @@ function wholeText(ref: string): Promise<string> {
     store.fetch(ref, 'text');
     check();
   });
-}
-
-/** A file on the phone with the whole output in it, and whether it's ours to delete after. */
-async function localCopy(o: OutputView): Promise<{ file: File; temp: boolean }> {
-  const full = o.kind === 'image' ? store.file(o.ref, 'full') : undefined;
-  if (full?.status === 'ready' && full.uri?.startsWith('file:')) return { file: new File(full.uri), temp: false };
-  if (isText(o)) {
-    const text = await wholeText(o.ref);
-    const dir = new Directory(Paths.cache, CACHE_DIRS.save);
-    dir.create({ intermediates: true, idempotent: true });
-    const file = new File(dir, `text-${Date.now()}`);
-    file.create({ overwrite: true });
-    await file.write(text);
-    return { file, temp: true };
-  }
-  return { file: new File(await store.saveCopy(o.ref)), temp: true };
-}
-
-/**
- * Save an output on the phone (the viewer's Save). Says how it went in a toast; resolves once it's
- * done or failed.
- */
-export async function saveOutput(o: OutputView, topic?: string): Promise<void> {
-  if (Platform.OS === 'web') return saveInBrowser(o);
-  let folder: Directory | undefined;
-  if (keepsTrack) {
-    folder = savedFolder();
-    if (!folder) {
-      store.toast({ text: 'Pick a folder for what you save: make one called Beluga in Pictures.', tone: 'info' });
-      folder = await pickFolder();
-      if (!folder) return;
-    }
-  }
-  let stage: Directory | undefined;
-  let copy: { file: File; temp: boolean } | undefined;
-  try {
-    copy = await localCopy(o);
-    if (!folder) {
-      // iPhone: the share sheet saves it (Save Image, Save to Files).
-      await Share.share({ url: copy.file.uri });
-      return;
-    }
-    const taken = new Set(folder.list().map((e) => e.name));
-    const name = freeName(o.name, taken);
-    // Copied under its own name (a copy into a folder keeps the name it has).
-    stage = new Directory(Paths.cache, CACHE_DIRS.save, `to-${Date.now()}`);
-    stage.create({ intermediates: true, idempotent: true });
-    const named = new File(stage, name);
-    if (copy.temp) await copy.file.move(named);
-    else await copy.file.copy(named);
-    await named.copy(folder);
-    const saved = folder.list().find((e): e is File => e instanceof File && e.name === name);
-    if (saved) setList([...list, { uri: saved.uri, name, kind: o.kind, size: named.size || o.size || 0, at: Date.now(), ...(topic ? { topic } : {}) }]);
-    store.toast({ text: `Saved ${name} to ${folder.name || 'your folder'}`, tone: 'ok' });
-  } catch (e) {
-    const why = (e as Error).message;
-    store.toast({ text: /permission|denied|security/i.test(why) ? 'The app can’t write to that folder any more: pick it again in Settings › Storage.' : `Couldn’t save it: ${why}`, tone: 'error' });
-  } finally {
-    store.doneSaving(o.ref);
-    try {
-      if (stage?.exists) stage.delete();
-      if (copy?.temp && copy.file.exists) copy.file.delete();
-    } catch {
-      // the next launch empties the cache
-    }
-  }
 }
 
 /** A browser puts it with its downloads: words as the reader shows them (redacted), anything else straight from the computer. */

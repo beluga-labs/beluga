@@ -1266,6 +1266,8 @@ A file that can't be had, or one you declined, is listed as not received.
   with `wait_for`, `check` and `cancel`.
 - **Room files** (`send_file`, `get_peer_file`) are copied into a private one-person share (an APFS clone,
   no extra disk), kept a day across restarts (`outbox/<id>.offer.json`).
+- **To its own user** (`send_file` with the peer `me`, or the user's own name) nothing is transferred: the file is in the
+  conversation, to save on their phone (docs/companion.md, "A file you asked for").
 
 ### Questions from their agent
 

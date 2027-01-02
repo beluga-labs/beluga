@@ -1,5 +1,4 @@
 import { useComputerWords } from '../lib/hooks';
-import { router } from 'expo-router';
 import { FileText, Play, Star } from 'lucide-react-native';
 import { Alert, Linking, Text, View } from 'react-native';
 import { calls } from '../lib/link/calls';
@@ -7,7 +6,8 @@ import type { DashboardTileView, DocRefView } from '../lib/link/protocol';
 import { store } from '../lib/store';
 import { color, tint, type } from '../lib/theme';
 import { deltaCellOf, documentLook, personOf, progressOf, ratingOf, sparkOf } from '../../../src/shared/typed-cells';
-import { openOutput } from './Outputs';
+import { shapeOf } from '../lib/file-shape';
+import { openFile } from './Outputs';
 import { Spark } from './render/Inline';
 import { cellWords } from './tile-parts';
 import { haptic, Press } from './ui';
@@ -28,7 +28,7 @@ export function PlainCell({ cell, kind, width }: { readonly cell: Cell; readonly
 /**
  * A kept table's typed cell on the phone (BLG-386), as the Mac draws it (BLG-381): a link opens, a
  * document or storage object is a chip that streams it from the Mac into the phone's viewer
- * (pictures and videos in the gallery, text in the reader, a page or a PDF on its own screen, and a
+ * (pictures and videos in the viewer, the rest on the file page, and a
  * kind the phone doesn't show by what it is, with Open on your Mac); progress is a bar, a person their
  * initials, a rating its stars, a change green or rose, a status a badge. Any other kind, or a value
  * that isn't of its kind: the plain cell, so it always takes its column's width.
@@ -167,18 +167,13 @@ export function ActionCell({ typed, row, tb, width }: { readonly typed: Typed; r
 /** Where a document is, for Open on your Mac: a table's cell, or a run's file (BLG-392). */
 export type DocCell = { readonly sentinelId: string; readonly metric: string; readonly column: string; readonly value: string; readonly storage: boolean; readonly run?: undefined; readonly own?: undefined } | { readonly run: string; readonly name: string; readonly own?: undefined } | { /** The whale whose own file it is. */ readonly own: string; readonly name: string; readonly run?: undefined };
 
-/**
- * Open a document streamed from the Mac: a picture or a video in the gallery, text (Markdown, JSON,
- * a log) in the reader, the rest on its own screen (a page with nothing allowed to run, a PDF, or
- * what it is and Open on your Mac).
- */
+/** Open a document streamed from the computer, as any file (`openFile`), with where it is for Open on your computer. */
 export function openDocument(doc: DocRefView, cell: DocCell): void {
   haptic.tap();
   const look = documentLook(doc.mime);
-  if (look === 'image' && doc.mime !== 'image/svg+xml') return openOutput({ ref: doc.ref, name: doc.name, kind: 'image' }, []);
-  // A sound plays in the same player as a video.
-  if (look === 'video' || look === 'audio') return openOutput({ ref: doc.ref, name: doc.name, kind: 'video' }, []);
-  if (look === 'text' || look === 'json' || look === 'markdown') return void router.push({ pathname: '/reader', params: { ref: doc.ref, name: doc.name } });
   const where = cell.own !== undefined ? { sentinelId: cell.own, own: cell.name } : cell.run !== undefined ? { run: cell.run, file: cell.name } : { sentinelId: cell.sentinelId, metric: cell.metric, column: cell.column, value: cell.value, storage: cell.storage ? '1' : '' };
-  router.push({ pathname: '/document', params: { ref: doc.ref, name: doc.name, mime: doc.mime, ...where } });
+  const shape = shapeOf(doc);
+  // A sound plays in the same player as a video.
+  const kind = look === 'video' || look === 'audio' ? 'video' : look === 'image' && shape !== 'svg' ? 'image' : shape === 'pdf' ? 'pdf' : shape === 'none' ? 'file' : 'text';
+  openFile({ ref: doc.ref, name: doc.name, kind }, { where: { mime: doc.mime, ...where } });
 }

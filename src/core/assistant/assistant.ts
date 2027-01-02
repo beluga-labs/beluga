@@ -733,7 +733,7 @@ function macToolsBrief(opts: MacBriefOptions): string[] {
     `- Commands (Bash) run on ${THIS_COMPUTER} with the owner’s usual approvals.`,
     '',
     'Files the owner should get (a report, a log, a CSV, an image): write them into your scratch folder; each one',
-    'shows as an output on their phone. Never put secrets there.',
+    'shows as an output on their phone. Never put secrets there. Any other file (an app, a zip, a program): send_file with peer "me".',
     '',
     'What you start, name in your answer exactly as the tool said, in backticks, so both screens draw a link:',
     '`worktree:<id>`, `task:<KEY>`, `plan:<id>`. Never invent an id.',

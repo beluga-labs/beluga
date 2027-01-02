@@ -72,8 +72,10 @@ import { type SystemPort, realSystem } from '../core/gateway/device.js';
 import { chatTopic, freshNeeds, pushNeeds } from './needs-you.js';
 import { NudgeBox, nudgeNeed } from './nudge-box.js';
 import { type BrowserPush, type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
-import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf, whaleFileView } from './views.js';
-import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
+import { isSentinelChat } from '../core/sentinel/model.js';
+import { type HandedFiles, givenWords } from './handed.js';
+import { type ConvOutput, type ViewContext, channelOf, chatMessages, conversations, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf, whaleFileView } from './views.js';
+import { isAssistant, macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { kindHereNow } from '../machines/kind.js';
 import type { PhoneMember } from '../machines/machines.js';
 import { withPick } from '../shared/item-pick.js';
@@ -138,6 +140,8 @@ export interface CompanionHostOptions {
   readonly documents?: DocumentBytes;
   /** Outputs on disk per conversation (sub-agents', the scratch folder's), newest first. */
   readonly outputs?: (channel: string) => readonly ConvOutput[];
+  /** The files your agent gave you, per conversation (`outputs` has them too). */
+  readonly handed?: HandedFiles;
   /** MCP Apps: a Claude card's step lines whose tool has an app (views.ts ViewContext.appSteps). */
   readonly appSteps?: (channel: string, itemId: string) => ReadonlySet<string>;
   /** Your stats' days, for an ACP agent's week on its usage card (views.ts). */
@@ -997,11 +1001,11 @@ export class CompanionHost {
   }
 
   filesFind(topic: string, query: string): Promise<unknown> {
-    return findByName(workspaceOf(this.state(), topic).path, query);
+    return findByName(workspaceOf(this.state(), topic).path, query, this.refs);
   }
 
   filesRead(topic: string, rel: string, off = 0): Promise<unknown> {
-    return readPage(workspaceOf(this.state(), topic).path, rel, off);
+    return readPage(workspaceOf(this.state(), topic).path, rel, off, this.refs);
   }
 
   /** A worktree's terminals: its shell, setup and run, and shells started in its folder. */
@@ -1253,6 +1257,16 @@ export class CompanionHost {
   }
 
   // ---- the state, views and nudges
+
+  /** A file your agent gives you in a conversation (send_file to its own user): your phones show it there, to save. Answers in words for the agent. */
+  async hand(channel: string, file: string): Promise<string> {
+    const state = this.state();
+    if (!this.opts.handed || !(isAssistant(channel) || isSentinelChat(channel) || conversations(state).some((c) => c.channel === channel))) throw new Error(`The phone doesn’t show this conversation, so the file did not go to it. It is on ${THIS_COMPUTER}, at ${file}.`);
+    const given = await this.opts.handed.give(channel, file);
+    this.refreshViews();
+    const old = [...this.links].some((l) => l.hello?.v.major === COMPANION_PROTO.major && l.hello.v.minor < SINCE.handed);
+    return givenWords(given, this.opts.devices.size + (this.opts.machines?.phones?.().length ?? 0), old);
+  }
 
   /** Something views show changed outside the shared state (outputs on disk): send what's due. */
   refreshViews(): void {

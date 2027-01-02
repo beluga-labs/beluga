@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { BookOpen, ChartLine, ChevronRight, FileText, Table2, Terminal } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
@@ -7,6 +6,7 @@ import { calls } from '../lib/link/calls';
 import type { DataListView } from '../lib/link/protocol';
 import { store } from '../lib/store';
 import { color, type } from '../lib/theme';
+import { openFile } from './Outputs';
 import { openDocument } from './TypedCell';
 import { Card, Hairline, haptic, Press, T } from './ui';
 import { WhaleFiles } from './WhaleFiles';
@@ -20,7 +20,7 @@ const ago = (at: number): string => {
 
 /**
  * Kept data on a sentinel's page (BLG-392), as the Mac's card has it: each metric it keeps opens its
- * whole history (CSV, made on the Mac when you open it, streamed into the reader), and each run's
+ * whole history (CSV, made on the Mac when you open it, streamed to the file page), and each run's
  * files (its report, each step's output, its documents) stream into the viewer. Nothing is kept on
  * the phone. `at`: when its last run ended (read again then).
  */
@@ -64,7 +64,7 @@ export function KeptData({ sentinelId, at }: { readonly sentinelId: string; read
             return (
               <View key={m.name}>
                 {i ? <Hairline style={{ marginLeft: 46 }} /> : null}
-                <Press onPress={() => (haptic.tap(), router.push({ pathname: '/reader', params: { ref: m.ref, name: `${m.label}.csv` } }))} accessibilityLabel={`${m.label}: its history`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 14 }}>
+                <Press onPress={() => (haptic.tap(), openFile({ ref: m.ref, name: `${m.label}.csv`, kind: 'text' }))} accessibilityLabel={`${m.label}: its history`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 14 }}>
                   <Icon size={18} color={color.text3} />
                   <View style={{ flex: 1, gap: 2 }}>
                     <T v="body" style={{ fontWeight: '500' }} numberOfLines={1}>

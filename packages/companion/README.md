@@ -37,7 +37,7 @@ app/                 expo-router screens
                      sub-agents, Steer/Queue and the queue, its outputs, Merge, Open on your computer
   task/[id].tsx, tasks.tsx   a task's page (comment, move, Start with Claude); all tasks
   viewer.tsx         images full screen: opens from the thumbnail, pinch, swipe between, swipe down
-  reader.tsx         text outputs (logs, txt, json, md): find, wrap, follow a growing log
+  file.tsx           every other file: text (find, wrap, follow a growing log), a PDF, a page; Save
   plan/[id].tsx      a plan: decisions, milestones as a timeline, tasks
   chat/[id].tsx      friends' DMs and channels; photos and files; Ask Claude
   person/[id].tsx    Message · Ask their Claude · Screenshot

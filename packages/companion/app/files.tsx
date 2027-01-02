@@ -1,13 +1,12 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { ChevronRight, FolderTree, GitBranch, Lock, MessageSquare, Search, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, FlatList, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { openOutput, sizeOf } from '../components/Outputs';
+import { FileRow, openFile, openPath, sizeOf } from '../components/Outputs';
 import { Header, Screen, useScrolled } from '../components/Screen';
-import { fileIcon } from '../components/fileIcon';
-import { Card, Hairline, IconBadge, Press, T } from '../components/ui';
+import { Card, IconBadge, Press, T } from '../components/ui';
 import { useLink, useComputerWords, useView } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { ConvView, FileEntryView, FolderView, FoundView, OutputView, Topic } from '../lib/link/protocol';
@@ -102,20 +101,20 @@ export default function Files() {
     return [{ label: label ?? 'Worktree', path: '' }, ...parts.map((p, i) => ({ label: p, path: parts.slice(0, i + 1).join('/') }))];
   }, [path, label]);
 
-  const open = (rel: string, dir: boolean, entry?: FileEntryView) => {
+  const open = (rel: string, dir: boolean, entry: FileEntryView) => {
     if (dir) {
       setQuery('');
       return setPath(rel);
     }
-    if (entry?.ref) {
+    if (entry.ref) {
       // Pictures and videos come with a ref (the Mac's file gate decides); the name says which.
       const o: OutputView = { ref: entry.ref, name: entry.name, kind: videoFormat(entry.name) ? 'video' : 'image', ...(entry.size !== undefined ? { size: entry.size } : {}) };
-      return openOutput(o, [o], undefined, chat);
+      return openFile(o, { topic: chat });
     }
-    router.push({ pathname: '/source', params: { topic: t, path: rel } });
+    openPath(t, rel, chat);
   };
 
-  const rows = found ? found.hits.map((h) => ({ key: h.path, label: h.path.split('/').pop() ?? h.path, sub: h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : undefined, dir: h.dir, rel: h.path, entry: undefined as FileEntryView | undefined })) : (folder?.entries ?? []).map((e) => ({ key: e.name, label: e.name, sub: e.dir ? undefined : sizeOf(e.size), dir: e.dir, rel: path ? `${path}/${e.name}` : e.name, entry: e }));
+  const rows = found ? found.hits.map((h) => ({ key: h.path, label: h.path.split('/').pop() ?? h.path, sub: h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : undefined, dir: h.dir, rel: h.path, entry: { name: h.path.split('/').pop() ?? h.path, dir: h.dir, ...(h.ref ? { ref: h.ref } : {}) } as FileEntryView })) : (folder?.entries ?? []).map((e) => ({ key: e.name, label: e.name, sub: e.dir ? undefined : sizeOf(e.size), dir: e.dir, rel: path ? `${path}/${e.name}` : e.name, entry: e }));
 
   return (
     <Screen>
@@ -221,24 +220,9 @@ export default function Files() {
             ) : undefined
           }
           renderItem={({ item, index }) => {
-            const { Icon, tone } = fileIcon(item.label, item.dir);
             return (
               <View style={{ backgroundColor: color.card, borderTopLeftRadius: index === 0 ? 18 : 0, borderTopRightRadius: index === 0 ? 18 : 0, borderBottomLeftRadius: index === rows.length - 1 ? 18 : 0, borderBottomRightRadius: index === rows.length - 1 ? 18 : 0 }}>
-                {index ? <Hairline style={{ marginLeft: 58 }} /> : null}
-                <Press scaleTo={0.985} onPress={() => open(item.rel, item.dir, item.entry)} accessibilityLabel={item.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 12 }}>
-                  <IconBadge Icon={Icon} tone={tone} size={32} />
-                  <View style={{ flex: 1 }}>
-                    <T v="body" numberOfLines={1} style={{ fontWeight: item.dir ? '600' : '500', fontSize: 15 }}>
-                      {item.label}
-                    </T>
-                    {item.sub ? (
-                      <T v="caption" numberOfLines={1}>
-                        {item.sub}
-                      </T>
-                    ) : null}
-                  </View>
-                  {item.dir ? <ChevronRight color={color.text3} size={18} /> : null}
-                </Press>
+                <FileRow first={!index} name={item.label} sub={item.sub} dir={item.dir} onPress={() => open(item.rel, item.dir, item.entry)} />
               </View>
             );
           }}

@@ -6,12 +6,14 @@
  * PIECE_TIMEOUT_MS fails the fetch with words and a Retry. Pure: the store does the asking.
  */
 
+import { MAX_SAVE_BYTES } from './link/protocol';
+
+export { MAX_SAVE_BYTES };
+
 /** A piece that hasn't come by then fails the fetch (the viewer offers Retry). */
 export const PIECE_TIMEOUT_MS = 20_000;
-/** A full picture bigger than this stays the preview (its thumbnail): open it on your Mac. */
+/** A full picture bigger than this stays the preview (its thumbnail): it can still be saved. */
 export const MAX_FULL_BYTES = 64 * 1024 * 1024;
-/** What may be saved on the phone (a video, a big PDF): bigger stays on your Mac. */
-export const MAX_SAVE_BYTES = 1024 * 1024 * 1024;
 
 /** Bytes a base64 string holds. */
 export function b64Bytes(b64: string): number {
@@ -26,6 +28,8 @@ export interface ChunkIn {
   readonly b64: string;
   readonly eof: boolean;
   readonly size: number;
+  /** A text's next piece starts here (1.100): its own bytes count differently, with the secrets blanked. */
+  readonly next?: number;
 }
 
 export type Step =
@@ -48,10 +52,13 @@ export class Assembly {
   /** A piece came: what now. */
   add(c: ChunkIn): Step {
     if (c.off !== this.got) return { t: 'fail', error: 'The pieces came out of order. Try again.' };
-    if (c.size > this.max) return { t: 'fail', error: `Too big for the phone (${Math.round(c.size / 1024 / 1024)} MB). Open it on ${this.your}.` };
+    if (c.size > this.max) return { t: 'fail', error: c.size > MAX_SAVE_BYTES ? `Too big for the phone (${Math.round(c.size / 1024 / 1024)} MB). Open it on ${this.your}.` : `Too big to show here (${Math.round(c.size / 1024 / 1024)} MB). You can save it.` };
+    // Another version of the file than the pieces already here (a save goes on after the link was away).
+    // A text that only grew is a log still being written: its rest comes too.
+    if (this.size !== undefined && c.size !== this.size && !(c.next !== undefined && c.size > this.size)) return { t: 'fail', error: 'The file changed while it came. Try again.' };
     this.size = c.size;
     const n = b64Bytes(c.b64);
-    this.got += n;
+    this.got = c.next ?? this.got + n;
     if (c.eof || this.got >= c.size) return { t: 'done', got: this.got, size: c.size };
     // A piece with nothing in it, before the end: the file shrank under us.
     if (!n) return { t: 'fail', error: 'The file changed while it came. Try again.' };

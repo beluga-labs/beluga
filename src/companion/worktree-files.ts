@@ -7,8 +7,9 @@ import { outputKind } from '../core/claude-code/outputs.js';
 import { redactSecrets } from '../shared/steps.js';
 import { windowsFileName } from '../shared/os-path.js';
 import { FILE_PAGE, type FilePageView, type FileEntryView, type FolderView, type FoundView, MAX_COMPANION_FRAME } from './protocol.js';
-import type { RefTable } from './files.js';
+import { isTextFile, type RefTable, wholeLines } from './files.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
+import { langOf } from '../shared/file-lang.js';
 
 /**
  * A worktree's files on the phone (BLG-42), read-only: the companion's file gate. Everything the
@@ -90,6 +91,12 @@ function shown(realRoot: string, dirReal: string, name: string, relDir: string):
   return { abs, real };
 }
 
+/** Pictures and videos open in the viewer (videos streamed: src/companion/media-stream.ts): their ref, listed or found. */
+function mediaRef(root: string, abs: string, refs?: RefTable): FileEntryView['ref'] {
+  const kind = outputKind(abs);
+  return kind === 'image' || kind === 'video' ? (refs?.refFor(abs, root) as FileEntryView['ref']) : undefined;
+}
+
 /** A folder of the worktree: folders first, then files, by name. Pictures and videos carry a ref for the viewer. */
 export async function listFolder(root: string, rel: string, refs?: RefTable): Promise<FolderView> {
   const g = gate(root, rel);
@@ -109,17 +116,15 @@ export async function listFolder(root: string, rel: string, refs?: RefTable): Pr
     }
     if (!s.isDirectory() && !s.isFile()) continue;
     const dir = s.isDirectory();
-    // Pictures and videos open in the viewer (videos streamed: src/companion/media-stream.ts).
-    const kind = dir ? undefined : outputKind(name);
-    const ref = kind === 'image' || kind === 'video' ? refs?.refFor(ok.abs, root) : undefined;
-    entries.push({ name: name.slice(0, 256), dir, ...(dir ? {} : { size: s.size }), ...(ref ? { ref: ref as FileEntryView['ref'] } : {}) });
+    const ref = dir ? undefined : mediaRef(root, ok.abs, refs);
+    entries.push({ name: name.slice(0, 256), dir, ...(dir ? {} : { size: s.size }), ...(ref ? { ref } : {}) });
   }
   entries.sort((a, b) => Number(b.dir) - Number(a.dir));
   return { path: g.rel, entries: entries.slice(0, MAX_ENTRIES), ...(entries.length > MAX_ENTRIES ? { more: true } : {}) };
 }
 
 /** Files and folders whose names hold `query` (any case), anywhere in the worktree (big build folders skipped). */
-export async function findByName(root: string, query: string): Promise<FoundView> {
+export async function findByName(root: string, query: string, refs?: RefTable): Promise<FoundView> {
   const realRoot = rootOf(root);
   const q = query.trim().toLowerCase();
   if (!q) return { hits: [] };
@@ -148,7 +153,8 @@ export async function findByName(root: string, query: string): Promise<FoundView
       // Links to folders aren't walked into (they could loop); real folders are.
       const dir = d.isDirectory() || (d.isSymbolicLink() && (await fs.stat(ok.real).then((s) => s.isDirectory(), () => false)));
       if (d.name.toLowerCase().includes(q)) {
-        hits.push({ path: rel, dir });
+        const ref = dir ? undefined : mediaRef(root, ok.abs, refs);
+        hits.push({ path: rel, dir, ...(ref ? { ref } : {}) });
         if (hits.length >= MAX_HITS) {
           more = true;
           break;
@@ -163,57 +169,35 @@ export async function findByName(root: string, query: string): Promise<FoundView
   return { hits, ...(more ? { more: true } : {}) };
 }
 
-/** A file's language for the phone's colours, from its name. */
-export function langOf(name: string): string | undefined {
-  const base = name.toLowerCase();
-  if (base === 'dockerfile') return 'docker';
-  if (base === 'makefile') return 'make';
-  const ext = path.extname(base).slice(1);
-  const map: Record<string, string> = {
-    ts: 'ts', tsx: 'ts', mts: 'ts', cts: 'ts', js: 'js', jsx: 'js', mjs: 'js', cjs: 'js',
-    json: 'json', jsonc: 'json', json5: 'json', py: 'py', rb: 'rb', go: 'go', rs: 'rs', swift: 'swift', kt: 'kt', java: 'java',
-    c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', hpp: 'cpp', m: 'c', mm: 'cpp', cs: 'cs',
-    sh: 'sh', bash: 'sh', zsh: 'sh', fish: 'sh', css: 'css', scss: 'css', less: 'css', html: 'html', htm: 'html', xml: 'html', svg: 'html', vue: 'html',
-    md: 'md', markdown: 'md', mdx: 'md', yml: 'yaml', yaml: 'yaml', toml: 'toml', ini: 'toml', sql: 'sql', lua: 'lua', php: 'php',
-  };
-  return map[ext];
-}
-
 /** How much of a page's JSON fits in one frame (the text is escaped, and some characters grow). */
 const FRAME_ROOM = MAX_COMPANION_FRAME - 16 * 1024;
 
 /**
  * One page of a file, read-only: up to FILE_PAGE bytes from `off`, ending at a line's end unless
  * it's the last page, with secrets it holds redacted. A file that isn't UTF-8 text says `binary`.
+ * With `refs`, the first page carries the file as an output (1.100): you opened this one, so you can
+ * save it on the phone by the same way, and under the same rules, as a file your agent gives you.
  */
-export async function readPage(root: string, rel: string, off = 0): Promise<FilePageView> {
+export async function readPage(root: string, rel: string, off = 0, refs?: RefTable): Promise<FilePageView> {
   const g = gate(root, rel);
   const handle = await fs.open(g.real, 'r');
   try {
     const st = await handle.stat();
     if (!st.isFile()) throw new FileGateError('That isn’t a file');
     const lang = langOf(path.basename(g.rel));
-    const base = { path: g.rel, size: st.size, ...(lang ? { lang } : {}) };
     const start = Math.min(Math.max(0, off), st.size);
+    const file = refs && start === 0 ? refs.output(g.real, { cwd: root, size: st.size, handed: (await isTextFile(g.real)) ? 'text' : 'file' }) : undefined;
+    const base = { path: g.rel, size: st.size, ...(lang ? { lang } : {}), ...(file ? { file } : {}) };
     let want = Math.min(FILE_PAGE, st.size - start);
     for (;;) {
       const bytes = Buffer.alloc(want);
       const { bytesRead } = want ? await handle.read(bytes, 0, want, start) : { bytesRead: 0 };
-      let buf = bytes.subarray(0, bytesRead);
+      let buf: Buffer = bytes.subarray(0, bytesRead);
       const atEnd = start + buf.length >= st.size;
       // Text only: a NUL in the first bytes of the file is a binary file.
       if (start === 0 && buf.subarray(0, 8000).includes(0)) return { ...base, text: '', off: start, next: st.size, eof: true, binary: true };
-      if (!atEnd) {
-        // Whole lines, so a page never splits a line (or a character).
-        const nl = buf.lastIndexOf(10);
-        if (nl > 0) buf = buf.subarray(0, nl + 1);
-        else {
-          let cut = buf.length;
-          while (cut > 0 && (buf[cut - 1]! & 0xc0) === 0x80) cut--;
-          if (cut > 0 && buf[cut - 1]! >= 0xc0) cut--;
-          buf = buf.subarray(0, cut || buf.length);
-        }
-      }
+      // Whole lines, so a page never splits a line (or a character).
+      if (!atEnd) buf = wholeLines(buf);
       if (start === 0 && !isUtf8(buf) && !isUtf8(buf.subarray(0, Math.max(0, buf.length - 4)))) return { ...base, text: '', off: start, next: st.size, eof: true, binary: true };
       const text = redactSecrets(buf.toString('utf8'));
       const page: FilePageView = { ...base, text, off: start, next: start + buf.length, eof: start + buf.length >= st.size };

@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FILE_PAGE, FilePageView, FolderView, FoundView } from '../src/companion/protocol.js';
-import { RefTable } from '../src/companion/files.js';
-import { findByName, gate, langOf, listFolder, readPage } from '../src/companion/worktree-files.js';
+import { FileServer, RefTable } from '../src/companion/files.js';
+import { findByName, gate, listFolder, readPage } from '../src/companion/worktree-files.js';
+import { langOf } from '../src/shared/file-lang.js';
 
 /** A worktree's files on the phone (BLG-42): read-only, inside the worktree, never a secret. */
 
@@ -106,6 +107,24 @@ describe('the companion’s file gate', () => {
     expect(langOf('Dockerfile')).toBe('docker');
     expect(langOf('a.py')).toBe('py');
     expect(langOf('a.unknown')).toBeUndefined();
+  });
+
+  it('a file opened in Files can be saved on the phone: a program whole, text only redacted; listing one gives nothing', async () => {
+    const { root } = worktree();
+    const refs = new RefTable();
+    const server = new FileServer({ refs, thumbsDir: path.join(root, 'thumbs') });
+    const exe = Buffer.from('4d5a900003000000ff', 'hex');
+    writeFileSync(path.join(root, 'game.exe'), exe);
+    expect((await listFolder(root, '', refs)).entries.find((e) => e.name === 'game.exe')?.ref).toBeUndefined();
+    const program = FilePageView.parse(await readPage(root, 'game.exe', 0, refs));
+    expect(program).toMatchObject({ binary: true, text: '', file: { name: 'game.exe', kind: 'file', size: 9 } });
+    expect(Buffer.from((await server.piece(program.file!.ref, 'full', 0)).b64, 'base64').equals(exe)).toBe(true);
+    const source = (await readPage(root, 'src/core/store.ts', 0, refs)).file!;
+    expect(source.kind).toBe('text');
+    await expect(server.piece(source.ref, 'full', 0)).rejects.toThrow(/redacted/);
+    expect(Buffer.from((await server.piece(source.ref, 'text', 0)).b64, 'base64').toString()).not.toContain('sk-ant-api03');
+    // A picture found by name opens in the viewer, as a listed one does.
+    expect((await findByName(root, 'logo', refs)).hits).toEqual([{ path: 'logo.png', dir: false, ref: expect.stringMatching(/^out:/) }]);
   });
 
   it('finds files by name across the worktree, never secrets, .git or what links lead out to', async () => {

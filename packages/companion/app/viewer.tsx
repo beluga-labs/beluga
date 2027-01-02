@@ -1,28 +1,27 @@
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { router, useFocusEffect } from 'expo-router';
-import { ArrowUpRight, Download, FileJson, FileText, FileType, Film, Monitor, RotateCw, ScrollText, X } from 'lucide-react-native';
+import { RotateCw, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, interpolate, type SharedValue, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-import { isText, sizeOf } from '../components/Outputs';
+import { SaveButton } from '../components/SaveButton';
 import { VideoPage } from '../components/VideoPage';
 import { haptic, Press, T } from '../components/ui';
-import { useFile, useSaving, useComputerWords } from '../lib/hooks';
-import { progressOf, progressText } from '../lib/pieces';
-import { saveOutput } from '../lib/saved';
+import { useFile } from '../lib/hooks';
+import { progressText } from '../lib/pieces';
 import type { OutputView } from '../lib/link/protocol';
 import { store } from '../lib/store';
-import { color, type } from '../lib/theme';
+import { color } from '../lib/theme';
 
 /**
- * Outputs, full screen, one page each: everything in the list you opened it from (Home's strip,
- * a conversation, a sub-agent's grid), starting at the one you tapped. Pictures pinch to zoom and
- * double-tap for 2× (GIFs animate); videos show their first frame and stream when you tap play
- * (components/VideoPage.tsx); text files show their first lines with Open (the reader). Swipe sideways
+ * Pictures and videos, full screen, one page each: those in the list you opened it from (an answer,
+ * its files, a sub-agent's), starting at the one you tapped. Pictures pinch to zoom and double-tap
+ * for 2× (GIFs animate); videos show their first frame and stream when you tap play
+ * (components/VideoPage.tsx). Every other file has the file page (app/file.tsx). Swipe sideways
  * between pages, swipe down to put it back.
  *
  * One pan does all three moves, so they never fight: at scale 1 it decides on its first movement
@@ -30,7 +29,7 @@ import { color, type } from '../lib/theme';
  * picture's edge moves the pages. The taps fail as soon as a finger moves, so they never hold
  * the pan back. All of it runs on the UI thread.
  *
- * Save (top right, BLG-123) puts the page's picture, video or file on the phone (lib/saved.ts).
+ * Save (top right, as on the file page: components/SaveButton.tsx) puts the picture or video on the phone.
  */
 const SPRING = { stiffness: 260, damping: 28, mass: 0.9 };
 /** Pages kept rendered either side of the one shown (full images load only for these). */
@@ -44,8 +43,7 @@ export default function Viewer() {
   const n = items.length;
   const [index, setIndex] = useState(start);
   const [chrome, setChrome] = useState(true);
-  // On top: light status bar over the stage, and the controls back (the tap on Open hid them).
-  // Under the reader, the status bar is the reader's again.
+  // On top: light status bar over the stage, and the controls back.
   const [focused, setFocused] = useState(true);
   useFocusEffect(
     useCallback(() => {
@@ -199,14 +197,6 @@ export default function Viewer() {
   });
 
   const shown = items[index];
-  const saving = useSaving(shown?.ref);
-  const busy = saving?.status === 'loading';
-  const save = () => {
-    if (!shown || busy) return;
-    haptic.tap();
-    void saveOutput(shown, topic);
-  };
-
   const toggle = () => setChrome((c) => !c);
   const doubleTap = useTapGesture({
     enabled: free,
@@ -288,7 +278,7 @@ export default function Viewer() {
         </Animated.View>
       </GestureDetector>
       {chrome ? (
-        <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 12, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }, top]}>
+        <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 9, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }, top]}>
           <Press onPress={close} accessibilityLabel="Close" style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: color.onStageChip }}>
             <X color={color.onStage} size={20} />
           </Press>
@@ -303,17 +293,8 @@ export default function Viewer() {
             ) : null}
           </View>
           <View style={{ flex: 1 }} />
-          <Press onPress={save} disabled={busy} accessibilityLabel={`Save ${shown?.name ?? ''} to the phone`} style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: color.onStageChip }}>
-            {busy ? <ActivityIndicator color={color.onStage} size="small" /> : <Download color={color.onStage} size={19} />}
-          </Press>
+          <SaveButton o={shown} topic={topic} stage />
         </Animated.View>
-      ) : null}
-      {busy && (saving?.size ?? 0) > 1024 * 1024 ? (
-        <View pointerEvents="none" style={{ position: 'absolute', top: insets.top + 60, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: color.onStageChip }}>
-          <T v="caption" c={color.onStage} style={{ fontVariant: ['tabular-nums'] }}>
-            {progressOf('Saving', saving?.got ?? 0, saving?.size)}
-          </T>
-        </View>
       ) : null}
       {n > 1 && n <= MAX_DOTS && chrome ? (
         <Animated.View pointerEvents="none" style={[{ position: 'absolute', bottom: insets.bottom + 22, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 }, top]}>
@@ -350,16 +331,13 @@ type PageProps = {
 
 function Page({ o, onEngage, active, near, first, W, H, top, bottom, origin, open, dragY, scale, panX, panY, fitW: shownW, fitH: shownH }: PageProps) {
   const image = o.kind === 'image';
-  const video = o.kind === 'video';
   const thumb = useFile(image ? o.ref : undefined, 'thumb');
   // The full picture, in pieces (BLG-106); a GIF animates once it's all here.
   const full = useFile(image && near ? o.ref : undefined, 'full');
   const room = H - top - bottom;
-  // A text page is a card of a fixed shape; a picture takes its own.
-  const cardRatio = (W - 32) / Math.min(room, 620);
-  const [ratio, setRatio] = useState(image || (video && origin) ? (origin ? origin.w / origin.h : 0.75) : video ? 16 / 9 : cardRatio);
+  const [ratio, setRatio] = useState(origin ? origin.w / origin.h : image ? 0.75 : 16 / 9);
   // Fitted between the top controls (under the status bar) and the page dots: never under either.
-  const fitW = Math.min(image ? W : video ? W - 16 : W - 32, room * ratio);
+  const fitW = Math.min(image ? W : W - 16, room * ratio);
   const fitH = fitW / ratio;
   const fx = (W - fitW) / 2;
   const fy = top + (room - fitH) / 2;
@@ -391,10 +369,8 @@ function Page({ o, onEngage, active, near, first, W, H, top, bottom, origin, ope
   return (
     <View style={{ width: W, height: H }}>
       <Animated.View style={frame}>
-        {video ? (
+        {!image ? (
           <VideoPage o={o} active={active} onEngage={onEngage} onRatio={(r) => Math.abs(r - ratio) > 0.01 && setRatio(r)} />
-        ) : !image ? (
-          <FileCard o={o} active={active} />
         ) : uri ? (
           <Image
             source={{ uri }}
@@ -433,81 +409,6 @@ function Page({ o, onEngage, active, near, first, W, H, top, bottom, origin, ope
             {progressText(full?.got ?? 0, full?.size)}
           </T>
         </View>
-      ) : null}
-    </View>
-  );
-}
-
-const iconOf = (o: OutputView) => (o.kind === 'json' ? FileJson : o.kind === 'markdown' ? FileType : o.kind === 'video' ? Film : o.name.endsWith('.log') ? ScrollText : FileText);
-const PREVIEW_LINES = 22;
-
-/** A file that isn't a picture, as a page: its name, its first lines, and Open (the reader). */
-function FileCard({ o, active }: { o: OutputView; active: boolean }) {
-  const w = useComputerWords();
-  const text = isText(o);
-  // Only the page you're on fetches its text (the first piece is enough for a preview).
-  const file = useFile(text && active ? o.ref : undefined, 'text');
-  const lines = (file?.text ?? '').replace(/\n$/, '').split('\n');
-  const shown = lines.slice(0, PREVIEW_LINES);
-  const rest = lines.length - shown.length;
-  const Icon = iconOf(o);
-  const openIt = () => {
-    haptic.tap();
-    router.push({ pathname: '/reader', params: { ref: o.ref, name: o.name } });
-  };
-  return (
-    <View style={{ flex: 1, backgroundColor: color.onStageCard, borderWidth: 1, borderColor: color.onStageLine, borderRadius: 22, padding: 18, gap: 14 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: color.onStageChip }}>
-          <Icon color={color.onStage} size={20} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <T v="callout" c={color.onStage} numberOfLines={1} ellipsizeMode="middle" style={{ fontWeight: '600' }}>
-            {o.name}
-          </T>
-          <T v="caption" c={color.onStageDim}>
-            {[o.kind === 'markdown' ? 'Markdown' : o.kind === 'json' ? 'JSON' : text ? 'Text' : o.kind, sizeOf(o.size)].filter(Boolean).join(' · ')}
-          </T>
-        </View>
-      </View>
-      <View style={{ flex: 1, overflow: 'hidden' }}>
-        {!text ? (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-            <Monitor color={color.onStageDim} size={28} />
-            <T v="callout" c={color.onStageDim} style={{ textAlign: 'center' }}>
-              Open this one on {w.your}.
-            </T>
-          </View>
-        ) : !file?.text ? (
-          active && file?.status === 'error' ? (
-            <T v="callout" c={color.onStageDim}>
-              {file.error ?? "Couldn't get it."}
-            </T>
-          ) : (
-            <ActivityIndicator color={color.onStageDim} style={{ marginTop: 24 }} />
-          )
-        ) : (
-          <>
-            {shown.map((l, i) => (
-              <Text key={i} numberOfLines={1} style={[type.mono, { color: color.onStage, fontSize: 12, lineHeight: 18 }]}>
-                {l || ' '}
-              </Text>
-            ))}
-            {rest > 0 ? (
-              <T v="caption" c={color.onStageDim} style={{ marginTop: 8 }}>
-                {rest} more {rest === 1 ? 'line' : 'lines'}
-              </T>
-            ) : null}
-          </>
-        )}
-      </View>
-      {text ? (
-        <Press onPress={openIt} accessibilityLabel={`Open ${o.name}`} style={{ height: 46, borderRadius: 23, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: color.onStage }}>
-          <T v="callout" c={color.stage} style={{ fontWeight: '700' }}>
-            Open
-          </T>
-          <ArrowUpRight color={color.stage} size={18} />
-        </Press>
       ) : null}
     </View>
   );
