@@ -216,6 +216,8 @@ const HISTORY_PAGE = 50;
 const DOOR = 'door';
 /** Between your computers: this one closed the door, which took the address off the DHT for the one that keeps it too. */
 const DOOR_CLOSED = 'door-closed';
+/** Messages remembered as written on this computer (`wroteHere`). */
+const MAX_WRITTEN = 1_000;
 /** A channel between your own computers (`sendOwn`). */
 const OWN_CHANNEL = /^[a-z][a-z0-9.-]{0,40}$/;
 
@@ -311,6 +313,10 @@ export class Mesh extends EventEmitter<MeshEvents> {
   readonly account: AccountSync;
   /** Work only one of your computers does at a time (BLG-1482): the door, and what the core adds. */
   readonly duties: Duties;
+  /** Messages written on this computer since it started, by id (wroteHere). */
+  private readonly written = new Set<string>();
+  /** A group message is being written here: its entries come in before it returns. */
+  private writing = false;
   /** The link each person's last frame of a kind came in on (`replyLink`): answers go back on it. */
   private readonly lastHeard = new Map<string, MeshLink>();
   /** Sealed updates this Mac keeps for friends who asked (BLG-1483). */
@@ -642,6 +648,21 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return links.length;
   }
 
+  /** Your account has other computers, linked now or not. */
+  hasOtherComputers(): boolean {
+    return this.devices.siblings().length > 0;
+  }
+
+  /** You wrote this message on this computer since it started (not on another computer of yours). */
+  wroteHere(id: string): boolean {
+    return this.written.has(id);
+  }
+
+  private wrote(id: string): void {
+    this.written.add(id);
+    if (this.written.size > MAX_WRITTEN) this.written.delete(this.written.values().next().value!);
+  }
+
   /** Links to your other computers now (BLG-1482). */
   siblingLinks(): MeshLink[] {
     return this.links.all(this.peerId);
@@ -760,6 +781,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (!this.friends.has(peerId)) throw new Error('You can only message friends');
     checkMessage(text, extras, MAX_TEXT);
     const dm = this.dms.compose(this.peerId, peerId, text, extras);
+    this.wrote(dm.id);
     this.sendAll(peerId, this.dmFrame(dm));
     this.dmChanged(peerId, [dm.id]);
     const view = this.dmViewOf(peerId, dm);
@@ -851,7 +873,13 @@ export class Mesh extends EventEmitter<MeshEvents> {
   }
 
   sendGroup(groupId: string, text: string, extras?: ChatExtras): MessageView {
-    const entries = this.groups.apply(groupId, (e) => e.send(text, extras));
+    this.writing = true;
+    let entries: readonly Entry[];
+    try {
+      entries = this.groups.apply(groupId, (e) => e.send(text, extras));
+    } finally {
+      this.writing = false;
+    }
     return groupMessageView(this.ctx, groupId, { entry: entries.at(-1)!, text, ...(extras ? { extras } : {}) });
   }
 
@@ -1573,6 +1601,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
     const split = engine && read.some((m) => m.text !== undefined) ? splitReactions(engine.messages()).reactions : new Map<string, readonly ReactionEvent[]>();
     const chips = (id: string): Reaction[] => reactionsOf(split.get(id) ?? []);
     for (const m of read) {
+      if (this.writing && m.entry.author === this.peerId) this.wrote(m.entry.id);
       if (m.react) this.emit('reacted', groupConversation(groupId), m.react.to, chips(m.react.to));
       else this.emit('message', groupMessageView(this.ctx, groupId, m, chips(m.entry.id)));
     }

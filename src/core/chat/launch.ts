@@ -16,6 +16,8 @@ import type { Store } from '../store.js';
 import { trustOf } from '../trust.js';
 import { ChatClaude } from './claude.js';
 import { ChatFiles } from './files.js';
+import { OneAnswer } from './one-answer.js';
+import { ownWorkOf } from '../../machines/own-work.js';
 import { retireMainChannel } from './main-channel.js';
 import { AnswerRequests } from './requests.js';
 import { localMentions, sharedProjects } from '../team/mentions.js';
@@ -67,7 +69,23 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
     keep: (_from, sha, bytes) => void files.store.addData(`file-${sha.slice(0, 12)}`, bytes).catch(() => undefined),
   });
   const nameOf = (peerId: string): string => (peerId === mesh.peerId ? (mesh.summary().self?.name ?? 'you') : mesh.nameFor(peerId));
+  // Your other computers get the same messages: one of them answers (one-answer.ts). Read when asked:
+  // OwnWork starts after the chats (companion/launch.ts); without it this computer answers by itself.
+  const own = (): ReturnType<typeof ownWorkOf> => session && ownWorkOf(session);
+  const one = new OneAnswer({
+    self: mesh.deviceAddress,
+    hasOthers: () => mesh.hasOtherComputers(),
+    linked: () => (own() ? mesh.siblingLinks().map((l) => l.address) : []),
+    follows: (address) => own()?.heardFrom().get(address)?.chats !== undefined,
+    target: () => own()?.chatTarget() ?? mesh.deviceAddress,
+    send: (channel, payload, to) => mesh.sendOwn(channel, payload, to),
+  });
+  const onOwn = (e: { readonly from: string; readonly channel: string; readonly payload: unknown }): void => one.heard(e.from, e.channel, e.payload);
+  const onSibling = (e: { readonly address: string; readonly up: boolean }): void => void (e.up && one.linked(e.address));
+  mesh.on('own', onOwn);
+  mesh.on('sibling', onSibling);
   const claude = new ChatClaude({
+    one,
     mesh,
     files,
     // On your default agent (Claude when it can't), named by the one that answered (BLG-503).
@@ -124,6 +142,9 @@ export function startChat(opts: { mesh: Mesh; store: Store; session?: Session; d
     claude,
     requests,
     stop: () => {
+      one.stop();
+      mesh.off('own', onOwn);
+      mesh.off('sibling', onSibling);
       claude.stop();
       requests.stop();
       files.stop();

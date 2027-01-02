@@ -758,7 +758,8 @@ which travels as `claude.request`. Your Mac sends it at once as your request on 
 (`src/core/chat/requests.ts`, the gateway, `by: 'person'`, its `answer` the answer's id): you already
 asked, so there's no second click. Their trust settings or their Allow still decide whether it runs, and
 its card shows under that answer. Only for your own ask that called that agent in, only for an answer
-under 10 minutes old, each once (`~/.beluga/chat-requests.json`). One that couldn't go (their Mac doesn't
+under 10 minutes old, once per ask and friend (`~/.beluga/chat-requests.json`), and only from the computer
+you asked on. One that couldn't go (their Mac doesn't
 take requests) tells you why and keeps an **Ask on Berca's Mac** button.
 
 **Tasks you name come along (BLG-1454).** When your ask names a task on their board ("@FLY-42", or
@@ -776,6 +777,19 @@ and 60 from everyone together, two answers at a time, 20 waiting. Chat text and 
 the prompt's own sections (`<chat>`, `<message>`, `<file>`, `<task>` in them are defused). An ask older than 10 minutes when
 it reaches you (you were offline) isn't answered, and each is answered once (`~/.beluga/chat-claude.json`).
 If your agent can't answer, you get a notification; the others just see it stop.
+
+**With several computers, one answers** (`src/core/chat/one-answer.ts`). Every computer of yours gets the
+message. Your own ask is answered on the computer you wrote it on. A friend's ask goes to the computer you
+used last (keyboard or mouse, `used` in `own.here`), by the same rule as their requests. That computer says
+so to the others (`chat.claim`) and answers.
+
+- Nobody takes it in 5 seconds: another computer of yours does. Of two that take it at once, the lower
+  address keeps it.
+- A computer of yours on an older Beluga (no `chats` in `own.here`) answers whatever it gets. The updated
+  ones leave the ask to it, and answer only when it hasn't in 2 minutes. Two older ones still both answer.
+- A computer that gets an ask late (it slept) waits up to 10 seconds for your others to link, in case one
+  has the ask.
+- Two computers that are both online but can't link to each other can still both answer.
 
 ## Calls (BLG-706)
 

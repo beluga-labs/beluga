@@ -16,7 +16,8 @@ import { rankIn } from '../shared/whale-places.js';
  *  - `asks`: a friend's ask goes to the computer you used last, so it runs where you are
  *    (BLG-1788); one that names a project goes to the one used last of those that have it. When none
  *    can tell when it was used: the one Run New Work On picks, else the duty's holder
- *    (core/gateway/own-asks.ts passes it there). A Slack mention follows the same rule.
+ *    (core/gateway/own-asks.ts passes it there). A Slack mention follows the same rule, and so does
+ *    a friend's ask of your agent in a chat (core/chat/one-answer.ts).
  *
  * Never the friends identity and never message delivery: every computer does those.
  */
@@ -44,6 +45,8 @@ export const OwnHere = z.object({
   talks: z.array(z.string().min(1).max(100)).max(MAX_LIST).optional().catch(undefined),
   /** It shows what waits for you on your other computers (BLG-1786); none: an older Beluga. */
   shows: z.boolean().optional(),
+  /** Whether its agent can answer in chats; said by a computer that settles with the others which of them answers (core/chat/one-answer.ts). None: an older Beluga, which answers by itself. */
+  chats: z.boolean().optional(),
   /** It tells the factory that covers for your computers when it is on (BLG-1810); none: it doesn't, so the factory can't know. */
   covers: z.boolean().optional(),
   /** It follows the order you set for your whales (shared/whale-places.ts); none: an older Beluga, which goes by the duty alone. */
@@ -245,6 +248,13 @@ export class OwnWork {
   askTarget(project?: string): string {
     const here = this.opts.here();
     return askGoesTo({ self: this.self, here: { ...here, used: this.saidUsed ?? here.used }, siblings: this.theirs, holder: this.opts.port.duties.holder(ASKS_DUTY), project, runOn: this.opts.runOn() });
+  }
+
+  /** Which computer answers a friend's ask in a chat: the same rule, among those whose agent can. */
+  chatTarget(): string {
+    const here = this.opts.here();
+    const able = new Map([...this.theirs].filter(([, h]) => h.chats));
+    return askGoesTo({ self: this.self, here: { ...here, used: this.saidUsed ?? here.used }, siblings: able, holder: this.opts.port.duties.holder(ASKS_DUTY), runOn: this.opts.runOn() });
   }
 
   /** The other computers of yours that show what waits for you here, now. */
