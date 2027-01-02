@@ -54,7 +54,7 @@ describe('who a sentinel is', () => {
 
 describe('how it got there', () => {
   it('says what it looked at in words, each once, with no bookkeeping and no key', () => {
-    expect(lookedAt(['ToolSearch', 'mcp__beluga_sentinel__sentinel_runs', 'Read src/server.ts', 'Read src/server.ts', 'WebSearch', 'Read /Users/mia/code/app/a.ts', 'Bash cd app && CI=1 npm test -- login', 'Bash curl https://mia:hunter2@api.acme.com/x?key=abc', 'Bash /opt/bin/deploy web -u mia:hunter2', 'WebFetch https://mia:hunter2@acme.com/a?token=abc', 'mcp__beluga_sentinel__sentinel_conclude'])).toEqual([
+    expect(lookedAt(['ToolSearch', 'mcp__beluga_pod__whale_runs', 'Read src/server.ts', 'Read src/server.ts', 'WebSearch', 'Read /Users/mia/code/app/a.ts', 'Bash cd app && CI=1 npm test -- login', 'Bash curl https://mia:hunter2@api.acme.com/x?key=abc', 'Bash /opt/bin/deploy web -u mia:hunter2', 'WebFetch https://mia:hunter2@acme.com/a?token=abc', 'mcp__beluga_pod__whale_conclude'])).toEqual([
       'Looked back at my last runs',
       'Read src/server.ts',
       'Searched the web',

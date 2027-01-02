@@ -94,8 +94,10 @@ export function describeVisual(n: number, block: string): TermVisual {
               ? plural(view.rows.length, 'colour')
               : view.type === 'gantt'
                 ? plural(view.rows.length, 'bar')
-                : plural(view.rows.length, 'value');
-  const named: Record<ViewType, string> = { table: 'Table', chart: 'Chart', stats: 'Numbers', code: 'Code', colors: 'Colours', gantt: 'Timeline', heatmap: 'Heatmap', calendar: 'Calendar' };
+                : view.type === 'events'
+                  ? plural(view.rows.length, 'event')
+                  : plural(view.rows.length, 'value');
+  const named: Record<ViewType, string> = { table: 'Table', chart: 'Chart', stats: 'Numbers', code: 'Code', colors: 'Colours', gantt: 'Gantt', events: 'Timeline', heatmap: 'Heatmap', calendar: 'Calendar' };
   return { n, kind: view.type, title: view.title || named[view.type], meta };
 }
 

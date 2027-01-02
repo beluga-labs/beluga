@@ -1759,6 +1759,362 @@ th[style*='right'] .th {
   margin-right: 4px;
 }
 
+/* ---------- events: a timeline in lanes, or a history with one */
+
+.card[data-type='events'] .chip {
+  color: #2a78d6;
+  background: color-mix(in srgb, #2a78d6 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #2a78d6 24%, transparent);
+}
+.events {
+  position: relative;
+  overflow-x: auto;
+  font-size: 12px;
+}
+.eventsScroll {
+  max-height: 680px;
+  overflow-y: auto;
+}
+.eventLanes {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 32px;
+  background: var(--view-surface);
+  border-bottom: 1px solid var(--hairline);
+}
+.eventLane {
+  position: absolute;
+  top: 0;
+  padding: 0 8px;
+  line-height: 32px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.eventBoard {
+  position: relative;
+}
+.eventLine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--hairline-strong);
+}
+.eventArrows {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.eventArrows path {
+  fill: var(--text-3);
+}
+.eventArrows [data-kind='async'] path {
+  fill: none;
+}
+.eventArrows [data-kind='reply'] line {
+  stroke-dasharray: 4 4;
+}
+.eventArrows [data-failed] {
+  stroke: var(--error);
+}
+.eventArrows [data-failed] path {
+  fill: var(--error);
+}
+.eventArrows [data-on] {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.eventArrows [data-on] path {
+  fill: var(--accent);
+}
+.eventTime {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.eventSection {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+}
+.eventSection::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px dashed var(--hairline-strong);
+}
+.eventSection span {
+  position: relative;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--view-surface);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+.eventBox,
+.eventMessage,
+.feedItem {
+  --tone-soft: #eeeff1;
+  --tone-strong: #b4b7be;
+}
+.eventBox {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 8px;
+  text-align: center;
+  color: var(--text);
+  background: var(--tone-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-strong) 60%, transparent);
+}
+.eventBox[data-tone='mint'],
+.eventMessage[data-tone='mint'],
+.feedItem[data-tone='mint'] {
+  --tone-soft: #cfeedd;
+  --tone-strong: #7cc9a0;
+}
+.eventBox[data-tone='sky'],
+.eventMessage[data-tone='sky'],
+.feedItem[data-tone='sky'] {
+  --tone-soft: #d3e6fa;
+  --tone-strong: #86b6ea;
+}
+.eventBox[data-tone='rose'],
+.eventMessage[data-tone='rose'],
+.feedItem[data-tone='rose'] {
+  --tone-soft: #f8d6d9;
+  --tone-strong: #e79aa2;
+}
+.eventBox[data-tone='butter'],
+.eventMessage[data-tone='butter'],
+.feedItem[data-tone='butter'] {
+  --tone-soft: #f7e8b8;
+  --tone-strong: #e3c167;
+}
+.eventBox[data-tone='lavender'],
+.eventMessage[data-tone='lavender'],
+.feedItem[data-tone='lavender'] {
+  --tone-soft: #e2dcf7;
+  --tone-strong: #a897e3;
+}
+:global([data-theme='dark']) .eventBox,
+:global([data-theme='dark']) .eventMessage,
+:global([data-theme='dark']) .feedItem {
+  --tone-soft: #34363b;
+  --tone-strong: #8d9098;
+}
+:global([data-theme='dark']) .eventBox[data-kind='note'] {
+  --tone-soft: #4a3f22;
+  --tone-strong: #d9b65e;
+}
+:global([data-theme='dark']) .eventBox[data-tone='mint'],
+:global([data-theme='dark']) .eventMessage[data-tone='mint'],
+:global([data-theme='dark']) .feedItem[data-tone='mint'] {
+  --tone-soft: #24443a;
+  --tone-strong: #6cc49a;
+}
+:global([data-theme='dark']) .eventBox[data-tone='sky'],
+:global([data-theme='dark']) .eventMessage[data-tone='sky'],
+:global([data-theme='dark']) .feedItem[data-tone='sky'] {
+  --tone-soft: #22384f;
+  --tone-strong: #78a9e0;
+}
+:global([data-theme='dark']) .eventBox[data-tone='rose'],
+:global([data-theme='dark']) .eventMessage[data-tone='rose'],
+:global([data-theme='dark']) .feedItem[data-tone='rose'] {
+  --tone-soft: #4a2a30;
+  --tone-strong: #e08b94;
+}
+:global([data-theme='dark']) .eventBox[data-tone='butter'],
+:global([data-theme='dark']) .eventMessage[data-tone='butter'],
+:global([data-theme='dark']) .feedItem[data-tone='butter'] {
+  --tone-soft: #4a3f22;
+  --tone-strong: #d9b65e;
+}
+:global([data-theme='dark']) .eventBox[data-tone='lavender'],
+:global([data-theme='dark']) .eventMessage[data-tone='lavender'],
+:global([data-theme='dark']) .feedItem[data-tone='lavender'] {
+  --tone-soft: #352f52;
+  --tone-strong: #a291e0;
+}
+.eventBox[data-kind='arrival'] {
+  background: var(--view-surface);
+  box-shadow: inset 0 0 0 1px var(--tone-strong);
+}
+.eventBox[data-kind='note'] {
+  --tone-soft: #fbf3d6;
+  --tone-strong: #e3c167;
+  color: var(--text-2);
+}
+.eventHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  line-height: 16px;
+}
+.eventMark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 16px;
+}
+.eventText,
+.eventNote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.eventText {
+  -webkit-line-clamp: var(--lines);
+}
+.eventNote {
+  -webkit-line-clamp: var(--note-lines);
+  font-size: 10.5px;
+  line-height: 14px;
+  color: var(--text-2);
+}
+.eventMessage {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: center;
+  color: var(--text);
+}
+.eventMessage .eventText {
+  padding: 0 4px;
+  background: var(--view-surface);
+}
+.eventTipText {
+  font-weight: 600;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.eventTipNote {
+  margin-top: 3px;
+  color: var(--text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.feed {
+  margin: 0;
+  padding: 10px 14px 12px;
+  list-style: none;
+}
+.feedItem {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding-bottom: 12px;
+  line-height: 18px;
+}
+.feedItem:last-child {
+  padding-bottom: 0;
+}
+.feedTime {
+  flex: none;
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.feedDot {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text);
+}
+.feedDot::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--tone-strong);
+  box-shadow: 0 0 0 2px var(--view-surface);
+}
+.feedDot:has(svg)::before {
+  inset: 0;
+  background: var(--tone-soft);
+  box-shadow: inset 0 0 0 1px var(--tone-strong);
+}
+.feedItem:not(:last-child) .feedDot::after {
+  content: '';
+  position: absolute;
+  z-index: -2;
+  top: 9px;
+  left: 50%;
+  height: calc(100% + 400px);
+  border-left: 1px solid var(--hairline-strong);
+}
+.feedItem:not(:last-child) {
+  clip-path: inset(0);
+}
+.feedWords {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.feedText {
+  font-weight: 500;
+  color: var(--text);
+  white-space: pre-line;
+}
+.feedStatus {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: var(--text-2);
+  background: var(--tone-soft);
+}
+.feedNote {
+  display: block;
+  color: var(--text-2);
+  white-space: pre-line;
+}
+.feedSection {
+  margin: 2px 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+
 /*
  * A phone: the title keeps a line of its own (the card's tools go under it when both don't fit), and a wide
  * table moves sideways under a finger with its first column staying, so a row never loses its name.

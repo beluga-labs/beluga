@@ -20,4 +20,5 @@ export { type Json, type JsonDoc, jsonPreview, jsonSize, openDepth, readJson } f
 export { type AnsiName, type Span, type TermLine, type Terminal, TERMINAL_FOLD, readTerminal } from '../../../src/shared/render/terminal';
 export { type MathPiece, splitInlineMath } from '../../../src/shared/render/math';
 export { type CalendarDay, type CalendarPlan, type GanttBar, type GanttPlan, type HeatPlan, along, barTone, planCalendar, planGantt, planHeatmap, scaleColor, scaleOf } from '../../../src/shared/render/grid-model';
+export { type EventMark, type EventMetrics, type EventPlan, type EventTone, type PlannedEvent, eventWords, isFeed, layoutEvents, planEvents, showsMark, timesWidth } from '../../../src/shared/render/events-model';
 export { stripCode } from '../../../src/companion/strip';

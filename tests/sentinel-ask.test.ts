@@ -3,12 +3,12 @@ import { createSentinelToolDefs } from '../src/agent/sentinel-tools.js';
 import { CLAUDE_CHANGED, pausedWords } from '../src/core/sentinel/model.js';
 import { brief, setup } from './sentinel-fakes.js';
 
-/** Claude sets a sentinel up and changes it (docs/sentinel.md §3): sentinel.ask, the brief, sentinel_update's pause rule, sentinel_remove. */
+/** Claude sets a sentinel up and changes it (docs/sentinel.md §3): sentinel.ask, the brief, whale_update's pause rule, whale_remove. */
 
 type Handler = (a: unknown, e: unknown) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
 const call = (defs: ReturnType<typeof createSentinelToolDefs>, name: string, args: unknown) => (defs.find((d) => d.name === name)!.handler as Handler)(args, {});
 
-describe('sentinel_update, sentinel_get, sentinel_remove', () => {
+describe('whale_update, whale_get, whale_remove', () => {
   const on = (s: ReturnType<typeof setup>, draft = brief) => {
     const made = s.sentinels.create({ ...draft, access: 'work', steps: [...(draft.steps ?? []), { kind: 'script', name: 'Test', command: 'npm test', cwd: 'project', timeoutSec: 60 }] });
     s.sentinels.pause(made.id, false);
@@ -30,7 +30,7 @@ describe('sentinel_update, sentinel_get, sentinel_remove', () => {
     expect(s.sentinels.need(made.id)).toMatchObject({ paused: true, pausedWhy: 'Paused after 3 failures in a row' });
     // Claude can't turn one on: the patch has no such field.
     const defs = createSentinelToolDefs(tools);
-    await call(defs, 'sentinel_update', { id: made.id, paused: false });
+    await call(defs, 'whale_update', { id: made.id, paused: false });
     expect(s.sentinels.need(made.id).paused).toBe(true);
   });
 

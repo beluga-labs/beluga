@@ -50,7 +50,7 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
     // Your own runs get the task board (core/board): the task they're doing, and tools to keep it true.
     ...(input.board ? { beluga_board: createBoardTools(input.board, { checkOnly: Boolean(input.boardCheckOnly) }) } : {}),
     // Your own runs get sentinels (core/sentinel): list, set up, run, pause; inside a run, stop it.
-    ...(input.sentinelTools ? { beluga_sentinel: createSentinelTools(input.sentinelTools) } : {}),
+    ...(input.sentinelTools ? { beluga_pod: createSentinelTools(input.sentinelTools) } : {}),
     ...(input.appTools ? { beluga_app: createAppTools(input.appTools) } : {}),
     // Your shared folders (core/share-tools.ts): another person's run asks you before each change.
     ...(input.shareTools ? { beluga_shares: createShareTools(input.shareTools) } : {}),

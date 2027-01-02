@@ -494,7 +494,7 @@ describe('a held yes after a stop, and a card a retry replaces', () => {
     return { grant, call, ran, cards, service };
   };
 
-  it.each([['a read', 'beluga_chat_read', 'ask'], ['a delete', 'sentinel_remove', 'trusted']] as const)('%s: a yes, then Stop, then the same call runs nothing, and it asks again', async (_label, name, level) => {
+  it.each([['a read', 'beluga_chat_read', 'ask'], ['a delete', 'whale_remove', 'trusted']] as const)('%s: a yes, then Stop, then the same call runs nothing, and it asks again', async (_label, name, level) => {
     const f = await fixture(name, level);
     expect(await f.call()).toContain('waiting_for_owner');
     f.cards[0]!.answer('yes');
@@ -511,7 +511,7 @@ describe('a held yes after a stop, and a card a retry replaces', () => {
   });
 
   it('Stop all drops them too', async () => {
-    const f = await fixture('sentinel_remove');
+    const f = await fixture('whale_remove');
     await f.call();
     f.cards[0]!.answer('yes');
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -522,7 +522,7 @@ describe('a held yes after a stop, and a card a retry replaces', () => {
   });
 
   it('a call still waiting when Stop comes gets no, whatever comes after', async () => {
-    const f = await fixture('sentinel_remove');
+    const f = await fixture('whale_remove');
     await f.call();
     const second = f.call();
     f.service.stopAgent(f.grant.id);
@@ -532,7 +532,7 @@ describe('a held yes after a stop, and a card a retry replaces', () => {
   });
 
   it('a retry with other arguments leaves one card: the old one answers no, and its yes runs nothing', async () => {
-    const f = await fixture('sentinel_remove');
+    const f = await fixture('whale_remove');
     expect(await f.call({ x: 'one' })).toContain('waiting_for_owner');
     expect(await f.call({ x: 'two' })).toContain('waiting_for_owner');
     expect(f.cards).toHaveLength(2);
@@ -554,15 +554,15 @@ describe('a held yes after a stop, and a card a retry replaces', () => {
       auditFile: path.join(dir, 'a.jsonl'),
       port: 0,
       cardWaitMs: 40,
-      tools: [{ name: 'sentinel_remove', description: '', inputSchema: { x: z.string() }, resolve: (a) => ({ target: `sentinel:${String(a.x)}`, inScope: true }), run: () => ({ ok: true }) }],
+      tools: [{ name: 'whale_remove', description: '', inputSchema: { x: z.string() }, resolve: (a) => ({ target: `sentinel:${String(a.x)}`, inScope: true }), run: () => ({ ok: true }) }],
       ask: (_t, _d, _o, _c, signal) => new Promise(() => void cards.push(() => signal?.aborted === true)),
     });
     await service.setEnabled(true);
     const { token } = service.grants.create({ name: 'A', clientId: 'c', redirectHost: '127.0.0.1', route: 'local', level: 'trusted', projects: ['p1'], expiresAt: Date.now() + 60_000 });
     client = new Client({ name: 'held-test', version: '1' });
     await client.connect(new StreamableHTTPClientTransport(new URL(service.status().url!), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
-    await client.callTool({ name: 'sentinel_remove', arguments: { x: 'a' } });
-    await client.callTool({ name: 'sentinel_remove', arguments: { x: 'b' } });
+    await client.callTool({ name: 'whale_remove', arguments: { x: 'a' } });
+    await client.callTool({ name: 'whale_remove', arguments: { x: 'b' } });
     expect(cards.map((aborted) => aborted())).toEqual([false, false]);
   });
 });

@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { takesOldNames, todaysCall } from '../../agent/old-names.js';
 import { asActingAgent } from '../../core/acting-agent.js';
 import { decide, type Denial, type OperationClass, type Outcome, ToolRefusal } from '../domain/decide.js';
 import type { Grant } from '../domain/grant.js';
@@ -118,7 +119,7 @@ export function mcpServerForGrant(grant: Grant, tools: readonly ExternalToolDef[
   for (const def of tools) {
     server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, (args: Record<string, unknown>) => callTool(def, args, grant, deps));
   }
-  return server;
+  return takesOldNames(server);
 }
 
 export async function callTool(def: ExternalToolDef, args: Record<string, unknown>, grant: Grant, deps: ToolDeps): Promise<CallToolResult> {
@@ -142,7 +143,7 @@ function handOver(def: ExternalToolDef, args: Record<string, unknown>, grant: Gr
     const byLevel = decide({ operation: TOOL_ACCESS[def.name], level: grant.level, inScope: true });
     return byLevel.outcome === 'deny' ? refuse(def.name, TOOL_ACCESS[def.name], byLevel.denial, `This agent's level doesn't allow ${def.name}.`) : refuse(def.name, TOOL_ACCESS[def.name], 'not_found', 'No such tool. Use beluga_find.');
   }
-  const inner = (args.arguments ?? {}) as Record<string, unknown>;
+  const inner = todaysCall(named.name, (args.arguments ?? {}) as Record<string, unknown>).args;
   // The level before the arguments, as a direct call: a tool it may not use says only that.
   if (decide({ operation: TOOL_ACCESS[named.name], level: grant.level, inScope: true }).outcome === 'deny') return gatedCall(named, inner, grant, deps);
   const parsed = z.object(named.inputSchema).safeParse(inner);
@@ -258,7 +259,7 @@ function openCard(key: string, slot: string, ask: (signal: AbortSignal) => Promi
 
 /** What a person approves: the target, and the arguments as they will run. Scrubbed, and a cut says so. */
 function cardDetail(target: string, args: Record<string, unknown>): string {
-  const place = target ? `On ${target}` : 'An external agent is asking.';
+  const place = target ? `On ${target.replace(/^sentinel:/, 'whale:')}` : 'An external agent is asking.';
   const given = Object.keys(args).length ? scrubbed(JSON.stringify(args, null, 1)) : '';
   if (!given) return place;
   return `${place}\n${given.length > CARD_ARGS_MAX ? `${given.slice(0, CARD_ARGS_MAX)}\n… (cut: ${given.length} characters in all)` : given}`;

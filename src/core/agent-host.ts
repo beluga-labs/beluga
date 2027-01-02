@@ -3694,7 +3694,7 @@ export function usageTokens(payload: string): number {
 const viaLabel = (via: MessageVia | undefined): string => (via ? ` (via ${viaName(via)})` : '');
 
 /** What a question gets where nobody can answer (AgentHostDeps.nobodyAt): the agent goes on by itself. */
-const NOBODY_HERE = 'Nobody is here to answer. Decide what is most reasonable and say in your report what you assumed. For something only the user can say, use sentinel_ask_user: they answer it later.';
+const NOBODY_HERE = 'Nobody is here to answer. Decide what is most reasonable and say in your report what you assumed. For something only the user can say, use whale_ask_user: they answer it later.';
 const nobodyAnswers = (q: ClaudeQuestion): ClaudeAnswer =>
   q.kind === 'plan' ? { kind: 'plan', approve: false, feedback: NOBODY_HERE } : { kind: 'answers', answers: Object.fromEntries(q.questions.map((x) => [x.question.slice(0, 1000), NOBODY_HERE])) };
 

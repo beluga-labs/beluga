@@ -122,5 +122,5 @@ export const phoneLines = (phone: boolean | undefined): string[] =>
 
 /** How an agent sets where the user is told, and that Beluga asks them. */
 export const REACH_LINES: readonly string[] = [
-  'How a whale reaches the user is theirs to say: notify (the computer, the phone, both or off), comes_by (it swims into the corner of Beluga’s window with its news) and aloud (the computer reads it out). Set them with sentinel_update when they say so. When they said nothing about it, leave them out and don’t ask: Beluga asks them once, when they turn the whale on.',
+  'How a whale reaches the user is theirs to say: notify (the computer, the phone, both or off), comes_by (it swims into the corner of Beluga’s window with its news) and aloud (the computer reads it out). Set them with whale_update when they say so. When they said nothing about it, leave them out and don’t ask: Beluga asks them once, when they turn the whale on.',
 ];

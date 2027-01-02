@@ -151,4 +151,4 @@ export class FactoryCare implements PlaceCare {
   }
 }
 
-const WHO = { beluga: 'Beluga can try it again (sentinel_place_fix).', you: 'Only your user can do that.', admin: 'Only an admin of the factory can do that.' } as const;
+const WHO = { beluga: 'Beluga can try it again (whale_place_fix).', you: 'Only your user can do that.', admin: 'Only an admin of the factory can do that.' } as const;

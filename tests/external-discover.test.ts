@@ -116,28 +116,28 @@ describe('beluga_find and beluga_call', () => {
   it('a late yes does not run on a grant that ended; a live one does', async () => {
     let live = true;
     let say: (a: 'yes') => void = () => undefined;
-    const f = setup(['sentinel_remove'], new Promise((resolve) => (say = resolve)), { live: () => live });
-    const call = f.use('beluga_call', { tool: 'sentinel_remove', arguments: { thing: 'ok' } });
+    const f = setup(['whale_remove'], new Promise((resolve) => (say = resolve)), { live: () => live });
+    const call = f.use('beluga_call', { tool: 'whale_remove', arguments: { thing: 'ok' } });
     await vi.waitFor(() => expect(f.cards).toHaveLength(1));
     live = false;
     say('yes');
     expect((await call).error).toBe('grant_gone');
     expect(f.ran).not.toHaveBeenCalled();
-    expect(f.audit.at(-1)).toMatchObject({ tool: 'sentinel_remove', result: 'grant_gone', decidedBy: 'person' });
+    expect(f.audit.at(-1)).toMatchObject({ tool: 'whale_remove', result: 'grant_gone', decidedBy: 'person' });
   });
 
   it('a card that takes long gets waiting_for_owner, and a retry finds it under the inner tool', async () => {
     let say: (a: 'yes') => void = () => undefined;
-    const f = setup(['sentinel_remove'], new Promise((resolve) => (say = resolve)), { cardWaitMs: 5 });
-    const args = { tool: 'sentinel_remove', arguments: { thing: 'ok' } };
+    const f = setup(['whale_remove'], new Promise((resolve) => (say = resolve)), { cardWaitMs: 5 });
+    const args = { tool: 'whale_remove', arguments: { thing: 'ok' } };
     expect((await f.use('beluga_call', args)).error).toBe('waiting_for_owner');
-    expect(f.audit.at(-1)).toMatchObject({ tool: 'sentinel_remove', result: 'waiting_for_owner' });
+    expect(f.audit.at(-1)).toMatchObject({ tool: 'whale_remove', result: 'waiting_for_owner' });
     expect(f.ran).not.toHaveBeenCalled();
     expect((await f.use('beluga_call', args)).error).toBe('waiting_for_owner');
     expect(f.cards).toHaveLength(1);
     say('yes');
     await new Promise((resolve) => setTimeout(resolve, 1));
-    expect((await f.use('beluga_call', args)).ran).toBe('sentinel_remove');
+    expect((await f.use('beluga_call', args)).ran).toBe('whale_remove');
     expect(f.ran).toHaveBeenCalledTimes(1);
   });
 

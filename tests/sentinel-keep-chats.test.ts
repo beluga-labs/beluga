@@ -172,6 +172,6 @@ describe('deleting what a run left', () => {
     expect(await tools.deleteRuns('Hourly', { state: 'done' }, 'run')).toMatch(/Deleted 2 runs/);
     expect(s.store.getState().sentinel.runs.filter((r) => r.sentinelId === made.id).map((r) => r.state)).toEqual(['failed']);
     await expect(tools.deleteRuns('Hourly', {}, 'chat')).rejects.toThrow(/Say which runs/);
-    expect(decideTool('mcp__beluga_sentinel__sentinel_delete_runs', {}, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('allow');
+    expect(decideTool('mcp__beluga_pod__whale_delete_runs', {}, { cwd: '/tmp', roots: [], autoEdit: false })).toBe('allow');
   });
 });

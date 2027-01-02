@@ -40,14 +40,14 @@ export function withGuests(tools: SentinelTools, d: GuestToolsDeps): SentinelToo
       if (!given.on) return tools.create(given);
       watched();
       const s = await d.guests.createOn(given.on, d.draft(given), given.unlocked ? 'open' : given.team ? 'claimed' : 'private');
-      return `Made “${s.name}” (${scheduleSentence(s.trigger)}) on ${s.from?.name ?? given.on}, paused: \`sentinel:${s.id}\`. ${whereWords(s)}; its results come back to the user’s Pod page. ${given.unlocked ? 'It is unlocked: everyone on that factory can change it and run it, on the factory’s own accounts.' : given.team ? 'The team there can follow it and sees its reports and numbers, never its prompts or commands.' : 'Only the user sees it.'} Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ')}. sentinel_test checks its sources there; it runs once it is on: the user turns it on from its page, or you do with sentinel_resume when they ask.`;
+      return `Made “${s.name}” (${scheduleSentence(s.trigger)}) on ${s.from?.name ?? given.on}, paused: \`whale:${s.id}\`. ${whereWords(s)}; its results come back to the user’s Pod page. ${given.unlocked ? 'It is unlocked: everyone on that factory can change it and run it, on the factory’s own accounts.' : given.team ? 'The team there can follow it and sees its reports and numbers, never its prompts or commands.' : 'Only the user sees it.'} Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ')}. whale_test checks its sources there; it runs once it is on: the user turns it on from its page, or you do with whale_resume when they ask.`;
     },
     run: async (ref) => {
       const s = far(ref);
       if (!s) return tools.run(ref);
       watched();
       const run = (await d.guests.call('sentinel.run', [s.id])) as RunSummary;
-      return run.state === 'skipped' ? `“${s.name}” didn’t run: ${run.headline}` : `Started “${s.name}” on ${s.from?.name} (\`sentinel:${s.id}\`).`;
+      return run.state === 'skipped' ? `“${s.name}” didn’t run: ${run.headline}` : `Started “${s.name}” on ${s.from?.name} (\`whale:${s.id}\`).`;
     },
     test: async (ref) => {
       const s = far(ref);
@@ -60,14 +60,14 @@ export function withGuests(tools: SentinelTools, d: GuestToolsDeps): SentinelToo
       if (!s) return tools.pause(ref);
       watched();
       await d.guests.call('sentinel.pause', [s.id, true]);
-      return `“${s.name}” is paused on ${s.from?.name}; sentinel_resume or its page turns it back on`;
+      return `“${s.name}” is paused on ${s.from?.name}; whale_resume or its page turns it back on`;
     },
     resume: async (ref) => {
       const s = far(ref);
       if (!s) return tools.resume(ref);
       watched();
       await d.guests.call('sentinel.pause', [s.id, false]);
-      return `“${s.name}” is on (\`sentinel:${s.id}\`): ${scheduleSentence(s.trigger)}. ${whereWords(s)}.`;
+      return `“${s.name}” is on (\`whale:${s.id}\`): ${scheduleSentence(s.trigger)}. ${whereWords(s)}.`;
     },
     variables: (ref) => {
       const s = far(ref);
@@ -86,9 +86,9 @@ export function withGuests(tools: SentinelTools, d: GuestToolsDeps): SentinelToo
       if (unlocked !== undefined) await d.guests.setLock(s.id, unlocked);
       const with_ = also.length ? ` So ${also.length === 1 ? 'is' : 'are'} ${also.join(', ')}, which it works together with: say so.` : '';
       const lock = unlocked === undefined ? '' : unlocked ? ` Unlocked: everyone on ${s.from?.name} can change it and run it, on the factory’s own accounts.${with_}` : ` Locked: only its owner changes it now.${with_} It stays on the factory’s accounts until they pick theirs on its page.`;
-      if (!Object.keys(change).length) return `“${s.name}” (\`sentinel:${s.id}\`):${lock || ' nothing changed.'}`;
+      if (!Object.keys(change).length) return `“${s.name}” (\`whale:${s.id}\`):${lock || ' nothing changed.'}`;
       const next = (await d.guests.call('sentinel.update', [s.id, d.patch(change) as never])) as Sentinel;
-      return `Changed “${next.name}” on ${s.from?.name} (${Object.keys(change).join(', ')}): ${scheduleSentence(next.trigger)}; ${next.steps.length} ${next.steps.length === 1 ? 'step' : 'steps'}. ${next.paused ? 'It is paused.' : 'It stays on: its next run uses the change.'}${lock} \`sentinel:${s.id}\``;
+      return `Changed “${next.name}” on ${s.from?.name} (${Object.keys(change).join(', ')}): ${scheduleSentence(next.trigger)}; ${next.steps.length} ${next.steps.length === 1 ? 'step' : 'steps'}. ${next.paused ? 'It is paused.' : 'It stays on: its next run uses the change.'}${lock} \`whale:${s.id}\``;
     },
     remove: async (ref) => {
       const s = far(ref);

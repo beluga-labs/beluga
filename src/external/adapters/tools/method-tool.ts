@@ -93,7 +93,7 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
   };
   /** One in no project is the grant's only when it reaches everything. */
   const ownedTarget = (kind: string, id: string, projects: readonly string[] | undefined, grant: Grant): Resolved => {
-    if (!projects) return { denial: 'not_found', message: `No such ${kind}.` };
+    if (!projects) return { denial: 'not_found', message: `No such ${kind === 'sentinel' ? 'whale' : kind}.` };
     return { target: `${kind}:${id}`, inScope: projects.length ? projects.every((p) => reachesProject(grant, p)) : grant.projects === 'all' };
   };
   const channelTarget = (channel: unknown, grant: Grant, writes: boolean): Resolved => (typeof channel === 'string' && channel.startsWith(WS_PREFIX) ? chatTarget(channel.slice(WS_PREFIX.length), grant, writes) : { denial: 'not_found', message: 'No such chat.' });

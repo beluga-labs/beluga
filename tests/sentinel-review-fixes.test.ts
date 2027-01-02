@@ -158,10 +158,10 @@ describe('Claude’s changes', () => {
       { kind: 'pr', name: 'PR' },
       { kind: 'merge', name: 'Merge', require: { checks: true, approval: false } },
     ];
-    expect((await handler('sentinel_create')({ name: 'Ship it', project: 'bob-api', access: 'ship', trigger: { kind: 'manual' }, steps }, {})).isError).toBeUndefined();
+    expect((await handler('whale_create')({ name: 'Ship it', project: 'bob-api', access: 'ship', trigger: { kind: 'manual' }, steps }, {})).isError).toBeUndefined();
     const made = s.sentinels.get('Ship it')!;
     expect(made.steps[2]).toMatchObject({ kind: 'merge', require: { checks: true, approval: true } });
-    expect((await handler('sentinel_update')({ id: made.id, steps }, {})).isError).toBeUndefined();
+    expect((await handler('whale_update')({ id: made.id, steps }, {})).isError).toBeUndefined();
     expect(s.sentinels.need(made.id).steps[2]).toMatchObject({ require: { approval: true } });
     // The editor (you) still can.
     s.sentinels.update(made.id, { steps: s.sentinels.need(made.id).steps.map((st) => (st.kind === 'merge' ? { ...st, require: { checks: true, approval: false } } : st)) });

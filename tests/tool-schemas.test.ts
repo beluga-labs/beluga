@@ -15,7 +15,7 @@ import { fromToolDraft } from '../src/core/sentinel/sentinels.js';
 
 /**
  * A tool whose input can't become JSON Schema (a preprocess, a transform, a z.custom) is dropped
- * from Claude's tools without a word: sentinel_create and sentinel_update went missing that way.
+ * from Claude's tools without a word: whale_create and whale_update went missing that way.
  */
 
 // Stands in for every bridge: the factories only keep it, these tests never call a handler.
@@ -28,7 +28,7 @@ const SERVERS = {
   beluga_mac: createMacToolDefs(any),
   beluga_phone: createPhoneToolDefs(any),
   beluga_plan: createPlanToolDefs(any),
-  beluga_sentinel: createSentinelToolDefs(any),
+  beluga_pod: createSentinelToolDefs(any),
   beluga_shares: createShareToolDefs(any),
   beluga_task: createTaskToolDefs(any),
   beluga_threads: createThreadToolDefs(any),

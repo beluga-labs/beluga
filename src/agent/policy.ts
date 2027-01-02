@@ -7,6 +7,7 @@ import { expandHome } from '../core/home-path.js';
 import { type MainWrites, mayWrite, runsApproved, runsOnlyApproved } from './main-writes.js';
 import { isReadOnlyCommand, whyNotReadOnly } from './read-only.js';
 import { withoutSearchPatterns } from './search-pattern.js';
+import { todaysTool } from '../shared/whale-words.js';
 import { SourceSchema } from '../shared/view-spec.js';
 import { type ScriptPlan, planScript } from '../core/views/scripts.js';
 import { PLASTIC_MAIN_REASON, SYNC_MAIN_REASON, type SyncScope } from './sync-main.js';
@@ -56,14 +57,14 @@ const ALWAYS_OK = new Set([
   ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_move_to', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
   // Sentinels (core/sentinel): only your own runs have them; a new one starts paused until it's turned on,
   // and a change to what one can do from a sentinel run pauses it. Deleting one, or its runs, just runs.
-  // sentinel_test and sentinel_try_source only read: a database read-only, a file, an address without your
+  // whale_test and whale_try_source only read: a database read-only, a file, an address without your
   // variables; a command (or an address carrying a $VAR) waits for your yes.
-  ...['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_conclude', 'sentinel_think_again', 'sentinel_loose_end', 'sentinel_loose_end_close', 'sentinel_place_check', 'sentinel_place_fix', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_update', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_pause', 'sentinel_resume', 'sentinel_variables', 'sentinel_runs', 'sentinel_remove', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`),
+  ...['whale_stop', 'whale_tell_user', 'whale_ask_user', 'whale_conclude', 'whale_think_again', 'whale_loose_end', 'whale_loose_end_close', 'whale_place_check', 'whale_place_fix', 'whale_list', 'whale_get', 'whale_create', 'whale_update', 'whale_run', 'whale_test', 'whale_try_source', 'whale_pause', 'whale_resume', 'whale_variables', 'whale_runs', 'whale_remove', 'whale_delete_runs'].map((n) => `mcp__beluga_pod__${n}`),
   // Beluga itself, for a sentinel (external/domain/inside.ts): each tool it calls has its own rule and its own card.
   ...['beluga_find', 'beluga_call'].map((n) => `mcp__beluga_app__${n}`),
   // Dashboards and numbers (core/sentinel, §10): only your own runs have them; they arrange your
   // dashboards' tiles and read the numbers (a tile removed takes nothing kept with it).
-  ...['sentinel_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read', 'dashboard_remove'].map((n) => `mcp__beluga_dashboard__${n}`),
+  ...['whale_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read', 'dashboard_remove'].map((n) => `mcp__beluga_dashboard__${n}`),
   // Other chats (core/chat-links): only your own runs have them. core/chat-links/access.ts decides each read and send,
   // and guard.ts limits sends. A message approves nothing in the chat that reads it. settle_chat only sorts the run's own chat, and you can un-settle it.
   // merge_worktree, set_autopilot, and archive_chat, restore_chat, delete_chat (a delete that would lose work needs discard): Beluga controls itself, in runs you asked for only (core/chat-links/self-control.ts).
@@ -811,7 +812,7 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   if (credentialFileOf(toolName, input, ctx)) return ctx.askOnly && WRITE_TOOLS[toolName] ? 'deny' : 'secret';
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return 'deny';
   if (ctx.boardAsks && asksForBoard(toolName, ctx.boardAsks)) return 'ask';
-  if (ALWAYS_OK.has(toolName)) return 'allow';
+  if (ALWAYS_OK.has(todaysTool(toolName))) return 'allow';
   // Sending a file reads it: same rules as Read (secrets never leave; outside shared folders asks).
   if (toolName === 'mcp__beluga__send_file') {
     const raw = typeof input.path === 'string' ? expandHome(input.path) : '';

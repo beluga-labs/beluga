@@ -1,4 +1,5 @@
 import { redactSecrets } from '../../shared/steps.js';
+import { todaysTool } from '../../shared/whale-words.js';
 import { humanizeLine } from '../../shared/step-titles.js';
 
 /**
@@ -12,18 +13,18 @@ const LINE_MAX = 120;
 
 /** Its own tools, as it would say them; '': nothing to tell. */
 const OWN: Readonly<Record<string, string>> = {
-  sentinel_runs: 'Looked back at my last runs',
-  sentinel_get: 'Looked at how I am set up',
-  sentinel_list: 'Looked at the other whales',
-  sentinel_try_source: 'Tried where a number comes from',
-  sentinel_measure: 'Kept what I measured',
-  sentinel_think_again: 'Set myself a time to look again',
-  sentinel_tell_user: 'Wrote to you on the way',
-  sentinel_ask_user: 'Left you a question',
-  sentinel_loose_end: 'Wrote down a loose end',
-  sentinel_loose_end_close: 'Settled a loose end',
-  sentinel_conclude: '',
-  sentinel_stop: '',
+  whale_runs: 'Looked back at my last runs',
+  whale_get: 'Looked at how I am set up',
+  whale_list: 'Looked at the other whales',
+  whale_try_source: 'Tried where a number comes from',
+  whale_measure: 'Kept what I measured',
+  whale_think_again: 'Set myself a time to look again',
+  whale_tell_user: 'Wrote to you on the way',
+  whale_ask_user: 'Left you a question',
+  whale_loose_end: 'Wrote down a loose end',
+  whale_loose_end_close: 'Settled a loose end',
+  whale_conclude: '',
+  whale_stop: '',
   metric_list: 'Looked at the numbers I keep',
   metric_read: 'Looked at the numbers I keep',
   dashboard_list: 'Looked at your dashboards',
@@ -60,7 +61,7 @@ function commandWords(command: string): string {
 function wordsOf(step: string): string {
   const name = /^\S+/.exec(step.trim())?.[0] ?? '';
   if (QUIET.has(name)) return '';
-  const own = OWN[name.replace(/^mcp__beluga\w*__/, '')];
+  const own = OWN[todaysTool(name).replace(/^mcp__beluga\w*__/, '')];
   if (own !== undefined) return own;
   if (name === 'Bash') return commandWords(step.trim().slice(5));
   // A search whose words weren't kept: still that it searched.
