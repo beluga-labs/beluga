@@ -318,7 +318,12 @@
   border-radius: 10px;
   background: var(--bg-raised);
   box-shadow: var(--shadow-pop);
+  width: max-content;
+  max-width: calc(100vw - 24px);
   transform: translateX(-50%);
+}
+.safe button {
+  flex: none;
 }
 
 /* ---- Settings › Plugins: a plugin and your projects' teams */
@@ -486,6 +491,26 @@
   user-select: text;
 }
 
+/* A phone has room for one of the two: the chat that changes a plugin covers its page until you close it. */
+@media (max-width: 700px) {
+  .split {
+    position: relative;
+  }
+  .builder {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    width: auto;
+    border-left: 0;
+  }
+  .builderHead {
+    height: 48px;
+  }
+  .note {
+    padding: 24px 20px;
+  }
+}
+
 /* A phone: buttons as wide as their words, on as many rows as they need; a plugin's tools under its name. */
 @media (max-width: 700px) {
   .bar {
@@ -525,4 +550,18 @@
     gap: 14px;
     padding: 14px;
   }
+  .previewText {
+    flex: 1 0 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
+/* A way in for its frame is being opened (served.ts). */
+.opening {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--text-3);
 }

@@ -16,6 +16,7 @@ import { chordLabel } from '../../lib/shortcuts-model.js';
 import { ChangedFileView } from '../../views/ChangedFile.js';
 import { WrapToggle, usePanelWrap } from '../../views/reader/WrapToggle.js';
 import { signalOf } from '../attention-model.js';
+import { usePhoneLayout } from '../../lib/phone-layout.js';
 import { ResizeHandle } from './ResizeHandle.js';
 import { useSplit } from './use-split.js';
 import { FriendFile, waitsForClick } from './FriendFile.js';
@@ -153,6 +154,7 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
   // Only text drawn as lines wraps: not pictures, PDFs, web pages or formatted Markdown.
   const kind = fileKind(file.path);
   const asLines = kind === 'text' || kind === 'json';
+  const phone = usePhoneLayout();
   return (
     <section className={s.preview} aria-label={name}>
       <div className={s.previewHead}>
@@ -166,8 +168,8 @@ function Preview({ of, file, list, onClose }: { of: ScratchOf; file: ScratchEntr
         {isViewable(file.path) ? null : <IconButton size="small" icon="toEnd" label="Follow the End" active={follow} onClick={followEnd} />}
         {owner ? null : <IconButton size="small" icon="external" label="Open With Its App" onClick={() => void openWithDefaultApp(client, local)} />}
         {owner ? null : <IconButton size="small" icon="folder" label={revealFile} onClick={() => void revealInFinder(client, local)} />}
-        <IconButton size="small" icon="expand" label="Open in full" keys={chordLabel('Cmd+Enter')} onClick={openFull} />
-        <IconButton size="small" icon="x" label="Close" keys="Esc" onClick={onClose} />
+        {phone ? null : <IconButton size="small" icon="expand" label="Open in full" keys={chordLabel('Cmd+Enter')} onClick={openFull} />}
+        <IconButton size="small" icon={phone ? 'back' : 'x'} label={phone ? 'All Files' : 'Close'} keys="Esc" className={s.previewBack} onClick={onClose} />
       </div>
       <div ref={body} className={cx(s.previewBody, s.previewFile, 'selectable')} tabIndex={0} onScroll={onScroll}>
         {/* Kept as it is while the file changes (its text updated in place), so following doesn't flicker. */}
@@ -297,7 +299,7 @@ function AllScratch({ folders }: { folders: readonly Folder[] }) {
   const from = new Set(rows.map((r) => r.from)).size;
   const shownList = shown ? lists[shown.from] : undefined;
   return (
-    <div ref={stack.ref} className={cx(s.stack, stack.side && s.stackSide)}>
+    <div ref={stack.ref} className={cx(s.stack, stack.side && s.stackSide, shown && s.stackOpen)}>
       <div className={s.top} style={stack.listStyle}>
         <div className={s.summary}>
           <div className={s.summaryRow}>
@@ -450,7 +452,7 @@ function ScratchFolder({ of, split: parted = false, agent }: { of: ScratchOf; sp
     setPicked(undefined);
   };
   return (
-    <div ref={stack.ref} className={cx(s.stack, stack.side && s.stackSide)}>
+    <div ref={stack.ref} className={cx(s.stack, stack.side && s.stackSide, file && s.stackOpen)}>
       <div className={s.top} style={stack.listStyle}>
         {split.sent.length ? (
           <div className={k.views}>

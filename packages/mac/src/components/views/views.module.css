@@ -2115,3 +2115,131 @@ th[style*='right'] .th {
   font-weight: 600;
   color: var(--text-2);
 }
+
+/*
+ * A phone: the title keeps a line of its own (the card's tools go under it when both don't fit), and a wide
+ * table moves sideways under a finger with its first column staying, so a row never loses its name.
+ */
+@media (max-width: 700px) {
+  .head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .titles {
+    flex: 1 1 8rem;
+  }
+  .tools {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 4px;
+  }
+  .scroll,
+  .ganttScroll,
+  .heatScroll {
+    overscroll-behavior-x: contain;
+  }
+  .scroll {
+    max-height: 60vh;
+  }
+  .table th:first-child:not(:last-child),
+  .tr > td:first-child:not(:last-child) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    max-width: 50vw;
+    background: var(--view-surface);
+    box-shadow: inset -1px 0 0 var(--hairline);
+  }
+  .table th:first-child:not(:last-child) {
+    z-index: 2;
+  }
+  /* The name is what you look a row up by: in full, over two lines when it's long. */
+  .tr > td:first-child:not(:last-child) {
+    min-width: calc(var(--first-chars, 0) * 1ch);
+    padding: 8px 12px;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+  .th {
+    height: 38px;
+  }
+  .table td {
+    height: 42px;
+  }
+  .tr:hover td {
+    background: var(--view-surface);
+  }
+  .trOpen > td,
+  .tr.trOpen > td:first-child {
+    background: color-mix(in srgb, var(--accent) 7%, var(--view-surface)) !important;
+  }
+  /* An opened row reads in the width you see, however wide the table is. */
+  .detailRow > td {
+    padding: 4px 8px 10px;
+  }
+  .detail {
+    position: sticky;
+    left: 8px;
+    width: calc(100vw - 110px);
+    grid-template-columns: minmax(70px, 30%) minmax(0, 1fr);
+  }
+  .fullBody .detail {
+    width: calc(100vw - 40px);
+  }
+  .controls > .control:has(.controlSearch),
+  .controls > .controlSearch,
+  .search {
+    width: 100%;
+  }
+  .search {
+    height: 38px;
+  }
+  .pager {
+    min-height: 44px;
+  }
+
+  /* The whole window is the whole phone. */
+  .full {
+    inset: var(--phone-top, 0) 0 auto;
+    height: var(--phone-vh, 100dvh);
+    border-radius: 0;
+  }
+
+  /* An answer's table: its tools stand at its foot, beside the count, not over its headings. */
+  .bare {
+    display: flex;
+    flex-direction: column;
+  }
+  .bare .headBare {
+    position: static;
+    order: 1;
+    justify-content: flex-end;
+    padding: 2px 6px 6px;
+    background: none;
+    box-shadow: none;
+  }
+  .bare[data-shape='table'] .headBare {
+    width: fit-content;
+    margin: -42px 0 0 auto;
+  }
+  .bare .pager:has(.pageButton) {
+    margin-bottom: 42px;
+  }
+  .headBare .iconTool {
+    width: 32px !important;
+  }
+
+  /* A table with links: the same place for its one button. */
+  .plainTable {
+    display: flex;
+    flex-direction: column;
+  }
+  .plainTools {
+    position: static;
+    order: 1;
+    align-self: flex-end;
+    background: none;
+    box-shadow: none;
+  }
+}

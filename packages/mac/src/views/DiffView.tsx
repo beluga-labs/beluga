@@ -1,3 +1,4 @@
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { Fragment, useMemo, useState } from 'react';
 import { type DiffLine as Line, parseDiff } from '@beluga/shared/diff-lines.js';
 import type { ChangedFile } from '@beluga/workspaces/git.js';
@@ -252,7 +253,9 @@ export function DiffView() {
   const at = file && canShowFile(file) ? located : undefined;
   // A picture or a PDF as itself; anything else its diff (Unified or Split) or the file (Markdown formatted).
   const asFile = !!at && !!file && (onlyAsFile(file.path) || prefs.changeLook === 'file');
-  const mode = asFile ? 'file' : layout;
+  const phone = usePhoneLayout();
+  // Two sides of a phone hold no line of code: one column there.
+  const mode = asFile ? 'file' : phone ? 'unified' : layout;
   // The message box is the conversation's: back there (out of the full-size diff, too) to send it.
   const toChat = (): void => {
     if (view.kind === 'workspace') actions.run({ type: 'open_ws', id: view.id, tab: 'chat' });
@@ -329,8 +332,8 @@ export function DiffView() {
               value={mode}
               onChange={setMode}
               options={[
-                { value: 'unified', label: 'Unified' },
-                { value: 'split', label: 'Split' },
+                { value: 'unified', label: phone ? 'Changes' : 'Unified' },
+                ...(phone ? [] : [{ value: 'split' as const, label: 'Split' }]),
                 ...(at && file ? [{ value: 'file' as const, label: fileLookLabel(file.path), hint: 'The file as it is now' }] : []),
               ]}
             />
@@ -354,7 +357,7 @@ export function DiffView() {
           ) : !lines.length ? (
             <div className={s.loadingDiff}>{review.diff || 'No differences in the text.'}</div>
           ) : mode === 'unified' ? (
-            <UnifiedDiff lines={lines} comments={comments} />
+            <UnifiedDiff lines={lines} compact={phone} comments={comments} />
           ) : (
             <SplitDiff lines={lines} comments={comments} />
           )}

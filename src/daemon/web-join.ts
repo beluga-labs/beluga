@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ASK_PAGE, CLOSED_PAGE, JOIN_PAGE, PAGE_CSP, unlockPage } from './web-door-page.js';
 import type { WebPassword } from './web-password.js';
 import { type JoinLimiter, type WebSessionInfo, type WebSessions } from './web-sessions.js';
-import { type WebRoute, html, json, sameOrigin } from './web.js';
+import { KNOWN_POINTS } from '../direct/meeting.js';
+import { type WebRoute, html, json, sameOrigin, straightTo } from './web.js';
 
 /**
  * The web port's doors for a browser that isn't let in yet: the join page (it clears the link's
@@ -51,15 +52,25 @@ export interface DoorOptions {
   readonly trustedLogin?: (req: IncomingMessage) => string | undefined;
   /** Through the public address. */
   readonly isPublic?: (req: IncomingMessage) => boolean;
+  /** Whose connection this is, where that was settled before any request (straight to this computer: direct/direct.ts). */
+  readonly direct?: (req: IncomingMessage) => string | undefined;
   /** A new browser was let in. */
   readonly onSignIn?: (browser: WebSessionInfo) => void;
+  /** A good link was opened (web-connect.ts follows it on the computer's screen): its password is asked for, was wrong, or too often. */
+  readonly onLink?: (what: 'asked' | 'wrong' | 'spent', userAgent: string | undefined) => void;
   /** Too many wrong passwords: a link stopped working, or a browser has to wait. */
   readonly onWrong?: (what: 'link' | 'browser', browser: string) => void;
   readonly log?: (line: string) => void;
 }
 
 const page = (res: ServerResponse, status: number, body: string): void => html(res, status, body, { 'content-security-policy': PAGE_CSP });
-const standingOf = (door: DoorOptions, req: IncomingMessage) => door.sessions.standing(sessionCookie(req, viaHttps(req)));
+/** The same page for a browser whose connection comes straight: it makes that connection itself (/link.js), also to send the password. */
+const straightPage = (res: ServerResponse, status: number, body: string): void =>
+  html(res, status, body.replace('<head>', '<head><script src="/link.js"></script>'), { 'content-security-policy': PAGE_CSP.replace("script-src ", "script-src 'self' ").replace("connect-src 'self'", `connect-src 'self' ${straightTo(KNOWN_POINTS).join(' ')}`) });
+const standingOf = (door: DoorOptions, req: IncomingMessage) => {
+  const id = door.direct?.(req);
+  return id === undefined ? door.sessions.standing(sessionCookie(req, viaHttps(req))) : door.sessions.standingOf(id);
+};
 /** Your Tailscale login, when it still has to give the password. */
 const loginAtDoor = (door: DoorOptions, req: IncomingMessage): string | undefined => (door.password.isSet ? door.trustedLogin?.(req) : undefined);
 
@@ -73,10 +84,11 @@ export function locked(door: DoorOptions): (req: IncomingMessage, res: ServerRes
     if (req.method !== 'GET' && req.method !== 'HEAD') res.setHeader('connection', 'close');
     if (url.pathname === '/__beluga/endpoint') return json(res, 401, { error: 'This browser is signed out of Beluga', signedOut: true });
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html' || (req.headers.accept ?? '').includes('text/html'))) {
+      const show = door.direct?.(req) === undefined ? page : straightPage;
       const at = standingOf(door, req);
       const login = at ? undefined : loginAtDoor(door, req);
-      if (at || login) return page(res, 401, unlockPage(door.sessions.waitFor(at ? { id: at.id } : { login: login! })));
-      return page(res, 401, ASK_PAGE);
+      if (at || login) return show(res, 401, unlockPage(door.sessions.waitFor(at ? { id: at.id } : { login: login! })));
+      return show(res, 401, ASK_PAGE);
     }
     res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
     res.end('Not signed in');
@@ -86,7 +98,7 @@ export function locked(door: DoorOptions): (req: IncomingMessage, res: ServerRes
 /** A few words of JSON don't take longer, and nobody who isn't let in yet may hold a connection open. */
 const BODY_WAIT_MS = 10_000;
 
-function readBody(req: IncomingMessage, limit: number): Promise<string | undefined> {
+export function readBody(req: IncomingMessage, limit: number): Promise<string | undefined> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -111,7 +123,7 @@ function readBody(req: IncomingMessage, limit: number): Promise<string | undefin
 }
 
 /** Whether a POST may be heard: JSON, from this page itself. Any other site's form or fetch stops here (CSRF, login CSRF). */
-function fromOwnPage(req: IncomingMessage, res: ServerResponse): boolean {
+export function fromOwnPage(req: IncomingMessage, res: ServerResponse): boolean {
   const site = req.headers['sec-fetch-site'];
   if (!sameOrigin(req.headers.origin, req.headers.host) || (site !== undefined && site !== 'same-origin')) {
     json(res, 403, { error: 'Open the link in this browser’s address bar' });
@@ -190,6 +202,7 @@ function joinRoute(door: DoorOptions): WebRoute {
     }
     if (password.isSet) {
       if (!typed) {
+        door.onLink?.('asked', req.headers['user-agent']);
         json(res, 401, { password: true });
         return true;
       }
@@ -203,6 +216,7 @@ function joinRoute(door: DoorOptions): WebRoute {
       }
       if (!(await password.verify(typed))) {
         const spent = sessions.linkSpent(secret);
+        door.onLink?.(spent ? 'spent' : 'wrong', req.headers['user-agent']);
         if (spent) door.onWrong?.('link', sessions.nameFor(req.headers['user-agent']));
         json(res, 401, spent ? { error: 'Too many wrong passwords: this link no longer works. Ask for a new one on the computer Beluga runs on.' } : { password: true, error: 'That isn’t the password. Try again.' });
         return true;
@@ -299,7 +313,7 @@ const ACTIVE = '/active';
 /** Whether this request means somebody is at the browser: they opened the page, or its own script says they touched it. What a tab asks for by itself doesn't. */
 export const inUse = (req: IncomingMessage): boolean => {
   const at = (req.url ?? '').split('?')[0];
-  return (req.method === 'GET' && (at === '/' || at === '/index.html')) || (req.method === 'POST' && at === ACTIVE && sameOrigin(req.headers.origin, req.headers.host));
+  return (req.method === 'GET' && (at === '/' || at === '/index.html' || at === '/companion/')) || (req.method === 'POST' && at === ACTIVE && sameOrigin(req.headers.origin, req.headers.host));
 };
 
 export const activeRoute: WebRoute = (req, res, url) => {

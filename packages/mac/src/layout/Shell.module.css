@@ -106,8 +106,10 @@
   border-top: 0.5px solid var(--hairline);
 }
 /* … but for the board, whose columns go around the card (tasks/around-corner.ts), and, in a window wide enough, what keeps to the middle beside it (tasks.module.css). */
-.frame[data-corner] .main:has([data-around-corner])::after {
-  content: none;
+@media (min-width: 701px) {
+  .frame[data-corner] .main:has([data-around-corner])::after {
+    content: none;
+  }
 }
 @media (min-width: 1101px) {
   .frame[data-corner] .main:has([data-in-middle])::after {
@@ -163,6 +165,7 @@
 .phoneFrame {
   position: relative;
   /* What the on-screen keyboard leaves (PhoneFrame's useKeyboardRoom), less the notch's inset. */
+  top: var(--phone-top, 0);
   max-height: calc(var(--phone-vh, 100dvh) - env(safe-area-inset-top, 0px));
   /* clip, not hidden: a field brought into view (focus, scrollIntoView) can't scroll the frame from under the toolbar. */
   overflow: clip;

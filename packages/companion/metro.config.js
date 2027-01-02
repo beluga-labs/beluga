@@ -28,6 +28,12 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     const file = path.resolve(path.dirname(context.originModulePath), moduleName);
     if (platform === 'web' || !fs.existsSync(file)) return { type: 'empty' };
   }
+  // Served by a computer (scripts/build-web.mjs) there is always a real one behind it: the demo stays out.
+  // And its terminal's code comes as files.
+  if (process.env.BELUGA_COMPANION_WEB === '1') {
+    if (moduleName.endsWith('link/demo/transport')) return { type: 'sourceFile', filePath: path.join(project, 'lib/link/demo/none.ts') };
+    if (/\/(xterm|font)\.generated$/.test(moduleName)) return { type: 'sourceFile', filePath: path.join(project, 'lib/terminal/served.ts') };
+  }
   const from = context.originModulePath;
   const outside = from && !from.startsWith(project + path.sep);
   // The repo's TypeScript imports its siblings as './x.js' (Node's ESM): that's './x.ts' here.

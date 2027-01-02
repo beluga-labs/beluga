@@ -282,7 +282,7 @@ const pressed = () => {
   if (pretend) return pretend().pressure > 1;
   if (process.platform !== 'darwin') return false;
   try {
-    return Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], { encoding: 'utf8', timeout: 2000 }).trim()) > 1;
+    return Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], { encoding: 'utf8', timeout: 2000, windowsHide: true }).trim()) > 1;
   } catch {
     return false;
   }
@@ -290,7 +290,7 @@ const pressed = () => {
 /** Every process: its parent, memory (GB) and command. */
 const processes = () => {
   try {
-    const rows = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,command='], { encoding: 'utf8', timeout: 5000, maxBuffer: 64 * 1024 * 1024 }).split('\\n');
+    const rows = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,command='], { encoding: 'utf8', timeout: 5000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }).split('\\n');
     return rows.map((l) => /^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)\\s(.*)$/.exec(l)).filter(Boolean).map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), gb: Number(m[3]) / 1024 ** 2, command: m[4] }));
   } catch {
     return [];

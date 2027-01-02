@@ -44,7 +44,8 @@ export function useWidgetDrag(host: WidgetDragHost): (e: React.PointerEvent<HTML
   };
 
   return (e) => {
-    if (e.button !== 0 || stop.current) return;
+    // A finger scrolls (the browser takes the touch back a moment later): only a pointer drags.
+    if (e.pointerType === 'touch' || e.button !== 0 || stop.current) return;
     const frame = e.currentTarget;
     const face = frame.querySelector<HTMLElement>('[data-widget-face]');
     if (!face) return;

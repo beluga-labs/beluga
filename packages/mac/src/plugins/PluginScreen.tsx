@@ -5,13 +5,13 @@ import { DotMatrix } from '../components/DotMatrix.js';
 import { Button } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { useBeluga } from '../lib/beluga.js';
-import { webServed } from '../lib/boot.js';
 import { PluginFrame } from './PluginFrame.js';
 import { settleInto } from '../lib/nav.js';
 import { keepProject, lastProject } from './last-project.js';
 import { useBuilder } from './builder.js';
 import { reloadWindow, safeWindow } from './safe.js';
 import { ShareStrip } from './ShareStrip.js';
+import { programAt, useFramesReady } from './served.js';
 import { PluginBuilder } from './PluginBuilder.js';
 import { Consent } from './PluginConsent.js';
 import { usePlugin, usePlugins } from './use-plugins.js';
@@ -22,7 +22,6 @@ export function PluginScreen(props: { plugin: string; screen: string; projectId?
   // Also one that is off or broken: its chat is how you fix it.
   const plugin = usePlugins().items.find((p) => p.id === props.plugin);
   const changing = useBuilder(props.plugin);
-  if (webServed()) return <Center {...props} />;
   return (
     <div className={s.split}>
       <Center {...props} />
@@ -60,7 +59,6 @@ function Center({ plugin: id, screen: screenId, projectId }: { plugin: string; s
       </>
     );
   }
-  if (webServed()) return <Note title="This page opens in the Beluga app" text="Pages of plugins load from the computer they are on, so a browser can’t show them." />;
   if (screen.per === 'project' && !projectId) return <PickProject plugin={plugin} screen={screen} />;
   return (
     // Always in the same place, so the page isn't loaded again when the strip over it goes.
@@ -114,8 +112,9 @@ function Program({ plugin, screen, projectId }: { plugin: PluginView; screen: Ma
   const start = (): void => void home.api.plugins.startProgram(plugin.id, id, per).catch(() => undefined);
   // Started when the page opens, and again after a reload; one that stopped waits for your click.
   useEffect(start, [plugin.id, plugin.rev, id, per]);
+  const ready = useFramesReady();
   if (now?.state === 'failed') return <Note title={`${screen.title} stopped`} text={now.error ?? 'It ended by itself.'} action={{ label: 'Start Again', run: start }} />;
-  if (now?.state !== 'running' || !now.url)
+  if (now?.state !== 'running' || !now.url || !ready)
     return (
       <div className={s.note} role="status">
         <DotMatrix size={18} />
@@ -123,7 +122,7 @@ function Program({ plugin, screen, projectId }: { plugin: PluginView; screen: Ma
       </div>
     );
   // Its own server on this computer, so an origin of its own: it keeps its storage, and never sees the window's.
-  return <PluginFrame plugin={plugin} url={now.url} title={screen.title} screen={screen.id} {...(projectId ? { projectId } : {})} />;
+  return <PluginFrame plugin={plugin} url={programAt(plugin, now.url, id, per)} title={screen.title} screen={screen.id} {...(projectId ? { projectId } : {})} />;
 }
 
 /** A screen per project, opened with none (⌘K, a place's tile): your projects, to pick from. */

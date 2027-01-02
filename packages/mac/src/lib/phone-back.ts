@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { inApp } from './boot.js';
 import { navBack } from './nav.js';
+import { inPhoneApp, onApp, tellApp } from './phone-app.js';
 
 /**
  * A phone's own Back (Android's button or edge swipe, Safari's swipe) goes back inside Beluga first: it closes the
@@ -26,6 +27,8 @@ export function usePhoneBack(closePart: () => boolean): void {
   close.current = closePart;
   useEffect(() => {
     if (inApp()) return;
+    // In the phone app its Back comes here by name, and with nothing left to go back to it's Companion's again.
+    if (inPhoneApp()) return onApp((m) => void (m.t === 'back' && !(closeOnTop() || close.current() || navBack()) && tellApp({ t: 'companion' })));
     const arm = (): void => history.pushState({ beluga: GUARD }, '');
     if ((history.state as { beluga?: string } | null)?.beluga !== GUARD) arm();
     const onPop = (): void => {

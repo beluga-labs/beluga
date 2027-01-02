@@ -527,10 +527,13 @@
 
 /* A phone (BLG-6): a row of choices wider than the screen scrolls sideways, never runs off it. */
 @media (max-width: 700px) {
+  .button > svg {
+    flex: none;
+  }
   .segmented {
     max-width: 100%;
     /* Scrolls (never shrinks to a sliver beside other controls: those wrap, or the row scrolls). */
-    min-width: min(100%, 14rem);
+    min-width: min(100%, 14rem, var(--segments-w, 14rem));
     overflow-x: auto;
     scrollbar-width: none;
   }

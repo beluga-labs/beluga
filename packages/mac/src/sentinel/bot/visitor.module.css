@@ -123,7 +123,8 @@
     z-index: 35;
     display: block;
   }
-  :global(body:has([data-layout='phone'][data-covered='true'], [aria-modal='true'], textarea:focus, input:focus)) .visitor {
+  :global(:root[data-phone-busy]) .visitor,
+  :global(:root[data-offer]) .visitor {
     visibility: hidden;
   }
   .body {

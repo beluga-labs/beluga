@@ -1,5 +1,5 @@
 import { baseName, isAbsolutePath } from '@beluga/shared/os-path.js';
-import { Fragment, type ReactNode, useEffect, useState } from 'react';
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { Cell, Column, Row, View } from '@beluga/shared/view-spec.js';
 import { Icon } from '../Icon.js';
 import { cx } from '../ui.js';
@@ -31,6 +31,9 @@ export function DataTable({ view, data, full, cell }: { view: View; data: ViewDa
   const shown = data.rows.length;
   const total = data.total;
   const canSearch = view.search && (data.mode === 'live' || view.rows.length > 5);
+  // How long the first column's longest cell is: a phone keeps that column in sight, as wide as its names need (up to a point).
+  const first = columns[0];
+  const firstChars = useMemo(() => (first ? data.rows.reduce((n, r) => Math.max(n, formatCell(r[first.key] ?? null, first).length), 0) : 0), [data.rows, first?.key]);
   // A heading sorts (numbers and dates biggest first), then the other way, then as they came.
   const sortBy = (c: Column): void => {
     const first = isNumeric(c) || c.type === 'date' || c.type === 'datetime' ? 'desc' : 'asc';
@@ -62,7 +65,7 @@ export function DataTable({ view, data, full, cell }: { view: View; data: ViewDa
         </div>
       ) : null}
       <div className={cx(v.scroll, data.loading && v.loadingRows)}>
-        <table className={v.table} translate="no">
+        <table className={v.table} translate="no" style={{ '--first-chars': Math.min(firstChars, 18) } as CSSProperties}>
           <thead>
             <tr>
               {columns.map((c) => {

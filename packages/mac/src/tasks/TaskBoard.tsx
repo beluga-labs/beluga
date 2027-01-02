@@ -265,6 +265,8 @@ export function TaskBoard({ issues, entering = NO_IDS, leaving = NO_IDS, stages,
       const same = target.status === lift.from && target.index === lift.fromIndex;
       void settle(target, !same);
     };
+    // Taken away by the system, not let go: the card goes back, it never lands where it happened to be.
+    const lost = (): void => void settle({ status: lift.from, index: lift.fromIndex }, false);
     const key = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
@@ -273,7 +275,7 @@ export function TaskBoard({ issues, entering = NO_IDS, leaving = NO_IDS, stages,
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up, { once: true });
-    window.addEventListener('pointercancel', up, { once: true });
+    window.addEventListener('pointercancel', lost, { once: true });
     window.addEventListener('keydown', key, true);
     // Any scroll (the board sideways, a column up or down): scroll events don't bubble, so catch them on the way down.
     window.addEventListener('scroll', scrolled, { capture: true, passive: true });
@@ -281,7 +283,7 @@ export function TaskBoard({ issues, entering = NO_IDS, leaving = NO_IDS, stages,
       cancelAnimationFrame(tick);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('pointercancel', lost);
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('scroll', scrolled, { capture: true });
     };
@@ -297,7 +299,8 @@ export function TaskBoard({ issues, entering = NO_IDS, leaving = NO_IDS, stages,
 
   /** A press on a card: past a few pixels it's a drag, otherwise a click. */
   const press = useCallback((e: ReactPointerEvent<HTMLElement>, issue: Issue, index: number): void => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey) return;
+    // A finger scrolls the board (the browser takes the touch back a moment later): only a pointer drags. On a phone a card moves from its ⋯.
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.pointerType === 'touch') return;
     const el = e.currentTarget;
     const start = { x: e.clientX, y: e.clientY };
     const onMove = (m: PointerEvent): void => {
@@ -401,6 +404,10 @@ export function TaskBoard({ issues, entering = NO_IDS, leaving = NO_IDS, stages,
       ) : null}
     </AnimatePresence>
   );
+  // A phone's board lets go of its columns while a card is on the move. Said on the scroller, not with a :has() there: that would restyle every card as the list moves.
+  useLayoutEffect(() => {
+    boardRef.current?.parentElement?.toggleAttribute('data-lifting', Boolean(lift));
+  }, [lift]);
   return (
     <div ref={boardRef} className={cx(t.board, lift && t.boardDragging)} role="list" aria-label="Board" data-around-corner>
       {fold('before', folded.before)}

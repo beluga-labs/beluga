@@ -1,4 +1,5 @@
 import { memberPolicyOf } from '../factory/host.js';
+import { pluginsOf } from '../plugins/registry.js';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -34,9 +35,11 @@ import { AskerPresence } from '../machines/asker-presence.js';
 import { demoLinkMs, withLatency } from '../machines/latency.js';
 import { type WebArgs, sshWords } from './web.js';
 import { WebAccess, attachWebAccess, readWebConfig } from './web-access.js';
+import { companionOf } from '../companion/registry.js';
 import { webNotices } from './web-notices.js';
+import { adoptCompanion, companionMedia } from './web-companion.js';
 import { publicWords } from './reach/public.js';
-import { tailscaleWords } from './reach/tailscale.js';
+import { funnelWords, tailscaleWords } from './reach/tailscale.js';
 import { dropAppImageEnv } from '../core/appimage-env.js';
 import { dropGitLocalEnv } from '../core/git-env.js';
 import { startCommandsAside } from '../core/proc.js';
@@ -181,7 +184,10 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   web = new WebAccess({
     door: server,
     log,
+    plugins: () => pluginsOf(core.session),
     version: opts.version,
+    companion: { adopt: (ws, who) => adoptCompanion(companionOf(core.session), ws, who), media: companionMedia(() => companionOf(core.session)) },
+    connecting: { publish: (connect) => core.session.store.dispatch({ type: 'web_connect', connect }) },
     ...webNotices((e) => core.session.notifier.notify(e)),
     ...(opts.web?.root ? { root: opts.web.root } : {}),
     // A factory locked to its company's Tailscale (BLG-1582): no browser access off the tailnet.
@@ -202,7 +208,8 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     const remembered = readWebConfig();
     if (remembered) webAt = await web.start(remembered).catch((err: unknown) => void log(`web port: ${errorText(err)}`));
     // The public link too, when it was on: in the background, Cloudflare takes a while.
-    if (remembered?.public && webAt) void web.goPublic({ remembered: true }).catch((err: unknown) => log(`web: public link: ${errorText(err)}`));
+    if (remembered?.public && webAt && !(remembered.phone && !web.connect.needed())) void web.goPublic({ remembered: true, ...(remembered.phone ? { phone: true } : {}) }).catch((err: unknown) => log(`web: public link: ${errorText(err)}`));
+    if (remembered?.funnel && webAt) void web.goFunnel({ remembered: true }).catch((err: unknown) => log(`web: funnel: ${errorText(err)}`));
     if (remembered?.tailscale && webAt) void web.goTailscale().catch((err: unknown) => log(`web: tailscale: ${errorText(err)}`));
   }
   writeDaemonInfo({ pid: process.pid, port, token, version: opts.version, ipc: IPC_VERSION, room: core.room, roomKey: roomKeyOf(config), startedAt: Date.now(), keepAlive: opts.keepAlive, ...(belugaEnv('SERVICE') === '1' ? { service: true } : {}), workspaces: core.workspacesHome });
@@ -300,6 +307,12 @@ export async function runDaemon(config: Config, opts: DaemonOptions): Promise<vo
         .goTailscale()
         .then((t) => opts.announce?.(`\n${tailscaleWords(t, opts.announceQr?.(t.url))}`))
         .catch((err: unknown) => opts.announce?.(`Not on the tailnet: ${errorText(err)}\n`));
+    }
+    if (opts.web.funnel) {
+      await daemon.web
+        .goFunnel()
+        .then((f) => opts.announce?.(`\n${funnelWords(f, opts.announceQr?.(f.link.url))}`))
+        .catch((err: unknown) => opts.announce?.(`Not public through Tailscale: ${errorText(err)}\n`));
     }
     if (opts.web.public) {
       opts.announce('\nOpening a public link through Cloudflare…\n');

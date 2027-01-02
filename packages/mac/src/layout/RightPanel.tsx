@@ -364,12 +364,19 @@ function TabBody({ api }: IDockviewPanelProps) {
   useEffect(() => {
     if (showing) setShown(true);
   }, [showing]);
+  // Said on its box too (styles/dock.css): a :has() there would restyle the conversation beside it at each new row.
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = body.current?.closest('.dv-render-overlay');
+    box?.toggleAttribute('data-away', away);
+    return () => box?.removeAttribute('data-away');
+  }, [away, tab]);
   if (!tab) return null;
   const keep = slot === 'terminal' && shown;
   // Under the chat with a group to itself, the terminal has a ✕ (as its drawer had).
   const alone = slot === 'terminal' && place === 'center' && api.group.panels.length === 1;
   return (
-    <div className={s.body} data-panel-body={slot} data-panel-dock={docked} data-away={away} hidden={!showing}>
+    <div ref={body} className={s.body} data-panel-body={slot} data-panel-dock={docked} data-away={away} hidden={!showing}>
       {showing && picks && onScreen && !making ? <WorktreePicker chatId={onScreen} /> : null}
       {showing ? <ViewSwitch views={viewsOf(tab, tabsOf({ view, projects }))} tab={tab} /> : null}
       {/* A worktree being made has no folder yet: its tabs fill in once it's there. And while the

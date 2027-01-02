@@ -5,6 +5,7 @@ import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PlanRow, ReviewRow, RowCard, RunningRow, StayOffer, UsageLine } from '../../components/HomeRows';
 import { NeedsStack } from '../../components/Needs';
+import { WebAppOffer } from '../../components/WebApp';
 import { AwayBand, Screen, StatusShade, useScrolled } from '../../components/Screen';
 import { UpdatePill, UpdateSheet } from '../../components/Update';
 import { UsageSheet } from '../../components/Usage';
@@ -79,6 +80,7 @@ export default function Home() {
               </View>
             ) : null}
             <StayOffer busy={working > 0} />
+            <WebAppOffer needs={needs.length} />
 
             {elsewhere.waiting.length ? (
               <Section title="Waiting to send">

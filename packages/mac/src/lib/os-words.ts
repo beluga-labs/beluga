@@ -61,13 +61,16 @@ export const returnName = (p: KeyPlatform = keyPlatform()): string => (p === 'ma
 /** The main modifier and Return in words: "⌘Return" ("⌘ Return" with a space), "Ctrl+Enter". */
 export const cmdReturn = (space = '', p: KeyPlatform = keyPlatform()): string => (p === 'mac' ? `⌘${space}Return` : 'Ctrl+Enter');
 
+/** In a browser it is the browser that asks, and that remembers what you said for this page. */
+const BROWSER_SETTINGS = 'your browser’s settings for this page';
+
 /** Where Beluga's notifications are allowed. */
 export const notificationSettings = (p: KeyPlatform = keyPlatform()): string =>
-  p === 'mac' ? 'System Settings › Notifications' : p === 'windows' ? 'Settings › System › Notifications' : 'your desktop’s notification settings';
+  served ? BROWSER_SETTINGS : p === 'mac' ? 'System Settings › Notifications' : p === 'windows' ? 'Settings › System › Notifications' : 'your desktop’s notification settings';
 
 /** Where Beluga is let use the camera. */
 export const cameraSettings = (p: KeyPlatform = keyPlatform()): string =>
-  p === 'mac' ? 'System Settings › Privacy & Security › Camera' : p === 'windows' ? 'Settings › Privacy & security › Camera' : 'your desktop’s privacy settings';
+  served ? BROWSER_SETTINGS : p === 'mac' ? 'System Settings › Privacy & Security › Camera' : p === 'windows' ? 'Settings › Privacy & security › Camera' : 'your desktop’s privacy settings';
 
 /** What to check when sharing the screen fails: only macOS asks for Screen Recording. */
 export const screenShareHint = (p: KeyPlatform = keyPlatform()): string => (p === 'mac' ? ' Check Screen Recording in System Settings › Privacy & Security.' : '');
@@ -87,4 +90,4 @@ export const screenShareProblem = (name: string, ms: number, p: KeyPlatform = ke
 
 /** Where Beluga is let use the microphone. */
 export const microphoneSettings = (p: KeyPlatform = keyPlatform()): string =>
-  p === 'mac' ? 'System Settings › Privacy & Security › Microphone' : p === 'windows' ? 'Settings › Privacy & security › Microphone' : 'your desktop’s privacy settings';
+  served ? BROWSER_SETTINGS : p === 'mac' ? 'System Settings › Privacy & Security › Microphone' : p === 'windows' ? 'Settings › Privacy & security › Microphone' : 'your desktop’s privacy settings';

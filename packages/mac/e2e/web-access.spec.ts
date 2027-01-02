@@ -45,7 +45,7 @@ test('Web access: off by default, then this computer, Tailscale, the join link a
   const way = popup(pane, 'How browsers reach Beluga');
   await expectPicked(way, 'local');
   // Tailscale is offered once it's found (installed and logged in).
-  await expect.poll(() => optionLabels(way)).toEqual(['This computer only', 'Tailscale', 'Public link']);
+  await expect.poll(() => optionLabels(way)).toEqual(['This computer only', 'Tailscale', 'Public, steady address', 'Public link']);
   await expect(pane.getByRole('img', { name: "Scan to open Beluga in your phone's browser" })).toBeVisible();
   const local = await pane.locator('code', { hasText: '/join#' }).textContent();
   expect(local).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/join#/);

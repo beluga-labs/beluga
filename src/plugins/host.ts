@@ -24,9 +24,28 @@ export interface Served {
   readonly programs: boolean;
 }
 
+/** Where a page is served, when that isn't this server's own port (daemon/web-plugins.ts). */
+export interface ServedAt {
+  /** The address of the plugin's files there, ending with "/". */
+  readonly own: string;
+  /** Where its programs answer there. */
+  readonly programs: readonly string[];
+  /** Who frames its pages. */
+  readonly ancestors: string;
+}
+
+export interface HostAnswer {
+  readonly status: number;
+  readonly type: string;
+  readonly body: string | Buffer;
+  readonly csp: string;
+}
+
+const NOTHING = "default-src 'none'";
+
 /** The policy of one plugin's pages. `own`: the address of its files, ending with "/". */
-export function pageCsp(own: string, served: Pick<Served, 'network' | 'programs'>): string {
-  const local = served.programs ? ['http://127.0.0.1:*', 'http://localhost:*'] : [];
+export function pageCsp(own: string, served: Pick<Served, 'network' | 'programs'>, at?: Pick<ServedAt, 'programs' | 'ancestors'>): string {
+  const local = !served.programs ? [] : (at?.programs ?? ['http://127.0.0.1:*', 'http://localhost:*']);
   const https = served.network.filter((n) => n.startsWith('https:'));
   const list = (...sources: readonly string[]): string => sources.join(' ');
   return [
@@ -43,7 +62,7 @@ export function pageCsp(own: string, served: Pick<Served, 'network' | 'programs'
     "form-action 'none'",
     // Peer connections don't count as connect-src (where a browser knows this rule; page-script.ts takes them away too).
     "webrtc 'block'",
-    `frame-ancestors ${FRAME_ANCESTORS}`,
+    `frame-ancestors ${at?.ancestors ?? FRAME_ANCESTORS}`,
   ].join('; ');
 }
 
@@ -108,7 +127,7 @@ export class PluginHost {
   }
 
   private request(req: IncomingMessage, res: ServerResponse): void {
-    const send = (status: number, type: string, body: string | Buffer, csp = "default-src 'none'"): void => {
+    const send = (status: number, type: string, body: string | Buffer, csp = NOTHING): void => {
       // Its pages have an origin of their own, so they load its files as another site would: the key in the address is what lets them.
       res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'access-control-allow-origin': '*', 'content-security-policy': csp });
       res.end(req.method === 'HEAD' ? undefined : body);
@@ -117,20 +136,27 @@ export class PluginHost {
     const host = hostName(req.headers.host);
     if (host !== HOST || !isLoopbackAddress(req.socket.remoteAddress)) return send(421, 'text/plain', 'Not here');
     const m = /^\/([0-9a-f]{32})\/(\d{1,9})\/([^?#]+)/.exec(req.url ?? '/');
-    const served = m ? this.served.get(m[1]!) : undefined;
-    if (!m || !served) return send(404, 'text/plain', 'This plugin is off');
+    if (!m) return send(404, 'text/plain', 'This plugin is off');
+    const a = this.answer(m[1]!, m[3]!, { own: `http://${HOST}:${this.port}/${m[1]}/${m[2]}/` });
+    send(a.status, a.type, a.body, a.csp);
+  }
+
+  /** What is at one address of a plugin that is on. `path`: as it stands in the address. */
+  answer(key: string, path: string, at: { readonly own: string } & Partial<ServedAt>): HostAnswer {
+    const say = (status: number, body: string): HostAnswer => ({ status, type: 'text/plain', body, csp: NOTHING });
+    const served = this.served.get(key);
+    if (!served) return say(404, 'This plugin is off');
     let rel: string;
     try {
-      rel = decodeURIComponent(m[3]!);
+      rel = decodeURIComponent(path);
     } catch {
-      return send(400, 'text/plain', 'Not a path');
+      return say(400, 'Not a path');
     }
-    if (rel.endsWith('/beluga.js') || rel === 'beluga.js') return send(200, 'text/javascript; charset=utf-8', PAGE_SCRIPT);
-    if (rel === 'beluga.css') return send(200, 'text/css; charset=utf-8', PAGE_CSS);
+    if (rel.endsWith('/beluga.js') || rel === 'beluga.js') return { status: 200, type: 'text/javascript; charset=utf-8', body: PAGE_SCRIPT, csp: NOTHING };
+    if (rel === 'beluga.css') return { status: 200, type: 'text/css; charset=utf-8', body: PAGE_CSS, csp: NOTHING };
     const file = readPluginFile(served.dir, rel);
-    if (!file) return send(404, 'text/plain', `${rel} isn't in the plugin's folder`);
-    const own = `http://${HOST}:${this.port}/${m[1]}/${m[2]}/`;
-    if (file.type.startsWith('text/html')) return send(200, file.type, withBeluga(file.body.toString('utf8'), own), pageCsp(own, served));
-    send(200, file.type, file.body);
+    if (!file) return say(404, `${rel} isn't in the plugin's folder`);
+    if (!file.type.startsWith('text/html')) return { status: 200, type: file.type, body: file.body, csp: NOTHING };
+    return { status: 200, type: file.type, body: withBeluga(file.body.toString('utf8'), at.own), csp: pageCsp(at.own, served, at.programs && at.ancestors ? { programs: at.programs, ancestors: at.ancestors } : undefined) };
   }
 }

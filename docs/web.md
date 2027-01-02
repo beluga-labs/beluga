@@ -34,7 +34,40 @@ and what the app's native bits become in a browser. How to use it on a server:
 The page is an installable web app (Add to Home Screen on a phone, Install or Add to Dock on a
 computer): `packages/mac/public/manifest.webmanifest` opens it standalone with Beluga's icon
 (`public/icons/`, made from the app's own). Only the manifest and the icons are served without a
-session. There is no service worker: nothing of yours is kept offline.
+session. It is one app for both modes: it starts in Full Beluga, or in Companion for who chose that in this browser.
+
+- **Asking** (`packages/mac/public/web-app.js`, its types and words in `src/shared/web-app.ts`). A card offers it once, on a second visit
+  and on Overview (or Companion's Home) only. It's always in Settings: Advanced › Web access, or Companion's Settings.
+  Chrome asks by itself; for an iPhone the sheet shows the steps. On a `trycloudflare.com` address it says first that
+  the address changes, and where the one that stays is.
+- **Its worker** (`public/sw.js`) keeps the page's code on the phone: files named by what's in them (the few without a
+  hash in their name get `?v=`, `src/daemon/web-shell.ts`), so an update brings only what changed and no start mixes two
+  versions. It keeps the two pages as last served too. At a start, what is the same for everyone (colours, the
+  starting dots) is drawn from the phone at once; then the page goes on with the computer's fresh answer, a new
+  version's code included. With no answer in 1.2 s, or no signal, it goes on with the kept page: Full Beluga says that
+  it reconnects, and Companion shows what its screens last showed.
+- **What the worker never keeps**: the state, messages, files you opened, downloads, plugins' pages, the doors. Only
+  GETs of the two pages and their code go through it.
+- **The door comes first.** Each page says until when this browser's session is open (`x-beluga-until`); after that
+  nothing kept is shown, also with no signal. A 401 from the computer empties everything the worker kept, and the
+  page loads again at the door, which clears the browser's storage too (the password page clears what the screens last showed).
+- **Measured** in a phone-sized Chromium started cold, with 60 ms there and back and 10 Mbit/s: first paint 0.09 to 0.10 s (0.43 s without
+  the worker), usable after 0.50 s (0.68 s).
+
+### Notifications with the page closed
+
+Settings › Advanced › Web access › Notifications here, or Companion's Settings › Notifications. The browser asks you
+only then. On an iPhone it works for the app on the Home Screen only.
+
+The computer sends them itself (`src/daemon/web-push.ts`), with Web Push: to the browser maker's service (Google, Apple,
+Mozilla or Microsoft), which wakes the browser. No server of Beluga's is between. What they say is encrypted to that one browser. They
+follow the phone app's rules (`src/companion/push.ts`): nothing while you're at the computer, and the switches and Do Not
+Disturb chosen in Companion there. A tap opens the exact chat or request, in the mode this browser starts in. The icon shows how many
+things need you, where the browser can.
+
+- `GET /push` gives the key to subscribe with, `POST /push` takes this browser's subscription (`{subscription, prefs}`) or `{off: true}`.
+  Both need the session, and the POST the page's own origin.
+- Kept in `~/.beluga/web-push.json` (0600): this Beluga's key, made once, and each browser's subscription with its session.
 
 ## Browser sessions
 
@@ -101,12 +134,123 @@ Each browser is a device of yours, like a phone (`src/daemon/web-sessions.ts`, `
   minutes; a good link always works). When cloudflared stops or its name stops answering, a new
   tunnel opens (more slowly each time it fails) and its new address shows in `beluga status`
   and `web.sessions.list`. It is reopened at every start until `beluga web --off`.
+- **A public address that stays** (`beluga web --funnel`, BLG-2006, `src/daemon/reach/tailscale.ts`): Tailscale Funnel at
+  the same `https://<box>.<tailnet>.ts.net`, open to the whole internet, for a phone without Tailscale. It needs a free
+  Tailscale account on this computer only. It's as public as the Cloudflare link, so it has the same gate: no password,
+  no opening; the same strict limits for wrong links (per visitor by `X-Forwarded-For`, which tailscaled writes itself);
+  plain http goes to https. tailscaled marks these requests (`Tailscale-Funnel-Request`) and gives them no login, but an older
+  one may not, so while Funnel is on every request under the `ts.net` name counts as public and no login is believed. A request
+  with that mark counts as public also when Beluga only turned Serve on. Serve and Funnel share the address: one takes the other's
+  place. Funnel not allowed yet, certificates off, shields up or a missing operator each give a one-line fix.
 - **In the Mac app**: Settings › Advanced › Web access, off by default. One switch, then Reached
-  from: This computer only, Tailscale (offered when it's installed and logged in, `web.ways`) or
+  from: This computer only, Tailscale and Public, steady address (offered when Tailscale is installed and logged in, `web.ways`) or
   Public link; the address, New Link with the link as a QR and Copy, and the browsers let in, each
   with Remove.
-- **Off**: `beluga web --off` closes the web port, the public link and Tailscale Serve
+- **Off**: `beluga web --off` closes the web port, the public link and Tailscale Serve or Funnel
   (`web.stop`), and they stay closed across restarts.
+
+### Connect a phone
+
+Settings › Devices › Phone (and › Advanced › Web access) › **Connect a Phone…** has the two ways there are: with the
+Beluga app, which pairs as ever (docs/companion.md), and in the phone's browser. The second is one run in the daemon
+(`src/daemon/web-connect.ts`, BLG-2008), so closing the sheet or reloading the window changes nothing; every screen only
+shows `webConnect` from the shared state, and `beluga web phone` tells the same in a terminal.
+
+1. **The password**, when there is none: one is ready, to take or change. It's shown again while the phone asks for it,
+   only in the window it was chosen in.
+2. **A way in.** Funnel when it's on, else a Cloudflare quick tunnel, in the steps it really has: getting `cloudflared`
+   (the first time, with the megabytes so far), opening the tunnel, waiting until its new name answers. Each says how long
+   it usually takes: the middle of the last five runs here (`~/.beluga/web-connect-times.json`). The name is asked of
+   public name servers first, all of them, and of this network's own last: one asked too early remembers for minutes that
+   there is no such name, also for a phone on the same Wi-Fi.
+3. **The code.** Its link is made new a minute before its ten are over, so the code on the screen always works. After
+   half an hour with no phone, it stops.
+4. **The phone.** The pages before Beluga show the same three steps (Open, Password, Home Screen), and the computer's
+   sheet follows: the password is asked for, was wrong, the phone is in, Beluga was opened from its Home Screen. A link opened inside
+   another app, which can't add to the Home Screen, isn't used up there: it says to open it in Safari or Chrome.
+
+**What doesn't work is tried again by itself**, with the reason: no internet (goes on as soon as it's back), the download
+didn't come, Cloudflare is slow, or it asks to wait (it opens only so many quick tunnels for one network in a while: a
+minute, then longer). After three tries it also says the one thing to do. A download is kept beside its place until it's
+whole, so one that broke off is never run.
+
+**The way in goes by itself.** A tunnel opened for a phone (`phone` in `web.json`) isn't the Public link you turn on
+yourself. It closes once no browser that is let in depends on it: each of them has reached this computer directly (`onDirect`), and an
+iPhone's app was opened from the Home Screen, or an hour went by. It's opened again at a start only while a phone still needs it.
+
+**An iPhone's icon** starts an app with a storage of its own, without what Safari was let in with. So the manifest that a let-in Safari
+gets names a start address with a token (`src/daemon/web-handover.ts`): good once, for a day, kept as a hash. The app
+trades it (`POST /home`, only when it runs from the Home Screen) for a session of its own, and takes it out of the address. That session is as open as
+Safari's was, for no longer after the password was typed, then locks by its own use; it goes when Safari's is removed. A token used after
+Safari locked opens at the password. An Android phone shares its browser's storage and gets the plain
+manifest. Opening from the Home Screen also tells the computer that the phone is all set.
+
+### Straight to your computer
+
+A browser that came by the public link needs it once (BLG-2007, `src/direct/`). Cloudflare brings Beluga's page; then the
+phone and the computer connect to each other, and the tunnel closes. The phone keeps the page, so it opens from there, and
+it finds the computer by itself wherever either of them is. Nobody has an address to keep.
+
+```beluga-graph
+{"title": "From a link for one visit to a connection that stays", "direction": "right",
+ "nodes": [
+  {"id": "page", "type": "client", "label": "Beluga on the phone", "sublabel": "kept by its worker · sw.js", "group": "phone"},
+  {"id": "link", "type": "service", "label": "/link.js", "sublabel": "packages/mac/src/direct", "group": "phone", "emphasis": true},
+  {"id": "phone", "type": "group", "label": "Your phone"},
+  {"id": "cf", "type": "external", "label": "Cloudflare tunnel", "sublabel": "the first visit only"},
+  {"id": "meet", "type": "external", "label": "Meeting points", "sublabel": "open Nostr relays · sealed words"},
+  {"id": "direct", "type": "service", "label": "Direct", "sublabel": "src/direct/direct.ts", "group": "pc", "emphasis": true},
+  {"id": "web", "type": "service", "label": "Web port's server", "sublabel": "sessions, password, pages", "group": "pc"},
+  {"id": "pc", "type": "group", "label": "Your computer"}],
+ "edges": [
+  {"from": "page", "to": "cf", "label": "link, password, the page", "kind": "call"},
+  {"from": "cf", "to": "web", "kind": "call"},
+  {"from": "page", "to": "link", "label": "every request and socket", "kind": "call"},
+  {"from": "link", "to": "meet", "label": "offer", "kind": "async"},
+  {"from": "direct", "to": "meet", "label": "answer", "kind": "async"},
+  {"from": "link", "to": "direct", "label": "WebRTC, encrypted end to end", "kind": "data"},
+  {"from": "direct", "to": "web", "label": "a connection of that browser's", "kind": "call"}],
+ "steps": [
+  {"title": "1. Once over the link", "text": "The browser is let in as ever, with the link and the password. It makes a key that can't leave it, and the two agree on a secret.", "focus": ["page", "cf", "web"]},
+  {"title": "2. Finding each other", "text": "The phone leaves a sealed, signed offer at a few meeting points. The computer, which listens there, answers.", "focus": ["link", "meet", "direct"]},
+  {"title": "3. Straight", "text": "They connect to each other. Each request is a connection of the same web server, so the sessions, the password and removing work the same.", "focus": ["link", "direct", "web"]}]}
+```
+
+- **The first visit** gets everything Beluga starts with in one answer (`src/daemon/web-pack.ts`, `public/ready.js`), with its
+  progress: Cloudflare's quick tunnel refuses more than some 200 requests at a time, and the page asks for more files than that.
+- **Becoming known.** `POST /__beluga/direct` from Beluga's page over the public link, with the browser's public key. It
+  counts once it has worked: the worker has the page and its code, a connection came about, and `…/direct/kept` was said
+  over it. Only then does the tunnel count as not needed (`findsUs`).
+- **Meeting points** (`meeting.ts`, `points.ts`) pass on a few words that they don't keep. They belong to volunteers, and there is
+  no account and no Beluga server in this. So any may be gone tomorrow, and none should carry all Belugas: each computer picks by chance,
+  stays at three that passed on a word of its own, and then only listens. It looks whether they're there every ten minutes, and after
+  a sleep or a change of network, and tells each phone which they are. A phone that gets no answer in three seconds asks at all it
+  knows, then less and less often, and never while nobody looks at the page. When the computer is off, the phone waits and listens; the
+  computer says once that it's back (`here`), and the phone calls. `BELUGA_MEETING` (wss:// addresses) puts others first. Nothing goes there while no
+  browser is known.
+- **The way around.** Some networks let nothing straight through (strict offices, some carriers). When they heard each other and
+  aren't connected after 3.5 s, the computer opens a tunnel, tells the phone its name in a sealed word, and they meet at
+  `/around/<id>` with each message sealed (`Lane`), so Cloudflare carries what it can't read. That tunnel is the quick tunnel any computer may open
+  with no account, so it costs nobody anything; there is no relay of Beluga's. It closes two minutes after the last
+  phone left. A phone remembers that it needed it.
+- **The worker in this mode** (`sw.js`, `direct`) asks the old address for nothing: pages are the kept ones, code comes from its
+  store, and the rest goes to the page, which has the connection. When a page may not show (the password is due), a small one
+  connects and the computer says what's next. Removed, it says so, and everything kept is gone.
+- **Plugins' frames** have no origin, so neither the worker nor the connection reaches them. While one shows, the computer lends
+  an address for frames alone (`Direct.borrow`), for three minutes at a time. What a plugin's page loads then passes through
+  Cloudflare, which could read and change it, as on the public link: this is the one thing that doesn't stay between the two.
+- **WebRTC on the computer** is `node-datachannel` (libdatachannel), loaded when a phone first asks. Where it can't be, the way around is left.
+
+### Which way, compared
+
+| Way | Who can read the traffic | Does the address stay | Direct or relayed | As an installed app |
+| --- | --- | --- | --- | --- |
+| This computer, or SSH | nobody: it stays on the computer, or goes inside ssh | yes | direct | on that computer |
+| Tailscale (Serve) | nobody: https ends on your computer, inside WireGuard | yes | direct, or Tailscale's relay when the networks don't allow it | yes, with Tailscale on the phone |
+| Public, steady address (Funnel) | nobody in the middle: https ends on your computer. Tailscale runs the name, so it could get a certificate for it, which public certificate logs would show | yes | relayed by Tailscale | yes |
+| Public link (Cloudflare), the first visit | Cloudflare | no, and it needn't: the browser goes straight from then on | relayed by Cloudflare | yes |
+| The same browser after that | nobody: encrypted end to end, the meeting points and the way around too | no address at all | direct, else around through Cloudflare, sealed | yes |
+| The phone app's own link | nobody: Noise, end to end | no address at all | direct first, then a relay that sees only encrypted bytes | it is the app |
 
 ### Your own domain
 
@@ -138,7 +282,8 @@ grouped, that the welcome is done), so a new browser used to start from nothing,
   `packages/mac/public/web-start.js` puts them in the browser's storage before anything reads it. A choice this browser
   still has as it was given follows the computer; one you change in the browser stays.
 - The welcome shows in a browser only on a computer where Beluga isn't in use yet (a new server): not when it was
-  finished or skipped in the app, and not when there are projects.
+  finished or skipped in the app, and not when there are projects. Finished or skipped in a browser, the daemon keeps
+  that one mark too (`web.welcomed`), so the next browser isn't shown it either.
 
 ## How it opens fast
 
@@ -154,12 +299,65 @@ grouped, that the welcome is done), so a new browser used to start from nothing,
 - **The code is kept.** Hashed files are cached for a year, so a return visit gets the page (never stored, it has your
   choices in it) and the state. A new version of Beluga loads its changed files once.
 
+## Coming back
+
+A browser's link drops often: a phone in a pocket, a lift, another Wi-Fi. The page stays as it was, and goes on where it
+was once its computer can be reached (`src/ipc/coming-back.ts`, `SocketClient` with `comeBack`). Only pages from the web
+port do this; the app, the command line, and a computer's or a factory member's screen work as before.
+
+- **It tries by itself:** at once, then after 0.5, 1, 2, 4, 8 and then every 10 seconds, and at once again when the
+  device is online, the page is looked at again, or the phone app says its link is up (the document event
+  `beluga:link-up`). After a try that failed it asks `/__beluga/endpoint`, so a browser that was signed out or locked
+  goes to the door. A link that looks open but doesn't answer a ping counts as dropped; a hidden page doesn't ask.
+- **It gets what it missed, not everything.** Each page has a secret id of its own (`public/web-start.js`), and says it in its
+  hello with the daemon start it was attached to and the last action it has (`resume: {screen, boot, seq}`). The
+  daemon keeps the last 5,000 actions or 8 MB while there is a page that can come back (`src/daemon/action-log.ts`),
+  and answers `resumed` with the ones after it. When they aren't all there, are longer than a whole state, or the daemon
+  was restarted, a `welcome` brings the whole state, and the page still stays. In the demo that is 0.3 KB instead of 53 KB.
+- **Nothing runs twice.** What was asked when the link dropped is asked again under the same number. The daemon keeps each
+  page's answers until the page says it has them (`done` on its next call), or 10 minutes after it left
+  (`src/daemon/screen-calls.ts`). They count only together with the browser session: another browser that names the
+  page gets nothing. After a restart nobody can know whether the last call ran, so it isn't sent again, and the page says so.
+- **What you do meanwhile.** A message waits as long as it takes and goes once. It's also kept in this browser's storage: if the
+  page goes first, the next one shows it and leaves it to you, as it may have arrived (`lib/outbox.ts`). Something
+  you pressed (Merge, Archive) waits 3 minutes at most. What the page asks by itself is refused at once.
+- **Terminals** start over from the program's last output, so nothing shows twice. What you type into one while the link
+  is down isn't kept.
+- **The mark.** After 1.5 seconds a small mark under the header says "Offline · as of 2:02 PM", and what waits to go
+  (`layout/LinkMark.tsx`). When Beluga was updated meanwhile, the page loads the new version by itself, unless
+  you're writing: then the mark offers Reload.
+
 ## On a phone
 
 Below 700 px the window is one column (`layout/PhoneFrame.tsx`, `styles/phone.css`): the sidebar is a drawer that follows
 your finger, the panel a sheet, dialogs come up from the bottom, and a terminal has a row with the keys a phone's
 keyboard lacks (Esc, Tab, Ctrl, arrows). The phone's own Back closes what's open, then goes to the page before, and
 leaves Beluga only when there's nothing left to go back to (`lib/phone-back.ts`).
+
+## Companion in a browser
+
+The phone app's own screens run in a browser too, at `/companion/` on the same port, for the same browsers (BLG-2004).
+Same sign-in, same address: nothing to pair.
+
+- **Changing between the two.** A phone's browser opens Full Beluga. The phone button at the top of its sidebar opens
+  Companion; Companion's Settings has Open Full Beluga, and Start in Full Beluga to turn off for who would rather start in
+  Companion. That choice is this browser's (`beluga.start`); `public/web-start.js` reads it before anything else loads. A
+  tab that went to Full Beluga on purpose stays there.
+- **The link** is a WebSocket at `/companion-link`, behind the same checks as `/ws` (the page's own origin, an open
+  session; revoking or locking closes it with 4401). Behind it the browser is a phone to the companion host for as long as
+  it's open (`src/companion/browser-phone.ts`, `CompanionHost.acceptBrowser`): the same frames, views and calls, and the
+  phone's limits (`src/companion/coverage.ts`). It's never listed among the paired phones. Long
+  frames come gzipped, as on `/ws`.
+- **Videos, sounds and saving** come from `/companion/media/<ref>/<name>` (`src/daemon/web-companion.ts`), through the
+  same gate as over the link (`src/companion/files.ts`). Only sounds and videos are shown; anything else comes as a
+  download, never as a page of Beluga's origin.
+- **In the app only**: the computer using the phone (Beluga Link, Wireless debugging), widgets, your other computers'
+  own links, the fingerprint, and the direct link. Settings › Only in the app says so, with where to get it.
+- **The build**: `node packages/companion/scripts/build-web.mjs <web root>/companion` (Expo's web export, tree-shaken,
+  without the demo). `build-sidecar.mjs` and `build-server.mjs` run it, so the app and the server ship it. In a checkout:
+  `npm run build --prefix packages/mac`, then the same with `packages/mac/dist/companion`. Without it `/companion/` isn't
+  there and the button doesn't show. Its terminal's code is two files beside the page (`terminal.js`, `terminal.css`),
+  as the page's policy runs nothing written in it.
 
 ## The app's native bits in a browser
 
@@ -172,7 +370,7 @@ server (vite, the e2e demo) is a plain browser and keeps its development behavio
 | `main.tsx`, `popup/main.tsx`: `data-app="tauri"` | the window's own look (vibrancy, title bar) | a plain page (`data-web="true"`) |
 | `lib/boot.ts` `endpoint()` | asks Tauri for the daemon's port and token | `/__beluga/endpoint` says `{ web: true }`; the socket is this origin's `/ws`, its session cookie lets it in |
 | `lib/boot.ts` `copyText` cap, `lib/copy.ts` | the app's clipboard | `navigator.clipboard` (needs https or localhost) |
-| `lib/boot.ts` `notify` cap | macOS banners with actions, the pop-up for requests | Web Notifications (asked once; needs https or localhost), clicking one goes to its chat or request; a friend's message is the in-window banner as in the app |
+| `lib/boot.ts` `notify` cap | macOS banners with actions, the pop-up for requests | Web Push, turned on in Settings (see Notifications with the page closed); before that, a browser that allowed them shows them while the page is open; clicking one goes to its chat or request; a friend's message is the in-window banner as in the app |
 | `lib/boot.ts` `openExternal`, `lib/system.ts` | the default browser | a new tab |
 | `lib/boot.ts` `raise` | brings the window forward | `window.focus()` |
 | `lib/projects.ts` `pickFolders` (Add Project › Choose Folders…, New Project › Change…, Share a Folder, `FormSheet` folders, Settings › People & access › Add Folder…) | the Open panel | Beluga's own folder picker over the server's folders (`dialogs/FolderBrowser.tsx`, `local.browse`) |

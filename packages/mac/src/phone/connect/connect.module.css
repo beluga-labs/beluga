@@ -1,0 +1,334 @@
+/* Connect a Phone: one sheet (ConnectPhone.tsx), and the steps of a way in being opened (WaySteps.tsx). */
+.overlay {
+  composes: overlay from '../../dialogs/sheet.module.css';
+}
+.sheet {
+  composes: sheet from '../../dialogs/sheet.module.css';
+  overflow-y: auto;
+}
+/* In a window (a phone's is a sheet from below, as every one is). Twice: the one it's made from may load later. */
+@media (min-width: 701px) {
+  .sheet.sheet {
+    top: 9vh;
+    width: 480px;
+    max-height: 84vh;
+    border-radius: 16px;
+  }
+}
+.sheet > .close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 52px 8px 26px;
+}
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+.title {
+  margin: 0;
+  font-size: 1.32rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.lead {
+  margin: 5px 0 0;
+  color: var(--text-2);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.whale {
+  flex: none;
+  margin: -6px 0;
+}
+.form {
+  display: contents;
+}
+
+/* The two ways: plain rows in one list. */
+.ways {
+  margin: 14px 26px 26px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+  overflow: hidden;
+}
+.way {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 15px 16px;
+  color: var(--text-3);
+  text-align: left;
+}
+.way + .way {
+  border-top: 0.5px solid var(--hairline);
+}
+.way:hover {
+  background: var(--bg-hover);
+}
+.way > svg:first-child {
+  flex: none;
+  color: var(--text-2);
+}
+.way > svg:last-child {
+  flex: none;
+}
+.wayText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+.wayText strong {
+  color: var(--text);
+  font-size: 1.04rem;
+  font-weight: 600;
+}
+
+/* The steps. */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 26px 4px;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-height: 30px;
+  padding: 5px 0;
+  color: var(--text-3);
+  line-height: 20px;
+  transition: color var(--dur) var(--ease-out);
+}
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 20px;
+}
+.mark > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hairline-strong);
+}
+.done {
+  color: var(--text-2);
+}
+.done .mark {
+  color: var(--ok);
+}
+.done .mark svg {
+  animation: tick 0.28s var(--ease-out);
+}
+@keyframes tick {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+.now {
+  color: var(--text);
+  font-weight: 600;
+}
+.now .mark {
+  color: var(--accent);
+}
+.later {
+  color: var(--text-3);
+}
+.stepText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.note {
+  color: var(--text-2);
+  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.time {
+  flex: none;
+  color: var(--text-3);
+  font-size: 0.9rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* It didn't work yet: what, and that it goes on. */
+.trouble {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 26px 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.toDo {
+  color: var(--text);
+}
+
+.code {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 26px 4px;
+}
+.qr {
+  padding: 14px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px var(--hairline-strong);
+  line-height: 0;
+}
+.qrWait {
+  display: block;
+  width: 196px;
+  height: 196px;
+}
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  color: var(--text-2);
+  font-size: 0.92rem;
+}
+.copy:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.password {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 26px 0;
+}
+.field {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 1.22rem;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+.field:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.form > .quiet {
+  margin: 9px 26px 0;
+  text-align: center;
+}
+.quiet {
+  color: var(--text-3);
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+.bad {
+  color: var(--error);
+}
+.recall {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 14px 26px 2px;
+  padding: 13px;
+  border-radius: 11px;
+  background: var(--bg-hover);
+}
+.recalled {
+  font-family: var(--font-mono);
+  font-size: 1.28rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.pairing {
+  padding: 0 26px;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 20px;
+  padding: 16px 26px 20px;
+}
+.foot > .quiet {
+  margin-right: auto;
+}
+.inSettings {
+  padding-bottom: 10px;
+}
+.inSettings .steps {
+  margin-inline: 14px;
+}
+.inSettings .trouble {
+  margin-inline: 14px;
+}
+
+@media (max-width: 480px) {
+  .head {
+    padding: 22px 48px 6px 20px;
+  }
+  .ways,
+  .steps,
+  .trouble,
+  .password,
+  .recall {
+    margin-inline: 20px;
+  }
+  .foot,
+  .code,
+  .pairing {
+    padding-inline: 20px;
+  }
+  .whale {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .done .mark svg {
+    animation: none;
+  }
+}
+:global(:root[data-motion='reduce']) .done .mark svg {
+  animation: none;
+}

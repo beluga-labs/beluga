@@ -5,13 +5,14 @@ import { Button, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { useClock } from '../lib/window-active.js';
-import { openExternal } from '../lib/system.js';
+import { webServed } from '../lib/boot.js';
 import { QrCode } from '../network/QrCode.js';
 import { errorText, quietly } from '../network/use-net.js';
-import { Group, Row, Select } from '../dialogs/settings-controls.js';
+import { Group, Row, Select, Switch } from '../dialogs/settings-controls.js';
 import type { KeepAwake } from '@beluga/shared/settings-schema.js';
 import { pathLabel } from '../../../../src/companion/diagnose.js';
 import { leftText, seenText } from './phone-model.js';
+import { ConnectPhoneRow } from './connect/ConnectPhone.js';
 import s from './phone.module.css';
 import { computerWord, thisComputer, upFirst, yourComputer } from '../lib/os-words.js';
 
@@ -173,7 +174,7 @@ function Reaching() {
 function DeviceList({ now, control = false }: { now: number; control?: boolean }) {
   const { client } = useBeluga();
   const devices = useDevices();
-  if (!devices.length) return <div className={s.empty}>No phone yet. Pair one to see what your agent is doing, answer and ask from anywhere.</div>;
+  if (!devices.length) return <div className={s.empty}>No phone with the Beluga app yet. Phones that use their browser are in Advanced › Web access.</div>;
   return (
     <ul className={s.devices} aria-label="Your phones">
       {devices.map((d) => (
@@ -198,10 +199,35 @@ function DeviceList({ now, control = false }: { now: number; control?: boolean }
               Remove
             </Button>
           </div>
-          {control ? <PhoneClaude d={d} /> : null}
+          {control ? <PhoneClaude d={d} /> : d.full !== undefined ? <FullOnPhone d={d} /> : null}
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Full Beluga on a phone (BLG-2000): everything this computer's Beluga can do, in the phone's app, over its own link.
+ * Off until you allow it here, and off again cuts it off at once. Only from this computer's app, never from a browser
+ * or from that page itself.
+ */
+function FullOnPhone({ d }: { d: DeviceView }) {
+  const { client } = useBeluga();
+  const [error, setError] = useState<string>();
+  const on = d.full === true;
+  const set = (want: boolean): void => {
+    setError(undefined);
+    quietly(client, client.api.companion['devices.full'](d.id, want)).catch((err: unknown) => setError(errorText(err)));
+  };
+  return (
+    <div className={s.full}>
+      <span className={s.deviceText}>
+        <span>Full Beluga</span>
+        <span className={s.dim}>{on ? `It can do everything you can do here: run agents, open a terminal, change files and settings. It asks for the phone’s lock each time it opens.` : `Off: this phone never changes files or settings. On, it can also open the whole Beluga, and do everything you can do on ${thisComputer()}.`}</span>
+        {error ? <span className={s.error}>{error}</span> : null}
+      </span>
+      {webServed() ? <span className={s.dim}>{on ? 'On' : 'Off'}</span> : <Switch on={on} onChange={set} label={`Full Beluga on ${d.name}`} />}
+    </div>
   );
 }
 
@@ -343,13 +369,11 @@ function OnTheCable() {
   return <Row label="On the cable" detail={`${name} is plugged in: your agent and the mirror use the cable, the fastest way.`}><span /></Row>;
 }
 
-/** Where the Android app is published: each release carries its APK. */
-const ANDROID_APP_URL = 'https://github.com/beluga-labs/beluga/releases/latest';
-
 /** Settings › Devices › Phone. */
 export function PhoneSettings() {
   const now = useMinute();
   const cable = useAdb()?.cable;
+  const phones = useDevices().length;
   return (
     <>
       {cable ? (
@@ -357,6 +381,11 @@ export function PhoneSettings() {
           <OnTheCable />
         </Group>
       ) : null}
+      {webServed() ? null : (
+        <Group title="Connect a phone">
+          <ConnectPhoneRow main={!phones} />
+        </Group>
+      )}
       <Group title="Your phones">
         <div className={s.inSettings}>
           <DeviceList now={now} />
@@ -378,16 +407,6 @@ export function PhoneSettings() {
           <Reaching />
         </Group>
       ) : null}
-      <Group title="Pair a phone">
-        <Row label="The Beluga app" detail={`Your phone gets its own key, signed by ${yourComputer()}: it shows what your agent is doing and lets you answer, ask and chat. It never sees code. Up to 4 phones; Remove cuts one off at once.`}>
-          <Button size="small" icon="download" onClick={() => void openExternal(ANDROID_APP_URL)}>
-            Get the Android App
-          </Button>
-        </Row>
-        <div className={s.inSettings}>
-          <Pairing now={now} />
-        </div>
-      </Group>
     </>
   );
 }

@@ -1,0 +1,116 @@
+/* Over the page, at the top in the middle: it takes no room, and nothing moves for it. */
+.place {
+  position: fixed;
+  top: calc(var(--link-top, var(--titlebar-h)) + 8px);
+  left: 50%;
+  z-index: 38;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  opacity: 0;
+  transform: translate(-50%, -6px);
+  pointer-events: none;
+  transition:
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur) var(--ease-out);
+}
+.place[data-shown] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.place[data-shown] > * {
+  pointer-events: auto;
+}
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.trying {
+  animation: try 1.4s ease-in-out infinite;
+}
+@keyframes try {
+  50% {
+    opacity: 0.3;
+  }
+}
+.more {
+  color: var(--text-3);
+}
+.act {
+  height: 24px;
+  min-height: 24px;
+  margin-right: -6px;
+  padding: 0 7px;
+  border-radius: 12px;
+  color: var(--accent);
+  font-weight: 550;
+}
+.list {
+  width: min(360px, calc(100vw - 24px));
+  max-height: 40vh;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  list-style: none;
+}
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+}
+.item + .item {
+  border-top: 0.5px solid var(--hairline);
+}
+.words {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.noteText {
+  flex: 1;
+}
+:global(:root[data-motion='reduce']) .place {
+  transition: none;
+}
+:global(:root[data-motion='reduce']) .trying {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .place {
+    transition: none;
+  }
+  .trying {
+    animation: none;
+  }
+}

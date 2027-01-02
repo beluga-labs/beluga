@@ -73,3 +73,22 @@
   overflow-x: auto;
   white-space: nowrap;
 }
+
+/* A phone: one column no wider than the screen; the invite's name over what it is, its button under them. */
+@media (max-width: 700px) {
+  .signIns,
+  .signIn,
+  .signIns > [role='group'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .card > .text {
+    flex-basis: calc(100% - 40px);
+  }
+  .card > button {
+    margin-left: 40px;
+  }
+}

@@ -87,8 +87,24 @@ function noInlineStyle(): Plugin {
   };
 }
 
+/**
+ * /link.js (src/direct/main.ts): a browser's way straight to its computer. One small file of its own, as it has to be
+ * there before any other script and outlives the version of the page it came with.
+ */
+function directLink(): Plugin {
+  return {
+    name: 'beluga-direct-link',
+    apply: 'build',
+    async generateBundle() {
+      const { build } = await import('esbuild');
+      const { outputFiles } = await build({ entryPoints: [path.join(import.meta.dirname, 'src/direct/main.ts')], bundle: true, write: false, minify: true, format: 'iife', target: ['es2022', 'safari16'], alias: { '@beluga': path.join(repo, 'src') }, legalComments: 'none' });
+      this.emitFile({ type: 'asset', fileName: 'link.js', source: outputFiles[0]!.text });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), daemonEndpoint(), pdfjsAssets(), noInlineStyle()],
+  plugins: [react(), daemonEndpoint(), pdfjsAssets(), noInlineStyle(), directLink()],
   // What a pointer reveals on hover, always shown on a touch screen (a phone's browser: BLG-6).
   css: { postcss: { plugins: [touchReveal()] } },
   resolve: { alias: { '@beluga': path.join(repo, 'src') } },

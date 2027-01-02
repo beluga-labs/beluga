@@ -104,7 +104,7 @@ function ViewCard({ view, code, warnings, local, bare = false }: { view: View; c
   return (
     <>
       <ActionsContext items={items}>
-        <figure ref={ref} className={cx(v.card, bare && v.bare)} data-type={view.type} data-state="ready" aria-label={view.title ? `${label(view.type)}: ${view.title}` : label(view.type)}>
+        <figure ref={ref} className={cx(v.card, bare && v.bare)} data-type={view.type} data-shape={asChart ? 'chart' : 'table'} data-state="ready" aria-label={view.title ? `${label(view.type)}: ${view.title}` : label(view.type)}>
           <Head view={view} data={data} warnings={warnings} shape={shape} setShape={canSwitch ? setShape : undefined} copy={tableCopy ? { copied, failed, onCopy: copyTable } : undefined} more={exportable ? items : undefined} onExpand={!bare && items[0]?.label === 'Open in Full Window' ? () => setFull(true) : undefined} bare={bare} />
           <ControlsBar view={view} data={data} />
           {data.needsApproval ? <Approve command={data.needsApproval} onRun={data.approve} /> : null}

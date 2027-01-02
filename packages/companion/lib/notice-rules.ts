@@ -1,4 +1,7 @@
+import type { NoticeKey } from '../../../src/shared/notice-prefs';
 import type { InboxNotice, MacFrame } from './link/protocol';
+
+export { keyOfNudge, type NoticeKey, notifies, type NotifyPrefs, quietNow, readPrefs } from '../../../src/shared/notice-prefs';
 
 /**
  * The rules of the phone's notifications (docs/companion.md, "Notifications"): which switch a
@@ -8,33 +11,12 @@ import type { InboxNotice, MacFrame } from './link/protocol';
 
 export type NudgeFrame = Extract<MacFrame, { t: 'nudge' }>;
 
-/** What you can turn off, each with its switch in Settings › Notifications. */
-export type NoticeKey = 'needsYou' | 'done' | 'problems' | 'mentions' | 'pod';
-export type NotifyPrefs = Readonly<Record<NoticeKey, boolean>> & {
-  /** Do Not Disturb: until then, or (no time) until you turn it off. */
-  readonly dnd?: { readonly until?: number } | null;
-};
-
-/** What was saved, by any version: problems and whales came under Finished before they had a switch, so they start as it was. */
-export function readPrefs(saved: Partial<NotifyPrefs> | undefined): NotifyPrefs {
-  const done = saved?.done ?? true;
-  return { needsYou: saved?.needsYou ?? true, done, problems: saved?.problems ?? done, mentions: saved?.mentions ?? true, pod: saved?.pod ?? done, dnd: saved?.dnd ?? null };
-}
-
-/** The switch a nudge has. */
-export const keyOfNudge = (n: Pick<NudgeFrame, 'kind' | 'sort'>): NoticeKey => (n.kind !== 'done' ? n.kind : n.sort === 'problem' ? 'problems' : n.sort === 'pod' ? 'pod' : 'done');
-
 /** The switch an inbox row has; none: this kind never notifies the phone. */
 export function keyOfNotice(n: Pick<InboxNotice, 'kind' | 'tag'>): NoticeKey | undefined {
   if (n.kind === 'needsYou') return 'needsYou';
   if (n.tag === 'sentinel') return 'pod';
   return n.kind === 'done' || n.kind === 'problems' || n.kind === 'mentions' ? n.kind : undefined;
 }
-
-export const quietNow = (p: Pick<NotifyPrefs, 'dnd'>, now: number): boolean => Boolean(p.dnd) && (p.dnd!.until === undefined || p.dnd!.until > now);
-
-/** Does this nudge make a notification now? */
-export const notifies = (p: NotifyPrefs, n: Pick<NudgeFrame, 'kind' | 'sort'>, now: number): boolean => p[keyOfNudge(n)] && !quietNow(p, now);
 
 /** Ids kept to tell a nudge that came again (its confirmation was lost with the link). */
 const SEEN_KEPT = 200;
@@ -46,7 +28,9 @@ export function markSeen(seen: readonly string[], id: string | undefined): { rea
 }
 
 /** Can a notification reach this phone now, and what would fix it. */
-export type Reach = 'yes' | 'reconnecting' | 'quiet' | 'blocked' | 'open-only' | 'battery';
+export type Reach = 'yes' | 'reconnecting' | 'quiet' | 'blocked' | 'open-only' | 'battery' | 'browser-off' | 'browser-blocked' | 'browser-install';
+/** The same for a browser, from what it says of itself (shared/web-app.ts). */
+export const reachInBrowser = (push: string, quiet: boolean): Reach => (push === 'on' ? (quiet ? 'quiet' : 'yes') : push === 'off' ? 'browser-off' : push === 'blocked' ? 'browser-blocked' : push === 'needs-install' ? 'browser-install' : 'open-only');
 export function reachNow(s: { readonly permission: string; /** Stay connected exists here (Android). */ readonly canStay: boolean; readonly stay: boolean; readonly unrestricted: boolean; readonly linked: boolean; readonly quiet: boolean }): Reach {
   if (s.permission === 'denied') return 'blocked';
   if (!s.canStay || !s.stay) return 'open-only';

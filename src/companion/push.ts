@@ -86,6 +86,13 @@ export interface PushTarget {
   readonly box: string;
 }
 
+/** The browsers that asked for notifications, and telling one (daemon/web-push.ts). */
+export interface BrowserPush {
+  to(): readonly { readonly session: string; readonly name: string; readonly os?: string }[];
+  /** `waiting`: how many things need you now. */
+  tell(session: string, nudge: Nudge, waiting: number): Promise<void>;
+}
+
 export interface Pusher {
   push(target: PushTarget, nudge: Nudge): Promise<void>;
 }

@@ -28,6 +28,7 @@ import { NODE_TYPES, type FlowNode, drawingOf } from './nodes.js';
 import { EDGE_TYPES, EdgeMarkers, type FlowEdge } from './edges.js';
 import { Inspector } from './Inspector.js';
 import { Walkthrough } from './Walkthrough.js';
+import { usePhoneLayout } from '../../lib/phone-layout.js';
 import g from './graph.module.css';
 
 /**
@@ -466,6 +467,7 @@ function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidO
   };
 
   const inline = mode === 'inline';
+  const phone = usePhoneLayout();
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.key === 'Escape' && (step >= 0 || selected)) {
       e.stopPropagation();
@@ -489,6 +491,8 @@ function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidO
   };
 
   const picked = selected ? graph.nodes.find((n) => n.id === selected) : undefined;
+  /** In a phone's conversation: to look at and tap; panning it is for the full window. */
+  const still = phone && inline;
   const across = direction === 'right' || direction === 'left';
 
   return (
@@ -512,7 +516,7 @@ function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidO
         minZoom={floor}
         maxZoom={2.5}
         nodesConnectable={false}
-        nodesDraggable
+        nodesDraggable={!still}
         elementsSelectable
         selectNodesOnDrag={false}
         zoomOnDoubleClick={false}
@@ -534,7 +538,8 @@ function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidO
         // chat or a document) Space scrolls the page; dragging still pans.
         panActivationKeyCode={inline ? null : 'Space'}
         zoomOnPinch
-        panOnDrag
+        // A finger on a graph in a conversation scrolls the conversation (Open in Full Window moves the graph itself).
+        panOnDrag={!still}
         // Nothing in a graph is deleted by a key (React Flow listens for Backspace on the whole window).
         deleteKeyCode={null}
       >
@@ -542,9 +547,13 @@ function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidO
         {!inline ? <MiniMap pannable zoomable className={g.minimap} nodeClassName={(n) => (n.type === 'group' ? g.miniGroup! : g.miniNode!)} /> : null}
         <Panel position="top-right" className={g.tools}>
           {steps.length ? <IconButton size="small" icon="play" label={step >= 0 ? 'Leave the Walkthrough' : 'Walk Me Through It'} active={step >= 0} onClick={() => goStep(step >= 0 ? -1 : 0)} /> : null}
+          {still ? null : (
+            <>
           <IconButton size="small" icon={across ? 'chevronDown' : 'chevronRight'} label={across ? 'Lay Out Top to Bottom' : 'Lay Out Left to Right'} onClick={turn} />
           <IconButton size="small" icon="outline" label="Fit to View" onClick={() => frameAll(duration)} />
           {onCopy ? <CopyIconButton size="small" label="Copy as JSON" what={onCopy} /> : null}
+            </>
+          )}
           {onExpand ? <IconButton size="small" icon="expand" label="Open in Full Window" onClick={onExpand} /> : null}
         </Panel>
         {!inline ? (

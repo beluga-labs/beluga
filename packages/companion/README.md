@@ -10,6 +10,7 @@ iOS from the same code. Expo + React Native + TypeScript, expo-router, Reanimate
 cd packages/companion
 npm install
 npm run web          # the app in a browser (react-native-web), demo mode works fully
+npm run build:web    # the one a computer serves at /companion/ (docs/web.md), into ../mac/dist/companion
 npm start            # Expo dev server; `npm run android` for a device build
 npm run typecheck    # the app (and the shared protocol it imports)
 npm run worklet:bundle -- --ios && npx expo run:ios   # iOS Simulator (pod install needs LANG=en_US.UTF-8; docs/companion.md, "iPhone")

@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 97 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 98 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -248,8 +248,11 @@ export const COMPANION_PROTO = { major: 1, minor: 97 } as const;
  * computer sends none (they are on the whale's page).
  * 1.97: `TurnView.origin.lead`: what a whale's long message shows until it is opened. An older phone
  * shows all of it, and so does a newer one when an older computer sends no lead.
+ * 1.98 (BLG-2000): Full Beluga, the computer's own page over this link, for a phone it allowed (`HomeView.mac.full`,
+ * `web_open` / `web_ack` / `web_close` and a binary frame, `companion.full.ask`). An older computer sends no `full`:
+ * the app says to update it. An older phone drops what it doesn't know.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92, full: 98 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -739,10 +742,19 @@ export type PhoneAccount = z.infer<typeof PhoneAccount>;
 
 // ---- views, one per topic
 
+const PluginPageView = z.object({
+  /** `plugin:<id>/<screen>`. */
+  topic: z.string().max(100),
+  title: z.string().max(100),
+  plugin: z.string().max(100),
+  /** One of Beluga's icons by name, or the plugin's own as a small SVG's data URL, to draw in one colour. */
+  icon: z.string().max(12_000).optional(),
+});
 export const HomeView = z.object({
   // 1.13: keepAwake, whether the Mac stays awake for the phone (companion.keepAwake).
+  // 1.98: `full`, whether this phone may open Full Beluga there (BLG-2000); left out: that computer can't (older, or not paired there).
   // 1.54: usage statistics (BLG-922): only when this Mac's build can send them; level unset until chosen.
-  mac: z.object({ name: z.string().max(100), version: z.string().max(40), keepAwake: z.enum(['off', 'power', 'always']).optional(), telemetry: z.object({ level: z.enum(['off', 'limited', 'on']).optional() }).optional() }),
+  mac: z.object({ name: z.string().max(100), version: z.string().max(40), keepAwake: z.enum(['off', 'power', 'always']).optional(), telemetry: z.object({ level: z.enum(['off', 'limited', 'on']).optional() }).optional(), full: z.enum(['off', 'on']).optional() }),
   me: z.object({ name: z.string().max(64), peerId: id }),
   usage: z.array(UsageView).max(8),
   needsYou: z.array(NeedsYou).max(50),
@@ -767,7 +779,10 @@ export const HomeView = z.object({
   account: PhoneAccount.optional(),
   /** 1.69: messages waiting for your offline computers, oldest first. */
   waiting: z.array(WaitingView).max(50).optional(),
+  /** 1.98 (BLG-2003): the pages of the plugins that are on, for a phone that may open Full Beluga, which shows them (`topic`). */
+  plugins: z.array(PluginPageView).max(40).optional(),
 });
+export type PluginPageView = z.infer<typeof PluginPageView>;
 export type HomeView = z.infer<typeof HomeView>;
 
 /**
@@ -1856,6 +1871,16 @@ export type PhoneControl = z.infer<typeof PhoneControl>;
 /** A tunnel's piece of bytes (`tun_data`), and how much may be in flight before the sender waits for `tun_ack`. */
 export const TUN_PIECE = 48 * 1024;
 export const TUN_WINDOW = 512 * 1024;
+/**
+ * 1.98 (BLG-2000): Full Beluga, the computer's own web page inside the phone app (full-proxy.ts, full-door.ts). One
+ * stream per connection its web view makes: `web_open`, then raw bytes both ways (a binary frame of the link, not
+ * JSON), `web_ack` for what was taken, `web_close`. The computer answers only a phone it allowed (`full`), and a
+ * side sends at most WEB_WINDOW bytes ahead of the acks.
+ */
+export const WEB_PIECE = 64 * 1024;
+export const WEB_WINDOW = 1024 * 1024;
+/** Streams one phone may have open at once (a web view uses six, a socket, and a few that are closing). */
+export const MAX_WEB_STREAMS = 32;
 const tunId = z.number().int().min(1).max(2 ** 31);
 const tunB64 = z.string().max(Math.ceil(TUN_PIECE / 3) * 4 + 4);
 
@@ -2010,6 +2035,10 @@ export const PhoneFrame = z.discriminatedUnion('t', [
   z.object({ t: z.literal('tun_data'), id: tunId, b64: tunB64 }),
   z.object({ t: z.literal('tun_ack'), id: tunId, n: z.number().int().min(1).max(TUN_WINDOW) }),
   z.object({ t: z.literal('tun_close'), id: tunId, error: z.string().max(300).optional() }),
+  /** 1.98: a page stream of Full Beluga (WEB_PIECE above). */
+  z.object({ t: z.literal('web_open'), id: tunId, /** For a plugin's frame alone (daemon/web-plugins.ts): it has no session, and is refused everything else. */ frames: z.literal(true).optional() }),
+  z.object({ t: z.literal('web_ack'), id: tunId, n: z.number().int().min(1).max(WEB_WINDOW) }),
+  z.object({ t: z.literal('web_close'), id: tunId }),
   /**
    * 1.18: a piece of the screen's video (after `mirror {on: true}`): H.264 Annex B, a key frame
    * carrying its SPS/PPS first; `ts` its time (µs); `w`×`h` the video, `sw`×`sh` the screen it
@@ -2052,6 +2081,9 @@ export const MacFrame = z.discriminatedUnion('t', [
   z.object({ t: z.literal('tun_data'), id: tunId, b64: tunB64 }),
   z.object({ t: z.literal('tun_ack'), id: tunId, n: z.number().int().min(1).max(TUN_WINDOW) }),
   z.object({ t: z.literal('tun_close'), id: tunId, error: z.string().max(300).optional() }),
+  /** 1.98: Full Beluga's streams. `why`: `off`, this phone isn't allowed (any more). */
+  z.object({ t: z.literal('web_ack'), id: tunId, n: z.number().int().min(1).max(WEB_WINDOW) }),
+  z.object({ t: z.literal('web_close'), id: tunId, why: z.string().max(40).optional() }),
   /** 1.18: the Mac took the screen video's piece `seq` (the phone paces itself by these). */
   z.object({ t: z.literal('vid_ack'), seq: z.number().int().min(0) }),
   /** 1.46: your computers and where to dial each (only to a phone with SINCE.computers): the whole list, each time it changes. */
@@ -2255,6 +2287,8 @@ export interface DeviceView {
   readonly note?: string;
   /** Claude using it (BLG-150): what you allow on the Mac, what the phone allows, and how it's reached now (the host fills this in; an older slice won't have it). */
   readonly control?: PhoneControlView;
+  /** It may open Full Beluga here (BLG-2000, full-phones.ts). */
+  readonly full?: boolean;
 }
 
 /**

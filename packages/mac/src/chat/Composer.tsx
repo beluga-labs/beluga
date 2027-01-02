@@ -38,6 +38,7 @@ import { fitHeight } from '../lib/fit-height.js';
 import { makeAhead, makeFailed } from '../lib/make-ahead.js';
 import { agentName, useAgentNameIn, useMyAgentName } from '../lib/agent-words.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
+import { webServed } from '../lib/boot.js';
 import { usePhoneLayout } from '../lib/phone-layout.js';
 import { getPrefs, usePrefs } from '../lib/prefs.js';
 import { sendsToTerminal } from '../lib/convo-mode.js';
@@ -629,6 +630,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     shownView.current = key;
     if (!autoFocus || !answersHere(ref.current)) return;
     if (again && ref.current?.closest('[data-chat-pane]')) return;
+    // On a phone the keyboard would cover half of the chat you opened to read: it comes when you tap the box.
+    if (phone && matchMedia('(pointer: coarse)').matches) return;
     ref.current?.focus();
   }, [state.view, autoFocus]);
 
@@ -1064,6 +1067,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
         ref={boxRef}
         style={effects ? (fireVars(prefs.maxFire) as React.CSSProperties) : undefined}
         data-fire={burning ? prefs.maxFire.show : undefined}
+        data-composer-box=""
         className={cx(s.box, burning ? (prefs.maxFire.border ? m.max : m.maxPlain) : effects && m.fxOnly, pending && s.asking, readOnly && s.readOnly, att.dropping && s.dropping, (plan || tasksMode || aside || sched.on || answering === 'plan') && s.planning)}
         data-plan={plan || tasksMode || aside || sched.on || answering === 'plan' || undefined}
         data-mode={sched.on ? 'schedule' : aside ? 'btw' : answering === 'plan' ? 'plan' : mode}
@@ -1180,6 +1184,27 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {keys.ghost}
         </div>
         <div className={s.bar} data-busy={queueing || compose.busy ? '' : undefined}>
+          {phone && webServed() && !readOnly ? (
+            // Nothing is dropped or pasted on a phone. An iPhone's own picker asks which; Android's goes one way at a time.
+            /Android/.test(navigator.userAgent) ? (
+              <ActionsDropdown
+                align="start"
+                items={[
+                  { label: 'Take a Photo', onSelect: () => void att.choose('camera') },
+                  { label: 'Photos', onSelect: () => void att.choose('photos') },
+                  { label: 'Files', onSelect: () => void att.choose() },
+                ]}
+              >
+                <button type="button" className={s.chip} aria-label="Add a photo or a file">
+                  <Icon name="plus" size={15} />
+                </button>
+              </ActionsDropdown>
+            ) : (
+              <button type="button" className={s.chip} aria-label="Add a photo or a file" onClick={() => void att.choose()}>
+                <Icon name="plus" size={15} />
+              </button>
+            )
+          ) : null}
           {planHome && homePlan ? (
             <ActionsDropdown
               align="start"

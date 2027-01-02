@@ -11,6 +11,7 @@ import { activityOf } from '@beluga/ui/workspace-models.js';
 import { useNow } from '../chat/Items.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { usePrefs } from '../lib/prefs.js';
 import { taskChatsItem } from '../layout/plan-task-chats.js';
 import { Button, Empty, IconButton, Segmented, Tip, Working, cx } from '../components/ui.js';
@@ -225,6 +226,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
   // The plan's conversation (its chat, the head Claude's last turn) loads with the page, the chat shown or not.
   useConversationLoaded(plan.home);
   const uiPrefs = usePrefs();
+  const phone = usePhoneLayout();
   const body = shownBody(plan);
   const keys = useMemo(() => new Map(view.milestones.flatMap((m) => m.tasks.flatMap((t) => (t.issue ? [[t.task.id, t.issue.key] as const] : [])))), [view]);
   const startable = useMemo(() => {
@@ -455,14 +457,15 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
   ];
   const more = tab ? [...tab.menu, ...own.map((item, i) => (i === 0 && tab.menu.length ? { ...item, separate: true } : item))] : own;
 
+  const display = phone ? prefs.onPhone : prefs.display;
   const stage = (
     <div className={p.stage}>
-      <div className={p.stageTools} data-list={(!drafting && prefs.display === 'outline') || undefined}>
+      <div className={p.stageTools} data-list={(!drafting && display === 'outline') || undefined}>
         {drafting ? null : (
           <Segmented<Display> size="small"
             label="Show"
-            value={prefs.display}
-            onChange={(display) => setPlanLayout((l) => ({ ...l, display }))}
+            value={display}
+            onChange={(next) => setPlanLayout((l) => (phone ? { ...l, onPhone: next } : { ...l, display: next }))}
             options={[
               { value: 'graph', label: 'Canvas', hint: 'The plan as a graph' },
               { value: 'outline', label: 'List', hint: 'Milestone by milestone' },
@@ -489,7 +492,7 @@ function Stage({ view, prefs, picked, setPicked, readOnly, back, chat, decide, t
       </div>
       {!body?.milestones.length ? (
         <Drafting plan={plan} />
-      ) : prefs.display === 'graph' ? (
+      ) : display === 'graph' ? (
         <Suspense fallback={<div className={p.canvasNote}>Laying out…</div>}>
           <PlanCanvas view={view} keys={keys} selected={picked} onSelect={setPicked} onStart={start} startable={startable} readOnly={readOnly} />
         </Suspense>

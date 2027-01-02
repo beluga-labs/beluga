@@ -123,7 +123,7 @@ export default function Pair() {
               </Animated.View>
               <View style={{ gap: 14 }}>
                 <Step n={1} text="Open Beluga on your computer" delay={260} />
-                <Step n={2} text="Settings › Devices › Phone › Pair a Phone (on a server: beluga pair)" delay={340} />
+                <Step n={2} text="Settings › Devices › Phone › Connect a Phone (on a server: beluga pair)" delay={340} />
                 <Step n={3} text="Scan the code, or type it here" delay={420} />
               </View>
             </ScrollView>
@@ -384,7 +384,7 @@ function Scan({ onBack, onCode, onLink }: { onBack: () => void; onCode: () => vo
           Scan your computer's code
         </T>
         <T v="callout" style={{ textAlign: 'center' }}>
-          Settings › Devices › Phone › Pair a Phone
+          Settings › Devices › Phone › Connect a Phone
         </T>
         <View style={{ width: 276, height: 276, marginTop: 22, borderRadius: 32, overflow: 'hidden', backgroundColor: color.sunken }}>
           {live ? (

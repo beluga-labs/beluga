@@ -6,8 +6,8 @@ import { isSecretPath } from '../core/shares.js';
 import { pluginAgentId } from '../external/plugin-line.js';
 import type { AgentMutes } from '../shared/agent-mute.js';
 import { backward, forward, isClone } from './clone.js';
-import { isFolder, pictureOf, windowCss } from './files.js';
-import { PluginHost } from './host.js';
+import { isFolder, pictureOf, readPluginFile, windowCss } from './files.js';
+import { type HostAnswer, PluginHost, type ServedAt } from './host.js';
 import { packFolder, zipName } from './pack.js';
 import { MANIFEST_FILE, type Manifest, abilitiesOf, abilityWords, isInside, readManifest } from './manifest.js';
 import type { PluginKept, PluginProblem, PluginStatus, PluginUpdates, PluginView, PluginsState } from './model.js';
@@ -706,6 +706,36 @@ export class Plugins {
       this.live.set(e.id, { ...base, key, base: this.host.base(key, rev) });
     }
     this.windowFile();
+  }
+
+  /** The plugin under this key, while it is on, for where Beluga is served (daemon/web-plugins.ts). */
+  private byKey(key: string): { readonly id: string; readonly dir: string; readonly manifest: Manifest } | undefined {
+    const e = this.entries.find((x) => this.live.get(x.id)?.key === key);
+    const manifest = e && this.live.get(e.id)?.manifest;
+    return e && manifest && !this.paused && this.statusOf(e) === 'on' ? { id: e.id, dir: e.dir, manifest } : undefined;
+  }
+
+  /** A file of a page, as its own server gives it. */
+  served(key: string, file: string, at: ServedAt): HostAnswer {
+    return this.host.answer(this.byKey(key) ? key : '', file, at);
+  }
+
+  /** A module of a mod that is on; nothing else of its folder. */
+  modFile(key: string, file: string): { readonly type: string; readonly body: Buffer } | undefined {
+    const p = this.byKey(key);
+    return p?.manifest.mod && /\.(m?js|json|map|wasm)$/i.test(file) ? readPluginFile(p.dir, file) : undefined;
+  }
+
+  /** The port of a program Beluga started for the plugin under this key, while it runs; none: nothing of ours is there. */
+  programPort(key: string, program: string, project?: string): { readonly plugin: string; readonly port: number; readonly pages: string } | undefined {
+    const p = this.byKey(key);
+    const url = p && this.programs.of(p.id).find((x) => x.program === program && x.project === project && x.state === 'running')?.url;
+    return p && url ? { plugin: p.id, port: Number(new URL(url).port), pages: this.live.get(p.id)!.base! } : undefined;
+  }
+
+  /** What its programs' pages keep in a browser that gives them no storage of their own (frame-store.ts). */
+  framesDir(id: string): string {
+    return path.join(this.dataDir(id), 'web');
   }
 
   private unserve(id: string): void {

@@ -5,6 +5,7 @@ import { Button, IconButton } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { workspaceSignal } from '../layout/attention-model.js';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
+import { isPhoneWidth } from '../lib/phone-layout.js';
 import { getPrefs, setPrefs } from '../lib/prefs.js';
 import { PluginChat } from './PluginChat.js';
 import { builderNote, changePlugin, putWords, setBuilder, useWords, wordsWritten } from './builder.js';
@@ -52,7 +53,7 @@ function Talk({ plugin }: { plugin: PluginView }) {
         write={write}
         onWritten={() => wordsWritten(plugin.id)}
         onStart={(id) => void home.api.plugins.keepChat(plugin.id, id).catch(() => undefined)}
-        empty={{ title: 'What should it do?', detail: 'Say it in your own words. Your agent changes the plugin, and you see it beside this chat.' }}
+        empty={{ title: 'What should it do?', detail: `Say it in your own words. Your agent changes the plugin, and you see it ${isPhoneWidth(window.innerWidth) ? 'when you close this chat' : 'beside this chat'}.` }}
       />
     </>
   );

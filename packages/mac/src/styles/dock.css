@@ -167,7 +167,7 @@
 }
 
 /* The terminal put away under the chat (⌘J): its kept box is out of the way too, not left over the conversation. */
-.dockview-theme-beluga .dv-render-overlay:has([data-away='true']) {
+.dockview-theme-beluga .dv-render-overlay[data-away] {
   display: none;
 }
 

@@ -65,8 +65,16 @@ export const ClientFrame = z.discriminatedUnion('t', [
     asks: z.literal(1).optional(),
     // On that link: this computer's name, so the member's agent can name it (BLG-1748).
     computer: z.string().max(80).optional().catch(undefined),
+    // A browser on the web port (docs/web.md, Coming back): `screen` is this page's own secret id, made once as it loads.
+    // With `boot` and `seq` (the daemon start it was attached to, the last action it has) it asks to go on from there; `page` is
+    // the daemon's record of it, as its last welcome said.
+    resume: z
+      .object({ screen: z.string().regex(/^[0-9a-f]{32}$/), boot: z.string().max(64).optional(), seq: z.number().int().min(0).optional(), page: z.string().max(64).optional() })
+      .optional()
+      .catch(undefined),
   }),
-  z.object({ t: z.literal('call'), id, method: z.string().max(100), args: z.array(z.unknown()).max(20) }),
+  // `done` (a page that sent `resume`): it has the answer to every call before this number.
+  z.object({ t: z.literal('call'), id, method: z.string().max(100), args: z.array(z.unknown()).max(20), done: z.number().int().min(0).optional() }),
   z.object({
     t: z.literal('attention'),
     attention: z.object({ shown: z.array(z.string().max(200)).max(50), visible: z.array(z.string().max(200)).max(50), files: z.boolean(), front: z.boolean().optional() }),
@@ -95,7 +103,11 @@ export type ClientFrame = z.input<typeof ClientFrame>;
 
 /** Daemon → screen (trusted: the daemon is this computer's own Beluga). */
 export type DaemonFrame =
-  | { readonly t: 'welcome'; readonly clientId: string; readonly version: string; readonly ipc: number; readonly snapshot: DomainState; readonly seq: number; readonly clients: number }
+  | { readonly t: 'welcome'; readonly clientId: string; readonly version: string; readonly ipc: number; readonly snapshot: DomainState; readonly seq: number; readonly clients: number; readonly boot?: string; readonly page?: string; readonly kept?: boolean }
+  // In place of a welcome, only for a page that asked to go on (`resume` with its boot and seq): what it missed, in order.
+  // `boot` (here and in its welcome): this start of the daemon. `kept`: what this page asked before is known, so asking
+  // again never runs anything twice.
+  | { readonly t: 'resumed'; readonly clientId: string; readonly version: string; readonly ipc: number; readonly seq: number; readonly clients: number; readonly boot: string; readonly page: string; readonly kept: boolean; readonly actions: ReadonlyArray<{ readonly t: 'action'; readonly seq: number; readonly action: Action }> }
   | { readonly t: 'snapshot'; readonly snapshot: DomainState; readonly seq: number }
   | { readonly t: 'action'; readonly seq: number; readonly action: Action }
   | { readonly t: 'result'; readonly id: string; readonly ok: boolean; readonly value?: unknown; readonly error?: string }

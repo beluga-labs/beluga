@@ -78,7 +78,7 @@ function Line({ line, tile, picked, label, slim }: { line: PlaceLine; tile: (x: 
   const scrolls = line.style === 'scroll';
   // The picked place is never out of sight in a row that scrolls (opened from ⌘K, say).
   useEffect(() => {
-    if (scrolls) row.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (scrolls) row.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [scrolls, picked]);
   // A wheel that only turns up and down moves it sideways.
   useEffect(() => {

@@ -378,3 +378,29 @@
   animation: none;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
+
+/* A phone: the way back, the file's name and its tools, in one line or two. */
+@media (max-width: 700px) {
+  .bar {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    height: auto;
+    min-height: 48px;
+    padding: 6px 8px;
+  }
+  .back {
+    height: 36px;
+  }
+  .back kbd,
+  .divider,
+  .crumb {
+    display: none;
+  }
+  .crumbs {
+    flex: 1 1 9rem;
+  }
+  .crumbFile {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+}

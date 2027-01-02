@@ -4,6 +4,7 @@ import type { PluginView } from '@beluga/plugins/model.js';
 import { useActions } from '../lib/actions.js';
 import { FrameContext } from '../layout/frame.js';
 import { toast, useBeluga } from '../lib/beluga.js';
+import { webServed } from '../lib/boot.js';
 import { getPrefs } from '../lib/prefs.js';
 import { sameDeep } from '../lib/stable.js';
 import { callsFor, snapshotOf } from './calls.js';
@@ -13,6 +14,7 @@ import { type ChatSpot, MAX_CHATS, type OpenMenu, PageParts, readChat, readMenu,
 import { keyFromPage } from './page-keys.js';
 import { copyPage, dropsInto, pageDictation, savePage, talkKeys, type VoiceSpot } from './page-powers.js';
 import { PageVoice } from './PageVoice.js';
+import { filesOf, useFramesReady } from './served.js';
 import { onStored } from './stored.js';
 import { readToolbar, setToolbar } from './toolbar.js';
 import { onCommand, takeCommand } from './commands.js';
@@ -43,7 +45,16 @@ interface PluginFrameProps {
 /** How often a page that watches your projects and chats is told of a change, at most. */
 const STATE_MS = 400;
 
-export function PluginFrame({ plugin, page, url, title, screen, projectId, onHeight, hidden }: PluginFrameProps) {
+export function PluginFrame(props: PluginFrameProps) {
+  const ready = useFramesReady();
+  return ready ? <Frame {...props} /> : props.screen ? (
+    <div className={s.opening} role="status">
+      Opening {props.title}…
+    </div>
+  ) : null;
+}
+
+function Frame({ plugin, page, url, title, screen, projectId, onHeight, hidden }: PluginFrameProps) {
   const { home, ui: paneUi } = useBeluga();
   const ui = paneUi.windowStore;
   const actions = useActions();
@@ -62,9 +73,11 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
   const place = useRef<{ screen?: string | undefined; projectId?: string | undefined; onHeight?: ((height: number) => void) | undefined; corner?: { width: number; height: number } | undefined }>({});
   // Told again without loading the page again: another project picked, the theme changed.
   const tell = useRef<(event: 'hello' | 'context') => void>(() => undefined);
-  const src = url ?? `${plugin.base}${page}`;
+  const src = url ?? `${filesOf(plugin)}${page}`;
+  // A program's page has the origin of its port, in the app. Served beside Beluga it must not have Beluga's, so it has none.
+  const ownOrigin = url !== undefined && !webServed();
   // A page of the plugin's folder has no origin of its own ("null"), so none can be named: what is sent goes to its own frame.
-  const target = url ? new URL(url).origin : '*';
+  const target = ownOrigin ? new URL(url).origin : '*';
   const corner = useContext(FrameContext).corner;
   place.current = { screen, projectId, onHeight, corner };
 
@@ -168,7 +181,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       confirm: (question) => calls.confirm!(readQuestion(question)),
     };
     const onMessage = (e: MessageEvent): void => {
-      if (!frame.current || e.source !== frame.current.contentWindow || (url && e.origin !== target)) return;
+      if (!frame.current || e.source !== frame.current.contentWindow || (ownOrigin && e.origin !== target)) return;
       const m = e.data as { beluga?: unknown; id?: unknown; method?: unknown; args?: unknown } | null;
       if (m?.beluga !== 1 || typeof m.method !== 'string') return;
       const args = Array.isArray(m.args) ? (m.args as unknown[]) : [];
@@ -291,7 +304,7 @@ export function PluginFrame({ plugin, page, url, title, screen, projectId, onHei
       src={src}
       title={title}
       // Its program's page keeps its own origin (another one than the window's) and so its storage.
-      sandbox={url ? 'allow-scripts allow-same-origin allow-forms allow-downloads allow-modals' : 'allow-scripts allow-forms allow-downloads'}
+      sandbox={ownOrigin ? 'allow-scripts allow-same-origin allow-forms allow-downloads allow-modals' : `allow-scripts allow-forms allow-downloads${url ? ' allow-modals' : ''}`}
       allow={url ? 'clipboard-write; microphone' : 'clipboard-write'}
       referrerPolicy="no-referrer"
       {...(hidden ? { 'aria-hidden': true, tabIndex: -1 } : {})}

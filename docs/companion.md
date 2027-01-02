@@ -66,7 +66,7 @@ Beluga has no accounts: you are your Ed25519 identity (`~/.beluga/identity.json`
 private key never leaves the Mac. The phone gets its own key and a **device certificate** your
 identity signs, so it can prove it speaks for you without being able to sign as you.
 
-1. **Mac › Settings › Devices › Phone › Pair a Phone** opens a one-time pairing (`beluga://device#<secret>`,
+1. **Mac › Settings › Devices › Phone › Connect a Phone… › With the Beluga app** opens a one-time pairing (`beluga://device#<secret>`,
    128 bits, 10 minutes, one use) as a QR code, plus a short code to type (`K7QM-4XPA-R2TD`, as
    friend codes, but stretched with Argon2id at 64 MiB so the phone can do it with sodium; works
    for 10 minutes).
@@ -491,6 +491,69 @@ the same output live, and either can type.
   device (the firewall, the pinned keys, the certificate you issued and can revoke), and it's
   logged on the Mac: which phone opened, started or closed which terminal, and how many characters
   it typed, never what.
+
+## In a browser
+
+The same app runs in a browser at `/companion/` on the computer's web port, with a WebSocket for its link and the browser's
+session for its pairing ([docs/web.md](web.md), "Companion in a browser"). What differs is in `.web.ts` files beside the
+phone's: the link (`lib/link/bare.web.ts`, `served.web.ts`), Full Beluga as the page next door (`lib/full.web.ts`), dictation
+through the computer (`lib/voice.web.ts`). Saving is a download. A new screen or native module needs a web answer too: work
+there, or stay out of the way (`served()`, `Platform.OS`).
+
+## Full Beluga (BLG-2000)
+
+Companion is made for a phone and leaves things out on purpose. Full Beluga is the other face of the app: the same page a
+browser shows ([docs/web.md](web.md)), with everything the computer's Beluga can do, in a web view inside the app.
+Companion is what the app starts with; Settings has Open Full Beluga, and Start in Full Beluga.
+
+**The way there is the phone's own link**, never the public one: no address, no join link, no password, and a relay in
+between sees only ciphertext.
+
+```beluga-graph
+{"title": "Full Beluga's page over the phone's link", "direction": "right",
+ "nodes": [
+  {"id": "web", "type": "client", "label": "Web view", "sublabel": "components/FullLayer.tsx", "group": "phone"},
+  {"id": "proxy", "type": "service", "label": "Loopback port", "sublabel": "full-proxy.ts · in the link worklet", "group": "phone", "emphasis": true},
+  {"id": "phone", "type": "group", "label": "Your phone"},
+  {"id": "door", "type": "service", "label": "Full door", "sublabel": "full-door.ts · is this phone allowed?", "group": "pc", "emphasis": true},
+  {"id": "srv", "type": "service", "label": "Web port's server", "sublabel": "daemon/web.ts, on no port", "group": "pc"},
+  {"id": "daemon", "type": "service", "label": "Daemon", "sublabel": "a web screen, as a browser is", "group": "pc"},
+  {"id": "pc", "type": "group", "label": "Your computer"}],
+ "edges": [
+  {"from": "web", "to": "proxy", "label": "http and a socket, with a cookie", "kind": "call"},
+  {"from": "proxy", "to": "door", "label": "web_open, bytes, acks (Noise)", "kind": "data"},
+  {"from": "door", "to": "srv", "label": "a connection", "kind": "call"},
+  {"from": "srv", "to": "daemon", "label": "adopt", "kind": "call"}]}
+```
+
+- **Streams.** Each connection the web view makes is one stream: `web_open {id}`, then its bytes both ways in a binary frame
+  of their own (kind 6: `[u32 id][bytes]`, not JSON), `web_ack {id, n}` for what was taken, `web_close {id, why?}`. A side
+  sends at most `WEB_WINDOW` (1 MB) ahead of the acks, so a slow reader holds up only itself. Since 1.98; an older
+  computer sends no `mac.full` in Home, and the app says to update it.
+- **Only this app's web view gets in.** Any app on a phone can reach a loopback port. So a connection's first request needs
+  a cookie with a 256-bit secret, made new each time the worklet starts; the web view gets it once, from an address only the
+  app is told. Anything else gets a 403 and never reaches the link. The port stays open as long as Full Beluga does, link
+  or no link, so no other app can take its place while the page waits.
+- **Allowed on the computer, per phone.** Settings › Devices › Phone › Full Beluga (or `beluga phones full <name> on`), off by
+  default, kept in `~/.beluga/full-phones.json` (0600). The daemon asks for every stream; off again ends the open ones at
+  once (`why: "off"`), and the app takes its page away. A factory member's phone never gets it. The phone can ask: a notice
+  shows on the computer, once a minute at most. Allowing it raises a notice, and so does its first opening.
+- **The phone's lock.** The app asks for the fingerprint, face or code each time it opens, and again after 5 minutes away.
+  The page loads behind the lock meanwhile, where it can't be seen, read out or pressed, so it's there once you're through.
+  A phone without a screen lock can't open it. This guards the phone in someone's hand; what the computer checks is the
+  phone's key and that it's allowed.
+- **What the page is.** A `web` screen, as a browser is: who may come in (links, the password, browsers, this very switch)
+  is refused to it (`WEB_ADMIN` in `src/daemon/server.ts`).
+- **Coming back.** The app keeps the web view, hidden or shown. The link still closes 15 s after the app goes to the
+  background; the page then waits with its last state, and when the link is back it catches up with what changed
+  (docs/web.md, "Coming back").
+- **The first opening.** Once it's allowed, the app fetches the page's files in the background (`/warm`), once for each
+  version of Beluga on the computer. They're named by their contents, so an update brings only the changed ones.
+- **What the app does for the page** (`packages/mac/src/lib/phone-app.ts`): links open in the phone's apps, copying, saving files,
+  taps you feel, asking Android for the camera, the colour of the bars, the phone's Back (Companion again when there's nothing left to go back to), and
+  a notification opens what it's about here for who starts in Full Beluga.
+- **Your plugins** (BLG-2003). Companion draws none. Work › Plugins lists their screens (`HomeView.plugins`, only for a phone that
+  may open Full Beluga, and for a browser), and a tap opens one in Full Beluga (docs/plugins.md, "In a browser and on a phone").
 
 ## Any network
 

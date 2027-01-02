@@ -326,8 +326,10 @@ export function terminalPage(opts: { scheme: 'light' | 'dark'; cols: number; row
   const boot = { theme: xtermTheme(theme), cols: opts.cols, rows: opts.rows, size: opts.font ?? FONT_DEFAULT, font, family, min: FONT_MIN, max: FONT_MAX, def: FONT_DEFAULT, fitMin: FIT_MIN, lineHeight: LINE_HEIGHT, pad: PAD };
   // `</script>` can't appear inside an inline script.
   const safe = (s: string): string => s.replace(/<\/script/gi, '<\\/script');
+  // Served by a computer (served.ts): the same code, as files.
+  const scripts = XTERM_JS ? `<script>${safe(XTERM_JS)}</script>\n<script>${PAGE_JS}(${safe(JSON.stringify(boot))});</script>` : `<script type="application/json" id="boot">${JSON.stringify(boot).replaceAll('<', '\\u003c')}</script><script src="/companion/terminal.js"></script>`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<style>${TERM_FONT_CSS}${XTERM_CSS}
+${XTERM_JS ? '' : '<link rel="stylesheet" href="/companion/terminal.css">'}<style>${TERM_FONT_CSS}${XTERM_CSS}
 html,body{margin:0;padding:0;height:100%;background:${theme.background};overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 #wrap{position:absolute;inset:0;overflow:auto;padding:${PAD}px;box-sizing:border-box;touch-action:none;scrollbar-width:none}
 #wrap::-webkit-scrollbar{display:none}
@@ -336,7 +338,6 @@ html,body{margin:0;padding:0;height:100%;background:${theme.background};overflow
 .xterm .xterm-viewport{scrollbar-width:none}
 .xterm .xterm-scrollable-element>.scrollbar{display:none!important}
 </style></head><body><div id="wrap"><div id="term"></div></div>
-<script>${safe(XTERM_JS)}</script>
-<script>${PAGE_JS}(${safe(JSON.stringify(boot))});</script>
+${scripts}
 </body></html>`;
 }

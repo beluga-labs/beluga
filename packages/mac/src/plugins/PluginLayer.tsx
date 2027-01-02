@@ -4,7 +4,6 @@ import { type PluginView, pluginsOn } from '@beluga/plugins/model.js';
 import { Button } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
-import { webServed } from '../lib/boot.js';
 import { PluginFrame } from './PluginFrame.js';
 import { startMod } from './mods.js';
 import { reloadWindow, safeWindow, turnOffCrashed } from './safe.js';
@@ -23,12 +22,8 @@ export function PluginLayer() {
   return (
     <>
       {on.map((p) => (p.manifest?.styles.length ? <Styles key={p.id} plugin={p} /> : null))}
-      {webServed() ? null : (
-        <>
-          {on.map((p) => (p.manifest?.background ? <PluginFrame key={p.id} plugin={p} page={p.manifest.background} title={p.name} hidden /> : null))}
-          <Mods plugins={state.items.filter((p) => p.status === 'on' && !state.paused && p.manifest?.mod)} />
-        </>
-      )}
+      {on.map((p) => (p.manifest?.background ? <PluginFrame key={p.id} plugin={p} page={p.manifest.background} title={p.name} hidden /> : null))}
+      <Mods plugins={state.items.filter((p) => p.status === 'on' && !state.paused && p.manifest?.mod)} />
       <Slot name="window" />
     </>
   );
