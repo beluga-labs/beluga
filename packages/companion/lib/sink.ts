@@ -30,10 +30,11 @@ let seq = 0;
 
 /**
  * The cache's folders: full pictures as the viewer shows them, and copies on their way to being
- * saved (lib/saved.ts). Nothing in them outlives the launch that fetched it (the store's files are
- * in memory), so they're emptied when the app starts and from Settings › Storage (BLG-125).
+ * saved (lib/saved.ts), and Expo's copies of photos and files picked to send (lib/pick.ts). Nothing
+ * in them outlives the launch that fetched it (the store's files are in memory), so they're emptied
+ * when the app starts and from Settings › Storage (BLG-125).
  */
-export const CACHE_DIRS = { picture: 'beluga-pictures', save: 'beluga-saving' } as const;
+export const CACHE_DIRS = { picture: 'beluga-pictures', save: 'beluga-saving', photos: 'ImagePicker', files: 'DocumentPicker' } as const;
 
 /** Pieces appended to a cache file (a new name each fetch: the image view caches by URI). */
 export function fileSink(ref: string, mime: string | undefined, purpose: keyof typeof CACHE_DIRS = 'picture'): Sink {

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withAttachments } from '../packages/companion/lib/composer.js';
+import { MAX_UPLOAD_BYTES, MAX_UPLOADS } from '../src/companion/protocol.js';
 
 /**
  * The phone's sends (packages/companion/lib/sends.ts): shown at once, counted as sent only when the
@@ -51,7 +53,7 @@ function conv(...yours: { id: string; text: string }[]) {
 type SendLike = { id: string; text: string; state: string; error?: string; topic?: string };
 interface Sends {
   message(topic: string, text: string, call: Call): void;
-  start(start: { kind: string; label: string; target: string }, text: string, call: Call): string;
+  start(start: { kind: string; label: string; target: string }, text: string, call: Call, opts?: { files?: readonly unknown[] }): string;
   of(where: string): readonly SendLike[];
   get(id: string): SendLike | undefined;
   retry(id: string): void;
@@ -59,6 +61,7 @@ interface Sends {
   draft: unknown;
 }
 const SENDS = '../packages/companion/lib/sends.ts';
+const file = (name: string) => ({ name, mime: 'application/octet-stream', uri: `file:///cache/${name}`, size: 10 });
 
 async function fresh(): Promise<Sends> {
   vi.resetModules();
@@ -140,15 +143,26 @@ describe('a message', () => {
 });
 
 describe('a start from Ask', () => {
-  it('refused after you left its screen: says so, and Ask gets the words back', async () => {
+  it('refused after you left its screen: says so, and Ask gets the words and files back', async () => {
     const sends = await fresh();
-    const id = sends.start({ kind: 'worktree', label: 'beluga', target: 'project:beluga' }, 'Fix the login', call('Start'));
+    const files = [file('a.pdf'), file('b.zip')];
+    const id = sends.start({ kind: 'worktree', label: 'beluga', target: 'project:beluga' }, 'Fix the login', call('Start'), { files });
     sends.showing(id)(); // the screen opened and closed
     await flush();
     fake.answers[0]!.reject(new Error('No such project'));
     await flush();
     expect(sends.get(id)).toBeUndefined();
-    expect(sends.draft).toEqual({ text: 'Fix the login', target: 'project:beluga', how: 'worktree' });
+    expect(sends.draft).toEqual({ text: 'Fix the login', target: 'project:beluga', how: 'worktree', files });
     expect(fake.toasts.at(-1)).toMatchObject({ tone: 'error' });
+  });
+
+  it('files added go after the ones there, each once; what one message can’t take is said, never dropped quietly', () => {
+    const first = withAttachments([], [file('a.pdf'), file('b.zip')]);
+    const more = withAttachments(first.list, [file('b.zip'), file('c.mov')]);
+    expect(more).toEqual({ list: [file('a.pdf'), file('b.zip'), file('c.mov')] });
+    const big = withAttachments(more.list, [{ ...file('huge.mov'), size: MAX_UPLOAD_BYTES + 1 }, ...Array.from({ length: MAX_UPLOADS }, (_, i) => file(`${i}.txt`))]);
+    expect(big.list).toHaveLength(MAX_UPLOADS);
+    expect(big.list.slice(0, 3)).toEqual(more.list);
+    expect(big.left).toMatch(/huge\.mov.*3 left out/);
   });
 });

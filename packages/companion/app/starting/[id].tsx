@@ -10,7 +10,7 @@ import { Breathe, TypingDots } from '../../components/Live';
 import { ProjectMark } from '../../components/ProjectMark';
 import { Header, Screen } from '../../components/Screen';
 import { Button, Card, IconBadge, T, type Tone } from '../../components/ui';
-import { sends, type StartKind, useSend } from '../../lib/sends';
+import { sends, type StartKind, useSend, wordsOf } from '../../lib/sends';
 import { store } from '../../lib/store';
 import { color } from '../../lib/theme';
 
@@ -40,10 +40,10 @@ export default function Starting() {
         // It's there: this screen becomes it.
         router.replace((s.plan ? `/plan/${encodeURIComponent(s.plan)}` : convHref(s.topic!, s.on)) as never);
       } else if (s.state === 'failed' && s.start) {
-        // Undone: back where you were, Ask open again with your words.
+        // Undone: back where you were, Ask open again with your words and files.
         store.toast({ text: s.error ?? "It didn't start.", tone: 'error' });
         router.back();
-        setTimeout(() => (sends.remove(s.id), router.push({ pathname: '/ask', params: { text: s.text, to: s.start!.target, how: s.start!.kind } })), 80);
+        setTimeout(() => (sends.giveBack(s.id), router.push('/ask')), 80);
       }
     }, [s?.state]),
   );
@@ -62,7 +62,7 @@ export default function Starting() {
             <Animated.View entering={FadeIn.duration(180)} style={{ alignItems: 'flex-end', paddingLeft: 48 }}>
               <View style={{ backgroundColor: color.card, borderRadius: 20, borderBottomRightRadius: 6, paddingVertical: 10, paddingHorizontal: 14 }}>
                 <T v="body" style={{ fontSize: 15 }}>
-                  {s.text}
+                  {wordsOf(s)}
                 </T>
               </View>
             </Animated.View>

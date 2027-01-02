@@ -1,8 +1,10 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOADS } from './link/protocol';
+
 /**
  * What the composer's one round button does (components/Composer.tsx), kept free of React so it
  * can be tested. While Claude works, a tap queues (as the Mac's ↩: after what Claude is doing) and
- * Steer (the Mac's ⌥↩: now, at its next step) is a long-press away. Photos go with a message, not
- * with a steer: the Mac's steer takes words only, so with photos the message queues.
+ * Steer (the Mac's ⌥↩: now, at its next step) is a long-press away. Files go with a message, not
+ * with a steer: the Mac's steer takes words only, so with files the message queues.
  */
 export type ComposerAction = 'send' | 'queue' | 'steer' | 'stop' | 'idle';
 
@@ -11,8 +13,8 @@ export interface ComposerState {
   readonly working: boolean;
   /** Words in the field (trimmed). */
   readonly hasText: boolean;
-  /** Photos attached. */
-  readonly photos: number;
+  /** Photos and files attached. */
+  readonly files: number;
   /** This conversation can be steered (the screen gave an onSteer). */
   readonly canSteer: boolean;
   /** This conversation can be stopped (the screen gave an onStop). */
@@ -27,11 +29,11 @@ export interface ComposerPlan {
 }
 
 export function composerPlan(s: ComposerState): ComposerPlan {
-  const content = s.hasText || s.photos > 0;
+  const content = s.hasText || s.files > 0;
   if (!content) return { tap: s.working && s.canStop ? 'stop' : 'idle', more: [] };
   if (!s.working) return { tap: 'send', more: [] };
   // Working: a tap queues. Steer is one long-press away, for words only.
-  const steer = s.canSteer && s.hasText && s.photos === 0;
+  const steer = s.canSteer && s.hasText && s.files === 0;
   return { tap: s.canSteer ? 'queue' : 'send', more: steer ? ['queue', 'steer'] : [] };
 }
 
@@ -48,5 +50,23 @@ export function fieldHeight(content: number): number {
   return Math.round(Math.min(max, Math.max(min, content)));
 }
 
-/** At most this many photos in one message (the Mac's MAX_UPLOADS). */
-export const MAX_PHOTOS = 10;
+/** Something that goes with a message: a photo, a file from the phone, or what another app shared. Its bytes are read when it's sent. */
+export interface Attachment {
+  readonly name: string;
+  readonly mime: string;
+  readonly uri: string;
+  /** In bytes, when the phone knows. */
+  readonly size?: number | undefined;
+}
+
+/** What was added goes after what's there, each once, within what one message takes. `left`: what didn't come along, in words. */
+export function withAttachments(have: readonly Attachment[], added: readonly Attachment[]): { readonly list: readonly Attachment[]; readonly left?: string } {
+  const fresh = added.filter((a) => !have.some((x) => x.uri === a.uri));
+  const big = fresh.filter((a) => (a.size ?? 0) > MAX_UPLOAD_BYTES);
+  const all = [...have, ...fresh.filter((a) => !big.includes(a))];
+  const left = [
+    ...(big.length ? [`Too big to send (up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB each): ${big.map((a) => a.name).join(', ')}.`] : []),
+    ...(all.length > MAX_UPLOADS ? [`One message takes up to ${MAX_UPLOADS} files: ${all.length - MAX_UPLOADS} left out.`] : []),
+  ].join(' ');
+  return { list: all.slice(0, MAX_UPLOADS), ...(left ? { left } : {}) };
+}

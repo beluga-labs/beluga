@@ -834,6 +834,11 @@ class Store {
     return this.welcomed && this.state.phase === 'open' && Boolean(this.transport);
   }
 
+  /** Not linked, and a link may still come by itself soon (the app just opened, or it dropped): the computer wasn't found away. */
+  get linking(): boolean {
+    return !this.linked && this.state.phase !== 'asleep' && this.state.phase !== 'refused';
+  }
+
   // ---- your Mac using this phone (BLG-150)
 
   private offAcc?: () => void;
@@ -1050,23 +1055,27 @@ class Store {
 
   /**
    * Send a file to the Mac (`put`, pieces of COMPANION_PIECE in order, one id): → its `up:` ref,
-   * for companion.ask / companion.post. Only while linked (a photo isn't queued).
+   * for companion.ask / companion.post. Only while linked (a file isn't queued). `on`: to one of
+   * your computers, over its own link.
    */
-  async put(name: string, mime: string, b64: string): Promise<string> {
-    const bytes = fromB64(b64);
-    if (bytes.length > MAX_UPLOAD_BYTES) throw new Error('That file is too big to send (up to 25 MB).');
-    if (this.state.phase !== 'open' || !this.transport) throw new Error(`${this.words().Your} is away.`);
-    const id = this.seq++;
+  async put(name: string, mime: string, bytes: Uint8Array, on?: string): Promise<string> {
+    if (bytes.length > MAX_UPLOAD_BYTES) throw new Error(`${name} is too big to send (up to 25 MB).`);
+    const work = on ? this.computerWork : undefined;
+    if (on ? !work : this.state.phase !== 'open' || !this.transport) throw new Error(`${this.words(on).Your} is away.`);
+    const id = work ? work.nextId() : this.seq++;
     for (let off = 0; ; off += COMPANION_PIECE) {
       const piece = bytes.subarray(off, off + COMPANION_PIECE);
       const eof = off + piece.length >= bytes.length;
-      const value = (await new Promise<unknown>((resolve, reject) => {
-        if (!this.transport) return reject(new Error(`${this.words().Your} is away.`));
-        this.pending.set(id, { resolve, reject });
-        this.transport.send({ t: 'put', id, name: name.slice(0, 200) || 'photo.jpg', mime: mime.slice(0, 100), size: bytes.length, off, b64: toB64(piece), eof });
-      })) as { ref?: string } | undefined;
+      const frame = { t: 'put' as const, id, name: name.slice(0, 200) || 'file', mime: mime.slice(0, 100), size: bytes.length, off, b64: toB64(piece), eof };
+      const value = (await (work
+        ? work.ask(on!, frame)
+        : new Promise<unknown>((resolve, reject) => {
+            if (!this.transport) return reject(new Error(`${this.words().Your} is away.`));
+            this.pending.set(id, { resolve, reject });
+            this.transport.send(frame);
+          }))) as { ref?: string } | undefined;
       if (eof) {
-        if (!value?.ref) throw new Error(`${this.words().Your} didn't take the file.`);
+        if (!value?.ref) throw new Error(`${this.words(on).Your} didn't take the file.`);
         return value.ref;
       }
     }

@@ -71,6 +71,13 @@ describe('each computer’s work on the phone', () => {
     expect(w.take(MINI, { t: 'result', id: n, ok: true, value: 'done' })).toBe(true);
     await expect(answer).resolves.toBe('done');
 
+    // A file's pieces go the same way, and wait as long as the link holds.
+    const piece = w.ask(MINI, { t: 'put', id: w.nextId(), name: 'a.pdf', mime: 'application/pdf', size: 1, off: 0, b64: 'AA==', eof: true });
+    const put = sent.at(-1)!.frame as Extract<PhoneFrame, { t: 'put' }>;
+    expect(put.id).not.toBe(n);
+    w.take(MINI, { t: 'result', id: put.id, ok: true, value: { ref: 'up:x' } });
+    await expect(piece).resolves.toEqual({ ref: 'up:x' });
+
     const refused = w.call(MINI, 'session.setPrefs', []);
     const m = (sent.at(-1)!.frame as Extract<PhoneFrame, { t: 'call' }>).id;
     w.take(MINI, { t: 'result', id: m, ok: false, error: 'session.setPrefs is only on your Mac' });

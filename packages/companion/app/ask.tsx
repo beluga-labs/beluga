@@ -1,12 +1,12 @@
 import { ProjectMark } from '../components/ProjectMark';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Activity, ArrowUp, Camera, ChevronDown, Folder, ImagePlus, Laptop, ListChecks, MessageCircleQuestion, MessageSquare, Mic, Sparkles, Square, Workflow, X } from 'lucide-react-native';
+import { Activity, ArrowUp, Camera, ChevronDown, Folder, Laptop, ListChecks, MessageCircleQuestion, MessageSquare, Mic, Plus, Search, Sparkles, Square, Workflow, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { AgentChoice, type PickedAgent } from '../components/AgentChoice';
 import { RunsOnRow, runsOnOptions } from '../components/Computers';
-import { PhotoStrip } from '../components/Composer';
+import { AttachmentStrip } from '../components/Composer';
 import { convHref } from '../components/Conv';
 import { Options } from '../components/Options';
 import { Sheet } from '../components/Sheet';
@@ -16,8 +16,7 @@ import { useComputers, useView, useViewAt, useComputerWords } from '../lib/hooks
 import { kv } from '../lib/kv';
 import { type Call, calls } from '../lib/link/calls';
 import { type HomeView, type PeopleView, type Topic, type WorkView, isMacTopic } from '../lib/link/protocol';
-import { MAX_PHOTOS } from '../lib/composer';
-import { type Photo, pickPhotos, upload, withPhotos } from '../lib/pick';
+import { upload, useAttachments } from '../lib/pick';
 import { sends } from '../lib/sends';
 import { store } from '../lib/store';
 import { appendSpoken } from '../lib/dictate';
@@ -26,9 +25,12 @@ import { useVoice, voiceAvailable } from '../lib/voice';
 import { VoiceButton, VoiceNote, VoiceStage, voiceActive } from '../components/Voice';
 
 /**
- * The Ask button's sheet: write, (attach photos), send. Where it goes is one pill: tap it to
- * pick Your Mac (first, and the default: your Claude for the whole Mac), a project, an open
- * conversation, or a friend's Claude. The answer comes back into that conversation, which opens.
+ * The Ask button's sheet: write, attach photos and files, send. Where it goes is one pill: tap it to
+ * pick Your Mac (first, and the default: your Claude for the whole Mac), a project, one of your
+ * chats, or a friend's Claude. The answer comes back into that conversation, which opens.
+ *
+ * What another app shares with Beluga (app/share.tsx) comes here too, already attached: it opens on
+ * where it goes, your chats first.
  *
  * In a project (1.5) it's what the Mac's project home offers, as three icon chips: a new worktree
  * with Claude on your words (the default; Plan first beside it is Claude Code's plan mode: it
@@ -45,6 +47,8 @@ import { VoiceButton, VoiceNote, VoiceStage, voiceActive } from '../components/V
 type Target = { kind: 'mac'; topic: Topic; label: string } | { kind: 'project'; id: string; label: string; icon?: string; empty?: boolean } | { kind: 'conv'; topic: Topic; label: string; project?: string; icon?: string } | { kind: 'friend'; id: string; name: string; label: string };
 const ICON: Record<Target['kind'], { Icon: typeof Folder; tone: Tone }> = { mac: { Icon: Laptop, tone: 'sky' }, project: { Icon: Folder, tone: 'butter' }, conv: { Icon: MessageSquare, tone: 'sky' }, friend: { Icon: Sparkles, tone: 'lavender' } };
 const ASSISTANT: Topic = 'conv:mac:assistant';
+/** Chats listed before you search (all that run now, and the newest up to this many). */
+const RECENT_CHATS = 8;
 
 /** How a project takes your words (BLG-69): a chat (its agent gets a worktree itself when it changes files), or a plan. */
 type Mode = 'plan' | 'question';
@@ -57,8 +61,9 @@ const MODES: ReadonlyArray<{ mode: Mode; label: string; Icon: typeof Folder; ton
 export default function Ask() {
   const w = useComputerWords();
   const params = useLocalSearchParams<{ friend?: string; topic?: string; text?: string; to?: string; how?: string; voice?: string }>();
-  // A start that didn't go gives its words back (and where they were going): from its screen, or left for here.
+  // A start that didn't go gives its words and files back (and where they were going); a share leaves what it brought.
   const [back] = useState(() => (params.text !== undefined ? { text: params.text, target: params.to, how: params.how } : sends.draft));
+  const shared = back && 'shared' in back && back.shared === true;
   const [visible, setVisible] = useState(true);
   // Runs on (BLG-810): This Mac (none) or one of your computers, the last pick kept while it's still yours.
   const computers = useComputers();
@@ -80,8 +85,10 @@ export default function Ask() {
     const t = setTimeout(() => field.current?.focus(), 350);
     return () => clearTimeout(t);
   }, []);
-  const [pics, setPics] = useState<readonly Photo[]>([]);
-  const [picking, setPicking] = useState(false);
+  const files = useAttachments(back && 'files' in back ? back.files : undefined);
+  const [adding, setAdding] = useState(false);
+  const [picking, setPicking] = useState(shared === true);
+  const [query, setQuery] = useState('');
   const [mode, setMode] = useState<Mode>(() => MODES.find((m) => m.mode === back?.how)?.mode ?? 'question');
   // Who works an advanced plan's milestones and tasks (BLG-498): none is your default agent.
   const [agent, setAgent] = useState<PickedAgent | undefined>();
@@ -106,7 +113,10 @@ export default function Ask() {
     // Only your own projects take a new chat: not the room, a friend's shared project or "Asked of
     // friends" (views.ts groups those under 'room', 'shared:…' and 'asked').
     for (const p of work?.data.projects ?? []) if (p.id !== 'room' && p.id !== 'asked' && !p.id.startsWith('shared:')) t.push({ kind: 'project', id: p.id, label: p.name, ...(p.icon ? { icon: p.icon } : {}), ...(p.conversations.length ? {} : { empty: true }) });
-    for (const c of home?.data.running ?? []) if (c.topic !== mac) t.push({ kind: 'conv', topic: c.topic, label: c.title, ...(c.project ? { project: c.project } : {}), ...(c.icon ? { icon: c.icon } : {}) });
+    // Your chats: what runs now, then the newest.
+    const chats = (work?.data.projects ?? []).filter((p) => p.id !== 'room' && p.id !== 'asked' && !p.id.startsWith('shared:')).flatMap((p) => p.conversations.filter((c) => !c.worktreeOf));
+    const listed = new Set<Topic>([mac]);
+    for (const c of [...(home?.data.running ?? []), ...chats.sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0))]) if (!listed.has(c.topic) && listed.add(c.topic)) t.push({ kind: 'conv', topic: c.topic, label: c.title, ...(c.project ? { project: c.project } : {}), ...(c.icon ? { icon: c.icon } : {}) });
     // Friends are asked from your Mac (with it closed, from another computer of yours: BLG-850).
     if (!on) for (const p of people?.data.people ?? []) if (p.presence !== 'offline') t.push({ kind: 'friend', id: p.peerId, name: p.name, label: `${p.name}'s agent` });
     return t;
@@ -128,16 +138,11 @@ export default function Ask() {
   }, [targets]);
   const target = targets.find((t) => keyOf(t) === sel);
   /** What a project does with your words: a chat or a plan (only a chat before 1.5). */
-  const how: Mode = target?.kind === 'project' && modes ? mode : 'question';
-  // Photos go with a chat or a message; a plan starts from your words.
-  // A photo goes up through your Mac's link only (not yet to a computer's).
-  const photos = !on && target?.kind !== 'friend' && !(target?.kind === 'project' && how === 'plan');
-
-  const full = pics.length >= MAX_PHOTOS;
-  const attach = async () => {
-    const picked = await pickPhotos(MAX_PHOTOS - pics.length).catch((e: Error) => (store.toast({ text: e.message, tone: 'error' }), []));
-    if (picked.length) setPics((l) => withPhotos(l, picked, MAX_PHOTOS));
-  };
+  // Files go with a chat or a message; a plan starts from your words. So with files it's a chat, and a friend's agent isn't offered.
+  const attached = files.list;
+  const how: Mode = target?.kind === 'project' && modes && !attached.length ? mode : 'question';
+  const canAttach = target?.kind !== 'friend' && how !== 'plan';
+  const ready = Boolean(target && (text.trim() || attached.length));
 
   const close = () => {
     setVisible(false);
@@ -146,12 +151,11 @@ export default function Ask() {
 
   const send = (spoken?: string) => {
     const words = (spoken !== undefined ? appendSpoken(text, spoken) : text).trim();
-    if (!words || !target) return;
+    if (!(words || attached.length) || !target) return;
     haptic.commit();
-    const attached = photos ? pics : [];
-    // The photos go first (`put`), then the message names them in order: all after the sheet has closed.
-    const make = (c: (files: string[]) => Call): Call | (() => Promise<Call>) => (attached.length ? async () => c(await Promise.all(attached.map(upload))) : c([]));
-    const opts = { ...(attached.length ? { photo: true } : {}), ...(on ? { on } : {}) };
+    // The files go first (`put`), then the message names them in order: all after the sheet has closed.
+    const make = (c: (files: string[]) => Call): Call | (() => Promise<Call>) => (attached.length ? async () => c(await upload(attached, on)) : c([]));
+    const opts = { files: attached, ...(on ? { on } : {}) };
     // Shown at once, confirmed by the Mac (lib/sends.ts): a message in its conversation, a start on its own screen.
     let href: string;
     if (target.kind === 'conv' || target.kind === 'mac') {
@@ -178,20 +182,28 @@ export default function Ask() {
   said.current = (words) => send(words);
 
   const mark = (t: Target, size: number) => (t.kind === 'friend' ? <Avatar name={t.name} size={size} /> : t.kind === 'project' ? <ProjectMark name={t.label} icon={t.icon} size={size} /> : t.kind === 'conv' && t.project ? <ProjectMark name={t.project} icon={t.icon} size={size} /> : <IconBadge Icon={ICON[t.kind].Icon} tone={ICON[t.kind].tone} size={size} />);
-  const groups: { title: string; kind: Target['kind'] }[] = [
+  const projectGroup = { title: 'New in a project', kind: 'project' } as const;
+  const chatGroup = { title: 'Add to a conversation', kind: 'conv' } as const;
+  const groups: readonly { title: string; kind: Target['kind'] }[] = [
     // Your Mac is its own row, first: no heading over it.
     { title: '', kind: 'mac' },
-    { title: 'New in a project', kind: 'project' },
-    { title: 'Add to a conversation', kind: 'conv' },
-    { title: "A friend's agent", kind: 'friend' },
+    ...(shared ? [chatGroup, projectGroup] : [projectGroup, chatGroup]),
+    ...(attached.length ? [] : [{ title: "A friend's agent", kind: 'friend' } as const]),
   ];
+  const q = query.trim().toLowerCase();
+  /** A group's rows: what matches the search, or without one all but the older chats. */
+  const rowsOf = (kind: Target['kind']): Target[] => {
+    const all = targets.filter((t) => t.kind === kind);
+    if (q) return all.filter((t) => t.label.toLowerCase().includes(q) || (t.kind === 'conv' && t.project?.toLowerCase().includes(q)));
+    return kind === 'conv' ? all.slice(0, Math.max(RECENT_CHATS, home?.data.running.length ?? 0)) : all;
+  };
 
   return (
     <>
       <Sheet visible={visible} onDismiss={close}>
         <View style={{ paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <T v="title" numberOfLines={1} style={{ flex: 1, fontSize: 22 }}>
-            {onComputer ? `Ask ${onComputer.computer.name}` : `Ask ${w.your}`}
+            {picking && attached.length ? 'Send to' : onComputer ? `Ask ${onComputer.computer.name}` : `Ask ${w.your}`}
           </T>
           <Press onPress={close} accessibilityLabel="Close" hitSlop={10} style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: color.sunken }}>
             <X color={color.text2} size={17} />
@@ -200,9 +212,28 @@ export default function Ask() {
 
         {picking ? (
           <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)}>
-            <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8 }}>
+            <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+              <AttachmentStrip files={attached} onRemove={files.remove} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, height: 42, paddingHorizontal: 14, borderRadius: 21, backgroundColor: color.sunken }}>
+                <Search color={color.text3} size={16} />
+                <TextInput
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Search your chats and projects"
+                  placeholderTextColor={color.text3}
+                  accessibilityLabel="Search your chats and projects"
+                  style={{ flex: 1, color: color.text, fontSize: 16, paddingVertical: 0, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) }}
+                />
+              </View>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 380 }} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8 }}>
+              {q && !groups.some((g) => rowsOf(g.kind).length) ? (
+                <T v="callout" style={{ textAlign: 'center', paddingVertical: 24 }}>
+                  Nothing by that name.
+                </T>
+              ) : null}
               {groups.map((g) => {
-                const list = targets.filter((t) => t.kind === g.kind);
+                const list = rowsOf(g.kind);
                 if (!list.length) return null;
                 return (
                   <View key={g.kind} style={{ marginTop: 8 }}>
@@ -218,6 +249,7 @@ export default function Ask() {
                         onPress={() => {
                           setSel(keyOf(t));
                           setPicking(false);
+                          setQuery('');
                         }}
                         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9, paddingHorizontal: 10, borderRadius: 14, backgroundColor: keyOf(t) === sel ? color.sunken : 'transparent' }}
                       >
@@ -226,9 +258,9 @@ export default function Ask() {
                           <T v="body" numberOfLines={1}>
                             {t.label}
                           </T>
-                          {t.kind === 'project' && t.empty ? (
+                          {(t.kind === 'project' && t.empty) || (t.kind === 'conv' && t.project) ? (
                             <T v="caption" numberOfLines={1}>
-                              No conversations yet
+                              {t.kind === 'conv' ? t.project : 'No conversations yet'}
                             </T>
                           ) : null}
                         </View>
@@ -257,11 +289,11 @@ export default function Ask() {
                   style={{ color: color.text, fontSize: 19, lineHeight: 26, minHeight: 92, maxHeight: 200, textAlignVertical: 'top', ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) }}
                 />
               )}
-              {photos ? <PhotoStrip photos={pics} onRemove={(uri) => setPics((l) => l.filter((p) => p.uri !== uri))} /> : null}
+              <AttachmentStrip files={attached} onRemove={files.remove} />
               <VoiceNote voice={voice} />
             </View>
-            {target?.kind === 'mac' && !text && !pics.length && !voiceActive(voice.view) ? <QuickAsks onAsk={(words) => send(words)} /> : null}
-            {target?.kind === 'project' && modes ? <ModeChips mode={mode} onMode={setMode} agent={agent} onAgent={setAgent} /> : null}
+            {target?.kind === 'mac' && !text && !attached.length && !voiceActive(voice.view) ? <QuickAsks onAsk={(words) => send(words)} /> : null}
+            {target?.kind === 'project' && modes && !attached.length ? <ModeChips mode={mode} onMode={setMode} agent={agent} onAgent={setAgent} /> : null}
             {computers.length ? <RunsOnRow on={onComputer} onPress={() => setChoosing(true)} /> : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, gap: 10 }}>
               <Press onPress={() => setPicking(true)} accessibilityLabel="Where it goes" style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingLeft: 6, paddingRight: 12, borderRadius: 22, backgroundColor: color.sunken }}>
@@ -271,9 +303,9 @@ export default function Ask() {
                 </T>
                 <ChevronDown color={color.text2} size={16} />
               </Press>
-              {!photos ? null : (
-              <Press onPress={() => void attach()} disabled={full} accessibilityLabel="Add photos" style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: color.sunken, opacity: full ? 0.4 : 1 }}>
-                <ImagePlus color={color.text2} size={20} />
+              {!canAttach ? null : (
+              <Press onPress={() => (Keyboard.dismiss(), setAdding(true))} disabled={files.full} accessibilityLabel="Add photos or files" style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: color.sunken, opacity: files.full ? 0.4 : 1 }}>
+                <Plus color={color.text2} size={21} />
               </Press>
               )}
               <View style={{ flex: 1 }} />
@@ -290,17 +322,18 @@ export default function Ask() {
                 />
               ) : null}
               <Press
-                disabled={!text.trim() && !speaking}
+                disabled={!ready && !speaking}
                 onPress={() => (speaking ? (haptic.commit(), voice.finish('send')) : send())}
                 accessibilityLabel={speaking ? 'Send it as you said it' : 'Send'}
-                style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: text.trim() || speaking ? color.primary : color.sunken }}
+                style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: ready || speaking ? color.primary : color.sunken }}
               >
-                <ArrowUp color={text.trim() || speaking ? color.onPrimary : color.text3} size={22} strokeWidth={2} />
+                <ArrowUp color={ready || speaking ? color.onPrimary : color.text3} size={22} strokeWidth={2} />
               </Press>
             </View>
           </View>
         )}
       </Sheet>
+      <Options window visible={adding} onClose={() => setAdding(false)} title="Add" options={files.options} />
       <Options
         window
         visible={choosing}
@@ -347,7 +380,7 @@ function planCall(project: string, goal: string, agent: PickedAgent | undefined)
 
 /**
  * A project's ways in, as icon chips (as the Mac's project home offers them): a chat, or an advanced
- * plan (wrapping on a narrow phone, so the send row keeps only where it goes, a photo, the mic and send).
+ * plan (wrapping on a narrow phone, so the send row keeps only where it goes, the +, the mic and send).
  * Who works an advanced plan (BLG-498) sits beside them the same way: Your agent unless you pick another.
  */
 function ModeChips({ mode, onMode, agent, onAgent }: { readonly mode: Mode; readonly onMode: (m: Mode) => void; readonly agent: PickedAgent | undefined; readonly onAgent: (a: PickedAgent | undefined) => void }) {
