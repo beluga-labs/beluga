@@ -2,7 +2,7 @@ import { Icon } from '../components/Icon.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
 import { sameFields } from '../lib/stable.js';
-import { type ThreadStart, mixedHarnesses, startedBy } from './threads-model.js';
+import { type ThreadStart, mixedHarnesses, projectWords, startedBy } from './threads-model.js';
 import s from './threads.module.css';
 
 /**
@@ -49,7 +49,7 @@ export function ThreadStartLine({ thread }: { thread: ThreadStart }) {
           {thread.title}
         </button>
       )}
-      {thread.project ? <span>in {thread.project.name}</span> : null}
+      {thread.projects ? <span>in {projectWords(thread.projects)}</span> : null}
     </div>
   );
 }

@@ -670,7 +670,7 @@ function summaryOf(state: DomainState, conv: Conversation, waiting: ReadonlySet<
   // A note about a steered message ("reads this after its current step") isn't the last thing said.
   const last = [...items].reverse().find((l) => (l.type === 'chat' || (l.type === 'agent' && !steerWaiting(l) && l.text !== STEERED_IN && l.text !== TAKEN_BACK)) && (l.type === 'chat' ? l.text : l.text || l.prompt));
   const lastText = last?.type === 'chat' ? splitStarters(last.text).words : last?.type === 'agent' ? last.text || last.prompt || '' : '';
-  // A chat's threads have no row, here or on the Mac: what they need shows on the chat's.
+  // A chat's threads in its own project have no row, here or on the Mac: what they need shows on the chat's.
   const held = conv.channel.startsWith('ws:') ? heldIn(state, conv.channel.slice(3)) : [];
   const asks = waiting.has(topic) || held.some((id) => waiting.has(`conv:ws:${id}`));
   const status: ConvSummary['status'] = asks ? 'waiting' : running.length || chatsWithThreadsWorking(state).has(conv.channel) ? 'working' : lastAgent && (lastAgent.status === 'error' || lastAgent.status === 'denied') ? 'failed' : 'idle';

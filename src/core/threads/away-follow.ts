@@ -29,6 +29,7 @@ const Saved = z.array(
       task: z.string().max(40_000),
       agent: z.string().max(80).optional(),
       model: z.string().max(200).optional(),
+      silent: z.literal(true).optional(),
       startedAt: z.number(),
       state: z.enum(['running', 'done', 'failed', 'stopped', 'interrupted']),
       outcome: z.object({ summary: z.string(), at: z.number(), delivered: z.boolean() }).optional(),
@@ -140,7 +141,7 @@ export class AwayFollower {
 
   /** Each parent at rest gets its ended threads' answers, in one message. */
   private deliver(): void {
-    const due = this.list.filter((t) => t.state !== 'running' && t.outcome && !t.outcome.delivered && t.stopped?.by !== 'person');
+    const due = this.list.filter((t) => t.state !== 'running' && t.outcome && !t.outcome.delivered && !t.silent && t.stopped?.by !== 'person');
     const parents = [...new Set(due.map((t) => t.parent))];
     for (const parent of parents) {
       if (this.deps.busy(parent)) continue;

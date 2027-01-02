@@ -6,7 +6,7 @@ import { span } from '../../../../src/shared/clock.js';
 import { resetWords } from '../../../../src/shared/run-failure.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
 import { type AwayThread, THREAD_WORDS, type ThreadState, isThreadWorking } from '../../../../src/shared/threads.js';
-import { type ThreadFamilyParent, type ThreadProject, mixedHarnesses, otherProjectOf, threadParent, threadRank, threadStateOf, threadStateWithin } from '../../../../src/ui/thread-tree.js';
+import { type OtherProject, type ThreadFamilyParent, mixedHarnesses, otherProjectsOf, threadParent, threadRank, threadStateOf, threadStateWithin } from '../../../../src/ui/thread-tree.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
 import { issueForWorkspace } from '../../../../src/core/board/model.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
@@ -32,8 +32,8 @@ export interface ThreadFamilyRow {
   readonly kind: 'thread' | 'agent' | 'worktree';
   readonly id: string;
   readonly title: string;
-  /** Where it works, when that isn't the project of the chat it is under. */
-  readonly project?: ThreadProject;
+  /** Where it works, when that isn't just the project of the chat it is under. */
+  readonly projects?: readonly OtherProject[];
   readonly state: ThreadState;
   readonly mark: AgentMark;
   /** Its harness's runtime: a native sub-agent has its parent's. */
@@ -42,6 +42,8 @@ export interface ThreadFamilyRow {
   readonly model?: string;
   /** When its current turn began. */
   readonly since: number;
+  /** Its chat asked for no report: nothing waits on it. */
+  readonly silent?: true;
   readonly endedAt?: number;
   /** Waiting on your usage limit: when Beluga's auto-continue sends it on. */
   readonly resumesAt?: number;
@@ -53,8 +55,8 @@ export interface ThreadFamilyRow {
 export interface ThreadStart {
   readonly id: string;
   readonly title: string;
-  /** Where it works, when that isn't this chat's project. */
-  readonly project?: ThreadProject;
+  /** Where it works, when that isn't just this chat's project. */
+  readonly projects?: readonly OtherProject[];
   readonly ts: number;
   readonly mark: AgentMark;
   readonly agent: string;
@@ -125,8 +127,8 @@ export function threadStarts(state: Pick<ThreadFamilySource, 'prefs' | 'self' | 
     .filter((w) => w.thread?.parent === channel)
     .map((w) => {
       const harness = w.agent ?? defaultAgentOf(state.self);
-      const project = otherProjectOf(state.projects, w, channel);
-      return { id: w.id, title: w.name, ...(project ? { project } : {}), ts: w.thread!.startedAt, mark: agentMark(harness), agent: agentName(harness), ...(w.archived ? { archived: true as const } : {}) };
+      const projects = otherProjectsOf(state.projects, w, channel);
+      return { id: w.id, title: w.name, ...(projects.length ? { projects } : {}), ts: w.thread!.startedAt, mark: agentMark(harness), agent: agentName(harness), ...(w.archived ? { archived: true as const } : {}) };
     })
     .sort((a, b) => a.ts - b.ts);
 }
@@ -156,8 +158,8 @@ export function startedHere(state: ThreadFamilySource, channel: string): Started
   const started = live.filter((w) => !w.thread && `${WS}${w.id}` !== channel && w.startedInChat === channel);
   const worktrees = started.flatMap((w) => {
     const row = startedWorktreeRow(state, w);
-    const project = row && otherProjectOf(state.projects, w, channel);
-    return row ? [project ? { ...row, project } : row] : [];
+    const projects = otherProjectsOf(state.projects, w, channel);
+    return row ? [projects.length ? { ...row, projects } : row] : [];
   });
   const rows = orderRows([...threads, ...worktrees]);
   const finished = rows.filter((r) => !isThreadWorking(r.state)).sort((a, b) => (b.endedAt ?? b.since) - (a.endedAt ?? a.since));
@@ -196,7 +198,7 @@ export function startedWords({ rows, busy }: StartedHere): { lead: string; needs
   const said = working ? open : rows;
   const threads = said.filter((r) => r.kind !== 'worktree').length;
   const worktrees = said.length - threads;
-  const waiting = working && !busy;
+  const waiting = working && !busy && open.some((r) => !r.silent);
   const count = (n: number, one: string): string => (n === 1 ? `${waiting ? 'a' : '1'} ${one}` : `${n} ${one}s`);
   const parts = [threads ? count(threads, 'thread') : '', worktrees ? count(worktrees, 'worktree') : ''].filter(Boolean).join(' and ');
   return { lead: waiting ? `Waiting on ${parts}` : working ? `${parts} working` : parts, needs: rows.filter((r) => r.state === 'needs_you').length, working };
@@ -214,6 +216,9 @@ export function panelRows(rows: readonly ThreadFamilyRow[], keepFinished: number
   const hide = new Set(finished.slice(0, Math.max(0, finished.length - keepFinished)));
   return { shown: rows.filter((r) => !hide.has(r)), earlier: hide.size };
 }
+
+/** "beluga, landing": where a thread works. */
+export const projectWords = (projects: readonly OtherProject[]): string => projects.map((p) => p.name).join(', ');
 
 /** A row's last word: its timer while it works, else what it is now. */
 export function rowEnd(row: ThreadFamilyRow, now: number): string {
@@ -233,13 +238,13 @@ export function threadFamilyRow(state: ThreadFamilySource, w: Workspace): Thread
   const thread = w.thread!;
   const stateNow = threadStateWithin(state, w) ?? 'queued';
   const model = w.model ?? harness.model;
-  const project = otherProjectOf(state.projects, w, thread.parent);
+  const projects = otherProjectsOf(state.projects, w, thread.parent);
   const endedAt = !isThreadWorking(stateNow) ? thread.outcome?.at : undefined;
   return {
     kind: 'thread',
     id: w.id,
     title: w.name,
-    ...(project ? { project } : {}),
+    ...(projects.length ? { projects } : {}),
     state: stateNow,
     mark: agentMark(harness),
     runtime: harness.runtime,
@@ -247,6 +252,7 @@ export function threadFamilyRow(state: ThreadFamilySource, w: Workspace): Thread
     ...(model ? { model } : {}),
     since: isThreadWorking(stateNow) ? (activityOf(state.log, `${WS}${w.id}`).startedAt ?? thread.startedAt) : thread.startedAt,
     ...(endedAt !== undefined ? { endedAt } : {}),
+    ...(thread.silent ? { silent: true as const } : {}),
     ...(stateNow === 'waiting_limit' && thread.limit ? { resumesAt: thread.limit.at } : {}),
   };
 }

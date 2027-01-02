@@ -1947,6 +1947,24 @@ export class WorkspaceController {
     return ws;
   }
 
+  /**
+   * A thread that changes several projects: a chat of no project with a worktree in each, like any chat
+   * that works in several. All or none: when one can't be made, the chat and the others go again.
+   */
+  async newThreadInProjects(projects: readonly string[], title: string, opts: { readonly bases: Readonly<Record<string, string>>; readonly thread: ThreadRecord; readonly titleFrom?: string }): Promise<Workspace | undefined> {
+    const chat = await this.newChat(CHATS_PROJECT, title, undefined, { quiet: true, thread: opts.thread, ...(opts.titleFrom ? { titleFrom: opts.titleFrom } : {}) });
+    if (!chat) return undefined;
+    for (const project of projects) {
+      const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(chat.id, slugify(title) || 'worktree', { project, ...(opts.bases[project] ? { base: opts.bases[project] } : {}), ...(this.landsByDefault(project) ? { landOnBase: true } : {}), ...withMark(this.sentinelFor(opts.thread)) }));
+      if (!made) {
+        await this.remove(chat.id, { quiet: true });
+        return undefined;
+      }
+      this.created(made.wt, { from: chat.id, about: opts.thread.task });
+    }
+    return this.deps.manager.find(chat.id);
+  }
+
   /** Set the workspace name (a worktree's branch follows) and publish it at once: the scan of every project comes after. */
   async rename(id: string, name: string): Promise<RenameResult> {
     const done = await this.deps.manager.renameByUser(id, name);

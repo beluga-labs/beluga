@@ -13,7 +13,7 @@ import { toast, useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { DOT, FamilyEnd, FamilyMark, FamilyTitle } from './FamilyRow.js';
 import { openThread } from './ThreadWait.js';
-import { type ThreadFamilyParent, type ThreadFamilyRow, THREAD_WORDS, isThreadWorking, threadFamilyView, panelRows, subAgentsView } from './threads-model.js';
+import { type ThreadFamilyParent, type ThreadFamilyRow, THREAD_WORDS, isThreadWorking, threadFamilyView, panelRows, projectWords, subAgentsView } from './threads-model.js';
 import s from './threads.module.css';
 
 /** How many finished rows stay in view before the rest fold into Earlier. */
@@ -99,14 +99,14 @@ function ChildRow({ row, now, onOpen, onStop }: { row: ThreadFamilyRow; now: num
           <span className={s.card}>
             <strong>{row.title}</strong>
             <span>{[row.kind === 'agent' ? 'Sub-agent' : '', row.agent, row.model].filter(Boolean).join(' · ')}</span>
-            {row.project ? <span>Works in {row.project.name}</span> : null}
+            {row.projects ? <span>Works in {projectWords(row.projects)}</span> : null}
             <span>
               {word} · {duration}
             </span>
           </span>
         }
       >
-        <button type="button" className={s.open} aria-label={`Open ${row.title}${row.kind === 'agent' ? ', sub-agent' : ''}${row.project ? `, in ${row.project.name}` : ''}, ${word}`} onClick={onOpen}>
+        <button type="button" className={s.open} aria-label={`Open ${row.title}${row.kind === 'agent' ? ', sub-agent' : ''}${row.projects ? `, in ${projectWords(row.projects)}` : ''}, ${word}`} onClick={onOpen}>
           <FamilyMark row={row} />
           <FamilyTitle row={row} />
         </button>

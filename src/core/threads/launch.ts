@@ -45,6 +45,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     // A thread comes with no When done pick: the project's default (shared/when-done.ts).
     newWorktree: (projectId, name, o) => controller.newWorktree(projectId, name, { quiet: true, ...(controller.landsByDefault(projectId) ? { land: true } : {}), ...o }),
     newChat: (projectId, title, o) => controller.newChat(projectId, title, undefined, { quiet: true, ...o }),
+    newProjectsChat: (projects, title, o) => controller.newThreadInProjects(projects, title, o),
     setAgent: (id, agent) => manager.setAgent(id, agent),
     followPick: (id, parent) => session.subscriptions.followPick(`ws:${id}`, parent),
     setEffort: (id, effort) => manager.setEffort(id, effort),

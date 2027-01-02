@@ -38,6 +38,7 @@ export interface AwayStartInput {
   readonly prompt: string;
   readonly agent?: AgentRef;
   readonly readOnly: boolean;
+  readonly silent?: true;
 }
 
 /** Start the thread on `place` → what it is now, kept by the caller. */
@@ -47,12 +48,12 @@ export async function startAwayThread(places: TaskPlaces, place: TaskPlace, inpu
   const runsWith = place.kind === 'factory' ? places.defaultRunsWith(place, input.agent?.model) : undefined;
   const model = checkModel(places, place, input.agent, runsWith);
   const worktree = await places.start(place, { project: input.projectId, name: input.title, prompt: input.prompt, ...(input.agent ? { agent: input.agent } : {}), ...(runsWith ? { runsWith } : {}) });
-  return { id: `away:${randomUUID()}`, parent: input.parent, place: place.id, placeName: place.name, worktree, title: input.title, task: input.task, ...(input.agent ? { agent: input.agent.label } : {}), ...(model ? { model } : {}), startedAt: now, state: 'running' };
+  return { id: `away:${randomUUID()}`, parent: input.parent, place: place.id, placeName: place.name, worktree, title: input.title, task: input.task, ...(input.agent ? { agent: input.agent.label } : {}), ...(model ? { model } : {}), ...(input.silent ? { silent: true as const } : {}), startedAt: now, state: 'running' };
 }
 
 /** What thread_start says about a thread started elsewhere. */
 export const awayStartedWords = (t: AwayThread): string =>
-  `Started the thread on ${t.placeName}${t.model ? ` with ${t.model}` : ''}, in its worktree ${t.worktree} there. Its id here is "${t.id}". Its result comes back to this chat when its turn ends there, as a local thread's does. You can end your turn now.`;
+  `Started the thread on ${t.placeName}${t.model ? ` with ${t.model}` : ''}, in its worktree ${t.worktree} there. Its id here is "${t.id}". ${t.silent ? 'Its result stays there.' : "Its result comes back to this chat when its turn ends there, as a local thread's does."} You can end your turn now.`;
 
 /** thread_status's lines for the threads started elsewhere from this chat. */
 export const awayStatusLines = (list: readonly AwayThread[]): string[] => list.map((t) => `- "${t.id}" on ${t.placeName}: "${t.title}"${t.model ? ` (${t.model})` : ''}, ${t.state}${t.stopped ? ', stopped' : ''}, worktree ${t.worktree} there`);

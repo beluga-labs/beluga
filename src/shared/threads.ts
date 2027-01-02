@@ -71,6 +71,8 @@ export interface ThreadRecord {
   readonly key?: string;
   /** A read-only chat (thread_start where=read): questions only, whatever folder it is in. */
   readonly readOnly?: true;
+  /** The chat that started it asked for no report: its result stays in the thread, and wakes nobody. */
+  readonly silent?: true;
   /** Requests whose results the parent is owed. A person's turn is not in it. */
   readonly owed: readonly string[];
   readonly outcome?: ThreadOutcome;
@@ -187,6 +189,8 @@ export interface AwayThread {
   readonly task: string;
   readonly agent?: string;
   readonly model?: string;
+  /** As ThreadRecord.silent. */
+  readonly silent?: true;
   readonly startedAt: number;
   /** Running there until its turn ends (or the place says it's gone). */
   readonly state: 'running' | ThreadEnd;

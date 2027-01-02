@@ -50,6 +50,27 @@ async function chat(title: string, thread?: ThreadRecord): Promise<Workspace> {
   return ws!;
 }
 
+describe('a thread in several projects', () => {
+  it('is a chat of no project with a worktree in each, its agent may change them all, and it all goes when one can’t be made', async () => {
+    const app = manager.list.find((p) => p.root)!;
+    const site = path.join(path.dirname(app.root), 'site');
+    mkdirSync(site);
+    sh(site, 'init', '-b', 'main');
+    sh(site, '-c', 'user.email=t@t', '-c', 'user.name=T', 'commit', '--allow-empty', '-m', 'init');
+    await ctl.refresh();
+    const other = manager.list.find((p) => p.root.endsWith('/site'))!;
+    const made = (await ctl.newThreadInProjects([app.id, other.id], 'Both', { bases: {}, thread: record('ws:x', 'X', 'ws:x', 1) }))!;
+    expect([made.kind, made.projectRoot, made.thread?.parent]).toEqual(['chat', '', 'ws:x']);
+    const trees = manager.liveWorktreesOf(made);
+    expect(trees.map((w) => w.projectId)).toEqual([app.id, other.id]);
+    expect(ctl.place(`ws:${made.id}`)).toMatchObject({ cwd: trees[0]!.path, alsoEdit: [trees[1]!.path], autoEdit: true });
+    const before = manager.list.flatMap((p) => p.workspaces).length;
+    expect(await ctl.newThreadInProjects([app.id, 'nope'], 'Half', { bases: {}, thread: record('ws:x', 'X', 'ws:x', 1) })).toBeUndefined();
+    await ctl.refresh();
+    expect(manager.list.flatMap((p) => p.workspaces)).toHaveLength(before);
+  });
+});
+
 /** A parent, its two threads, and a thread under the first. */
 async function family() {
   const parent = await chat('Parent');
