@@ -103,6 +103,8 @@ interface Trying {
   /** What it was answered: said again when it repeats itself. */
   answer?: Extract<Said, { k: 'answer' }>;
   asked?: boolean;
+  /** Where the way around is, once it's open. */
+  way?: Extract<Said, { k: 'way' }>;
 }
 
 /** Somebody may come by a code (code.ts) until then: what they and this computer seal their first words with. */
@@ -480,7 +482,8 @@ export class Direct {
   // ---- the way around
 
   private async goAround(t: Trying): Promise<void> {
-    if (t.asked) return;
+    // Asked again: what it was told didn't come through.
+    if (t.asked) return void (t.way && (await this.say(t.phone, { ...t.way, n: toHex(random(16)), at: this.now() })));
     t.asked = true;
     clearTimeout(this.around?.spare);
     this.around ??= { way: this.opts.openAround(this.aroundGone) };
@@ -488,7 +491,8 @@ export class Direct {
     try {
       const { url } = await mine.way;
       if (this.trying.get(t.n) !== t) return this.maySpare();
-      await this.say(t.phone, { k: 'way', n: toHex(random(16)), re: t.n, at: this.now(), url });
+      t.way = { k: 'way', n: toHex(random(16)), re: t.n, at: this.now(), url };
+      await this.say(t.phone, t.way);
     } catch (err) {
       if (this.around === mine) this.around = undefined;
       t.asked = false;

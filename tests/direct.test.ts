@@ -159,6 +159,18 @@ describe('finding each other', () => {
 });
 
 describe('the way around', () => {
+  it('is told again to a phone that asks again: the word of it may have got lost', async () => {
+    const c = await computer();
+    const p = await phone(c, 's1');
+    await p.say(p.offer());
+    const { way } = await p.answer();
+    const ways = async () => new Set((await p.heard()).flatMap((s) => (s.k === 'way' ? [`${s.n} ${s.url}`] : [])));
+    expect((await ways()).size).toBe(1);
+    await p.say({ k: 'around', n: toHex(random(16)), re: way.re, at: Date.now() });
+    await waitFor(async () => (await ways()).size === 2);
+    expect(c.opened.times).toBe(1);
+  });
+
   it('is the phone’s only once it has said something nobody else could, and then serves it as that browser', async () => {
     const c = await computer();
     const p = await phone(c, 's1');
