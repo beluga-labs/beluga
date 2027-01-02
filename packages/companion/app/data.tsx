@@ -23,7 +23,7 @@ export default function Data() {
     return () => allowTurning(false);
   }, []);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
-  const viewName: Record<string, string> = { chart: 'Chart', gantt: 'Timeline', heatmap: 'Heatmap', calendar: 'Activity', stats: 'Numbers', code: 'Code', colors: 'Colors' };
+  const viewName: Record<string, string> = { chart: 'Chart', gantt: 'Gantt', events: 'Timeline', heatmap: 'Heatmap', calendar: 'Activity', stats: 'Numbers', code: 'Code', colors: 'Colors' };
   const title = f?.kind === 'view' ? (f.view.title ?? viewName[f.view.type] ?? 'Table') : f?.kind === 'graph' ? (f.graph.title ?? 'Graph') : 'Table';
   return (
     <Screen>
