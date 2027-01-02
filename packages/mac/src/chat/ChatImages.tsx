@@ -1,5 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { copyLook, toneStyle } from '../components/CopyButton.js';
 import { Icon } from '../components/Icon.js';
+import { useCopied } from '../components/use-copied.js';
 import { Button, Kbd, Tip, cx } from '../components/ui.js';
 import { toast, useApi, useBeluga } from '../lib/beluga.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
@@ -284,19 +286,14 @@ function Full({ image, api }: { image: ChatImage; api: ReturnType<typeof useApi>
 export function Lightbox() {
   const { client } = useBeluga();
   const box = useLightbox();
+  const [copied, copyNow, failed] = useCopied();
   // The computer the page that opened it is of (this Mac's when it doesn't say).
   const api = (box?.from ?? client).api;
   const image = box?.images[box.index];
   if (!box || !image) return null;
   const many = box.images.length > 1;
-  const copy = async (): Promise<void> => {
-    try {
-      await copyImage(await loadImage(api, image));
-      toast(client, 'Copied the image', 'success');
-    } catch (err) {
-      toast(client, `Couldn't copy the image: ${errorText(err)}`, 'error');
-    }
-  };
+  const copy = (): void => copyNow(async () => copyImage(await loadImage(api, image)));
+  const look = copyLook(copied, failed, 'Copy');
   const openInPreview = (): void => {
     // A file on another computer opens from its copy on this Mac; an attachment as before, from this Mac.
     const opened = image.local
@@ -320,7 +317,7 @@ export function Lightbox() {
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'c' && !window.getSelection()?.toString()) {
               e.preventDefault();
-              void copy();
+              copy();
             } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
               e.preventDefault();
               stepLightbox(e.key === 'ArrowRight' ? 1 : -1);
@@ -344,8 +341,8 @@ export function Lightbox() {
               </>
             ) : null}
             <Tip label="Copy the image" keys={chordLabel('Cmd+C')}>
-              <Button size="small" variant="quiet" icon="copy" onClick={() => void copy()}>
-                Copy
+              <Button size="small" variant="quiet" icon={look.icon} {...toneStyle(look.tone)} onClick={copy}>
+                {look.label}
               </Button>
             </Tip>
             <Tip label="Open in Preview">

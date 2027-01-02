@@ -1,4 +1,4 @@
-import { COMMANDS } from '../core/commands.js';
+import { COMMANDS, isCommandText } from '../core/commands.js';
 import type { Location } from '../core/store.js';
 import { type FsEntry, type PeerInfo, defaultAgentOf } from '../protocol.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
@@ -33,6 +33,10 @@ export interface Suggestion {
   readonly mark?: AgentMark;
   /** A factory or a computer ("@lucebox"): the list shows its mark, in a Places section. */
   readonly place?: TaggedPlace;
+  /** Offered for a lone "/" among other words, which may be just that: Return sends until an arrow picks a row. */
+  readonly idle?: true;
+  /** One that comes with Beluga (core/built-in-skills): under its own heading. */
+  readonly builtIn?: true;
   /** Where the caret goes in `value` once picked (unset: the end); see suggestAt and caretAfter. */
   readonly caret?: number;
 }
@@ -46,23 +50,42 @@ export type CaretAt = number | undefined | false;
 /**
  * Suggestions for what's typed up to the caret: `list` as ever at the end; in the middle of the
  * words only an "@…" that ends at the caret (a space or line after it). Picking one fills it in
- * there and keeps the words after it.
+ * there and keeps the words after it. A "/…" there offers commands and skills (at the start) or
+ * skills (after other words); right before a word too, unless it's a path being written.
  */
 export function suggestAt<T extends Suggestion>(buffer: string, caret: CaretAt, list: (head: string) => readonly T[]): T[] {
   if (caret === undefined || (caret !== false && caret >= buffer.length)) return [...list(buffer)];
   if (caret === false) return [];
   const head = buffer.slice(0, caret);
   const after = buffer.slice(caret);
+  const skill = typedSkill(head);
+  if (skill !== undefined) {
+    // "/re|view the diff": the rest of a name being changed goes with it; "/|the diff" keeps its word.
+    const glued = /^\S*/.exec(after)![0];
+    if (glued.includes('/')) return [];
+    return list(head)
+      .filter((s) => s.enter === 'complete' && (s.kind === 'skill' || s.value.endsWith(' ')))
+      .map((s) => ({ ...putBefore(s, glued && nameIn(s.value).startsWith((skill + glued).toLowerCase()) ? after.slice(glued.length) : after), ...(skill ? {} : { idle: true as const }) }));
+  }
   if (head.startsWith('/') || !/^\s/.test(after) || !typingMention(head)) return [];
   return list(head)
     .filter((s) => s.enter === 'complete' && s.value.startsWith(head.slice(0, head.lastIndexOf('@'))))
-    .map((s) => {
-      // Its own space, and one already there: one is enough, the caret after it.
-      const both = s.value.endsWith(' ') && after.startsWith(' ');
-      const filled = both ? s.value.slice(0, -1) : s.value;
-      return { ...s, value: filled + after, caret: filled.length + (both ? 1 : 0) };
-    });
+    .map((s) => putBefore(s, after));
 }
+
+/** A picked suggestion with the words after the caret kept behind it. */
+function putBefore<T extends Suggestion>(s: T, after: string): T {
+  // Its own space, and one already there: one is enough, the caret after it.
+  const both = s.value.endsWith(' ') && after.startsWith(' ');
+  const filled = both ? s.value.slice(0, -1) : s.value;
+  return { ...s, value: filled + after, caret: filled.length + (both ? 1 : 0) };
+}
+
+/** The command or skill a picked value starts with ("//review …" → "review"). */
+const nameIn = (value: string): string => /^\/\/?(\S*)/.exec(value)?.[1]?.toLowerCase() ?? '';
+
+/** The "/…" being typed at the end of the box, at its start or after a space, without the slash. Undefined for a path, a URL, "and/or", a date. */
+export const typedSkill = (buffer: string): string | undefined => /(?:^|\s)\/([\p{L}\p{N}_.:-]*)$/u.exec(buffer)?.[1];
 
 /** Where the caret goes once `sug` is picked and the box wrote it as `written` (shorter, for a chat's chip): before the same words after it. */
 export const caretAfter = (sug: Suggestion, written: string): number => written.length - (sug.value.length - (sug.caret ?? sug.value.length));
@@ -247,18 +270,38 @@ function commandSuggestions(buffer: string, ctx: SuggestContext): Suggestion[] {
     enter: 'complete' as const,
     kind: 'command' as const,
   }));
+  return [...ours, ...skillSuggestions(typed, ctx)];
+}
+
+/** The skills `typed` may mean, yours before Beluga's own. */
+function skillSuggestions(typed: string, ctx: SuggestContext): Suggestion[] {
   const parts = (name: string): string[] => name.toLowerCase().split(/[:_-]/);
-  const skills = (ctx.skills ?? [])
+  return (ctx.skills ?? [])
     .filter((k) => k.name.toLowerCase().startsWith(typed) || parts(k.name).some((p) => p.startsWith(typed)))
-    .sort((a, b) => Number(!a.name.toLowerCase().startsWith(typed)) - Number(!b.name.toLowerCase().startsWith(typed)))
+    .sort((a, b) => Number(a.source === 'beluga') - Number(b.source === 'beluga') || Number(!a.name.toLowerCase().startsWith(typed)) - Number(!b.name.toLowerCase().startsWith(typed)))
     .map((k) => ({
       label: `/${k.name}${k.args ? ` ${k.args}` : ''}`,
       hint: [k.description || (k.kind === 'skill' ? 'skill' : 'command'), ctx.skillsOn === 'mapped' ? k.onCodex : undefined].filter(Boolean).join(' · '),
       value: `${BELUGA_COMMANDS.has(k.name.toLowerCase()) ? '//' : '/'}${k.name} `,
       enter: 'complete' as const,
       kind: 'skill' as const,
+      ...(k.source === 'beluga' ? { builtIn: true as const } : {}),
     }));
-  return [...ours, ...skills];
+}
+
+/**
+ * Skills for a "/…" typed after other words ("Fix the button /emi"). A skill leads its message, so a
+ * picked one goes to the front and the words stay as its words, the caret where it was. None when the
+ * message has its skill already.
+ */
+function skillsAfterWords(buffer: string, typed: string, ctx: SuggestContext): Suggestion[] {
+  const before = buffer.slice(0, buffer.length - typed.length - 1).trimStart();
+  const leads = /^\/\/?(\S+)\s/.exec(before)?.[1]?.toLowerCase();
+  if (leads && ctx.skills?.some((k) => k.name.toLowerCase() === leads)) return [];
+  return skillSuggestions(typed.toLowerCase(), ctx).map((s) => {
+    const value = `${s.value}${before}`;
+    return { ...s, value, caret: value.length, ...(typed ? {} : { idle: true as const }) };
+  });
 }
 
 /** The folder whose contents should be suggested for the current `/open` buffer. */
@@ -450,6 +493,8 @@ const namesOf = (ctx: SuggestContext): string[] => [
 
 /** Autocomplete for the composer: /commands, their arguments (incl. file paths), and @mentions. */
 export function suggest(buffer: string, ctx: SuggestContext): Suggestion[] {
+  const skill = typedSkill(buffer);
+  if (skill !== undefined && buffer.length > skill.length + 1 && !isCommandText(buffer)) return skillsAfterWords(buffer, skill, ctx).slice(0, MAX);
   if (buffer.startsWith('/') && !buffer.startsWith('//')) {
     const space = buffer.indexOf(' ');
     if (space === -1) return commandSuggestions(buffer, ctx).slice(0, MAX);

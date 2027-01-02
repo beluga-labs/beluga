@@ -2,7 +2,7 @@ import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode,
 import { createPortal } from 'react-dom';
 import { selectWholeOnDoubleClick } from '../../lib/select-whole.js';
 import { cx } from '../ui.js';
-import { useCopied } from './CodeBlock.js';
+import { useCopied } from '../use-copied.js';
 import c from './copy-code.module.css';
 
 /** Where the pill floats: centered on a line of the code, above it (below at the window's top). */

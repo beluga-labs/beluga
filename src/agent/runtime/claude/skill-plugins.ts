@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Options, SdkPluginConfig } from '@anthropic-ai/claude-agent-sdk';
+import { builtInSkillPrompt } from '../../../core/built-in-skills/index.js';
 import { fillArguments, findSkill } from '../../../core/claude-code/skills.js';
 
 /**
@@ -116,10 +117,11 @@ export const mayBeCommand = (prompt: string): boolean => SLASH.test(prompt.trim(
 
 /**
  * `/name args` where name is one of your custom commands: its text, arguments filled in, as Claude
- * Code would have sent it. A skill stays `/name args` (Claude runs it with its Skill tool); anything
+ * Code would have sent it. A skill stays `/name args` (Claude runs it with its Skill tool); one that
+ * comes with Beluga goes in as its text (`pointer`: as its file's place, for a terminal); anything
  * else is the prompt as it was. Never fails: a command that can't be read goes in as typed.
  */
-export async function expandCommand(prompt: string, cwd: string, home: string): Promise<string> {
+export async function expandCommand(prompt: string, cwd: string, home: string, opts: { readonly pointer?: boolean } = {}): Promise<string> {
   const m = SLASH.exec(prompt.trim());
   if (!m) return prompt;
   const name = m[1]!;
@@ -127,5 +129,5 @@ export async function expandCommand(prompt: string, cwd: string, home: string): 
   const found = await findSkill(name, cwd, home).catch(() => undefined);
   if (found?.kind === 'command') return fillArguments(found.body, args, found.source === 'plugin' ? found.dir : undefined);
   if (found?.kind === 'skill') return `/${name}${args ? ` ${args}` : ''}`;
-  return prompt;
+  return (await builtInSkillPrompt(name, args, cwd, home, opts).catch(() => undefined)) ?? prompt;
 }

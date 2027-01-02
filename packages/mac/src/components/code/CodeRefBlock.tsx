@@ -5,7 +5,7 @@ import { Icon } from '../Icon.js';
 import { ActionsContext, type ActionItem } from '../SpecMenu.js';
 import { Button, IconButton, Tip } from '../ui.js';
 import { copyText } from '../../lib/copy.js';
-import { useCopied } from '../markdown/CodeBlock.js';
+import { useCopied } from '../use-copied.js';
 import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { quoteInBox } from '../../chat/message-menu.js';

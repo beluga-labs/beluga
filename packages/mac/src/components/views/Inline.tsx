@@ -1,9 +1,11 @@
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
+import { copyLook } from '../CopyButton.js';
+import { Icon } from '../Icon.js';
 import { Tip } from '../ui.js';
-import { copyText } from '../../lib/copy.js';
+import { useCopied } from '../use-copied.js';
 import { useClock } from '../../lib/window-active.js';
 import { type InlineElement, readInline, relative } from './inline-model.js';
-import { parseColor, toHex, toHsl, toneOf } from './format.js';
+import { inkOn, parseColor, toHex, toHsl, toneOf } from './format.js';
 import { ChatChip, PlanChip, TaskChip, WorktreeChip } from '../../tasks/TaskRef.js';
 import { SentinelChip } from '../../sentinel/marks.js';
 import { CallNotesChip } from '../../call/NotesBox.js';
@@ -27,9 +29,7 @@ function InlineView({ el, raw, fallback }: { el: InlineElement; raw: string; fal
       return (
         <span className={v.strip} aria-label={`Colors: ${el.values.join(', ')}`}>
           {el.values.map((c, i) => (
-            <Tip key={i} label={c}>
-              <button type="button" className={v.stripCell} style={{ background: c }} onClick={() => void copyText(c)} aria-label={`Copy ${c}`} />
-            </Tip>
+            <StripCell key={i} color={c} />
           ))}
         </span>
       );
@@ -83,24 +83,33 @@ function InlineView({ el, raw, fallback }: { el: InlineElement; raw: string; fal
   }
 }
 
+/** One color of a strip: a click copies it, and a mark on it says so. */
+function StripCell({ color }: { color: string }) {
+  const [copied, copy, failed] = useCopied();
+  const rgb = parseColor(color);
+  const look = copyLook(copied, failed, color);
+  return (
+    <Tip label={look.label}>
+      <button type="button" className={v.stripCell} style={{ background: color, color: rgb ? inkOn(rgb) : undefined }} onClick={() => copy(color)} aria-label={copied || failed ? look.label : `Copy ${color}`}>
+        {copied || failed ? <Icon name={look.icon} size={9} /> : null}
+      </button>
+    </Tip>
+  );
+}
+
 function ColorChip({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy, failed] = useCopied();
   const rgb = parseColor(value);
   const label = rgb ? `${toHex(rgb)} · ${toHsl(rgb)}` : value;
   return (
-    <Tip label={copied ? 'Copied' : `${label} · click to copy`}>
+    <Tip label={copyLook(copied, failed, `${label} · click to copy`).label}>
       <button
         type="button"
         className={v.color}
-        onClick={() =>
-          void copyText(value).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1200);
-          })
-        }
+        onClick={() => copy(value)}
       >
         <span className={v.swatch} style={{ background: value }} />
-        <code>{value}</code>
+        <code>{copyLook(copied, failed, value).label}</code>
       </button>
     </Tip>
   );

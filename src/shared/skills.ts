@@ -8,8 +8,10 @@ export interface ClaudeSkill {
   readonly description: string;
   /** A skill (skills/<name>/SKILL.md) or a custom command (commands/<name>.md). */
   readonly kind: 'skill' | 'command';
-  /** The project's own, yours (~/.claude), or one of your plugins'. */
-  readonly source: 'project' | 'user' | 'plugin';
+  /** The project's own, yours (~/.claude), one of your plugins', or one that comes with Beluga (core/built-in-skills). */
+  readonly source: 'project' | 'user' | 'plugin' | 'beluga';
+  /** Who wrote one that comes with Beluga, and its license. */
+  readonly credit?: string;
   /** A command's argument hint ("[file] [focus]"). */
   readonly args?: string;
   /** What of it doesn't carry over to Codex ("Not on Codex: its allowed tools"), when something doesn't. */

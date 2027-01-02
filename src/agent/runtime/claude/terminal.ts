@@ -23,6 +23,8 @@ import { ownerMcpEntries } from './owner-mcp.js';
 import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import type { SignInEnv } from '../types.js';
 import { claudePlansDir } from './plan-text.js';
+import { expandCommand, mayBeCommand } from './skill-plugins.js';
+import { claudeHome } from '../../../core/claude-code/launch.js';
 
 /** Claude Code's own settings file (~/.claude.json, or in $CLAUDE_CONFIG_DIR). */
 const claudeJson = (env: NodeJS.ProcessEnv = process.env): string => (env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(os.homedir(), '.claude.json'));
@@ -132,6 +134,8 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
       return terminalHookAnswer(hook, input, policy);
     },
   );
+  // A skill that comes with Beluga: this Claude Code doesn't know it, so its file is named (skill-plugins.ts).
+  const prompt = input.ownerMcp && !input.guest && input.prompt && mayBeCommand(input.prompt) ? await expandCommand(input.prompt, cwd, claudeHome(), { pointer: true }) : input.prompt;
   const files: RunFile[] = [];
   const close = (): void => {
     mounted.close();
@@ -181,7 +185,7 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
       ...extraDirs.flatMap((d) => ['--add-dir', d]),
       // The message you sent from the chat, as the terminal's first prompt (BLG-553); after `--`, so
       // a list option before it (--add-dir) doesn't take it, and a leading "-" stays words.
-      ...(input.prompt ? ['--', input.prompt] : []),
+      ...(prompt ? ['--', prompt] : []),
     ];
     return {
       file: opts.claudePath ?? claudeCodeCommand(),

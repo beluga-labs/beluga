@@ -127,7 +127,7 @@ export function PathLink({ pathRef: ref, children }: { pathRef: PathRef; childre
       // On a computer's page, a file's path is its copy's here, or why there's none (BLG-1417).
       onSelect: () =>
         void lookUpOrNamed(client, ref, looksLikeFolder).then((found) =>
-          found?.kind === 'file' ? copyPathThere(client, found.path) : copyText(found?.path ?? ref.path).then(() => client.store.dispatch({ type: 'toast', text: 'Copied the path', level: 'success' })),
+          found?.kind === 'file' ? copyPathThere(client, found.path).then(() => undefined) : copyText(found?.path ?? ref.path).then(() => client.store.dispatch({ type: 'toast', text: 'Copied the path', level: 'success' })),
         ),
     },
   ];

@@ -1,3 +1,4 @@
+import { CopyButton } from '../components/CopyButton.js';
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useEffect, useState } from 'react';
 import type { GroupView, MemberView } from '@beluga/net/mesh/views.js';
@@ -5,9 +6,8 @@ import { Alert } from '../components/Alert.js';
 import { Icon } from '../components/Icon.js';
 import { type ActionItem, ActionsContext, ActionsDropdown } from '../components/SpecMenu.js';
 import { Avatar, Button, Tip } from '../components/ui.js';
-import { copyText } from '../lib/copy.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
-import { Choice, useFlash } from '../dialogs/native/parts.js';
+import { Choice } from '../dialogs/native/parts.js';
 import { AvatarStack, GroupAvatar, PersonAvatar } from './Avatars.js';
 import { expiryLabel, openGroupInvitation, presenceLine, shownState, sortMembers } from './net-model.js';
 import { closeNet, openNet, useNetSheet } from './net-sheets.js';
@@ -176,7 +176,6 @@ function InviteLink({ g }: { g: GroupView }) {
   const say = useSay();
   const invitations = useApp((st) => st.network.invitations);
   const open = openGroupInvitation(invitations, g.id);
-  const [copied, flash] = useFlash();
   const [busy, setBusy] = useState(false);
   if (!g.admin || !g.active) return null;
   const api = client.api.network;
@@ -203,18 +202,7 @@ function InviteLink({ g }: { g: GroupView }) {
             <code className="selectable" title={open.link}>
               {open.link}
             </code>
-            <Button
-              size="small"
-              icon={copied === 'link' ? 'check' : 'copy'}
-              onClick={() =>
-                void copyText(open.link).then(() => {
-                  flash('link');
-                  say(`Copied the invite link to ${g.name}`);
-                })
-              }
-            >
-              {copied === 'link' ? 'Copied' : 'Copy'}
-            </Button>
+            <CopyButton size="small" what={open.link} />
           </div>
           <div className={s.toggleRow}>
             <div>

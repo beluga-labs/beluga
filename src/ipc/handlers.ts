@@ -1,3 +1,4 @@
+import { isCommandText } from '../core/commands.js';
 import { setProjectNaming } from '../core/naming-rules.js';
 import { cancelCopy } from '../machines/copy-progress.js';
 import { lastEnd } from '../core/threads/away.js';
@@ -588,7 +589,7 @@ export const HANDLERS = {
     return { n: a.n, chip: chipText(a.n), file: path.basename(a.path) };
   },
   'attachments.expand': (s, text, channel, only, shown) => {
-    if (!text.includes('[image ') || text.startsWith('/')) return text;
+    if (!text.includes('[image ') || isCommandText(text)) return text;
     const friends = channel === 'room' ? s.store.getState().peers.map((p) => p.peerId).filter((p) => p !== s.selfId) : s.sharing.recipients(channel);
     const shared = friends.length > 0;
     // Sent where friends read it (the room, or a worktree shared with them), a copy goes where they (and only they) can fetch it.

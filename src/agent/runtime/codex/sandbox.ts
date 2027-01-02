@@ -230,7 +230,7 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
   if (row.home === 'read' && process.platform === 'darwin') for (const rel of HOME_READABLE) filesystem[path.join(home, rel)] = 'read';
   // Beluga's own files (identity, settings, trust choices); the run's folders inside it stay open below.
   filesystem[place.belugaHome ?? belugaHomeDir()] = 'deny';
-  for (const name of place.handed ? ['proof', 'scratch'] : []) {
+  for (const name of place.handed ? ['proof', 'scratch', 'picked-skills'] : []) {
     const kept = path.join(place.belugaHome ?? belugaHomeDir(), name);
     if (!existsSync(kept)) continue;
     filesystem[kept] = 'read';

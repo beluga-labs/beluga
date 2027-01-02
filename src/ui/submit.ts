@@ -1,5 +1,5 @@
 import { type AppState, channelOf, peerName } from '../core/store.js';
-import { isBelugaCommand } from '../core/commands.js';
+import { isBelugaCommand, isCommandText } from '../core/commands.js';
 import { parseInput } from '../core/mentions.js';
 import type { BelugaClient } from '../ipc/client.js';
 import { builtInInstead } from '../shared/skills.js';
@@ -99,7 +99,7 @@ export function submitTyped(c: SubmitContext, typed: string, urgent = false, pic
       return;
     }
   }
-  if (latest.view.kind === 'draft_worktree' && !text.startsWith('/')) {
+  if (latest.view.kind === 'draft_worktree' && !isCommandText(text)) {
     const mode = worktreeMode({ terminal, plan: latest.planMode.draft === true, tasks: false });
     void api.workspaces.startWorktree(latest.view.projectId, text, Object.keys(mode).length ? mode : undefined);
     return;

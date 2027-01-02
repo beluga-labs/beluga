@@ -7,7 +7,7 @@ import { Icon } from '../../components/Icon.js';
 import { IconButton, Kbd, Segmented } from '../../components/ui.js';
 import { DocFind } from '../../components/markdown/DocFind.js';
 import type { DocNav } from '../../components/markdown/MarkdownDoc.js';
-import { useCopied } from '../../components/markdown/CodeBlock.js';
+import { useCopied } from '../../components/use-copied.js';
 import { useApp, useBeluga } from '../../lib/beluga.js';
 import { localPathOf, openWithDefaultApp, revealInFinder, saveFile } from '../../lib/files.js';
 import { closeFocus, showPanelTab } from '../../lib/panel.js';

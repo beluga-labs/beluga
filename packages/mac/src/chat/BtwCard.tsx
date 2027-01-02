@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Icon } from '../components/Icon.js';
 import { Tip, cx } from '../components/ui.js';
-import { useCopied } from '../components/markdown/CodeBlock.js';
+import { useCopied } from '../components/use-copied.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { Markdown } from './Markdown.js';
 import { useAgentNameIn } from '../lib/agent-words.js';

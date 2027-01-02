@@ -3,7 +3,7 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { type ReadyRun, type ReadyStep, readyLine } from '@beluga/machines/ready-model.js';
 import { Icon } from '../components/Icon.js';
 import { Button } from '../components/ui.js';
-import { copyText } from '../lib/copy.js';
+import { CopyButton } from '../components/CopyButton.js';
 import side from '../layout/Sidebar.module.css';
 import c from './machines.module.css';
 
@@ -78,9 +78,7 @@ export function GettingReady({ client, run: first, onRetry }: { client: SocketCl
                   {step.fix.command ? (
                     <>
                       : <code>{step.fix.command}</code>
-                      <Button size="small" variant="quiet" icon="copy" onClick={() => void copyText(step.fix!.command!)}>
-                        Copy
-                      </Button>
+                      <CopyButton size="small" variant="quiet" what={step.fix.command} />
                     </>
                   ) : null}
                 </span>

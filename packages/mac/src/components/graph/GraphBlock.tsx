@@ -67,10 +67,10 @@ function GraphCard({ graph, code, warnings, localImages, shapeKey }: { graph: Gr
   const [laid, setLaid] = useState<Size | undefined>(() => cachedLayout(shapeKey ?? code, 'inline')?.bounds);
   const height = laid ? fittedHeight(laid, width) : inlineHeight(graph, width);
   const parts = graph.nodes.filter((n) => n.type !== 'group').length;
-  const copy = (): void => void copyText(JSON.stringify(JSON.parse(code), null, 2)).then(() => toast(client, 'Copied the graph as JSON', 'success'));
+  const copy = (): Promise<void> => copyText(JSON.stringify(JSON.parse(code), null, 2));
   const items: ActionItem[] = [
     { label: 'Open in Full Window', icon: 'expand', onSelect: () => setFull(true) },
-    { label: 'Copy as JSON', icon: 'copy', onSelect: copy },
+    { label: 'Copy as JSON', icon: 'copy', onSelect: () => void copy().then(() => toast(client, 'Copied the graph as JSON', 'success'), () => toast(client, 'Couldn’t copy the graph', 'error')) },
   ];
   const meta = [`${parts} ${parts === 1 ? 'part' : 'parts'}`, graph.steps.length ? `${graph.steps.length} ${graph.steps.length === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(' · ');
   return (
@@ -103,7 +103,7 @@ function GraphCard({ graph, code, warnings, localImages, shapeKey }: { graph: Gr
 }
 
 /** The graph in the whole window: a minimap, zoom buttons and room for its details. Esc closes. */
-function FullWindow({ graph, code, localImages, onClose, onCopy, shapeKey }: { graph: Graph; code: string; localImages: boolean; onClose: () => void; onCopy: () => void; shapeKey?: string }) {
+function FullWindow({ graph, code, localImages, onClose, onCopy, shapeKey }: { graph: Graph; code: string; localImages: boolean; onClose: () => void; onCopy: () => Promise<void>; shapeKey?: string }) {
   return (
     <Dialog.Root open onOpenChange={(open) => (open ? undefined : onClose())}>
       <Dialog.Portal>

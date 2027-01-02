@@ -141,22 +141,26 @@ export function copyPosted(client: SocketClient, path: string): void {
     .catch(() => undefined);
 }
 
-/** Copy Path for a file on the computer `client` is a screen of: the path of its copy here, or why there's none. */
-export async function copyPathThere(client: SocketClient, path: string): Promise<void> {
+/** Copy Path for a file on the computer `client` is a screen of: the path of its copy here, or why there's none. → whether a path was copied. */
+export async function copyPathThere(client: SocketClient, path: string): Promise<boolean> {
+  let copied = false;
   const on = await where(client);
   const { copyText } = await import('./copy.js');
   if (!on) {
     await copyText(path);
-    return say(client, 'Copied the path', 'success');
+    say(client, 'Copied the path', 'success');
+    return true;
   }
   try {
     await withCopy(on, path, 'Download and Copy Path', async (copy) => {
       await copyText(copy);
+      copied = true;
       say(on.home, 'Copied the path of its copy on this computer', 'success');
     });
   } catch (err) {
     say(on.home, errorText(err), 'warn');
   }
+  return copied;
 }
 
 const worktreeOf = (client: SocketClient, wsId: string) =>

@@ -1,3 +1,4 @@
+import { CopyMark, copyLook } from '../CopyButton.js';
 import { type CSSProperties, memo, useMemo, useState } from 'react';
 import { type Span, TERMINAL_FOLD, readTerminal } from '@beluga/shared/render/terminal.js';
 import { ActionsContext, type ActionItem } from '../SpecMenu.js';
@@ -5,7 +6,7 @@ import { Icon } from '../Icon.js';
 import { cx } from '../ui.js';
 import { copyText } from '../../lib/copy.js';
 import { toast, useBeluga } from '../../lib/beluga.js';
-import { useCopied } from '../markdown/CodeBlock.js';
+import { useCopied } from '../use-copied.js';
 import { runnableCommand } from '@beluga/shared/render/run-command.js';
 import b from './blocks.module.css';
 
@@ -56,7 +57,7 @@ export const Terminal = memo(function Terminal({ code, lang, onQuote, onRun }: {
   const term = useMemo(() => readTerminal(code), [code]);
   const [wrap, setWrap] = useState(false);
   const [all, setAll] = useState(false);
-  const [copied, copyNow] = useCopied();
+  const [copied, copyNow, failed] = useCopied();
   const copy = (text: string, what: string): void => void copyText(text).then(() => toast(client, `Copied ${what}`, 'success'));
   const hidden = all ? 0 : Math.max(0, term.lines.length - TERMINAL_FOLD);
   const shown = hidden ? term.lines.slice(hidden) : term.lines;
@@ -88,9 +89,8 @@ export const Terminal = memo(function Terminal({ code, lang, onQuote, onRun }: {
               Run
             </button>
           ) : null}
-          <button type="button" className={b.tool} aria-label="Copy the output" onClick={() => copyNow(term.copy)}>
-            <Icon name={copied ? 'check' : 'copy'} size={12} />
-            {copied ? 'Copied' : 'Copy'}
+          <button type="button" className={b.tool} aria-label={copyLook(copied, failed, 'Copy the output').label} onClick={() => copyNow(term.copy)}>
+            <CopyMark copied={copied} failed={failed} />
           </button>
         </div>
         {hidden ? (

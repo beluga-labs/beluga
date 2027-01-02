@@ -1,10 +1,11 @@
+import { CopyMark, copyLook } from '../CopyButton.js';
 import { type CSSProperties, useMemo, useState } from 'react';
 import type { View } from '@beluga/shared/view-spec.js';
 import { Icon } from '../Icon.js';
 import { Tip, cx } from '../ui.js';
 import { useTokens } from '../markdown/CodeLines.js';
 import type { TokenLines } from '../markdown/highlight.js';
-import { useCopied } from '../markdown/CodeBlock.js';
+import { useCopied } from '../use-copied.js';
 import type { ViewData } from './use-view-data.js';
 import c from '../markdown/code.module.css';
 import v from './views.module.css';
@@ -23,7 +24,7 @@ export function CodeView({ view, data }: { view: View; data: ViewData }) {
   const tokens = useTokens(text, lang);
   const [wrap, setWrap] = useState(false);
   const [all, setAll] = useState(false);
-  const [copied, copy] = useCopied();
+  const [copied, copy, failed] = useCopied();
   const lines = useMemo<TokenLines>(() => tokens ?? text.split('\n').map((content) => (content ? [{ content }] : [])), [tokens, text]);
   const marked = new Set(view.highlight);
   const long = lines.length > FOLD_AT + 6;
@@ -46,9 +47,8 @@ export function CodeView({ view, data }: { view: View; data: ViewData }) {
             <Icon name="wrap" size={12} />
           </button>
         </Tip>
-        <button type="button" className={v.codeTool} aria-label="Copy code" onClick={() => copy(text)}>
-          <Icon name={copied ? 'check' : 'copy'} size={12} />
-          {copied ? 'Copied' : 'Copy'}
+        <button type="button" className={v.codeTool} aria-label={copyLook(copied, failed, 'Copy code').label} onClick={() => copy(text)}>
+          <CopyMark copied={copied} failed={failed} />
         </button>
       </div>
       <pre className={cx(c.pre, c.numbered, wrap && c.wrap, tokens && c.colored, v.codePre)} style={gutter} data-lang={lang || undefined}>

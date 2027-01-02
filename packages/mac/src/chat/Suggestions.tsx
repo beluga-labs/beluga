@@ -35,9 +35,16 @@ export function sectionOf(sug: Suggestion, prev: Suggestion | undefined): string
   if ((sug.kind === 'file' || sug.kind === 'folder') && prev?.kind === 'place') return 'Files';
   if (sug.kind === 'key' && prev?.kind !== 'key') return 'Keys for this chat';
   if (sug.kind === 'chat' && prev?.kind !== 'chat') return 'Chats';
-  if (sug.kind === 'skill' && prev?.kind !== 'skill') return 'Your agent’s skills and commands';
+  if (sug.builtIn && !prev?.builtIn) return 'Design skills by Emil Kowalski (MIT), built into Beluga. Your agent gets one only when you pick it';
+  if (sug.kind === 'skill' && !sug.builtIn && prev?.kind !== 'skill') return 'Your agent’s skills and commands';
   return undefined;
 }
+
+/**
+ * Whether a row shows as picked: a list offered for a lone "/" among other words waits for an arrow,
+ * so Return still sends (Suggestion.idle).
+ */
+export const picksNow = (sug: Suggestion | undefined, moved: boolean): boolean => Boolean(sug) && (!sug!.idle || moved);
 
 /** A row's insides: its kind's icon, what it is, and a word about it. `asking`: picked once, it says it's another project's. */
 export function SuggestionBody({ sug, asking = false }: { sug: Suggestion; asking?: boolean }) {
@@ -96,9 +103,14 @@ export function useSuggestions<T extends Suggestion>(items: readonly T[], text: 
     if (!byKeys.current) return;
     ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [pick, listed]);
+  /** An arrow moved the highlight since the words changed (see picksNow). */
+  const [moved, setMoved] = useState(false);
+  const on = picksNow(shown[pick], moved);
   /** Another project's task picked once: it says so, and goes in only when picked again. */
   const [asking, setAsking] = useState<string | undefined>(undefined);
   const reset = (): void => {
+    byKeys.current = false;
+    setMoved(false);
     setHidden(false);
     setSelected(0);
     setAsking(undefined);
@@ -113,10 +125,11 @@ export function useSuggestions<T extends Suggestion>(items: readonly T[], text: 
     accept(sug);
   };
   const onKeyDown = (e: KeyboardEvent): boolean => {
-    if (!listed) return false;
+    if (!listed || (e.key === 'Enter' && !on)) return false;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       byKeys.current = true;
-      setSelected((n) => (Math.min(n, listed - 1) + (e.key === 'ArrowDown' ? 1 : -1) + listed) % listed);
+      setMoved(true);
+      if (on) setSelected((n) => (Math.min(n, listed - 1) + (e.key === 'ArrowDown' ? 1 : -1) + listed) % listed);
     } else if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && shown[pick]?.value !== text)) take(shown[pick]!, pick);
     else if (e.key === 'Escape' && asking) setAsking(undefined);
     else if (e.key === 'Escape') setHidden(true);
@@ -137,8 +150,8 @@ export function useSuggestions<T extends Suggestion>(items: readonly T[], text: 
           ) : null}
           <div
             role="option"
-            aria-selected={i === pick}
-            className={cx(s.suggestion, (sug.task || sug.kind) && s.sugTask, sug.task?.elsewhere && s.sugElsewhere, i === pick && s.suggestionOn)}
+            aria-selected={on && i === pick}
+            className={cx(s.suggestion, (sug.task || sug.kind) && s.sugTask, sug.task?.elsewhere && s.sugElsewhere, on && i === pick && s.suggestionOn)}
             onMouseEnter={() => {
               byKeys.current = false;
               setSelected(i);

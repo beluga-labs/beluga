@@ -1,3 +1,5 @@
+import { copyLook, toneStyle } from '../components/CopyButton.js';
+import { useCopied } from '../components/use-copied.js';
 import { aheadWord } from '@beluga/shared/copy-choice.js';
 import { baseName } from '@beluga/shared/os-path.js';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -247,11 +249,7 @@ export function WorktreeInfoPage({ ws, agent, origin }: { ws: Workspace; agent?:
               </Field>
             ) : null}
             <Field label="Folder">
-              <Tip label="Copy path">
-                <button type="button" className={s.path} onClick={() => void navigator.clipboard?.writeText(ws.path).then(() => toast(client, 'Copied the path', 'success'))}>
-                  {ws.path}
-                </button>
-              </Tip>
+              <CopyPath path={ws.path} />
             </Field>
           </dl>
         </section>
@@ -286,5 +284,18 @@ export function OtherWorktreeBanner({ ws }: { ws: Workspace }) {
         About This Worktree
       </Button>
     </div>
+  );
+}
+
+/** The worktree's path: a click copies it, and it says so in its place. */
+function CopyPath({ path }: { path: string }) {
+  const [copied, copy, failed] = useCopied();
+  const look = copyLook(copied, failed, path);
+  return (
+    <Tip label={copyLook(copied, failed, 'Copy path').label}>
+      <button type="button" className={s.path} {...toneStyle(look.tone)} onClick={() => copy(path)}>
+        {look.label}
+      </button>
+    </Tip>
   );
 }

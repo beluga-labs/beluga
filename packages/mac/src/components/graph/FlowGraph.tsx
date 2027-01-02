@@ -1,3 +1,4 @@
+import { CopyIconButton } from '../CopyButton.js';
 import '@xyflow/react/dist/base.css';
 import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
@@ -46,7 +47,7 @@ export interface FlowGraphProps {
   readonly localImages: boolean;
   /** Open this graph in the whole window (inline only). */
   readonly onExpand?: () => void;
-  readonly onCopy?: () => void;
+  readonly onCopy?: () => Promise<void>;
   /** Start in the walkthrough (the full window opened from a step). */
   readonly startStep?: number;
   /** The laid-out graph's size (the card fits its height to it). */
@@ -543,7 +544,7 @@ function Canvas({ graph, mode, localImages, onExpand, onCopy, startStep, onLaidO
           {steps.length ? <IconButton size="small" icon="play" label={step >= 0 ? 'Leave the Walkthrough' : 'Walk Me Through It'} active={step >= 0} onClick={() => goStep(step >= 0 ? -1 : 0)} /> : null}
           <IconButton size="small" icon={across ? 'chevronDown' : 'chevronRight'} label={across ? 'Lay Out Top to Bottom' : 'Lay Out Left to Right'} onClick={turn} />
           <IconButton size="small" icon="outline" label="Fit to View" onClick={() => frameAll(duration)} />
-          {onCopy ? <IconButton size="small" icon="copy" label="Copy as JSON" onClick={onCopy} /> : null}
+          {onCopy ? <CopyIconButton size="small" label="Copy as JSON" what={onCopy} /> : null}
           {onExpand ? <IconButton size="small" icon="expand" label="Open in Full Window" onClick={onExpand} /> : null}
         </Panel>
         {!inline ? (

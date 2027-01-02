@@ -20,7 +20,7 @@ import { imageSource, keepWindowsPaths, localImage, messageImages, sharedImage }
 import { useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { copyText } from '../lib/copy.js';
-import { useCopied } from '../components/markdown/CodeBlock.js';
+import { useCopied } from '../components/use-copied.js';
 import { CopyCode } from '../components/markdown/CopyCode.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { MentionPill } from './Mention.js';

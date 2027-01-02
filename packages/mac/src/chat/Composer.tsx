@@ -8,6 +8,7 @@ import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { answersHere } from '../layout/split/pane-context.js';
 import { waitingNote } from '@beluga/core/friend-share-people.js';
+import { isCommandText } from '@beluga/core/commands.js';
 import { type AppState, type View, channelOf, peerName } from '@beluga/core/store.js';
 import { mutedChat } from '@beluga/core/triage/facts.js';
 import { localDirKey } from '@beluga/core/local-key.js';
@@ -15,7 +16,7 @@ import { workspaceMentions } from '@beluga/core/mentions.js';
 import { projectsToFind } from '@beluga/core/sentinel/whose.js';
 import { composeState, queueIn } from '@beluga/ui/compose.js';
 import { isRunning } from '@beluga/ui/format.js';
-import { caretAfter, localDirOf, mentionDir, openTarget, suggest, suggestAt, type Suggestion, typingMention } from '@beluga/ui/suggest.js';
+import { caretAfter, localDirOf, mentionDir, openTarget, suggest, suggestAt, type Suggestion, typedSkill, typingMention } from '@beluga/ui/suggest.js';
 import { type NewPick, worktreeMode } from '@beluga/ui/submit.js';
 import { resolveChat } from '@beluga/core/chat-links/resolve.js';
 import { chatChipOf, chatLinksToMentions, chatMentionsIn, isAddressableChannel, parseChatRef, withChatWords } from '@beluga/shared/chat-ref.js';
@@ -477,7 +478,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // Who builds a plan made here: only while planning, and only with someone else to pick (BLG-1023).
   const builds = channel.startsWith('ws:') && mode !== 'act' && !sched.on && buildWith.show;
   const btwOpen = useApp((st) => Boolean(st.btw?.[channel]));
-  const canCreate = Boolean(buffer.trim() && !buffer.trim().startsWith('/')) || Boolean(worktree.name.trim()) || Boolean(worktree.task);
+  const canCreate = Boolean(buffer.trim() && !isCommandText(buffer)) || Boolean(worktree.name.trim()) || Boolean(worktree.task);
 
   // "@" typed in the middle of the words too: what's typed up to the caret.
   const caret = useCaret(buffer, ref);
@@ -495,7 +496,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // "@login": a chat of yours, or one shared with you (in a friend's worktree too: a copy of yours can go along, see send).
   const chats = useChatMentions(channel, typingMention(typedTo));
   // "/fron…": Claude's skills and custom commands here, beside Beluga's commands.
-  const skills = useSkills(channel, !shared && buffer.startsWith('/') && !buffer.includes(' '));
+  const skills = useSkills(channel, !shared && typedSkill(typedTo) !== undefined);
   // A picked "/name " shows as a chip (BLG-1187).
   const commandNames = useMemo(() => [...BELUGA_COMMAND_NAMES, ...skills.map((k) => k.name)], [skills]);
   // On Codex they're translated: each says what doesn't carry over (BLG-461).
@@ -709,7 +710,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   };
   const deliver = (text: string, urgent: boolean): void => {
     if (readOnly) return;
-    if (runOn === 'here' && sharedWs && !text.startsWith('/')) {
+    if (runOn === 'here' && sharedWs && !isCommandText(text)) {
       set('');
       void api.sharing.runHere(sharedWs.owner, sharedWs.id, text).catch((err: unknown) => toast(client, `Couldn’t start it here: ${errorText(err)}`, 'error'));
       return;
@@ -718,9 +719,9 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     if (handleInvite(client, ui, text)) return;
     const scheduled = canScheduleHere ? scheduleCommand(text) : undefined;
     if (scheduled !== undefined) return scheduleWith(scheduled);
-    if (draftProject && !text.startsWith('/')) return createWorktree(draftProject, text);
+    if (draftProject && !isCommandText(text)) return createWorktree(draftProject, text);
     // Runs on picked another computer: it moves there first, and this message goes to its agent there.
-    if (switching && !text.startsWith('/') && switching.send(text, keepWords)) return;
+    if (switching && !isCommandText(text) && switching.send(text, keepWords)) return;
     // A new chat (in a project, outside one, or in a folder), Runs on one of your computers (BLG-788,
     // BLG-841): started there; held, never here instead, when the computer named can't take it.
     const v = client.store.getState().view;
@@ -728,8 +729,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     // Keys kept in a new chat's box (BLG-1737) are the chat's own: its first run has them.
     const vars = v.kind === 'draft' ? heldFor(boxKey, text) : [];
     if (vars.length) pick = { vars };
-    if (vars.length && text.startsWith('/')) forgetHeld(boxKey);
-    if (v.kind === 'draft' && !text.startsWith('/')) {
+    if (vars.length && isCommandText(text)) forgetHeld(boxKey);
+    if (v.kind === 'draft' && !isCommandText(text)) {
       // Its agent, model and effort were this chat's alone (#686): the next new chat starts as Settings says.
       // On another computer (Runs on), they and the Plan mode go along: it starts there as it would here.
       const own = chatPicks.get(boxKey) ?? {};
@@ -752,7 +753,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       return actions.submit(`${recipientPrefix(to)}${text}`, urgent, pick);
     }
     // Plan with Tasks, first message: the plan is made now, and this is what Claude plans from.
-    if (armed && v.kind !== 'draft' && !text.startsWith('/')) {
+    if (armed && v.kind !== 'draft' && !isCommandText(text)) {
       // The picker stays on Advanced Planning while the plan is made and reaches the app.
       plansComing.expect(tasksKey);
       api.plans.here(channel).then(
@@ -856,7 +857,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     // Images stay where you referenced them in the words; any you took the reference out of go after them.
     const { text: words, images, shown, putBack: putFilesBack } = att.take(typed);
     // Comments on the changes waiting above the box go after the words (views/diff-comments.ts).
-    const notes = typed.startsWith('/') ? undefined : takeComments(draftKey);
+    const notes = isCommandText(typed) ? undefined : takeComments(draftKey);
     const text = withComments(words, notes?.comments ?? []);
     const putBack = (): void => {
       putFilesBack();
@@ -867,12 +868,12 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       return;
     }
     if (!text && draftProject) return createWorktree(draftProject, '');
-    if (byPage && !typed.startsWith('/')) {
+    if (byPage && !isCommandText(typed)) {
       putBack();
       return void handOver(byPage, typed, text, images, shown);
     }
     // The words fly from the box into the chat (or into the queue while Claude works): see flight.ts.
-    if (typed && !typed.startsWith('/') && !draftProject && !pending) {
+    if (typed && !isCommandText(typed) && !draftProject && !pending) {
       const live = state.log.some((l) => l.type === 'agent' && l.channel === channel && isRunning(l.status));
       launchFlight({ channel, target: queueing && compose.typing && !urgent ? 'queue' : 'chat', text: typed, from: ref.current, live });
       // Steering joins the turn Claude is on (no new card to wait for).
@@ -883,7 +884,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     }
     ui.patch({ buffer: '', cursor: 0, history: [...ui.get().history, typed].slice(-200), historyIndex: -1 });
     // Image chips become links to the images (Beluga keeps them) before the message goes.
-    if (text.includes('[image ') && !text.startsWith('/')) {
+    if (text.includes('[image ') && !isCommandText(text)) {
       // An image still being saved is waited for (it showed in the box at once).
       att
         .saved(images)

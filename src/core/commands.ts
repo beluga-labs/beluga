@@ -365,6 +365,18 @@ export function isBelugaCommand(name: string): boolean {
   return name === 'dialogue' || COMMANDS.some((command) => command.name === name) || COMMAND_ALIASES.has(name);
 }
 
+/**
+ * Whether a message is a command for Beluga itself (one of its own, or one of Claude Code's that it
+ * answers), not words for an agent. A skill ("/review the diff"), "//name" and a path
+ * ("/Users/me/a.png is cut off") are words: they go with their images, comments and picks.
+ */
+export function isCommandText(text: string): boolean {
+  const said = text.trim();
+  if (!/^[/:]/.test(said) || said.startsWith('//')) return false;
+  const name = said.slice(1).trim().split(/\s+/, 1)[0]!.toLowerCase();
+  return !name || isBelugaCommand(name) || builtInInstead(name) !== undefined;
+}
+
 /** Workspace commands act on the workspace you're looking at (or its project). */
 function runWorkspaceCommand(session: Session, name: string, args: readonly string[], channel: string): void {
   const ctl = session.workspaces;

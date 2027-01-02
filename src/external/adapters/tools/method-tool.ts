@@ -52,6 +52,8 @@ export interface MethodRow {
   readonly refused?: string;
   /** What it answers is for Beluga's own window (which change to undo): the agent is told only that it's done. */
   readonly answerIsOurs?: true;
+  /** What of the answer an agent may see (unset: all of it). */
+  readonly shows?: (result: unknown) => unknown;
   /** What its card says after the agent's name ("set {peer} to {level} trust"). */
   readonly wants?: string;
   /** Its card, when the yes covers a command: the words, and that command exactly as it is (nothing taken out, nothing cut). */
@@ -174,7 +176,8 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         // A project goes by its name or id here, and always by its id to the method.
         const values = row.params.map((param) => (param === idParam ? (reads.projects().find((p) => p.name === args[param])?.id ?? args[param]) : row.shapes?.[param] ? row.shapes[param]!.parse(args[param]) : args[param]));
         while (values.length && values.at(-1) === undefined) values.pop();
-        const result = await calls.call(row.method, values);
+        const answer = await calls.call(row.method, values);
+        const result = row.shows ? row.shows(answer) : answer;
         if (result === false && row.refused) throw new Error(row.refused);
         return result === undefined || row.answerIsOurs ? { done: true } : { notice: DATA_NOTICE, result: untrusted(typeof result === 'string' ? result : JSON.stringify(withoutSecrets(result)), RESULT_MAX) };
       },

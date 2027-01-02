@@ -2,7 +2,7 @@ import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, 
 import { localDirKey } from '@beluga/core/local-key.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
 import { projectsToFind } from '@beluga/core/sentinel/whose.js';
-import { caretAfter, mentionDir, peopleSuggestions, suggest, suggestAt, type Suggestion } from '@beluga/ui/suggest.js';
+import { caretAfter, mentionDir, peopleSuggestions, suggest, suggestAt, type Suggestion, typedSkill } from '@beluga/ui/suggest.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
@@ -10,7 +10,7 @@ import { useApi, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { offeredPlaces, usePlaceTags } from '../machines/use-place-tags.js';
 import { sameDeep } from '../lib/stable.js';
 import { handleInvite } from '../lib/invite-command.js';
-import { MAX_LISTED, SuggestionBody, sectionOf, useHeldPick } from './Suggestions.js';
+import { MAX_LISTED, SuggestionBody, picksNow, sectionOf, useHeldPick } from './Suggestions.js';
 import { caretOnDraw, useCaret } from './use-caret.js';
 import { useSkills } from './use-skills.js';
 import { useWorktreeFiles } from './use-worktree-files.js';
@@ -40,7 +40,7 @@ export function useBoxSuggestions({
   skillsIn?: string | undefined;
   /** Where the list sits, when not above the box. */
   className?: string;
-}): { list: ReactNode; onKey: (e: React.KeyboardEvent) => boolean; open: boolean; commands: readonly string[] } {
+}): { list: ReactNode; onKey: (e: React.KeyboardEvent) => boolean; open: boolean; commands: readonly string[]; isSkill: (name: string) => boolean } {
   const api = useApi();
   const { client, ui } = useBeluga();
   const actions = useActions();
@@ -50,10 +50,12 @@ export function useBoxSuggestions({
   const placeTags = usePlaceTags();
   const [selected, setSelected] = useState(0);
   const [hidden, setHidden] = useState(false);
+  /** An arrow moved the highlight since the words changed (Suggestions.tsx picksNow). */
+  const [moved, setMoved] = useState(false);
   const share = filesOf ? shareNameOf(filesOf) : undefined;
   // "@" typed in the middle of the words too: what's typed up to the caret.
   const caret = useCaret(text);
-  const skills = useSkills(skillsIn ? 'draft' : '', Boolean(skillsIn) && text.startsWith('/') && !text.includes(' '), skillsIn);
+  const skills = useSkills(skillsIn ? 'draft' : '', Boolean(skillsIn) && typedSkill(typeof caret === 'number' ? text.slice(0, caret) : text) !== undefined, skillsIn);
   // What a picked "/name " may be, for its chip in the box (BLG-1187).
   const commands = useMemo(() => (people ? [] : [...BELUGA_COMMAND_NAMES, ...skills.map((k) => k.name)]), [people, skills]);
   const atDir = share ? mentionDir(typeof caret === 'number' ? text.slice(0, caret) : text) : undefined;
@@ -64,6 +66,7 @@ export function useBoxSuggestions({
   useEffect(() => {
     setHidden(false);
     setSelected(0);
+    setMoved(false);
   }, [text]);
   const suggestions: Suggestion[] = useMemo(
     () =>
@@ -105,11 +108,13 @@ export function useBoxSuggestions({
     setText(sug.value);
     if (sug.caret !== undefined && (box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement)) caretOnDraw(box, caretAfter(sug, sug.value));
   };
+  const on = picksNow(suggestions[pick], moved);
   const onKey = (e: React.KeyboardEvent): boolean => {
-    if (!suggestions.length || e.nativeEvent.isComposing) return false;
+    if (!suggestions.length || e.nativeEvent.isComposing || (e.key === 'Enter' && !on)) return false;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       byKeys.current = true;
-      setSelected((n) => (Math.min(n, listed - 1) + (e.key === 'ArrowDown' ? 1 : -1) + listed) % listed);
+      setMoved(true);
+      if (on) setSelected((n) => (Math.min(n, listed - 1) + (e.key === 'ArrowDown' ? 1 : -1) + listed) % listed);
     } else if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && suggestions[pick]?.value !== text)) accept(suggestions[pick]!);
     else if (e.key === 'Escape') setHidden(true);
     else return false;
@@ -127,8 +132,8 @@ export function useBoxSuggestions({
         ) : null}
         <div
           role="option"
-          aria-selected={i === pick}
-          className={cx(s.suggestion, (sug.task || sug.kind) && s.sugTask, i === pick && s.suggestionOn)}
+          aria-selected={on && i === pick}
+          className={cx(s.suggestion, (sug.task || sug.kind) && s.sugTask, on && i === pick && s.suggestionOn)}
           onMouseEnter={() => {
             byKeys.current = false;
             setSelected(i);
@@ -141,5 +146,5 @@ export function useBoxSuggestions({
       ))}
     </div>
   ) : null;
-  return { list, onKey, open: suggestions.length > 0, commands };
+  return { list, onKey, open: suggestions.length > 0, commands, isSkill: (name) => skills.some((k) => k.name.toLowerCase() === name.toLowerCase()) };
 }

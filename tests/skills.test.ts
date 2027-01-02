@@ -6,6 +6,7 @@ import { listSkills } from '../src/core/claude-code/skills.js';
 import type { Session } from '../src/core/session.js';
 import { API } from '../src/ipc/api.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
+import type { ClaudeSkill } from '../src/shared/skills.js';
 import { suggest } from '../src/ui/suggest.js';
 
 const write = (file: string, text: string): void => {
@@ -24,7 +25,9 @@ describe('listSkills', () => {
     try {
       const args = API['claudeCode.skills'].args.parse(['draft', cwd]);
       const session = { workspaces: { inChannel: () => undefined } } as unknown as Session;
-      const skills = await HANDLERS['claudeCode.skills'](session, ...args);
+      const listed = (await HANDLERS['claudeCode.skills'](session, ...args)) as ClaudeSkill[];
+      // Beluga's own come after (built-in-skills.test.ts).
+      const skills = listed.filter((s) => s.source !== 'beluga');
       expect(skills).toEqual([
         { name: 'deploy', description: 'Deploy the app', kind: 'skill', source: 'project' },
         { name: 'sync', description: 'Sync the branch', kind: 'command', source: 'project' },

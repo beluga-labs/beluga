@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { isCommandText } from '@beluga/core/commands.js';
 import { Icon } from '../components/Icon.js';
 import { inApp, webServed } from '../lib/boot.js';
 import { hiddenImage } from '../lib/clipboard-image.js';
@@ -704,7 +705,7 @@ export function useAttachments({ channel, box, text, setText, chipLinks, finderD
   const take = (boxed: string): { text: string; images: readonly number[]; shown: readonly number[]; putBack: () => void } => {
     // Worktrees' links and chats' mentions written short in the box go out whole ("worktree:wt-…", "@Title (chat: …)").
     const typed = plainWords(boxed, client.store.getState());
-    if (typed.startsWith('/')) return { text: typed, images: [], shown: [], putBack: () => undefined };
+    if (isCommandText(typed)) return { text: typed, images: [], shown: [], putBack: () => undefined };
     const pictures = pendingImages;
     const placed = referencedImages(typed);
     const unplaced = pictures.filter((n) => !placed.includes(shownOf(n)));
@@ -830,7 +831,7 @@ export function useAttachments({ channel, box, text, setText, chipLinks, finderD
       if (chars) void api.stats.note({ kind: 'paste', chars: Math.min(chars, 10_000_000), channel }).catch(() => undefined);
       const pasted = imagesOf(e.clipboardData.items);
       // A very long text goes as a file (BLG-988): a chip now, kept behind it. Not a command, and not one too long to keep.
-      if (!pasted.length && isLongPaste(words) && chars <= MAX_PASTE_CHARS && !text().trimStart().startsWith('/')) {
+      if (!pasted.length && isLongPaste(words) && chars <= MAX_PASTE_CHARS && !isCommandText(text())) {
         e.preventDefault();
         addPasted(words);
         return;

@@ -1,4 +1,5 @@
-import { fillArguments, findSkill } from '../../../core/claude-code/skills.js';
+import { findPicked } from '../../../core/built-in-skills/index.js';
+import { fillArguments } from '../../../core/claude-code/skills.js';
 import { CLAUDE_BUILT_INS } from '../../../shared/skills.js';
 
 /**
@@ -7,7 +8,7 @@ import { CLAUDE_BUILT_INS } from '../../../shared/skills.js';
  * own commands, and your Claude Code skills, which it loads itself from ~/.claude/skills and a
  * project's .claude/skills. What it doesn't have is mapped:
  * - a Claude Code custom command (commands/<name>.md) becomes the prompt, $ARGUMENTS filled in;
- * - a skill OpenCode didn't load (a plugin's) goes in as its instructions;
+ * - a skill OpenCode didn't load (a plugin's) goes in as its instructions, and so does one that comes with Beluga;
  * - one of Claude Code's own built-ins goes in as plain text, said in a note.
  */
 
@@ -26,7 +27,8 @@ export async function mapOpenCodeSlash(prompt: string, cwd: string, home: string
   const name = m[1]!;
   const args = (m[2] ?? '').trim();
   if (commands.has(name)) return { prompt: args ? `/${name} ${args}` : `/${name}`, notes: [] };
-  const found = await findSkill(name, cwd, home);
+  const { found, builtIn } = await findPicked(name, args, cwd, home);
+  if (builtIn !== undefined) return { prompt: builtIn, notes: [] };
   if (!found) {
     if (CLAUDE_BUILT_INS.has(name)) return { prompt, notes: [`/${name} is one of Claude Code's own commands: not on ${agent}, so it went in as plain text.`] };
     return { prompt, notes: [] };

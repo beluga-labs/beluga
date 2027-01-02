@@ -1,10 +1,11 @@
+import { CopyMark, copyLook } from '../CopyButton.js';
 import { baseName } from '@beluga/shared/os-path.js';
 import { Suspense, lazy, memo, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ChartKind, type Column, type Row, type View, type ViewType, describeSource, parseView } from '@beluga/shared/view-spec.js';
 import { ActionsContext, ActionsDropdown, type ActionItem } from '../SpecMenu.js';
 import { CodeLines } from '../markdown/CodeLines.js';
-import { useCopied } from '../markdown/CodeBlock.js';
+import { useCopied } from '../use-copied.js';
 import { Icon, type IconName } from '../Icon.js';
 import { IconButton, Tip, cx } from '../ui.js';
 import { copyRich, copyText } from '../../lib/copy.js';
@@ -81,7 +82,7 @@ function ViewCard({ view, code, warnings, local, bare = false }: { view: View; c
   const copySpec = (): void => void copyText(JSON.stringify(JSON.parse(code), null, 2)).then(() => toast(client, 'Copied as JSON', 'success'));
   const rowsCopied = (n: number, as = ''): string => `Copied ${n} ${n === 1 ? 'row' : 'rows'}${as}`;
   // A table copies as a table: HTML for Sheets, Numbers, Docs and Notion; Markdown for everything else.
-  const [copied, copy] = useCopied();
+  const [copied, copy, failed] = useCopied();
   const tableCopy = view.type === 'table' && data.rows.length > 0;
   const copyTable = (): void =>
     copy(() => {
@@ -103,7 +104,7 @@ function ViewCard({ view, code, warnings, local, bare = false }: { view: View; c
     <>
       <ActionsContext items={items}>
         <figure ref={ref} className={cx(v.card, bare && v.bare)} data-type={view.type} data-state="ready" aria-label={view.title ? `${label(view.type)}: ${view.title}` : label(view.type)}>
-          <Head view={view} data={data} warnings={warnings} shape={shape} setShape={canSwitch ? setShape : undefined} copy={tableCopy ? { copied, onCopy: copyTable } : undefined} more={exportable ? items : undefined} onExpand={!bare && items[0]?.label === 'Open in Full Window' ? () => setFull(true) : undefined} bare={bare} />
+          <Head view={view} data={data} warnings={warnings} shape={shape} setShape={canSwitch ? setShape : undefined} copy={tableCopy ? { copied, failed, onCopy: copyTable } : undefined} more={exportable ? items : undefined} onExpand={!bare && items[0]?.label === 'Open in Full Window' ? () => setFull(true) : undefined} bare={bare} />
           <ControlsBar view={view} data={data} />
           {data.needsApproval ? <Approve command={data.needsApproval} onRun={data.approve} /> : null}
           {data.error ? (
@@ -126,7 +127,7 @@ function ViewCard({ view, code, warnings, local, bare = false }: { view: View; c
           <Dialog.Portal>
             <Dialog.Overlay className={v.fullOverlay} />
             <Dialog.Content className={v.full} aria-describedby={undefined} onOpenAutoFocus={(e) => e.preventDefault()}>
-              <Head view={view} data={data} warnings={warnings} shape={shape} setShape={canSwitch ? setShape : undefined} copy={tableCopy ? { copied, onCopy: copyTable } : undefined} more={exportable ? items.filter((it) => it.label !== 'Open in Full Window') : undefined} inFull onClose={() => setFull(false)} />
+              <Head view={view} data={data} warnings={warnings} shape={shape} setShape={canSwitch ? setShape : undefined} copy={tableCopy ? { copied, failed, onCopy: copyTable } : undefined} more={exportable ? items.filter((it) => it.label !== 'Open in Full Window') : undefined} inFull onClose={() => setFull(false)} />
               <ControlsBar view={view} data={data} />
               <div className={v.fullBody}>{body(true)}</div>
               <Foot view={view} data={data} />
@@ -222,7 +223,19 @@ const SHAPES: ReadonlyArray<{ shape: Shape; icon: IconName; label: string }> = [
   { shape: 'bar', icon: 'chartBar', label: 'Bar Chart' },
 ];
 
-function Head({ view, data, warnings, shape, setShape, copy, more, onExpand, inFull, onClose, bare = false }: { view: View; data: ViewData; warnings: readonly string[]; shape: Shape; setShape?: ((s: Shape) => void) | undefined; copy?: { copied: boolean; onCopy: () => void } | undefined; more?: readonly ActionItem[] | undefined; onExpand?: (() => void) | undefined; inFull?: boolean; onClose?: () => void; bare?: boolean }) {
+/** A view's own button that copies something. */
+function CopyAction({ what, label }: { what: string; label: string }) {
+  const [copied, copy, failed] = useCopied();
+  return (
+    <button type="button" className={v.action} onClick={() => copy(what)}>
+      <CopyMark copied={copied} failed={failed} size={11}>
+        {label}
+      </CopyMark>
+    </button>
+  );
+}
+
+function Head({ view, data, warnings, shape, setShape, copy, more, onExpand, inFull, onClose, bare = false }: { view: View; data: ViewData; warnings: readonly string[]; shape: Shape; setShape?: ((s: Shape) => void) | undefined; copy?: { copied: boolean; failed: boolean; onCopy: () => void } | undefined; more?: readonly ActionItem[] | undefined; onExpand?: (() => void) | undefined; inFull?: boolean; onClose?: () => void; bare?: boolean }) {
   const actions = useActions();
   const now = useClock(data.at !== undefined, 15_000);
   const live = data.mode === 'live' && Boolean(data.source?.refresh);
@@ -265,7 +278,7 @@ function Head({ view, data, warnings, shape, setShape, copy, more, onExpand, inF
             ))}
           </span>
         ) : null}
-        {view.actions.map((a) => (
+        {view.actions.map((a) => a.copy !== undefined && !a.source && !a.href ? <CopyAction key={a.label} what={a.copy} label={a.label} /> : (
           <button
             key={a.label}
             type="button"
@@ -273,14 +286,13 @@ function Head({ view, data, warnings, shape, setShape, copy, more, onExpand, inF
             onClick={() => {
               if (a.source) data.useSource(data.source === a.source ? undefined : a.source);
               else if (a.href) actions.openLink(/^https?:/i.test(a.href) ? { kind: 'url', url: a.href } : { kind: 'local', path: a.href, dir: a.href.endsWith('/') });
-              else if (a.copy !== undefined) void copyText(a.copy);
             }}
           >
-            {a.href ? <Icon name="external" size={11} /> : a.copy !== undefined ? <Icon name="copy" size={11} /> : null}
+            {a.href ? <Icon name="external" size={11} /> : null}
             {a.label}
           </button>
         ))}
-        {copy ? <IconButton size="small" icon={copy.copied ? 'check' : 'copy'} label={copy.copied ? 'Copied' : 'Copy Table'} className={cx(v.iconTool, copy.copied && v.iconDone)} onClick={copy.onCopy} /> : null}
+        {copy ? <IconButton size="small" icon={copyLook(copy.copied, copy.failed, '').icon} label={copyLook(copy.copied, copy.failed, 'Copy Table').label} className={cx(v.iconTool, copy.copied && v.iconDone, copy.failed && v.iconFailed)} onClick={copy.onCopy} /> : null}
         {data.mode === 'live' ? <IconButton size="small" icon="refresh" label="Refresh" className={cx(v.iconTool, data.loading && v.spinning)} onClick={data.refresh} /> : null}
         {onExpand ? <IconButton size="small" icon="expand" label="Open in Full Window" className={v.iconTool} onClick={onExpand} /> : null}
         {more ? (
@@ -344,7 +356,7 @@ export function MarkdownTable({ node, fallback }: { node: unknown; fallback: Rea
 function PlainTable({ children }: { children: React.ReactNode }) {
   const { client } = useBeluga();
   const box = useRef<HTMLDivElement>(null);
-  const [copied, copy] = useCopied();
+  const [copied, copy, failed] = useCopied();
   const onCopy = (): void =>
     copy(() => {
       const table = box.current?.querySelector('table');
@@ -357,7 +369,7 @@ function PlainTable({ children }: { children: React.ReactNode }) {
   return (
     <div ref={box} className={v.plainTable}>
       <span className={v.plainTools}>
-        <IconButton size="small" icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy Table'} className={cx(v.iconTool, copied && v.iconDone)} onClick={onCopy} />
+        <IconButton size="small" icon={copyLook(copied, failed, '').icon} label={copyLook(copied, failed, 'Copy Table').label} className={cx(v.iconTool, copied && v.iconDone, failed && v.iconFailed)} onClick={onCopy} />
       </span>
       {children}
     </div>

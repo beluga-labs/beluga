@@ -1,3 +1,4 @@
+import { CopyButton } from '../components/CopyButton.js';
 import { OUTSIDE_NAMES } from '@beluga/shared/outside.js';
 import { type ReactNode, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FactoryInviteCard } from '../factory/join/FactoryInviteCard.js';
@@ -684,9 +685,7 @@ function TurnCard({
               <span className={s.hoverActions}>
                 {/* Folded: anyone's steps show again; kept showing, only your own Claude's open further. */}
                 {hasSteps && (prefs.doneSteps === 'fold' || (mine && item.steps.length > 0)) ? <StepsToggle item={item} /> : null}
-                <Button size="small" variant="quiet" icon="copy" onClick={() => void copyText(item.text).then(() => menu.toast('Copied the answer'))}>
-                  Copy
-                </Button>
+                <CopyButton size="small" variant="quiet" what={item.text} />
               </span>
             ) : stoppable ? (
               <span className={s.hoverActions}>

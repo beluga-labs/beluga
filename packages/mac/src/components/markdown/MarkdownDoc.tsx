@@ -1,3 +1,5 @@
+import { copyLook } from '../CopyButton.js';
+import { useCopied } from '../use-copied.js';
 import { type ReactNode, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import type { Element, ElementContent } from 'hast';
@@ -95,11 +97,13 @@ interface Ctx {
   readonly at: Location;
   readonly nav: DocNav;
   readonly anchor: (hash: string) => void;
-  readonly copyLink: (id: string) => void;
+  readonly copyLink: (id: string) => Promise<void>;
 }
 
 function heading(Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', ctx: { current: Ctx }) {
   return function Heading({ id, className, children }: { id?: string; className?: string; children?: ReactNode }) {
+    const [copied, copy, failed] = useCopied();
+    const look = copyLook(copied, failed, 'Copy a link to this section', 'link');
     // The footnotes' heading is for screen readers only (as on GitHub): no link to it.
     if (className === 'sr-only') return <Tag id={id} className={className}>{children}</Tag>;
     return (
@@ -108,15 +112,16 @@ function heading(Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', ctx: { current: C
           <a
             className={m.anchor}
             href={`#${id}`}
-            aria-label="Copy a link to this section"
-            title="Copy a link to this section"
+            aria-label={look.label}
+            title={look.label}
+            style={look.tone ? { opacity: 1, color: `var(--${look.tone})` } : undefined}
             onClick={(e) => {
               e.preventDefault();
               ctx.current.anchor(id);
-              ctx.current.copyLink(id);
+              copy(() => ctx.current.copyLink(id));
             }}
           >
-            <Icon name="link" size={13} />
+            <Icon name={look.icon} size={13} />
           </a>
         ) : null}
         {children}
@@ -252,10 +257,7 @@ export const MarkdownDoc = memo(function MarkdownDoc({ text, at, variant, nav }:
       const el = article.current && findAnchor(article.current, hash);
       if (el) scrollToElement(el, { smooth: true });
     },
-    copyLink: (id) => {
-      const name = at.path.split('/').pop() ?? at.path;
-      void copyText(`${at.path}#${id}`).then(() => client.store.dispatch({ type: 'toast', text: `Copied a link to ${name}#${id}`, level: 'success' }));
-    },
+    copyLink: (id) => copyText(`${at.path}#${id}`),
   };
   const components = useMemo(() => makeComponents(ctx), []);
 

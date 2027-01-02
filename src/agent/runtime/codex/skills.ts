@@ -1,4 +1,5 @@
-import { fillArguments, findSkill } from '../../../core/claude-code/skills.js';
+import { findPicked } from '../../../core/built-in-skills/index.js';
+import { fillArguments } from '../../../core/claude-code/skills.js';
 import { CLAUDE_BUILT_INS, notOnCodex } from '../../../shared/skills.js';
 
 export { fillArguments };
@@ -8,6 +9,7 @@ export { fillArguments };
  * one of them on Claude, which expands it itself; Codex doesn't know them, so Beluga maps what maps:
  * - a skill (skills/<name>/SKILL.md) goes in as Codex's own skill input (Codex reads the file);
  * - a custom command (commands/<name>.md) becomes the prompt, $ARGUMENTS filled in;
+ * - a skill that comes with Beluga goes in as its text (core/built-in-skills);
  * - what has no Codex equivalent (Claude Code's built-in commands, a skill's allowed-tools, model,
  *   forked context, agent or hooks) is said in a "not on Codex" note, never dropped silently.
  * Capability `skills: 'mapped'` tells the screens so.
@@ -28,7 +30,8 @@ export async function mapSlash(prompt: string, cwd: string, home: string): Promi
   if (!m) return { prompt, notes: [] };
   const name = m[1]!;
   const args = (m[2] ?? '').trim();
-  const found = await findSkill(name, cwd, home);
+  const { found, builtIn } = await findPicked(name, args, cwd, home);
+  if (builtIn !== undefined) return { prompt: builtIn, notes: [] };
   if (!found) {
     if (CLAUDE_BUILT_INS.has(name)) return { prompt, notes: [`/${name} is one of Claude Code's own commands: not on Codex, so it went in as plain text.`] };
     return { prompt, notes: [] };

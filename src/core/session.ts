@@ -63,7 +63,7 @@ import type { DraftContext, TaskDraft } from '../agent/task-drafter.js';
 import { WorkspaceSharing } from './workspace-sharing.js';
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { chosenAgent, publishedAgents, type Settings } from './settings.js';
-import { runCommand } from './commands.js';
+import { isCommandText, runCommand } from './commands.js';
 import { People } from './people.js';
 import { ReplayGuard } from './replay.js';
 import { AgentHost, type ApprovalAnswer } from './agent-host.js';
@@ -595,7 +595,9 @@ export class Session {
     // A dialogue between your agents: started here (proposed, you confirm its caps), or what you say into one (core/dialogues).
     if (dialoguesOf(this)?.fromComposer(raw, channel)) return true;
     // "@codex": your own Codex when it runs here, listed on your card or not (BLG-520).
-    const parsed = parseInput(raw, this.selfId, state.peers, { runs: (runtime) => this.runsAgent({ runtime, label: runtime }), place: (token) => this.placesIn(`@${token}`).length > 0 });
+    const typed = parseInput(raw, this.selfId, state.peers, { runs: (runtime) => this.runsAgent({ runtime, label: runtime }), place: (token) => this.placesIn(`@${token}`).length > 0 });
+    // "/review the diff", "/Users/me/a.png is cut off" in a conversation of yours: words for its agent, sent like any others.
+    const parsed: typeof typed = typed.kind === 'command' && channel !== 'room' && !isCommandText(raw) && this.workspaces?.inChannel(channel) ? { kind: 'chat', text: raw.trim().replace(/^:(?=\w)/, '/') } : typed;
     // In a friend's worktree: their agent, or yours with "@claude" (core/shared-guest).
     const shared = channel !== 'room' && (parsed.kind === 'chat' || parsed.kind === 'agent') ? this.sharing.sharedFor(channel) : undefined;
     if (shared) return this.submitShared(raw, shared, channel, urgent, id);

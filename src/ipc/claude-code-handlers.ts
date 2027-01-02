@@ -1,6 +1,7 @@
 import { mcpOf } from '../capabilities/launch.js';
 import type { McpBackend } from '../capabilities/own-connections.js';
 import { claudeCodeOf, claudeHome } from '../core/claude-code/launch.js';
+import { withBuiltInSkills } from '../core/built-in-skills/index.js';
 import { listSkills } from '../core/claude-code/skills.js';
 import type { Session } from '../core/session.js';
 import type { Args, Method } from './api.js';
@@ -24,7 +25,10 @@ export const CLAUDE_CODE_HANDLERS = {
   'claudeCode.outputs': (s, sessionId, agentId) => claudeCodeOf(s).outputs(sessionId, agentId),
   'claudeCode.output': (s, sessionId, agentId, file) => claudeCodeOf(s).output(sessionId, agentId, file),
   'claudeCode.taskOutput': (s, sessionId, agentId, taskId) => claudeCodeOf(s).taskOutput(sessionId, agentId, taskId),
-  'claudeCode.skills': (s, channel, draftDir) => listSkills(channel === 'draft' ? draftDir : s.workspaces?.inChannel(channel)?.path, claudeHome()),
+  'claudeCode.skills': async (s, channel, draftDir) => {
+    const dir = channel === 'draft' ? draftDir : s.workspaces?.inChannel(channel)?.path;
+    return withBuiltInSkills(await listSkills(dir, claudeHome()), dir, claudeHome());
+  },
   'claudeCode.mcpServers': async (s, runtime) => (await mcp(s)?.mcpServers?.(projectRoots(s), runtime)) ?? [],
   'claudeCode.mcpSignIn': async (s, name, runtime, again) => (await mcp(s)?.mcpSignIn?.(projectRoots(s), name, runtime, again)) ?? { error: 'Your agent isn’t running here.' },
   'claudeCode.mcpSignedIn': (s, name, runtime) => mcp(s)?.mcpSignedIn?.(name, runtime),

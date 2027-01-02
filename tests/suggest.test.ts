@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { chatMentionsIn } from '../src/shared/chat-ref.js';
 import { placesTagged } from '../src/shared/place-mentions.js';
 import type { PeerInfo } from '../src/protocol.js';
+import type { ClaudeSkill } from '../src/shared/skills.js';
 import { suggest, suggestAt } from '../src/ui/suggest.js';
 
 const peers: PeerInfo[] = [
@@ -43,5 +44,34 @@ describe('places after "@" (the factories you’re in and your computers)', () =
     expect(named('@lucebox run the tests, then @macmini.')).toEqual(['m1', 'f1']);
     expect(named('fix @api with @factory:api')).toEqual(['f2']);
     expect(named('fix @api, a@lucebox, @lucebox/src, `@lucebox`')).toEqual([]);
+  });
+});
+
+describe('a skill typed with words already in the box (BLG-1992)', () => {
+  const skills: ClaudeSkill[] = [{ name: 'refine', description: 'Refine it', kind: 'skill', source: 'user' }];
+  const at = (text: string) => {
+    const caret = text.indexOf('|');
+    const whole = text.replace('|', '');
+    return suggestAt(whole, caret < whole.length ? caret : undefined, (head) => suggest(head, { peers: [], selfId: 'me', skills })).filter((s) => s.kind === 'skill');
+  };
+  const picked = (text: string): string | undefined => {
+    const s = at(text)[0];
+    return s && `${s.value.slice(0, s.caret ?? s.value.length)}|${s.value.slice(s.caret ?? s.value.length)}`;
+  };
+
+  it.each([
+    ['/|fix the button', '/refine |fix the button'],
+    ['/re| fix the button', '/refine |fix the button'],
+    ['/re|fine the button', '/refine |the button'],
+    ['fix /re| the button', '/refine fix |the button'],
+    ['fix the button /re|', '/refine fix the button |'],
+    ['/Users/me/a.ts is wrong /re|', '/refine /Users/me/a.ts is wrong |'],
+  ])('%s: the skill leads, every other word stays', (typed, want) => expect(picked(typed)).toBe(want));
+
+  it.each(['see /Users/re|', 'see https://a.dev/re|', 'and/re|', '3/re|', 'open /re|/index.ts', 'either / re|', '/refine the diff /re|'])('%s: no list', (typed) => expect(at(typed)).toEqual([]));
+
+  it('a lone "/" among words waits for an arrow, so Return still sends', () => {
+    expect(at('what is in /|')[0]?.idle).toBe(true);
+    expect(at('what is in /re|')[0]?.idle).toBeUndefined();
   });
 });

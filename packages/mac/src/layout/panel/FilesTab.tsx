@@ -1,3 +1,4 @@
+import { CopyIconButton } from '../../components/CopyButton.js';
 import { type KeyboardEvent, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { Location, ViewerState } from '@beluga/core/store.js';
 import type { FsEntry } from '@beluga/protocol.js';
@@ -422,7 +423,10 @@ export function FilesTab({ wsId, project = false }: { wsId: string; project?: bo
             <bdi>{onDisk}</bdi>
           </span>
           <IconButton size="small" icon="folder" label={pickedDir ? revealWords : revealFileWords} onClick={showOnDisk} />
-          <IconButton size="small" icon="copy" label="Copy Path" onClick={() => void (pickedDir ? copyText(onDisk).then(() => client.store.dispatch({ type: 'toast', text: 'Copied the path', level: 'success' })) : copyPathThere(client, onDisk))} />
+          <CopyIconButton size="small" label="Copy Path" what={async () => {
+            if (pickedDir) return copyText(onDisk);
+            if (!(await copyPathThere(client, onDisk))) throw new Error('There is no copy of that file here');
+          }} />
         </footer>
       ) : null}
     </div>

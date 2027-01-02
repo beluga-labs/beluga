@@ -3,7 +3,7 @@ import type { CcTaskOutput } from '@beluga/core/claude-code/model.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import { Icon } from '../components/Icon.js';
 import { Dot, Empty, IconButton, cx } from '../components/ui.js';
-import { copyText } from '../lib/copy.js';
+import { CopyIconButton } from '../components/CopyButton.js';
 import { openWithDefaultApp, revealInFinder } from '../lib/files.js';
 import { useApi, useBeluga } from '../lib/beluga.js';
 import { type TaskItem, taskLabel } from './background-model.js';
@@ -94,7 +94,7 @@ function Output({ item, now }: { item: TaskItem; now: number }) {
         </span>
         <span className={cx(s.state, s[`tone_${tone}`])}>{label}</span>
         <span className={s.flex} />
-        <IconButton size="small" icon="copy" label="Copy Command" onClick={() => void copyText(t.command)} />
+        <CopyIconButton size="small" label="Copy Command" what={t.command} />
         {out?.file ? <IconButton size="small" icon="external" label="Open Log With Its App" onClick={() => void openWithDefaultApp(client, out.file)} /> : null}
         {out?.file ? <IconButton size="small" icon="folder" label={revealLog} onClick={() => void revealInFinder(client, out.file)} /> : null}
       </div>

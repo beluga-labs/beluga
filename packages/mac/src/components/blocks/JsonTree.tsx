@@ -1,3 +1,4 @@
+import { CopyMark, copyLook } from '../CopyButton.js';
 import { memo, useRef, useState } from 'react';
 import { type Json, type JsonDoc, jsonPreview, jsonSize, openDepth, pathStep } from '@beluga/shared/render/json-tree.js';
 import { ActionsContext, type ActionItem } from '../SpecMenu.js';
@@ -6,7 +7,7 @@ import { cx } from '../ui.js';
 import { copyText } from '../../lib/copy.js';
 import { toast, useBeluga } from '../../lib/beluga.js';
 import { CodeLines } from '../markdown/CodeLines.js';
-import { useCopied } from '../markdown/CodeBlock.js';
+import { useCopied } from '../use-copied.js';
 import b from './blocks.module.css';
 
 /**
@@ -29,7 +30,7 @@ export const JsonTree = memo(function JsonTree({ doc, code, onQuote }: { doc: Js
   const { client } = useBeluga();
   const [raw, setRaw] = useState(false);
   const [fold, setFold] = useState<Fold>(() => ({ depth: openDepth(doc), over: new Map() }));
-  const [copied, copyNow] = useCopied();
+  const [copied, copyNow, failed] = useCopied();
   const picked = useRef<readonly (string | number)[] | undefined>(undefined);
   const copy = (text: string, what: string): void => void copyText(text).then(() => toast(client, `Copied ${what}`, 'success'));
   const isOpen = (key: string, depth: number): boolean => fold.over.get(key) ?? depth < fold.depth;
@@ -64,9 +65,8 @@ export const JsonTree = memo(function JsonTree({ doc, code, onQuote }: { doc: Js
               Raw
             </button>
           </span>
-          <button type="button" className={b.tool} aria-label="Copy the JSON" onClick={() => copyNow(code)}>
-            <Icon name={copied ? 'check' : 'copy'} size={12} />
-            {copied ? 'Copied' : 'Copy'}
+          <button type="button" className={b.tool} aria-label={copyLook(copied, failed, 'Copy the JSON').label} onClick={() => copyNow(code)}>
+            <CopyMark copied={copied} failed={failed} />
           </button>
         </div>
         {raw ? (

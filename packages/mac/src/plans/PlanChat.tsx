@@ -13,8 +13,9 @@ import { caretAfterDraw, useDraftChips } from "../chat/draft-chips.js";
 import { boxChats } from "../chat/chat-box.js";
 import { withChatWords } from "@beluga/shared/chat-ref.js";
 import { useSuggestions } from "../chat/Suggestions.js";
-import { caretAfter, suggest, suggestAt } from "@beluga/ui/suggest.js";
+import { caretAfter, suggest, suggestAt, typedSkill } from "@beluga/ui/suggest.js";
 import { useCaret } from "../chat/use-caret.js";
+import { useSkills } from "../chat/use-skills.js";
 import { MaxFire } from "../chat/MaxFire.js";
 import { effectsOn, fireVars } from "../chat/fire-look.js";
 import { effortIn } from "@beluga/shared/agent-picker.js";
@@ -152,6 +153,8 @@ export function PlanChat({
   const projects = useApp((st) => st.projects);
   // "@" typed in the middle of the words too: what's typed up to the caret.
   const caret = useCaret(text, box);
+  // "/" also offers this chat's skills, as in every chat.
+  const skills = useSkills(channel, typedSkill(typeof caret === "number" ? text.slice(0, caret) : text) !== undefined);
   const suggestions = useMemo(
     () =>
       text
@@ -161,12 +164,13 @@ export function PlanChat({
             dirCache: {},
             friends,
             projects: projects.filter((x) => x.root),
+            skills,
             ...(world.entries ? { entries: world.entries } : {}),
             ...(world.tasks ? { tasks: world.tasks } : {}),
             ...(world.places ? { places: offeredPlaces(world.places, machine) } : {}),
           }))
         : [],
-    [text, caret, world, machine, peers, selfId, friends, projects],
+    [text, caret, world, machine, peers, selfId, friends, projects, skills],
   );
   const sug = useSuggestions(suggestions, text, (picked) => {
     setText(picked.value);

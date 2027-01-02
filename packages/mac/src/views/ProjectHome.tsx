@@ -1,6 +1,7 @@
 import { noteTyped } from '../lib/note-typed.js';
 import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isBelugaCommand, isCommandText } from "@beluga/core/commands.js";
 import type { PullRequest } from "@beluga/core/work-store.js";
 import { describePr } from "@beluga/shared/format.js";
 import { extraWhy } from "@beluga/shared/copy-choice.js";
@@ -312,7 +313,9 @@ function HomeComposer({ project }: { project: Project }) {
     // What the picker chose here (unset: your default).
     const agent = pick.agent;
     const own = { ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...runsWithHere() };
-    if (task.startsWith("/")) {
+    // Beluga's own commands run as such. A skill is the first message of what this page starts, its words with it.
+    const named = /^\/(\S+)/.exec(task)?.[1] ?? "";
+    if (isCommandText(task) && (isBelugaCommand(named.toLowerCase()) || !box.isSkill(named))) {
       setText("");
       actions.submit(plainWords(task, client.store.getState()));
       return;
@@ -328,7 +331,7 @@ function HomeComposer({ project }: { project: Project }) {
       return;
     }
     // Images go where their "[image N]" is (as links to them); they come back to the box if it fails.
-    const { text: typed, images, shown, putBack } = att.take(task);
+    const { text: typed, images, shown, putBack } = att.take(task.startsWith("//") ? task.slice(1) : task);
     let message = typed;
     if (images.length) {
       try {

@@ -6,7 +6,11 @@ export async function copyText(text: string): Promise<void> {
   if (inApp()) {
     const { writeText } = await import('@tauri-apps/plugin-clipboard-manager');
     await writeText(text);
-  } else await navigator.clipboard?.writeText(text);
+    return;
+  }
+  // A browser gives no clipboard to a page without https: that copy failed, and its button says so.
+  if (!navigator.clipboard) throw new Error('This browser gives the page no clipboard');
+  await navigator.clipboard.writeText(text);
 }
 
 /**

@@ -1,7 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, type Ref, type TextareaHTMLAttributes, type InputHTMLAttributes, useId, useState } from 'react';
 import { pickFolders } from '../lib/projects.js';
-import { copyText } from '../lib/copy.js';
+import { CopyMark, copyLook } from './CopyButton.js';
+import { useCopied } from './use-copied.js';
 import { canPickFolders } from '../lib/boot.js';
 import { useMachine } from '../lib/beluga.js';
 import { Icon, type IconName } from './Icon.js';
@@ -205,23 +206,13 @@ export function SourceTag({ children, tone }: { children: ReactNode; tone?: 'tea
 }
 
 /** A command to type in Terminal, with a Copy button. */
-export function CommandLine({ command, onCopy = (c) => void copyText(c) }: { command: string; onCopy?: (command: string) => void }) {
-  const [copied, setCopied] = useState(false);
+export function CommandLine({ command }: { command: string }) {
+  const [copied, copy, failed] = useCopied();
   return (
     <div className={s.commandLine}>
       <code className="selectable">{command}</code>
-      <button
-        type="button"
-        className={s.copy}
-        aria-label={`Copy ${command}`}
-        onClick={() => {
-          onCopy(command);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1400);
-        }}
-      >
-        <Icon name={copied ? 'check' : 'copy'} size={12} />
-        {copied ? 'Copied' : 'Copy'}
+      <button type="button" className={s.copy} aria-label={copyLook(copied, failed, `Copy ${command}`).label} onClick={() => copy(command)}>
+        <CopyMark copied={copied} failed={failed} />
       </button>
     </div>
   );

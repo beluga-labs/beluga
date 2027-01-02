@@ -34,7 +34,8 @@ const codexNote = (fields: Readonly<Record<string, string>>): { onCodex?: string
   return lost.length ? { onCodex: `Not on Codex: ${lost.join(', ')}` } : {};
 };
 
-const short = (text: string): string => (text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text);
+/** A description cut to what a row of the / list shows. */
+export const shortDescription = (text: string): string => (text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text);
 
 async function list(dir: string): Promise<string[]> {
   try {
@@ -51,6 +52,9 @@ async function read(file: string): Promise<string | undefined> {
     return undefined;
   }
 }
+
+/** A file to run, not only to list: all of it. */
+const whole = (file: string): Promise<string | undefined> => readFile(file, 'utf8').catch(() => undefined);
 
 /** One skill or command file as the / list names it (a skill's frontmatter `name`, a command's file name). */
 interface Entry {
@@ -89,7 +93,7 @@ async function entries(dir: string): Promise<Entry[]> {
 async function scan(dir: string, source: ClaudeSkill['source'], prefix = ''): Promise<ClaudeSkill[]> {
   return (await entries(dir)).map((e) => {
     const { fields, firstLine } = frontmatter(e.text);
-    return { name: `${prefix}${e.name}`, description: short(fields.description || firstLine), kind: e.kind, source, ...(e.kind === 'command' && fields['argument-hint'] ? { args: fields['argument-hint'] } : {}), ...codexNote(fields) };
+    return { name: `${prefix}${e.name}`, description: shortDescription(fields.description || firstLine), kind: e.kind, source, ...(e.kind === 'command' && fields['argument-hint'] ? { args: fields['argument-hint'] } : {}), ...codexNote(fields) };
   });
 }
 
@@ -153,18 +157,18 @@ export async function findSkill(name: string, cwd: string | undefined, home: str
       ['skill', path.join(dir, 'skills', inPlugin, 'SKILL.md')],
       ['command', path.join(dir, 'commands', `${inPlugin}.md`)],
     ] as const) {
-      const text = await read(file);
+      const text = await whole(file);
       if (text !== undefined) return found(kind, source, dir, file, text);
     }
     // Named as the / list names it: a skill by its frontmatter name, a command in a subfolder.
     const listed = (await entries(dir)).find((e) => e.name === inPlugin);
-    if (listed) return found(listed.kind, source, dir, listed.file, listed.text);
+    if (listed) return found(listed.kind, source, dir, listed.file, (await whole(listed.file)) ?? listed.text);
   }
   // "git:sync" where no plugin is called git: commands/git/sync.md, the project's then yours.
   if (plugin && /^[\w.-]+$/.test(plugin)) {
     for (const { dir, source } of own) {
       const file = path.join(dir, 'commands', plugin, `${inPlugin}.md`);
-      const text = await read(file);
+      const text = await whole(file);
       if (text !== undefined) return found('command', source, dir, file, text);
     }
   }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isCommandText } from '../src/core/commands.js';
 import { Store, initialState, type View } from '../src/core/store.js';
 import type { ClaudeSkill } from '../src/shared/skills.js';
 import { apiProxy, type BelugaClient } from '../src/ipc/client.js';
@@ -18,6 +19,11 @@ describe('the first chat message', () => {
     submitTyped({ client: { store: screen, api } as BelugaClient, ui: () => ({}), patchUi: () => undefined, runUiAction: () => undefined }, text);
     expect(calls).toEqual([{ method: 'workspaces.startChat', args: ['chats', text.replace(/^\/\//, '/'), '/tmp/repo', { plan: true }] }]);
   });
+});
+
+describe('isCommandText', () => {
+  it.each(['/help', '/who', '/context', ':trust bob', '/project add ~/x'])('%s is for Beluga', (text) => expect(isCommandText(text)).toBe(true));
+  it.each(['/emil-design-eng fix the button', '//review it', '/Users/me/a.png is cut off', 'see /help', 'a / b'])('%s is words for the agent', (text) => expect(isCommandText(text)).toBe(false));
 });
 
 describe('slash command routing', () => {

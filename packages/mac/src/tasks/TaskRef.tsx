@@ -1,3 +1,5 @@
+import { copyLook } from '../components/CopyButton.js';
+import { useCopied } from '../components/use-copied.js';
 import { type ReactNode, useContext, useMemo, useState } from 'react';
 import { type Issue, PRIORITY_INFO, STATUS_INFO, findIssue } from '@beluga/core/board/model.js';
 import { readTaskKeys } from '@beluga/shared/task-refs.js';
@@ -143,26 +145,12 @@ function TaskCardRow({ taskKey }: { taskKey: string }) {
  * box, the key becomes the task's chip again (Composer's paste); elsewhere it's the plain key.
  */
 function CopyKey({ taskKey }: { taskKey: string }) {
-  const [copied, setCopied] = useState(false);
-  const { client } = useBeluga();
+  const [copied, copy, failed] = useCopied();
+  const look = copyLook(copied, failed, `Copy ${taskKey}`);
   return (
-    <Tip label={copied ? 'Copied' : `Copy ${taskKey}`}>
-      <button
-        type="button"
-        className={r.copyKey}
-        data-copied={copied || undefined}
-        aria-label={`Copy ${taskKey}`}
-        onClick={() => {
-          copyText(taskKey).then(
-            () => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1600);
-            },
-            () => toast(client, `Couldn’t copy ${taskKey}`, 'error'),
-          );
-        }}
-      >
-        <Icon name={copied ? 'check' : 'copy'} size={12} />
+    <Tip label={look.label}>
+      <button type="button" className={r.copyKey} data-copied={copied || failed || undefined} style={failed ? { color: 'var(--error)' } : undefined} aria-label={look.label} onClick={() => copy(taskKey)}>
+        <Icon name={look.icon} size={12} />
       </button>
     </Tip>
   );

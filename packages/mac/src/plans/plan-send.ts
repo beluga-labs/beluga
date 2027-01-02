@@ -1,3 +1,5 @@
+import { isCommandText } from '@beluga/core/commands.js';
+
 /**
  * Sending a message from the plan chat: its "[image N]" references become links to the images
  * (Beluga keeps them) and it goes to the plan's Claude. Resolves when it went; rejects with what to
@@ -28,7 +30,7 @@ export const planMessage = (typed: string, images?: readonly number[], shown?: r
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-export const hasImageRefs = (message: string): boolean => message.includes('[image ') && !message.startsWith('/');
+export const hasImageRefs = (message: string): boolean => message.includes('[image ') && !isCommandText(message);
 
 /**
  * `urgent`: now, while Claude works (the plan's conversation is where you run everything from, so

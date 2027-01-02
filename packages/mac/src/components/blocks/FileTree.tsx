@@ -1,3 +1,4 @@
+import { CopyMark, copyLook } from '../CopyButton.js';
 import { memo, useMemo, useRef, useState } from 'react';
 import { type FileTree as Tree, type TreeNode, nodePath } from '@beluga/shared/render/file-tree.js';
 import { ActionsContext, type ActionItem } from '../SpecMenu.js';
@@ -5,7 +6,7 @@ import { Icon } from '../Icon.js';
 import { cx } from '../ui.js';
 import { copyText } from '../../lib/copy.js';
 import { toast, useBeluga } from '../../lib/beluga.js';
-import { useCopied } from '../markdown/CodeBlock.js';
+import { useCopied } from '../use-copied.js';
 import b from './blocks.module.css';
 
 /**
@@ -40,7 +41,7 @@ export const FileTree = memo(function FileTree({ tree, code, onQuote }: { tree: 
   const { client } = useBeluga();
   const all = useMemo(() => folders(tree.roots), [tree]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => (count(tree.roots) > MANY ? new Set(all.filter((f) => f.depth >= 2).map((f) => f.key)) : new Set()));
-  const [copied, copyNow] = useCopied();
+  const [copied, copyNow, failed] = useCopied();
   // The row right-clicked last (its path, for Copy Path).
   const picked = useRef<readonly TreeNode[] | undefined>(undefined);
   const fence = `\`\`\`text\n${code}\n\`\`\``;
@@ -116,9 +117,8 @@ export const FileTree = memo(function FileTree({ tree, code, onQuote }: { tree: 
     <ActionsContext items={items}>
       <div className={cx(b.block, b.tree)} data-block="tree" onContextMenuCapture={() => (picked.current = undefined)}>
         <div className={b.tools}>
-          <button type="button" className={b.tool} aria-label="Copy the tree" onClick={() => copyNow(code)}>
-            <Icon name={copied ? 'check' : 'copy'} size={12} />
-            {copied ? 'Copied' : 'Copy'}
+          <button type="button" className={b.tool} aria-label={copyLook(copied, failed, 'Copy the tree').label} onClick={() => copyNow(code)}>
+            <CopyMark copied={copied} failed={failed} />
           </button>
         </div>
         <div className={b.treeRows} role="tree" aria-label="File tree">

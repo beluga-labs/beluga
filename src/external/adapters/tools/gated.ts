@@ -1,3 +1,4 @@
+import type { ClaudeSkill } from '../../../shared/skills.js';
 import { z } from 'zod';
 import type { MethodRow, Scope } from './method-tool.js';
 import { ofPlan, ofRun } from './method-tool.js';
@@ -19,6 +20,9 @@ const RUN_THERE_OPTIONS = z
   })
   .strict()
   .optional();
+
+/** Skills that come with Beluga are for the person to pick: no agent hears of them before (core/built-in-skills). */
+const yourSkills = (result: unknown): unknown => (Array.isArray(result) ? (result as readonly ClaudeSkill[]).filter((s) => s.source !== 'beluga') : result);
 
 export const GATED_ROWS: readonly MethodRow[] = [
   { name: 'session_set_prefs', method: 'session.setPrefs', params: ['patch'], scope: none, wants: 'change your Beluga settings: {patch}', description: 'Change your Beluga settings: patch. A person is asked each time.' },
@@ -144,7 +148,7 @@ export const GATED_ROWS: readonly MethodRow[] = [
   { name: 'claude_code_outputs', method: 'claudeCode.outputs', params: ['session', 'agent'], scope: none, wants: 'read what a sub-agent made', description: 'Read what a sub-agent made. A person is asked each time.' },
   { name: 'claude_code_output', method: 'claudeCode.output', params: ['session', 'agent', 'file'], scope: none, wants: 'read a file a sub-agent made: {file}', description: 'Read a file a sub-agent made: file. A person is asked each time.' },
   { name: 'claude_code_task_output', method: 'claudeCode.taskOutput', params: ['session', 'agent', 'task'], scope: none, wants: 'read a background command\'s output', description: 'Read a background command\'s output. A person is asked each time.' },
-  { name: 'claude_code_skills', method: 'claudeCode.skills', params: ['channel', 'folder'], scope: none, wants: 'read the skills in {channel} {folder}', description: 'Read the skills of a chat, or of a folder for a draft. A person is asked each time.' },
+  { name: 'claude_code_skills', method: 'claudeCode.skills', params: ['channel', 'folder'], scope: none, shows: yourSkills, wants: 'read the skills in {channel} {folder}', description: 'Read the skills of a chat, or of a folder for a draft. A person is asked each time.' },
   { name: 'claude_code_mcp_servers', method: 'claudeCode.mcpServers', params: ['runtime'], scope: none, wants: 'read your MCP servers', description: 'Read your MCP servers. A person is asked each time.' },
   { name: 'claude_code_mcp_set_enabled', method: 'claudeCode.mcpSetEnabled', params: ['name', 'on', 'runtime'], scope: none, wants: 'turn your MCP server {name} on or off: {on}', description: 'Turn your MCP server name on or off: on. A person is asked each time.' },
   { name: 'gateway_set_ask_freely', method: 'gateway.setAskFreely', params: ['peer', 'on'], scope: none, wants: 'let your agent ask {peer} with no check from you: {on}', description: 'Let your agent ask peer with no check from you: on. A person is asked each time.' },

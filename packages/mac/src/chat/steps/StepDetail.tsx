@@ -8,7 +8,7 @@ import { addedLines, editDiff } from '@beluga/shared/line-diff.js';
 import type { DiffLine } from '@beluga/shared/diff-lines.js';
 import { Icon } from '../../components/Icon.js';
 import { cx } from '../../components/ui.js';
-import { useCopied } from '../../components/markdown/CodeBlock.js';
+import { useCopied } from '../../components/use-copied.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi } from '../../lib/beluga.js';
 import { Thumb } from '../ChatImages.js';

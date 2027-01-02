@@ -204,6 +204,9 @@
 .iconDone {
   color: var(--ok) !important;
 }
+.iconFailed {
+  color: var(--error) !important;
+}
 .spinning svg {
   animation: spin 0.9s linear infinite;
 }

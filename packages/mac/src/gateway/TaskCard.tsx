@@ -7,7 +7,7 @@ import { Markdown } from '../chat/Markdown.js';
 import { useNow } from '../chat/Items.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Button, Dot } from '../components/ui.js';
-import { useCopied } from '../components/markdown/CodeBlock.js';
+import { useCopied } from '../components/use-copied.js';
 import { revealInFinder } from '../lib/files.js';
 import { foldedStart } from '../lib/fold-text.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
