@@ -1,9 +1,12 @@
 /**
- * The Scratch tab's other folders: the threads a chat started (and theirs, in turn), each with its
- * own worktree and so its own scratch folder. Pure: no React, so it's tested on its own.
+ * The Scratch tab's other folders: those of the chat's sub-agents, inside its own scratch folder, and
+ * of the threads it started (and theirs, in turn), each with its own worktree and so its own scratch
+ * folder. Pure: no React, so it's tested on its own.
  */
 
-import { type ScratchEntry, type ScratchSort, sortScratch } from './scratch-model.js';
+import { joinPath } from '../../../../../src/shared/os-path.js';
+import { AGENT_SCRATCH_DIR, agentOfScratchPath } from '../../../../../src/shared/scratch-dir.js';
+import { type ScratchEntry, type ScratchSort, type ScratchTotal, sortScratch } from './scratch-model.js';
 import type { Workspace } from '../../../../../src/workspaces/types.js';
 
 const WS = 'ws:';
@@ -13,7 +16,45 @@ export interface ScratchThread {
   readonly id: string;
   readonly title: string;
   readonly depth: number;
+  /** A sub-agent's: its folder's name in the chat's own scratch folder (`agents/<name>/`). */
+  readonly agent?: string;
 }
+
+/** What a folder's listing says of its sub-agents: their files among the rest, and their titles by folder name. */
+interface WithAgents {
+  readonly files: readonly ScratchEntry[];
+  readonly agents?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The sub-agents that saved something in this folder, the one that saved first on the left (by its
+ * oldest file, so a new file moves no chip). `titleOf`: for a folder made before they kept their title.
+ */
+export function scratchAgents(list: WithAgents | null | undefined, titleOf: (name: string) => string | undefined = () => undefined): ScratchThread[] {
+  const first = new Map<string, number>();
+  for (const f of list?.files ?? []) {
+    const name = agentOfScratchPath(f.path);
+    if (name) first.set(name, Math.min(first.get(name) ?? Infinity, f.mtime));
+  }
+  return [...first].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([name]) => ({ id: `agent:${name}`, title: list?.agents?.[name] ?? titleOf(name) ?? `Sub-agent ${name.slice(-4)}`, depth: 1, agent: name }));
+}
+
+/** A folder's listing with only what the chat itself saved (`agent` undefined), or only one sub-agent's. */
+export function onlyOf<T extends { readonly root: string; readonly dir: string; readonly files: readonly ScratchEntry[]; readonly total?: ScratchTotal }>(list: T, agent: string | undefined): T {
+  const files = list.files.filter((f) => agentOfScratchPath(f.path) === agent);
+  if (agent === undefined) return files.length === list.files.length ? list : { ...list, files };
+  return { ...list, dir: joinPath(list.dir, `agents/${agent}`), files, total: { files: files.length, bytes: files.reduce((n, f) => n + f.size, 0) } };
+}
+
+/** The folder under a file's name, for its row: a sub-agent's by its title, not its folder's name. */
+export function dirLabel(path: string, dir: string, agents: Readonly<Record<string, string>> | undefined): string {
+  const name = agentOfScratchPath(path);
+  const title = name && agents?.[name];
+  return title ? `${title}${dir.slice(`agents/${name}`.length)}` : dir;
+}
+
+/** A sub-agent's folder, from the workspace's root. */
+export const agentDir = (name: string): string => `${AGENT_SCRATCH_DIR}/${name}`;
 
 /** How deep the list goes: a thread's thread's thread is rare, and the row stays readable. */
 const MAX_DEPTH = 3;

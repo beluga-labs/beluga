@@ -186,6 +186,8 @@ export function buildScratchAppend(dir: string): string {
     `When you name a file or folder in your answer, write its whole path from your working folder (${dir}/pr-12/,`,
     `not scratch/pr-12/ or pr-12/): the app makes it a link that opens it. A file in a checkout you made in the`,
     `scratch folder (to land or review a pull request) too: ${dir}/land-12/src/app.ts, not src/app.ts.`,
+    'Each sub-agent you start with the Agent tool gets a folder of its own, which the app names in its prompt and',
+    'shows the owner under its name: never tell a sub-agent where to save screenshots, logs or notes.',
   ].join('\n');
 }
 
@@ -603,7 +605,9 @@ export function buildAgentScratchNote(dir: string): string {
     `${AGENT_SCRATCH_MARK} ${dir}/ (git-ignored, already created). Save what you make along the way there,`,
     'never to /tmp (only a throwaway test app itself may live there): screenshots, test and command output (e.g. `npm test 2>&1 | tee <folder>/tests.log`),',
     'logs, JSON you fetched, notes. Short descriptive names (01-login.png, tests.log). The owner follows',
-    'this folder live. Never put secrets in it.',
+    'this folder live. Never put secrets in it. It is yours alone and replaces every other place named for such',
+    'files, above or earlier: asked for .beluga/scratch/home-*.png, save home-*.png here. Files already in other',
+    'scratch folders are there to read and run. Give the whole paths of what matters in your report.',
   ].join('\n');
 }
 

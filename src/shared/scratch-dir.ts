@@ -41,3 +41,13 @@ export const AGENT_SCRATCH_DIR = `${SCRATCH_DIR}/agents`;
 
 /** A sub-agent's folder name, from the tool call that started it (Claude Code records it for the agent too). */
 export const agentScratchName = (toolUseId: string): string => toolUseId.replace(/[^\w-]/g, '').slice(-10) || 'agent';
+
+/** Beluga's own note in a sub-agent's folder, saying what the agent was asked to do (`{ title }`): never listed as a file. */
+export const AGENT_ABOUT_FILE = '.agent.json';
+
+/** Whose folder a scratch path (from the workspace's root) is in: a sub-agent's folder name, or undefined. */
+export function agentOfScratchPath(p: string): string | undefined {
+  if (!p.startsWith(`${AGENT_SCRATCH_DIR}/`)) return undefined;
+  const [name, ...rest] = p.slice(AGENT_SCRATCH_DIR.length + 1).split('/');
+  return name && rest.length ? name : undefined;
+}

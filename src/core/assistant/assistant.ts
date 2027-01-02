@@ -9,6 +9,7 @@ import type { AgentPlace, MacTools } from '../../agent/types.js';
 import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChannel, assistantChatOf, assistantChatTitle, CHAT_ID, COMPUTER_WORD, FIRST_CHAT, THE_COMPUTER, THIS_COMPUTER, type AssistantChats } from '../../shared/assistant.js';
 import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, dropSent, scratchTotalSoon, tidyScratch } from '../../workspaces/scratch.js';
 import { scratchListing } from '../../workspaces/scratch-listing.js';
+import { agentTitles } from '../../workspaces/agent-scratch.js';
 import { type TempFile, tempOutputs } from '../claude-code/temp-outputs.js';
 import { isSentPath, sentFolder } from '../../shared/scratch-dir.js';
 import { moveToTrash } from '../../workspaces/trash.js';
@@ -542,12 +543,13 @@ export class MacAssistant {
 
   /** Its scratch folder for the Mac's Scratch tab: what's in it, newest first, and how much it holds. */
   /** `chat`: the chat whose folder it is (each has its own); none, or one that's gone: the open one's. */
-  async scratch(chat?: string): Promise<{ root: string; dir: string; files: readonly ScratchFile[]; total?: ScratchTotal; temp?: readonly TempFile[] }> {
+  async scratch(chat?: string): Promise<{ root: string; dir: string; files: readonly ScratchFile[]; total?: ScratchTotal; temp?: readonly TempFile[]; agents?: Readonly<Record<string, string>> }> {
     const id = chat && this.has(chat) ? chat : this.chats().active;
     const root = this.dirOf(id);
     // A folder too big to count in a moment is listed now, its total coming with a later look.
     const [files, total, temp] = await Promise.all([scratchListing(root), scratchTotalSoon(root, undefined, this.now), tempOutputs(root, this.saved.get(id)?.sessionId, this.deps.claudeDir)]);
-    return { root, dir: path.join(root, SCRATCH_DIR), files, ...(total ? { total } : {}), ...(temp.length ? { temp } : {}) };
+    const agents = await agentTitles(root, files);
+    return { root, dir: path.join(root, SCRATCH_DIR), files, ...(total ? { total } : {}), ...(temp.length ? { temp } : {}), ...(agents ? { agents } : {}) };
   }
 
   /** Its outputs (what's in its scratch folder), newest first: what the phone shows with it. */
