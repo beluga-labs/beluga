@@ -109,9 +109,9 @@ export function makeScene(): Scene {
     way.style.setProperty('--for', `${Math.round(Math.max(far ? 900 : 0, far * ACROSS_MS))}ms`);
     way.style.setProperty('--at', String(where));
     clearTimeout(turning);
-    way.classList.toggle('back', back);
+    way.classList.toggle('returns', back);
     // There: it faces the way on again.
-    if (back) turning = setTimeout(() => way.classList.remove('back'), Math.max(900, far * ACROSS_MS));
+    if (back) turning = setTimeout(() => way.classList.remove('returns'), Math.max(900, far * ACROSS_MS));
   }
   return scene;
 }

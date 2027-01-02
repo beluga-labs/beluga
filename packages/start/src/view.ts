@@ -349,6 +349,7 @@ export const makeView: MakeView = (root, actions) => {
       const before = was;
       was = s;
       where = whereOf(s, where);
+      page.dataset.at = s.at;
       scene.be(moodOf(s), where);
       if (s.at === 'welcome') scene.roam();
       if (up && before && keyOf(before) === keyOf(s)) {
@@ -358,7 +359,7 @@ export const makeView: MakeView = (root, actions) => {
       up?.leave?.();
       up = screenOf(s);
       status.textContent = '';
-      words.dataset.at = page.dataset.at = s.at;
+      words.dataset.at = s.at;
       words.replaceChildren(...up.parts.filter((p): p is Node => p !== undefined));
       // It answered.
       if (before && (before.at === 'connecting' || before.at === 'trouble') && (s.at === 'password' || s.at === 'preparing')) scene.leap();

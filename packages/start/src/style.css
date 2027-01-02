@@ -571,7 +571,7 @@ form + .acts {
 .turn {
   transition: transform 0.4s ease-in-out;
 }
-.back .turn {
+.returns .turn {
   transform: scaleX(-1);
 }
 .whale {
@@ -977,15 +977,18 @@ form + .acts {
   }
   .phone .chats {
     background-image: url('/pictures/chats-light.webp');
+    opacity: 0;
     animation-name: chats;
   }
   .phone .chat {
     background-image: url('/pictures/chat-light.webp');
+    visibility: hidden;
     box-shadow: -12px 0 30px rgba(0, 0, 0, 0.12);
     animation-name: chat;
   }
   .phone .work {
     background-image: url('/pictures/work-light.webp');
+    opacity: 0;
     animation-name: work;
   }
   .held .splash {
