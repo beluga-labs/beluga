@@ -57,6 +57,13 @@ function Layer({ app }: { app: NonNullable<ReturnType<typeof webApp>> }) {
     };
   }, [app, client]);
 
+  // One thing at a time: a whale that comes by meanwhile waits for this to go (visitor.module.css).
+  const shown = calm && offer !== undefined && !sheet;
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-offer', shown);
+    return () => document.documentElement.removeAttribute('data-offer');
+  }, [shown]);
+
   const done = (): void => {
     if (offer) app.offered(offer);
     setOffer(undefined);
@@ -70,7 +77,7 @@ function Layer({ app }: { app: NonNullable<ReturnType<typeof webApp>> }) {
   };
   return (
     <>
-      <div className={s.card} data-shown={(calm && offer && !sheet) || undefined} inert={!calm || !offer || sheet} role="region" aria-label={offer === 'notify' ? NOTIFY_TITLE : INSTALL_TITLE}>
+      <div className={s.card} data-shown={shown || undefined} inert={!shown} role="region" aria-label={offer === 'notify' ? NOTIFY_TITLE : INSTALL_TITLE}>
         <img src="/icons/icon-192.png" alt="" width={40} height={40} />
         <div className={s.cardText}>
           <strong>{offer === 'notify' ? NOTIFY_TITLE : INSTALL_TITLE}</strong>
