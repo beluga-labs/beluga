@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { openFile } from '../../components/Outputs';
 import { Ends } from '../../components/Ends';
 import { NeedsStack } from '../../components/Needs';
 import { GraphCard } from '../../components/render/Graph';
@@ -30,13 +31,13 @@ const took = (r: SentinelRunView): string | undefined => {
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 };
 
-/** A report shown here as text (no ref to open in the reader): code blocks folded, as Claude's answers are. */
+/** A report shown here as text (no ref to open): code blocks folded, as Claude's answers are. */
 const words = (md: string): string => md.replace(/```[\s\S]*?(```|$)/g, '(code)').trim();
 
 /**
  * One sentinel (BLG-237): when it runs, what it does (its steps by name), its run waiting for your
  * Merge, and its last 30 runs, live. Run Now is the one button; Pause / Turn On are under •••. A
- * run's report opens in the reader, or (a Mac that keeps it in memory only) unfolds here as text.
+ * run's report opens on the file page, or (a Mac that keeps it in memory only) unfolds here as text.
  */
 /** It, in its water, with what it found last; and what you do with it: talk, or have it run. */
 function Hero({ s, bot, running, onRun, onWake }: { s: SentinelPageView; bot: BotView; running: boolean; onRun: () => void; onWake: () => void }) {
@@ -147,7 +148,7 @@ export default function SentinelPage() {
       return;
     }
     if (r.report) {
-      router.push({ pathname: '/reader', params: { ref: r.report.ref, name: r.report.name } });
+      openFile({ ref: r.report.ref, name: r.report.name, kind: 'markdown' });
       return;
     }
     if (open === r.id) return setOpen(undefined);

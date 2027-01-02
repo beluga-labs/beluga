@@ -106,7 +106,7 @@ async function localCopy(o: OutputView): Promise<{ file: File; temp: boolean }> 
 }
 
 /**
- * Save an output on the phone (the viewer's Save). Says how it went in a toast; resolves once it's
+ * Save an output on the phone (components/SaveButton.tsx). Says how it went in a toast; resolves once it's
  * done or failed. A file you asked your agent for is yours to keep: it doesn't go with its conversation.
  */
 export async function saveOutput(o: OutputView, topic?: string): Promise<void> {

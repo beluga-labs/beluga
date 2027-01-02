@@ -1,6 +1,6 @@
 import { Bot, Check, CircleAlert, Clock } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { ScrollView, useWindowDimensions, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { calls } from '../lib/link/calls';
 import type { SubAgentDetailView, SubAgentView, Topic, TurnView } from '../lib/link/protocol';
@@ -9,7 +9,7 @@ import { useOn } from '../lib/scope';
 import { color } from '../lib/theme';
 import { Prose } from './Conv';
 import { Breathe, StepList, ToolBadge, TypingDots, useAgentTime } from './Live';
-import { OutputGrid } from './Outputs';
+import { FileList } from './Outputs';
 import { Sheet } from './Sheet';
 import { IconBadge, Pill, Press, T, type Tone, toneBg, toneInk } from './ui';
 
@@ -125,7 +125,6 @@ function useAgentDetail(topic: Topic, turn: string | undefined, a: SubAgentView 
 
 /** One sub-agent: what it's doing, its activity, its report, what it made. */
 export function SubAgentSheet({ topic, turn, agent, onClose }: { readonly topic: Topic; readonly turn?: string; readonly agent?: SubAgentView; readonly onClose: () => void }) {
-  const { width } = useWindowDimensions();
   const [last, setLast] = useState<SubAgentView | undefined>(agent);
   if (agent && agent !== last) setLast(agent);
   const a = agent ?? last;
@@ -191,7 +190,7 @@ export function SubAgentSheet({ topic, turn, agent, onClose }: { readonly topic:
               <T v="eyebrow" style={{ marginBottom: 10 }}>
                 Outputs · {a.outputs.length}
               </T>
-              <OutputGrid items={a.outputs} cols={2} width={Math.min(width, 520) - 40} />
+              <FileList items={a.outputs} cols={2} />
             </View>
           ) : null}
         </ScrollView>

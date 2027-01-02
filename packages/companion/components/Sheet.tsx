@@ -13,7 +13,7 @@ import { KeyboardLift } from './KeyboardLift';
  * A bottom sheet: springs up, dims what's behind, drags down to put away (a flick is enough).
  * Rendered over everything in its screen, so render it at the screen's level, never inside a
  * scrolling list (it would cover only its own patch of the list). Not a separate window: what a
- * sheet opens (the viewer, the reader) must come up over it. On a tab, where the tab bar sits over
+ * sheet opens (the viewer, the file page) must come up over it. On a tab, where the tab bar sits over
  * the screen, `window` puts it in a window of its own above everything (for a sheet that opens
  * nothing). The gesture runs on the UI thread.
  */

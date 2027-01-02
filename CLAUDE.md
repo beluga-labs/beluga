@@ -30,10 +30,16 @@ daemon or the Mac app, check the phone too, in the same change:
   - **Source is read-only, and only in Files.** A worktree's own files go only through the
     companion's file gate (`src/companion/worktree-files.ts`): inside that worktree (links followed
     and checked again), never `isSecretPath`, read in 512 KB pages with secrets redacted. Nothing
-    on the phone can save, format or otherwise change a file.
+    on the phone can format or otherwise change a file; Save puts a copy of the one you opened on
+    the phone, text only redacted.
   - **Everywhere else, no code.** Outputs still go only through `isArtifact` and never
     `isSecretPath` (`src/companion/files.ts`), or as a file the agent gave its own user (`send_file`
-    to `me`, `src/companion/handed.ts`): any type, never a secret, text only redacted; Claude's answers still go through `stripCode`.
+    to `me`, `src/companion/handed.ts`): any type, never a secret, text only redacted. Claude's
+    answers still go through `stripCode`.
+  - **One way to open and save a file.** Every list opens files with `openFile`
+    (`packages/companion/components/Outputs.tsx`): pictures and videos in the viewer, all else on the
+    file page, both with the one `SaveButton`. A new place that shows files uses `FileRow` or `Thumb`
+    and adds no page, row or Save of its own.
   - **The terminal is interactive and shared with the Mac.** A worktree's terminals are the
     daemon's own PTY sessions, the ones the Mac's dock shows (`src/companion/terminals.ts`): the
     phone streams them and types into them, the session keeps the Mac's size, and who attached and

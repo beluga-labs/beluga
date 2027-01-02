@@ -1183,7 +1183,7 @@ class Store {
     const fetch = this.fetches.get(f.id);
     if (!fetch) return;
     if (fetch.asm) return this.onPicturePiece(f.id, fetch, fetch.asm, f);
-    // One ask, one piece of text: the reader and Save ask for the rest (waiting for `eof` here never ended for a text over 192 KB).
+    // One ask, one piece of text: the file page asks for the rest (waiting for `eof` here never ended for a text over 192 KB).
     this.fetches.delete(f.id);
     this.endFetch(fetch);
     const bytes = fromB64(f.b64);

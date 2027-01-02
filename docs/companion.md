@@ -24,7 +24,7 @@ two in step.
 | Your Claude plan allowance (5-hour and weekly windows), and your friends' | Billing |
 
 Text is never blocked: a `.log`, `.txt`, `.json`, `.md`, `.csv` an agent wrote or a test produced
-opens in the text viewer. In a conversation's outputs, source code is held back, with the same rule the Mac's Outputs tab
+opens on the phone's file page. In a conversation's outputs, source code is held back, with the same rule the Mac's Outputs tab
 already uses (`src/core/claude-code/outputs.ts` `isArtifact`: pictures anywhere; text outside the
 project or in the folders outputs go to, like `.beluga/scratch`, `test-results`, `coverage`).
 A file your agent gives you ("A file you asked for" below) needs no known type.
@@ -375,9 +375,23 @@ from where it is, so it must stay there until you have it.
   anything in `.git` or `.claude`, folders, and files over 1 GB (`MAX_SAVE_BYTES`).
 - **Text stays redacted.** A file of an unknown type is read to its end: if it's text, it goes as `text` with its
   secrets blanked, never as raw bytes. Redacting changes its length, so `chunk.next` says where the next piece starts.
-- **On the phone** the file shows as a chip, its name in the answer opens it, and it's in Files. Each opens the viewer
-  (a text: the reader), and both have Save. A save goes on after the link was away or the app was in the
-  background. What you saved this way stays when the conversation is archived.
+- **On the phone** the file shows under the answer, its name in the answer opens it, and it's in the chat's files.
+  A save goes on after the link was away or the app was in the background. What you saved this way stays when
+  the conversation is archived.
+
+**One way to open and save a file** (`packages/companion`). Wherever a file shows (an answer, its files, a sub-agent's,
+a friend's message, a worktree's Files, a whale's report, a kept table's document), it looks, opens and saves the same:
+
+- **In a list** a picture or a video is its thumbnail (`Thumb`), and any other file (a sound too) is a row with its icon, name and
+  size (`FileRow`). A name in an answer's words is a link.
+- **A tap** goes through `openFile` (`components/Outputs.tsx`; `openPath` for a worktree's file by its path). A picture,
+  a video or a sound opens in the viewer (`app/viewer.tsx`), everything else on the file page (`app/file.tsx`): text with Find,
+  Wrap and Formatted, a PDF's pages, a web page with nothing allowed to run, or "No preview for this type of file".
+- **Save** is one button (`components/SaveButton.tsx`), top right on both, with how far it got in it.
+
+A worktree's file is read by its path, and the first page carries the same file as an output (`FilePageView.file`, 1.98), so
+Save takes the way above: a program as it is, text with its secrets blanked. An older computer sends none, and Save says to
+update Beluga there.
 
 **Files** travel only as refs the Mac handed out in a view (`out:<random>`), resolved on the Mac,
 checked again with `isArtifact` (or as a file you asked for) and `isSecretPath` before a byte is read. Images come first as a

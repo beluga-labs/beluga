@@ -1,9 +1,9 @@
-import { ArrowUp, Bot, Check, CircleAlert, Film, Hourglass, ImageIcon, MessageSquare, Music } from 'lucide-react-native';
+import { ArrowUp, Bot, Check, CircleAlert, Film, Hourglass, ImageIcon, MessageSquare } from 'lucide-react-native';
 import { Fragment, type ReactNode, useContext, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { ActivityIndicator, Linking, type StyleProp, Text, type TextStyle, View } from 'react-native';
 import { soundMime } from '../../../src/shared/typed-cells';
-import { OutputsTopic, PlayMark, openOutput, sizeOf } from './Outputs';
+import { FileRows, openFile, OutputsTopic, PlayMark, sizeOf } from './Outputs';
 import { Block } from './render/Block';
 import { CodeChip } from './render/CodeChip';
 import { InlineThing, useWorktreeIds } from './render/Inline';
@@ -96,7 +96,7 @@ function pieces(s: string, base: Base, math: MathMap | undefined, tasks: Readonl
 function FileWords({ file, style, children }: { readonly file: OutputView; readonly style: StyleProp<TextStyle>; readonly children: ReactNode }) {
   const topic = useContext(OutputsTopic);
   return (
-    <Text accessibilityRole="link" accessibilityHint={`Opens ${file.name}`} onPress={() => openOutput(file, [file], undefined, topic)} style={style}>
+    <Text accessibilityRole="link" accessibilityHint={`Opens ${file.name}`} onPress={() => openFile(file, { topic })} style={style}>
       {children}
     </Text>
   );
@@ -305,19 +305,9 @@ function ShownFile({ file, alt, group }: { readonly file: OutputView; readonly a
   const [away, setAway] = useState(missing);
   const waits = missing || (!uri && !failed && !(noThumb && (video || !small)));
   if (away && !uri) return null;
-  if (sound) {
-    return (
-      <Press haptics={false} onPress={() => openOutput(file, group, undefined, topic)} accessibilityLabel={`${alt || file.name}, sound`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14, backgroundColor: color.sunken }}>
-        <Music color={color.text2} size={18} />
-        <T v="callout" c={color.text} style={{ flex: 1, fontWeight: '600' }} numberOfLines={1}>
-          {alt || file.name}
-        </T>
-        {file.size ? <T v="caption">{sizeOf(file.size)}</T> : null}
-      </Press>
-    );
-  }
+  if (sound) return <FileRows items={[file]} />;
   const tile = (
-    <Press haptics={false} disabled={Boolean(failed)} onPress={() => openOutput(file, group, undefined, topic)} accessibilityLabel={`${alt || file.name}${video ? ', video' : ''}`} style={{ width: uri && aspect < TALL_UNDER ? TALL_HEIGHT * aspect : '100%', borderRadius: 14, overflow: 'hidden', backgroundColor: color.sunken }}>
+    <Press haptics={false} disabled={Boolean(failed)} onPress={() => openFile(file, { group, topic })} accessibilityLabel={`${alt || file.name}${video ? ', video' : ''}`} style={{ width: uri && aspect < TALL_UNDER ? TALL_HEIGHT * aspect : '100%', borderRadius: 14, overflow: 'hidden', backgroundColor: color.sunken }}>
       {uri ? (
         <View>
           <Image source={{ uri }} style={{ width: '100%', aspectRatio: aspect }} contentFit="cover" transition={200} onLoad={(e) => e.source.width && e.source.height && setAspect(Math.max(0.5, Math.min(3, e.source.width / e.source.height)))} />

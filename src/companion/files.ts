@@ -85,8 +85,8 @@ const realOf = (p: string): string => {
   }
 };
 
-/** Git's own files and Claude Code's (its login, every transcript): not even when your agent gives you one. */
-const PRIVATE = /(^|[\\/])(\.git|\.claude)[\\/]|[\\/]\.claude\.json$/i;
+/** Git's own files and Claude Code's (its login, every transcript, not a worktree it made): not even when your agent gives you one. */
+const PRIVATE = /(^|[\\/])(\.git|\.claude(?![\\/]worktrees[\\/]))[\\/]|[\\/]\.claude\.json$/i;
 
 /** May the phone see this file at all: an output (or, `handed`, a file your agent gave you), and no secret by its path or where it leads. */
 export function allowed(p: string, cwd?: string, handed = false): boolean {

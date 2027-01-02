@@ -138,6 +138,10 @@ describe('a file your agent gave you (B22-133)', () => {
     symlinkSync(path.join(project, '.env'), path.join(project, 'settings.bin'));
     for (const no of ['.env', path.join('.git', 'config'), 'settings.bin']) await expect(files.give('ws:w1', path.join(project, no)), no).rejects.toThrow(/never goes to a phone/);
     await expect(files.give('ws:w1', project)).rejects.toThrow(/folder/);
+    // Claude Code's own folder never goes; a worktree it keeps in there is a project like any other.
+    expect(table.refFor(path.join(root, '.claude', 'projects', 'chat.jsonl'), undefined, true)).toBeUndefined();
+    expect(table.refFor(path.join(root, '.claude', 'worktrees', 'a', 'game.exe'), undefined, true)).toBeDefined();
+    expect(table.refFor(path.join(root, '.claude', 'worktrees', 'a', '.claude', 'x.json'), undefined, true)).toBeUndefined();
 
     const ini = path.join(project, 'setup.ini');
     writeFileSync(ini, 'token=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n');

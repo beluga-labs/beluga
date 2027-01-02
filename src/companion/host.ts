@@ -931,11 +931,11 @@ export class CompanionHost {
   }
 
   filesFind(topic: string, query: string): Promise<unknown> {
-    return findByName(workspaceOf(this.state(), topic).path, query);
+    return findByName(workspaceOf(this.state(), topic).path, query, this.refs);
   }
 
   filesRead(topic: string, rel: string, off = 0): Promise<unknown> {
-    return readPage(workspaceOf(this.state(), topic).path, rel, off);
+    return readPage(workspaceOf(this.state(), topic).path, rel, off, this.refs);
   }
 
   /** A worktree's terminals: its shell, setup and run, and shells started in its folder. */

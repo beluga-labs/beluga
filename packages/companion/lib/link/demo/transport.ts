@@ -1043,7 +1043,12 @@ export class DemoTransport implements Transport {
       case 'companion.files.read': {
         const project = w.convs.get(str(0) as Topic)?.project;
         try {
-          return ok(method === 'companion.files.list' ? demoFolder(project, str(1)) : method === 'companion.files.find' ? demoFind(project, str(1)) : demoRead(project, str(1)));
+          if (method !== 'companion.files.read') return ok(method === 'companion.files.list' ? demoFolder(project, str(1)) : demoFind(project, str(1)));
+          const page = demoRead(project, str(1));
+          // To save it, as the computer hands out the file you opened.
+          const file: OutputView = { ref: `out:tree-${page.path.replace(/[^\w-]/g, '-')}`, name: page.path.split('/').pop()!, kind: 'text', handed: true, size: page.size };
+          w.files.set(file.ref, { view: file, mime: 'text/plain', text: page.text });
+          return ok({ ...page, file });
         } catch (e) {
           return this.frames.emit({ t: 'result', id, ok: false, error: (e as Error).message });
         }
