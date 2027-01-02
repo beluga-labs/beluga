@@ -200,6 +200,12 @@ export interface AgentRunInput {
    * `agents`: agents work in the background, not only commands.
    */
   readonly onFollowUps?: (send: ((followUp: FollowUp) => boolean) | undefined, agents?: boolean) => void;
+  /**
+   * Whether an agent works now: true in a turn, and between turns while background agents work;
+   * false while the run is only open for a command it left running. True until said otherwise, and
+   * it may say the same twice. Your stats count agent time by it.
+   */
+  readonly onWorking?: (on: boolean) => void;
   /** The agent's request to its model had no answer (a dropped connection, a timeout) and it sends it again, whole. Not called for an answer that says no (busy, a limit). */
   readonly onConnectionRetry?: () => void;
   /**

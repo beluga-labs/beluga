@@ -245,3 +245,11 @@ describe('OpenCode on this Mac', () => {
     expect(parseApiModels('USAGE\n  opencode api')).toBeUndefined();
   });
 });
+
+it('is not at work while only a background command runs, and is again in the turn its result starts', async () => {
+  const oc = new ScriptedOpenCode();
+  const working: boolean[] = [];
+  const agent = createOpenCodeBackend({ cwd, autoEdit: true, additionalDirectories: [], bridge: room, connect: oc.connect, resolve: async () => undefined, pollMs: 5 });
+  await agent.run(input('background build', { onWorking: (on) => void (on !== working.at(-1) && working.push(on)) }));
+  expect(working).toEqual([true, false, true]);
+});

@@ -12,6 +12,7 @@ import type { StatsSnapshot } from '../../shared/stats.js';
 import { originRepo } from '../../workspaces/github.js';
 import { hasGh, runGh } from '../../workspaces/pr.js';
 import type { Project, Workspace } from '../../workspaces/types.js';
+import type { AgentHost } from '../agent-host.js';
 import { belugaHome } from '../home.js';
 import { chosenAgent } from '../settings.js';
 import type { Action, DomainState, LogItem, Store } from '../store.js';
@@ -65,8 +66,8 @@ export class StatsCounter {
   /** Off the engine's thread: a busy disk holds a save up for seconds. */
   private readonly saved: JsonFile | undefined;
   private observeTimer?: ReturnType<typeof setTimeout>;
-  /** Runs started and not finished: requestId → when. */
-  private readonly running = new Map<string, number>();
+  /** Your runs started and not finished: requestId → where each works. */
+  private readonly running = new Map<string, { readonly channel?: string; readonly agent?: string }>();
   private backfilling = false;
   /** Projects with a pull request seen merging, asked about again soon (not in a few hours). */
   private readonly mergedIn = new Set<string>();
@@ -143,14 +144,20 @@ export class StatsCounter {
     const self = this.deps.store.getState().selfId;
     // Your agent's runs for you (a friend's requests run on your Mac too: not your time).
     if (a.type === 'agent_event' && a.owner === self && a.requester === self) {
-      if (a.event === 'started') this.running.set(a.requestId, a.ts);
+      if (a.event === 'started') this.running.set(a.requestId, { channel: a.channel, agent: a.agent?.runtime });
       if (a.event !== 'done' && a.event !== 'error' && a.event !== 'denied') return;
-      const began = this.running.get(a.requestId);
-      this.running.delete(a.requestId);
-      if (began === undefined || a.ts <= began) return;
+      if (!this.running.delete(a.requestId)) return;
       const { root, agent } = this.whereOf(a.channel);
-      this.change(count(this.data, a.ts, root, a.agent?.runtime ?? agent, { agentMs: a.ts - began, runs: 1 }));
+      this.change(count(this.data, a.ts, root, a.agent?.runtime ?? agent, { runs: 1 }));
     }
+  }
+
+  /** The agents of a run worked `ms` longer, up to now (the host's clock: stats/work-clock.ts). Only your own runs count. */
+  worked(requestId: string, ms: number): void {
+    const run = this.running.get(requestId);
+    if (this.stopped || !run) return;
+    const { root, agent } = this.whereOf(run.channel);
+    this.change(count(this.data, this.now(), root, run.agent ?? agent, { agentMs: ms }));
   }
 
   /** The project and agent of a channel ("ws:<id>", or a project's new chat or worktree page); none for anything else. */
@@ -316,10 +323,14 @@ export function statsOf(session: object): StatsCounter {
 }
 
 /** Start counting for the daemon. The demo keeps made-up stats in memory and never reads files or asks GitHub. */
-export function launchStats(host: { readonly session: object; readonly store: Store; readonly demo: boolean; readonly sparse?: boolean }): () => void {
+export function launchStats(host: { readonly session: { readonly host: Pick<AgentHost, 'onWorked'> }; readonly store: Store; readonly demo: boolean; readonly sparse?: boolean }): () => void {
   const seed = host.sparse ? sparseDemoStats : demoStats;
   const counter = new StatsCounter({ store: host.store, ...(host.demo ? { file: null, historyDir: null, listPrs: null, seed, ...(host.sparse ? { noGitHub: true } : {}) } : {}) });
   counters.set(host.session, counter);
   counter.start();
-  return () => counter.stop();
+  host.session.host.onWorked = (requestId, ms) => counter.worked(requestId, ms);
+  return () => {
+    host.session.host.onWorked = undefined;
+    counter.stop();
+  };
 }

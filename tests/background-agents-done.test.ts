@@ -32,14 +32,19 @@ it('says when its background agents are done and only a command is left, so its 
   vi.stubEnv('BELUGA_CLAUDE_HOME', home);
   const stop = new AbortController();
   const agents: Array<boolean | undefined> = [];
+  const working: boolean[] = [];
   const run = createClaudeBackend({ cwd: home, autoEdit: false, additionalDirectories: [], bridge: room }).run({
     prompt: 'hi', requesterName: 'me', viaAgent: false, context: [], scope: 'full', signal: stop.signal,
     onEvent: () => undefined, onFileTouched: () => undefined, canUseTool: async () => true,
     place: { cwd: home, autoEdit: false, additionalDirectories: [], onSession: () => undefined },
     onFollowUps: (send, busy) => void (send && agents.push(busy)),
+    onWorking: (on) => void (on !== working.at(-1) && working.push(on)),
   });
   await waitFor(() => agents.length === 2);
   expect(agents).toEqual([true, false]);
+  // Agent time (your stats): while the sub-agent works, in its news' turn, and not for the server alone.
+  expect(working.at(0)).toBe(true);
+  expect(working.at(-1)).toBe(false);
   stop.abort();
   await run.catch(() => undefined);
 });

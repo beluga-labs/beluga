@@ -1,7 +1,8 @@
 /**
  * The leaderboard in the Usage tab (BLG-904): you and your friends, side by side, on three numbers
  * a day: the characters you wrote to your agents, the pull requests merged, and the time your
- * agents worked (tests and waits included: it's the run's whole time). Beside them, the tokens your
+ * agents worked (tests they wait for included, not waits for you or for a command left running: see
+ * core/stats/work-clock.ts). Beside them, the tokens your
  * agents spent a day: a race of its own, not points (BLG-1257). How long you dictated a day goes
  * along too, for the typing and speaking card: never points. Friends' Macs swap these
  * day sums over their link (core/leaderboard), and nothing else: no projects, no prompts, no
