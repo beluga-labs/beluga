@@ -76,7 +76,8 @@ import { explainWorktreeRefs } from '../shared/worktree-refs.js';
 import { ASSISTANT_TITLE, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
 import { type SlotWait, clampParallelRuns } from '../shared/run-slots.js';
 import { LARGE_CHAT_WAIT, SLOW_LINK_WAIT } from '../shared/low-bandwidth.js';
-import { type RunHold, RunSlots, inTurn, whileWaiting } from './low-bandwidth/run-slots.js';
+import { type RunHold, RunSlots, inTurn, whileAsking } from './low-bandwidth/run-slots.js';
+import { WorkClock } from './stats/work-clock.js';
 import { isLargeChat, largeChatConfirmed, largeChatQuestion } from './low-bandwidth/large-chat.js';
 import type { FactoryQueue } from '../factory/queue.js';
 import type { NightRun } from '../factory/unattended.js';
@@ -614,6 +615,8 @@ export class AgentHost {
   /** On a factory: the run's owner's git and GitHub environment. */
   private nextTurn?: NextTurn;
   private ranOn?: (channel: string) => RanOn | undefined;
+  /** Your stats: a run's agents worked this much longer (stats/work-clock.ts). */
+  onWorked?: (requestId: string, ms: number) => void;
   /** On a factory: the tools of a conversation's next run (factory/tools/service.ts). */
   private toolsThere?: (channel: string, acts: () => string | undefined) => Promise<OpenTools>;
   private ownerEnv?: (channel: string) => Readonly<Record<string, string>> | undefined;
@@ -960,7 +963,7 @@ export class AgentHost {
     const again = moves.repeats(task, { project: where.project?.trim() ? (ctl.projectNamed(where.project)?.name ?? where.project) : undefined, fresh: where.newProject === true });
     if (again) return `This chat already has the worktree "${again.worktree}" for this. The work goes on there in your next turn, which Beluga starts. Stop now, and do not call work_in_project again.`;
     const notNow = 'The user chose not to work in a worktree now. Change no project files; say so in one short line.';
-    const ask = (q: Parameters<typeof this.deps.questions.ask>[3]) => this.deps.questions.ask(from, requestId, channel, q, { beluga: true });
+    const ask = (q: Parameters<typeof this.deps.questions.ask>[3]) => whileAsking(() => this.deps.questions.ask(from, requestId, channel, q, { beluga: true }), 'main');
     let into: string | undefined;
     // No project fits (the agent said so, or you have none): a new one, set up by itself.
     let fresh = where.newProject === true || !ctl.likelyProjects(channel).length;
@@ -1411,6 +1414,7 @@ export class AgentHost {
 
   private emitAgent(requestId: string, requester: string, event: BodyOf<'agent_event'>['event'], text = '', channel = 'room', slotWait?: SlotWait): void {
     const final = event === 'done' || event === 'error' || event === 'denied';
+    this.lanes.get(channel)?.hold?.clock?.heard(event, text);
     // A turn in a friends' chat (runChat): its answer goes back for the chat.
     // Each step of it, as the chat's "answering" line says it (its tool's line; see shared/live-step.ts).
     if (event === 'tool') this.chatWaiters.get(requestId)?.onStep?.(text);
@@ -2439,7 +2443,7 @@ export class AgentHost {
     if (kind !== 'request') this.toolApprovals.set(id, channel);
     if (meta.call) this.callCards.add(id);
     if (meta.ownSetup) this.ownSetups.set(id, meta.ownSetup);
-    return whileWaiting(() => new Promise((resolve) => {
+    return whileAsking(() => new Promise((resolve) => {
       // Nobody should be stuck waiting forever on an approval you didn't see.
       const expiry = setTimeout(() => {
         // Said apart from a no: nobody answered, so nobody declined (BLG-1227).
@@ -2457,7 +2461,7 @@ export class AgentHost {
         resolve(answer);
       });
       this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.brief ? { brief: meta.brief } : {}), ...(meta.whole ? { whole: true } : {}), ...(meta.ownSetup ? { ownSetup: true } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(meta.factory ? { factory: meta.factory } : {}), ...(meta.message ? { message: true } : {}), ...(meta.mirror ? { mirror: meta.mirror } : {}), ...(channel !== 'room' ? { channel } : {}) } });
-    }));
+    }), 'any');
   }
 
   /** `release`: gives back this run's slot for working at once, when it only waits on background agents. */
@@ -2733,6 +2737,8 @@ export class AgentHost {
       lane.liveVars = undefined;
       // A suggested next message (BLG-1799): only after what you sent from a screen, where you may answer from the box.
       const suggests = yours && !external && !body.viaAgent && !body.origin && !night && !sentinel?.inRun && !localRun && !place?.syncMain && this.suggestsIn(body.channel, body.requestId);
+      const clock = new WorkClock((ms) => this.onWorked?.(body.requestId, ms));
+      hold.clock = clock;
       const final = await Promise.race([gone, exited, outsideYourHand(() => this.asActing(acts, own, () => inTurn(hold, () => agent.run(scoped({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
@@ -2833,7 +2839,7 @@ export class AgentHost {
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
         ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : allowed ? { vetTool: (tool, input) => this.vetAllowed(from, allowed, tool, input, place?.cwd) } : {}, { canStart: Boolean(board?.tools) && !onlyLooks && (!sentinel?.inRun || Boolean(starts)), ...(from !== this.selfId ? { askedBy: requesterName } : {}) }), yours ? sentinel?.whaleFolder : undefined),
-        askUser: allowed?.changes ? async () => ({ kind: 'skip' }) : night ? async (question) => night!.question(question) : this.deps.nobodyAt?.(body.channel) ? async (question) => nobodyAnswers(question) : (question) => hold.whileWaiting(() => this.deps.questions.ask(askTo, body.requestId, body.channel, question)),
+        askUser: allowed?.changes ? async () => ({ kind: 'skip' }) : night ? async (question) => night!.question(question) : this.deps.nobodyAt?.(body.channel) ? async (question) => nobodyAnswers(question) : (question) => whileAsking(() => this.deps.questions.ask(askTo, body.requestId, body.channel, question), 'main', hold),
         plan: body.plan,
         // A plan's conversation plans; it doesn't move to a worktree.
         ...(move && !planHome ? { continueInWorktree: mark ? (task, where) => asSentinel(mark, () => move(task, where)) : move, turnOver: () => moves.over } : {}),
@@ -2846,6 +2852,7 @@ export class AgentHost {
         onSteer: (steer) => {
           if (lane.current === controller && !moves.over) lane.steer = steer;
         },
+        onWorking: (on) => clock.turn(on),
         onFollowUps: (send, agents) => {
           if (lane.current !== controller || moves.over) return;
           const opened = !lane.followUps;
@@ -2891,7 +2898,11 @@ export class AgentHost {
           if (!night) void this.retryLater(lane, controller, { from, body, ...(askTo !== from ? { askTo } : {}), resumes: worked ? 'on' : 'again' }, () => !openTools.size && !subs.size && !lane.followUps);
         },
         ...this.compactor.threshold(),
-      })))))]);
+      })))))]).finally(() => {
+        // Before the run's card ends: the stats stop listening to it then.
+        clock.stop();
+        hold.clock = undefined;
+      });
       if (controller.signal.aborted) throw new Error('aborted');
       // No answer, its last tool call cut off by something Beluga didn't do (Claude Code, the OS): said as such, never a finished turn.
       const cut = !moves.over && !final?.trim() && lastTool?.status === 'error' && /\binterrupted\b/i.test(lastTool.output ?? '') ? UNKNOWN_CUT : undefined;

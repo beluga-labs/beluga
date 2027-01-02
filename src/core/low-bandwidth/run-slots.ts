@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { Asker, WorkClock } from '../stats/work-clock.js';
 
 /** How often a turn in line looks for a free slot. */
 const LOOK_MS = 200;
@@ -15,6 +16,8 @@ export interface RunHold {
   again(): void;
   /** Works on something that sends nothing for this turn (a person's answer, another chat's): the slot is free meanwhile. */
   whileWaiting<T>(work: () => Promise<T>): Promise<T>;
+  /** Counts how long the turn's run works (your stats): not while it waits for you (see whileAsking). */
+  clock?: WorkClock;
 }
 
 /**
@@ -123,3 +126,9 @@ export const inTurn = <T>(hold: RunHold, work: () => T): T => turn.run(hold, wor
 
 /** A tool call that only waits: its turn's slot is free meanwhile. Outside a turn it just runs. */
 export const whileWaiting = <T>(work: () => Promise<T>): Promise<T> => turn.getStore()?.whileWaiting(work) ?? work();
+
+/** As whileWaiting, for a wait on your answer: it isn't agent time either. */
+export function whileAsking<T>(work: () => Promise<T>, who: Asker, hold = turn.getStore()): Promise<T> {
+  if (!hold) return work();
+  return hold.whileWaiting(() => hold.clock?.whileAsking(work, who) ?? work());
+}

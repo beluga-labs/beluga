@@ -20,7 +20,7 @@ const REFUSED = 'An Ask chat only reads chats: use search_chats, read_chat or li
 const KEPT = [
   'prompt', 'promptId', 'requesterName', 'viaAgent', 'ownWords', 'context', 'scope', 'signal', 'onEvent', 'onStep', 'onHarness',
   'onToolRun', 'onAnswered', 'model', 'effort', 'maxTurns', 'autoCompactAt', 'chatLink', 'channel', 'onFileTouched', 'canUseTool',
-  'askUser', 'onFollowUps', 'onSteer', 'onProcess', 'writingBrief', 'chatTools',
+  'askUser', 'onFollowUps', 'onWorking', 'onSteer', 'onProcess', 'writingBrief', 'chatTools',
 ] as const satisfies ReadonlyArray<keyof AgentRunInput>;
 
 /** An Ask chat's run from a full run's input: the chat tools only, its own brief, its gate, nothing edited. */
