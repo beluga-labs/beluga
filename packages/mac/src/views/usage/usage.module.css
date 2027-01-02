@@ -1172,3 +1172,32 @@
   font-weight: 600;
   font-size: 0.88rem;
 }
+
+/* A phone: the cards take the width, and a friend's two meters go under their name. */
+@media (max-width: 700px) {
+  .page {
+    padding: 12px 12px 40px;
+  }
+  .inner {
+    gap: 32px;
+  }
+  .chapter {
+    gap: 12px;
+  }
+  .summary {
+    gap: 12px;
+  }
+  .card {
+    padding: 14px 16px 16px;
+  }
+  .friend {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 16px;
+  }
+  .friendName {
+    grid-column: 1 / -1;
+  }
+  .friendList {
+    gap: 12px;
+  }
+}

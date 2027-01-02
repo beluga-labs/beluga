@@ -1098,3 +1098,10 @@ button.link:hover {
 .sideRow > :first-child:has(.sideFace) {
   width: 22px;
 }
+
+/* A phone: a step's name needs the room; Show on a Dashboard is in its ⋯ too. */
+@media (max-width: 700px) {
+  .stepRow .linkAdd {
+    display: none;
+  }
+}

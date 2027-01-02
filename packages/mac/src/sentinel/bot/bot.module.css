@@ -702,3 +702,27 @@
   padding: 0;
   list-style: none;
 }
+
+/* A phone: who it is on the first row, what you can do with it on a second one. */
+@media (max-width: 700px) {
+  .head {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    padding: 6px 12px 8px;
+  }
+  .who {
+    flex: 1 1 calc(100% - 90px);
+  }
+  .name {
+    max-width: 100%;
+  }
+  .head > .grow {
+    display: none;
+  }
+  .theirs {
+    padding: 0 12px 32px;
+  }
+  .theirs > .head {
+    margin: 0 -12px;
+  }
+}

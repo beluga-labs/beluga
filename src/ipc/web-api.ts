@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_SEED_CHARS } from '../shared/window-seed.js';
 
 /**
  * Browsers on the web port (daemon/web-access.ts, docs/web.md): a join link for a new one,
@@ -12,7 +13,7 @@ export const WEB_API = {
   'web.link': { args: z.tuple([z.object({ listen: z.string().max(120).optional(), allowHosts: z.array(z.string().min(1).max(253)).max(20).optional(), insecureHttp: z.boolean().optional(), via: z.enum(['local', 'tailscale', 'public']).optional() }).optional()]) },
   // The ways in this computer offers besides its own: Tailscale when it's installed and logged in. → { tailscale?: { name } }
   'web.ways': { args: z.tuple([]) },
-  // Is the port open, where, and the browsers let in. → { on, url?, sessions: [{ id, name, browser, os, createdAt, lastSeenAt }] }
+  // Is the port open, where, and the browsers let in. → { on, url?, sessions: [{ id, name, browser, os, createdAt, lastSeenAt, locked }], password: { set, setAt? } }
   'web.sessions.list': { args: z.tuple([]) },
   // Revoke a browser by id or name: its sockets close now and its cookie stops working. → the browser
   'web.sessions.revoke': { args: z.tuple([z.string().min(1).max(80)]) },
@@ -27,6 +28,15 @@ export const WEB_API = {
   // of the web port, at https://<box>.<tailnet>.ts.net; this machine's own login gets in without a link (BLG-655).
   // Reopened at every start until off. → on: { url, login?, link: { url, expiresAt } }; off: null
   'web.tailscale': { args: z.tuple([z.boolean()]) },
+  // The password a browser needs besides its link (daemon/web-password.ts): set or change it. Every browser has to give the new one. Only the app and `beluga web password`.
+  'web.password.set': { args: z.tuple([z.string().min(1).max(400)]) },
+  // No password any more: every browser is signed out. Refused while the public link is on.
+  'web.password.clear': { args: z.tuple([]) },
+  // A strong one to take. → "k7pq-m2xw-9htr-c4vn"
+  'web.password.suggest': { args: z.tuple([]) },
+  // The app's window tells what a browser takes over from it (shared/window-seed.ts): its look, how lists show, that the
+  // welcome is done. Sent when it changes; kept in ~/.beluga/web-window.json for the next browser that opens.
+  'web.window': { args: z.tuple([z.record(z.string().max(80), z.string().max(MAX_SEED_CHARS))]) },
   // Close the web port and the public link (it stays closed across restarts until a new link opens it).
   'web.stop': { args: z.tuple([]) },
 } as const;

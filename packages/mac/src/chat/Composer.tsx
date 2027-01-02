@@ -37,6 +37,7 @@ import { fitHeight } from '../lib/fit-height.js';
 import { makeAhead, makeFailed } from '../lib/make-ahead.js';
 import { agentName, useAgentNameIn, useMyAgentName } from '../lib/agent-words.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { getPrefs, usePrefs } from '../lib/prefs.js';
 import { sendsToTerminal } from '../lib/convo-mode.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
@@ -255,6 +256,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const api = useApi();
   const actions = useActions();
   const prefs = usePrefs();
+  const phone = usePhoneLayout();
   const buffer = useUi((u) => u.buffer);
   const pending = useUi((u) => u.pending);
   // On a factory whose Runs With is a local model: the box names that model, not Claude.
@@ -1163,7 +1165,17 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             }}
             spellCheck
           />
-          {next ? <span className={s.suggestedKey} aria-hidden><Kbd>Tab</Kbd></span> : null}
+          {next ? (
+            phone ? (
+              <button type="button" className={s.suggestedTake} onClick={() => { set(next); ref.current?.focus(); }}>
+                Use
+              </button>
+            ) : (
+              <span className={s.suggestedKey} aria-hidden>
+                <Kbd>Tab</Kbd>
+              </span>
+            )
+          ) : null}
           {keys.ghost}
         </div>
         <div className={s.bar} data-busy={queueing || compose.busy ? '' : undefined}>

@@ -110,12 +110,49 @@
     animation: none;
   }
 }
-@media (max-width: 620px) {
+/*
+ * A phone: a small card over the message box with the question and its answers (why, and what it found, are in its
+ * chat, a tap away), and the whale peeks out beside its name. It stays under menus and sheets, and out of the way
+ * while you write or have the drawer or the panel open.
+ */
+@media (max-width: 700px) {
   .visitor {
-    right: 8px;
-    bottom: 128px;
+    right: 12px;
+    bottom: 132px;
+    left: 12px;
+    z-index: 35;
+    display: block;
+  }
+  :global(body:has([data-layout='phone'][data-covered='true'], [aria-modal='true'], textarea:focus, input:focus)) .visitor {
+    visibility: hidden;
+  }
+  .body {
+    position: absolute;
+    top: -62px;
+    right: 6px;
+    z-index: -1;
+    margin: 0;
+    transform: scale(0.5);
+    transform-origin: 100% 100%;
   }
   .says {
-    width: min(270px, calc(100vw - 140px));
+    width: 100%;
+    margin: 0;
+    padding: 10px 10px 12px 14px;
+    border-radius: 16px;
+  }
+  .words {
+    margin-top: 0;
+    font-size: 15px;
+  }
+  .says > .why,
+  .says > :not(.head, .words, .why, [role='group']) {
+    display: none;
+  }
+  .says > [role='group'] {
+    flex-wrap: wrap;
+  }
+  .says > [role='group'] > * {
+    flex: 1 0 auto;
   }
 }

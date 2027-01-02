@@ -34,6 +34,7 @@ import { AskerPresence } from '../machines/asker-presence.js';
 import { demoLinkMs, withLatency } from '../machines/latency.js';
 import { type WebArgs, sshWords } from './web.js';
 import { WebAccess, attachWebAccess, readWebConfig } from './web-access.js';
+import { webNotices } from './web-notices.js';
 import { publicWords } from './reach/public.js';
 import { tailscaleWords } from './reach/tailscale.js';
 import { dropAppImageEnv } from '../core/appimage-env.js';
@@ -180,6 +181,8 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   web = new WebAccess({
     door: server,
     log,
+    version: opts.version,
+    ...webNotices((e) => core.session.notifier.notify(e)),
     ...(opts.web?.root ? { root: opts.web.root } : {}),
     // A factory locked to its company's Tailscale (BLG-1582): no browser access off the tailnet.
     offTailnetRefused: () => (isFactory(belugaHome()) && lockedNow(path.join(belugaHome(), 'factory')) ? WEB_OFF_TAILNET : undefined),
@@ -199,7 +202,7 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
     const remembered = readWebConfig();
     if (remembered) webAt = await web.start(remembered).catch((err: unknown) => void log(`web port: ${errorText(err)}`));
     // The public link too, when it was on: in the background, Cloudflare takes a while.
-    if (remembered?.public && webAt) void web.goPublic().catch((err: unknown) => log(`web: public link: ${errorText(err)}`));
+    if (remembered?.public && webAt) void web.goPublic({ remembered: true }).catch((err: unknown) => log(`web: public link: ${errorText(err)}`));
     if (remembered?.tailscale && webAt) void web.goTailscale().catch((err: unknown) => log(`web: tailscale: ${errorText(err)}`));
   }
   writeDaemonInfo({ pid: process.pid, port, token, version: opts.version, ipc: IPC_VERSION, room: core.room, roomKey: roomKeyOf(config), startedAt: Date.now(), keepAlive: opts.keepAlive, ...(belugaEnv('SERVICE') === '1' ? { service: true } : {}), workspaces: core.workspacesHome });

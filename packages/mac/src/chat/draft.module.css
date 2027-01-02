@@ -207,3 +207,8 @@
   opacity: 0.7;
   font-weight: 500;
 }
+@media (max-width: 700px) {
+  .createKey {
+    display: none;
+  }
+}

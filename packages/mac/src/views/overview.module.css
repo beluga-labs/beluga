@@ -226,13 +226,49 @@
 
 /* A phone (BLG-6): a row is its kind, its name and where it stands (the branch, the PR and when are on its page). */
 @media (max-width: 700px) {
+  .pane {
+    padding: 0 12px 24px;
+  }
   .row {
-    grid-template-columns: 22px minmax(0, 1fr) auto;
-    height: 44px;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 10px;
+    height: 46px;
+    border-radius: 10px;
   }
   .row > .branch,
   .row > .extra,
   .row > .when {
+    display: none;
+  }
+  /* The name first: a long state shortens, it never takes the name's place. */
+  .row > .state {
+    display: block;
+    max-width: 46vw;
+    text-overflow: ellipsis;
+    font-size: 0.92rem;
+  }
+  .row > .state > :first-child:empty {
+    display: inline-block;
+    margin-right: 7px;
+    vertical-align: 1px;
+  }
+  .groupTitle {
+    height: 36px;
+    margin: 0 0 2px 4px;
+  }
+  .subhead {
+    margin-left: 8px;
+  }
+  /* A finger can't point: an archived row keeps its name and one ⋯ at its end, which has Restore and Read too. */
+  .row .hoverActions {
+    position: static;
+    padding: 0;
+    background: none;
+  }
+  .row .hoverActions > :not(.more, .hoverBusy) {
+    display: none;
+  }
+  .row:has(.hoverActions) > .state {
     display: none;
   }
 }

@@ -159,3 +159,31 @@
   align-items: center;
   gap: 8px;
 }
+
+/* A phone: the title has the line; its marks and when go under it. Open in Worktree is in ⋯ and in the unfolded row. */
+@media (max-width: 700px) {
+  .box > :first-child {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .tail {
+    order: 1;
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    padding-left: 28px;
+  }
+  /* The first mark under the words, not its box. */
+  .info > .mark:first-child {
+    margin-left: -3px;
+  }
+  .act {
+    display: none !important;
+  }
+  .canCheckOut .info {
+    opacity: 1 !important;
+  }
+  .when {
+    min-width: 0;
+    font-size: 12.5px;
+  }
+}

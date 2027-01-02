@@ -289,3 +289,13 @@
 .raw:hover {
   color: var(--text);
 }
+
+/* A phone: the whole page, its rail edge to edge. */
+@media (max-width: 700px) {
+  .head {
+    padding: 10px 6px 4px 14px;
+  }
+  .body {
+    padding: 12px 12px 24px;
+  }
+}

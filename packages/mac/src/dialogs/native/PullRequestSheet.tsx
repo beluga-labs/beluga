@@ -27,6 +27,7 @@ import { usePick } from './pick.js';
 import { openPrPage } from '../../pr/use-pr-conversation.js';
 import s from './menus.module.css';
 import { cmdReturn } from '../../lib/os-words.js';
+import { usePhoneLayout } from '../../lib/phone-layout.js';
 
 const STATE: Record<PullRequest['state'], string> = { OPEN: 'Open', CLOSED: 'Closed', MERGED: 'Merged' };
 const CHECKS: Record<PullRequest['checks'], { label: string; tone?: string; icon?: 'check' | 'x' | 'clock' }> = {
@@ -273,6 +274,7 @@ function PrCard({ wsId, pr, pick, refresh, close }: { wsId: string; pr: PullRequ
  * or, without the GitHub CLI, the two commands that set it up.
  */
 export function PullRequestSheet({ menu, close }: NativeMenuProps<'pr'>) {
+  const phone = usePhoneLayout();
   const api = useApi();
   const { client } = useBeluga();
   const pick = usePick(menu);
@@ -366,7 +368,7 @@ export function PullRequestSheet({ menu, close }: NativeMenuProps<'pr'>) {
           />
         </Field>
       ) : null}
-      <Field label="Instructions" htmlFor="pr-note" hint={`Optional: anything extra for this pull request. ${cmdReturn()} creates it.`}>
+      <Field label="Instructions" htmlFor="pr-note" hint={`Optional: anything extra for this pull request. ${phone ? '' : `${cmdReturn()} creates it.`}`.trim()}>
         <TextArea id="pr-note" value={note} onChange={setNote} rows={3} placeholder="e.g. Open it as a draft and mention issue #42" />
       </Field>
     </FormSheet>

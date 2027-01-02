@@ -14,6 +14,7 @@ import { PresenceDot } from './Avatars.js';
 import { belugaLine, presenceLine, shownState } from './net-model.js';
 import { type Known, knownPerson, knownTag, requestWith } from './person-model.js';
 import { answerOffer, askToBeFriends, openDm, openFriendCard } from './use-net.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import p from '../dialogs/native/person.module.css';
 
 /** Someone you know on the network (a friend, someone in one of your channels, a teammate), by their id. */
@@ -28,6 +29,7 @@ export function PersonButton({ peerId, name, className, children }: { peerId: st
   const { ui } = useBeluga();
   const room = useApp((st) => st.peers.findIndex((x) => x.peerId === peerId && x.peerId !== st.selfId));
   const known = useKnown(peerId);
+  const phone = usePhoneLayout();
   const [open, setOpen] = useState(false);
   if (room < 0 && !known) return <>{children}</>;
   const button = (
@@ -51,7 +53,8 @@ export function PersonButton({ peerId, name, className, children }: { peerId: st
       <Popover.Portal>
         <Popover.Content
           className={p.card}
-          side="right"
+          // A phone has no room beside the list: the card comes over it.
+          side={phone ? 'bottom' : 'right'}
           align="start"
           sideOffset={10}
           collisionPadding={12}

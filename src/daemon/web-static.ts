@@ -83,6 +83,13 @@ export function pickEncoding(accept: string | undefined): Encoding {
   return 'identity';
 }
 
+/** A body made for this answer (the page with its data), in the client's best encoding. */
+export function packed(raw: Buffer, accept: string | undefined): { readonly body: Buffer; readonly encoding: Encoding } {
+  const encoding = raw.length < MIN_COMPRESS ? 'identity' : pickEncoding(accept);
+  const body = encoding === 'br' ? brotliCompressSync(raw, { params: { [zlib.BROTLI_PARAM_QUALITY]: 5 } }) : encoding === 'gzip' ? gzipSync(raw) : raw;
+  return { body, encoding };
+}
+
 /**
  * The file a URL path names inside root, or undefined: no way out of root (.., encoded slashes,
  * NUL), no dotfiles, no folders.
@@ -104,7 +111,7 @@ export function resolveInRoot(root: string, urlPath: string): string | undefined
 }
 
 /** Beluga's own files: never served, wherever the root points. */
-const PRIVATE_NAMES = new Set(['daemon.json', 'daemon.lock', 'web-sessions.json', 'settings.json', 'identity.json']);
+const PRIVATE_NAMES = new Set(['daemon.json', 'daemon.lock', 'web-sessions.json', 'web-password.json', 'settings.json', 'identity.json']);
 
 export class StaticFiles {
   /** Compressed copies, by file, encoding and modification time. */
@@ -116,6 +123,15 @@ export class StaticFiles {
     // Beluga's home (daemon.json and its token, sessions, keys) is never a web root, nor inside one.
     const home = path.resolve(belugaHome());
     if (home === this.root || home.startsWith(this.root + path.sep)) throw new Error(`Won't serve ${this.root}: Beluga's own files are in it`);
+  }
+
+  /** A file of the root's own, as text (the page, which gets its data put in). */
+  text(name: 'index.html'): string | undefined {
+    try {
+      return readFileSync(path.join(this.root, name), 'utf8');
+    } catch {
+      return undefined;
+    }
   }
 
   /** What to answer for this path (relative to root, already checked), or undefined for not found. */

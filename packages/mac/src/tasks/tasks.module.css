@@ -478,7 +478,7 @@
   gap: 4px;
   height: 34px;
   padding: 0 12px 0 10px;
-  background: color-mix(in srgb, var(--bg-sunken) 92%, transparent);
+  background: color-mix(in srgb, var(--bg-sunken) var(--float-solid, 92%), transparent);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--hairline);
@@ -2875,21 +2875,165 @@
 
 /* A phone (BLG-6): the bar's filters and actions wrap onto as many rows as they need, none squeezed;
    the task's title and brief first, its properties (status, who, estimate) after them. */
+
+/*
+ * A phone: the lists' bar is two rows. What shows (the project, the scope, whose, which labels) is a row you swipe, edge
+ * to edge; under it the filter takes the width, with the look and New beside it. A board's columns are nearly the screen,
+ * and stop at each one as you swipe.
+ */
 @media (max-width: 700px) {
-  .bar,
-  .barGroup {
+  .bar {
     flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
   }
-  .barGroup > .find {
-    width: 44px;
+  .viewColumn > * {
+    --gutter: 12px;
   }
+  .bar [role='tablist'] {
+    flex: none;
+    min-width: 0;
+  }
+  .bar [role='tablist'] > button {
+    padding: 0 10px;
+  }
+  .barGroup {
+    flex: 1 0 calc(100% + 24px);
+    gap: 6px;
+    margin: 0 -12px;
+    padding: 2px 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .barGroup > button[aria-haspopup='listbox'] {
+    flex-shrink: 0;
+  }
+  .barActions {
+    flex: 1 0 100%;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  /* Only the project to pick: its button and the search share one row. */
+  .bar:has(> .barGroup:first-child > .projectSwitch:only-child):has(.find) {
+    flex-wrap: nowrap;
+  }
+  .barGroup:has(> .projectSwitch:only-child) {
+    flex: none;
+    margin: 0;
+    padding: 0;
+  }
+  .barGroup:has(> .projectSwitch:only-child) + .barActions {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  /* Nothing to search: everything in the one row. */
+  .bar:not(:has(.find)) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bar:not(:has(.find)) > .barGroup {
+    flex: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .bar:not(:has(.find)) > .barActions {
+    margin-left: auto;
+  }
+  .barGroup > .find,
   .barGroup > .find:focus-within,
   .barGroup > .find:has(input:not(:placeholder-shown)) {
-    width: 180px;
+    flex: 1 1 0;
+    width: auto;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 10px;
+  }
+  .barGroup > .find input::placeholder {
+    color: var(--text-3);
+  }
+  .projectSwitch {
+    height: 36px;
+  }
+
+  .bodyBoard {
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 12px;
+  }
+  /* A card on the move scrolls the board itself. */
+  .bodyBoard:has(.boardDragging) {
+    scroll-snap-type: none;
+  }
+  .board {
+    gap: 10px;
+    padding: 12px;
+  }
+  .column {
+    flex-basis: calc(100vw - 48px);
+    scroll-snap-align: start;
+  }
+  .foot {
+    padding: 6px 12px;
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  /* A task's page (an issue's, a run's): 12px sides, its properties after the work, in the same measure. */
+  .pageMain {
+    padding: 10px 14px 32px;
+  }
+  .crumbs {
+    margin: -10px -14px 10px;
+    padding: 6px 8px;
   }
   .props {
     order: 1;
-    border-bottom: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 14px 24px;
     border-top: 1px solid var(--hairline);
+    border-bottom: 0;
+  }
+  .prop {
+    grid-template-columns: 88px minmax(0, 1fr);
+    min-height: 40px;
+  }
+  /* A tick is a tick's size; what you tap reaches past it. */
+  .checklist .check .checkBox {
+    position: relative;
+    width: 22px;
+    min-width: 22px;
+    height: 22px;
+    min-height: 22px;
+    margin-top: 0;
+    border-radius: 7px;
+  }
+  .checkBox::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+  .check {
+    gap: 12px;
+    padding: 5px 0;
+  }
+  /* No ⌘ here to send with. */
+  .editorHint {
+    display: none;
+  }
+  /* A row's marks are whole, or not there: the title gives way. */
+  .row .meta {
+    flex: none;
+    max-width: 50%;
+  }
+  .row .planMark {
+    display: none;
+  }
+  /* The map takes half the screen: you move the graph itself. */
+  .bodyGraph :global(.react-flow__minimap) {
+    display: none;
   }
 }

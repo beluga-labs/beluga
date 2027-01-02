@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Session } from '../core/session.js';
 import { webAccessOf } from '../daemon/web-access.js';
+import { keepWindow } from '../daemon/web-page.js';
 import type { Args, Method } from './api.js';
 
 /** What each `web.*` method does (see web-api.ts). */
@@ -14,6 +15,10 @@ export const WEB_HANDLERS = {
   'web.ways': (s) => webAccessOf(s).ways(),
   'web.sessions.list': (s) => webAccessOf(s).status(),
   'web.sessions.revoke': (s, idOrName) => webAccessOf(s).revoke(idOrName),
+  'web.password.set': (s, password) => webAccessOf(s).setPassword(password),
+  'web.password.clear': (s) => webAccessOf(s).clearPassword(),
+  'web.password.suggest': (s) => webAccessOf(s).suggestPassword(),
+  'web.window': (_s, values) => keepWindow(values),
   'web.stop': (s) => webAccessOf(s).stop(),
   'web.tailscale': async (s, on) => {
     if (on) return webAccessOf(s).goTailscale();

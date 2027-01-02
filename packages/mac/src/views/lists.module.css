@@ -196,3 +196,19 @@
   background: transparent;
   font-family: var(--font-mono);
 }
+/* A phone: how many were found goes under the words, not beside them. */
+@media (max-width: 700px) {
+  .page {
+    padding: 12px 12px 24px;
+  }
+  .searchBox {
+    position: relative;
+    margin-bottom: 30px;
+  }
+  .searchBox > .dim {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 14px;
+    font-size: 0.86rem;
+  }
+}

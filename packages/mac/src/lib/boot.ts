@@ -8,7 +8,9 @@ import { version } from '../../src-tauri/tauri.conf.json';
 import { untag } from '@beluga/machines/attention.js';
 import { mayReload } from '../plugins/may-reload.js';
 import { machineSocketUrl } from '../machines/pane-model.js';
+import { webSocket } from './web-socket.js';
 import { t } from '../i18n/index.js';
+import { setComputerPlatform } from './os-words.js';
 import { keyPlatform } from './shortcuts-model.js';
 
 /** Running inside the Tauri shell (otherwise: a browser, while developing). */
@@ -22,7 +24,14 @@ export interface Endpoint {
   readonly token: string;
 }
 
-let served = false;
+/** The data block the web port puts in the page it serves (src/daemon/web-page.ts). */
+const servedPage = (): boolean => typeof document !== 'undefined' && document.getElementById('beluga-web') !== null;
+let served = servedPage();
+if (served) {
+  document.documentElement.dataset.web = 'true';
+  const { platform } = JSON.parse(document.getElementById('beluga-web')?.textContent ?? '{}') as { platform?: string };
+  if (platform === 'mac' || platform === 'windows' || platform === 'linux') setComputerPlatform(platform);
+}
 /**
  * This page came from the daemon's web port (`beluga web`): a browser, maybe on another computer.
  * Its stand-ins for the app's native bits (docs/web.md): a folder picker over the server's
@@ -38,6 +47,7 @@ export const WEB_HELLO_TOKEN = 'browser-session-cookie';
 /** The socket of the page's own origin (the daemon's web port, src/daemon/web.ts). */
 export const webSocketUrl = (loc: Pick<Location, 'protocol' | 'host'>): string => `${loc.protocol === 'https:' ? 'wss' : 'ws'}://${loc.host}/ws`;
 
+let askAgain = false;
 /**
  * Where the daemon is: the app's own sidecar (asked through Tauri), the daemon's web port that
  * served this page (`beluga web`: same origin, its session cookie), or the dev server's bridge.
@@ -46,6 +56,11 @@ export async function endpoint(): Promise<Endpoint> {
   if (inApp()) {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<Endpoint>('daemon_endpoint');
+  }
+  // Served by the web port: the first time round its page says so itself, with no round trip to ask. After a drop it asks, to hear whether it's still let in.
+  if (served && !askAgain) {
+    askAgain = true;
+    return { url: webSocketUrl(location), token: WEB_HELLO_TOKEN };
   }
   const res = await fetch('/__beluga/endpoint', { cache: 'no-store' });
   const body = (await res.json()) as Partial<Endpoint> & { error?: string; web?: boolean; signedOut?: boolean };
@@ -146,10 +161,16 @@ export function capabilities(setZoom: (dir: 'in' | 'out' | 'reset') => { ok: boo
 /** This app's version: tauri.conf.json's, the one the updater compares with new releases. */
 export const APP_VERSION: string = version;
 
+/** How long a served browser waits for its first message, and how long the window waits for connect. */
+export const WEB_WAIT_MS = 60_000;
+export const connectWaitMs = (): number => (webServed() ? WEB_WAIT_MS + 5_000 : 15_000);
+
 /** Attach to Beluga. */
 export async function connect(caps: Capabilities): Promise<SocketClient> {
   const { url, token } = await endpoint();
-  const client = await SocketClient.connect({ url, token, kind: 'mac', version: APP_VERSION, caps });
+  // A phone far away: its first message is the whole state, over a link that may be slow. Starting over would only make it longer.
+  const web = webServed() ? { connect: (to: string) => webSocket(to, Object.keys(caps)), timeoutMs: WEB_WAIT_MS } : {};
+  const client = await SocketClient.connect({ url, token, kind: 'mac', version: APP_VERSION, caps, ...web });
   // The window opens on Overview (a screen starts on the room, which is no place of its own here: BLG-871).
   client.store.dispatch({ type: 'view', view: { kind: 'overview' } });
   return client;

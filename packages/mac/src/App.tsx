@@ -50,6 +50,8 @@ import { useIdleAway, useTrayPresence } from './network/net-native.js';
 import { useRemoteUpdate, useUpdateActivity } from './lib/updates.js';
 import { useChunkCare } from './lib/lazy-view.js';
 import { useState } from 'react';
+import { useWebActive } from './lib/web-active.js';
+import { useShareWindow } from './lib/window-share.js';
 import { Onboarding, useOnboarding } from './onboarding/Onboarding.js';
 import { SignedOut } from './views/SignedOut.js';
 import { Lightbox } from './chat/ChatImages.js';
@@ -228,6 +230,9 @@ export function App() {
     w.__belugaState = () => client.store.getState();
   }, [actions, client]);
   useMenuState(client);
+  // A browser opened through a link takes this window's look and choices (docs/web.md).
+  useShareWindow(client, welcome.open);
+  useWebActive();
   useMenuKeys();
   useWindowFocus(client);
   useNotificationTaps(client, ui, actions);

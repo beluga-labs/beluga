@@ -5,6 +5,7 @@ import { Segmented, cx } from '../components/ui.js';
 import { DeviceLockSettings, useDeviceLockOffered } from '../factory/device/DeviceLock.js';
 import { type SettingsPane, useBeluga, useUi } from '../lib/beluga.js';
 import { webServed } from '../lib/boot.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { PhoneSettings } from '../phone/Phone.js';
 import { AboutPane } from './AboutPane.js';
 import { AccountSettings } from './AccountSettings.js';
@@ -110,8 +111,21 @@ function SettingsWindow({ pane }: { pane: SettingsPane }) {
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [pane]);
+  const phone = usePhoneLayout();
+  // On a phone the pages are a row you swipe: the one you're on is always in sight.
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (phone) nav.current?.querySelector('[data-on]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [pane, phone]);
   const Body = BODY[pane];
   // Opened from the welcome (Set Up… on Your agents): over it, not hidden behind it.
+  // The page's own sections: beside its title, or on a phone in a row under the pages.
+  const sections =
+    !search.showing && tabs.length > 1 ? (
+      <div className={s.tabs}>
+        <Segmented<SettingsPane> label={page.label} value={pane} onChange={go} options={tabs.map((id) => ({ value: id, label: tabLabel(id) }))} />
+      </div>
+    ) : null;
   const overWelcome = document.querySelector('[data-welcome]') ? '' : undefined;
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : ui.patch({ settings: undefined }))}>
@@ -124,7 +138,9 @@ function SettingsWindow({ pane }: { pane: SettingsPane }) {
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
-            search.field.current?.focus();
+            // On a phone the field would bring the keyboard up over the page before you asked to search.
+            if (phone) (e.currentTarget as HTMLElement | null)?.focus();
+            else search.field.current?.focus();
           }}
           onEscapeKeyDown={(e) => {
             if (!search.query) return;
@@ -132,7 +148,7 @@ function SettingsWindow({ pane }: { pane: SettingsPane }) {
             search.clear();
           }}
         >
-          <nav className={s.nav}>
+          <nav ref={nav} className={s.nav}>
             <Dialog.Title className={s.title}>Settings</Dialog.Title>
             <SettingsSearchField search={search} />
             {PAGE_GROUPS.map((group, i) => {
@@ -148,6 +164,7 @@ function SettingsWindow({ pane }: { pane: SettingsPane }) {
                     <button
                       key={p.label}
                       type="button"
+                      data-on={p === page && !search.showing ? '' : undefined}
                       className={cx(s.navItem, p === page && !search.showing && s.navOn, search.showing && !p.sections.some((id) => search.matched.has(id)) && s.navDim)}
                       onClick={() => go(p === page ? pane : p.sections.find(shown)!)}
                     >
@@ -162,15 +179,12 @@ function SettingsWindow({ pane }: { pane: SettingsPane }) {
           <div className={s.body}>
             <div className={s.bodyHead}>
               <h2 className={s.paneTitle}>{search.showing ? 'Search' : page.label}</h2>
-              {!search.showing && tabs.length > 1 ? (
-                <div className={s.tabs}>
-                  <Segmented<SettingsPane> label={page.label} value={pane} onChange={go} options={tabs.map((id) => ({ value: id, label: tabLabel(id) }))} />
-                </div>
-              ) : null}
+              {phone ? null : sections}
               <Dialog.Close className={s.close} aria-label="Close">
                 <Icon name="x" size={14} />
               </Dialog.Close>
             </div>
+            {phone ? sections : null}
             <div ref={scroll} className={s.scroll}>
               <div className={s.content}>{search.showing ? <SettingsSearchResults search={search} panes={panes} /> : <Body />}</div>
             </div>

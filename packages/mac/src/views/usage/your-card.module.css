@@ -231,3 +231,17 @@
 .shareDrawing {
   background: var(--bg-sunken);
 }
+
+/* A phone: the pass hangs in the middle, its words close under it, and what earned a title under its name. */
+@media (max-width: 700px) {
+  .hero {
+    padding: 0 16px;
+  }
+  .words {
+    padding: 0 0 20px;
+  }
+  .foot > button {
+    flex: 1;
+    justify-content: center;
+  }
+}

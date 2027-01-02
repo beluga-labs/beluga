@@ -135,6 +135,9 @@ describe('the served app', () => {
     expect(csp).toContain(`connect-src 'self' ws://127.0.0.1:${port}`);
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("frame-ancestors 'none'");
+    // With what web-start.js needs in it, and never kept: it has your window's choices.
+    expect(index.body.toString()).toContain('id="beluga-web"');
+    expect(index.headers['cache-control']).toBe('no-store');
     expect(String((await get(port, '/assets/index-Ab12Cd34.js', { cookie })).headers['cache-control'])).toMatch(/^private,/);
     ws.close();
   });

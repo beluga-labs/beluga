@@ -559,3 +559,29 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+
+/* A phone: the sessions keep to the screen's sides, and what an agent does sits under its session, not beside a gap. */
+@media (max-width: 700px) {
+  .page {
+    padding: 12px 12px 28px;
+  }
+  .sessionHead {
+    padding: 8px 4px;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 6px 0 0;
+  }
+  .focusHead {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 8px 12px;
+  }
+  .strip {
+    padding: 4px 12px 10px;
+    scrollbar-width: none;
+  }
+  .sessionPage > .focusMeta {
+    padding: 8px 12px 0;
+  }
+}

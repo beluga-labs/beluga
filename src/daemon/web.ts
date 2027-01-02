@@ -2,9 +2,11 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import { type AddressInfo, isIP } from 'node:net';
 import { hostname, userInfo } from 'node:os';
 import type { Duplex } from 'node:stream';
+import { gzip } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { MAX_FRAME_BYTES } from './frame-size.js';
-import { StaticFiles, defaultWebRoot } from './web-static.js';
+import { type WebPageData, pageWith } from './web-page.js';
+import { StaticFiles, defaultWebRoot, packed } from './web-static.js';
 
 /**
  * The web port: the whole Beluga UI for a browser, apart from the token socket the Mac app and
@@ -17,8 +19,9 @@ import { StaticFiles, defaultWebRoot } from './web-static.js';
 /** Fixed, so an SSH line or a bookmark stays the same. */
 export const WEB_PORT = 7777;
 export const WEB_HOST = '127.0.0.1';
-/** What the browser's socket sends where a token would go: the web port never reads it. */
-export const WEB_HELLO_TOKEN = 'browser-session-cookie';
+export { WEB_HELLO_TOKEN } from './web-names.js';
+/** How often an open socket has to answer. It also keeps a quiet one open through a tunnel. */
+const BEAT_MS = 45_000;
 /** Closing code when a browser's session is revoked. */
 export const REVOKED_CLOSE = 4401;
 
@@ -52,6 +55,8 @@ export interface WebServerOptions {
   readonly authedRoutes?: readonly WebRoute[];
   /** What a request that isn't let in gets (default: a plain 401). */
   readonly locked?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
+  /** What the page gets with it (web-page.ts): the window's choices from the app on this computer, and what its first hello says. */
+  readonly page?: () => WebPageData;
   readonly log?: (line: string) => void;
 }
 
@@ -61,6 +66,8 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'x-frame-options': 'DENY',
   'content-security-policy': "frame-ancestors 'none'",
   'cross-origin-opener-policy': 'same-origin',
+  // What the app never uses stays off for it, and for anything it shows. The microphone, the camera, the screen and the clipboard it does use.
+  'permissions-policy': 'accelerometer=(), bluetooth=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()',
 };
 
 /**
@@ -80,6 +87,8 @@ export const isLoopbackAddress = (address: string | undefined): boolean => !!add
 export function hostName(host: string | undefined): string | undefined {
   if (!host) return undefined;
   const h = host.trim().toLowerCase();
+  // A name and a port, nothing else: it's written into the page's policy and a redirect.
+  if (!/^(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(:\d{1,5})?$/.test(h)) return undefined;
   if (h.startsWith('[')) {
     const end = h.indexOf(']');
     return end > 1 ? h.slice(1, end) : undefined;
@@ -116,6 +125,9 @@ export class WebServer {
   private server?: Server;
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
   private readonly files?: StaticFiles;
+  /** Sockets that answered since the last beat; one that didn't is gone (a laptop asleep, a phone out of range). */
+  private readonly answered = new WeakSet<WebSocket>();
+  private beat?: NodeJS.Timeout;
   /** Open sockets by session, so a revoked one is cut off at once. */
   private readonly sockets = new Map<string, Set<WebSocket>>();
 
@@ -143,6 +155,13 @@ export class WebServer {
         resolve();
       });
     });
+    this.beat = setInterval(() => {
+      for (const ws of this.wss.clients) {
+        if (!this.answered.delete(ws)) ws.terminate();
+        else ws.ping();
+      }
+    }, BEAT_MS);
+    this.beat.unref();
     return { host, port: (server.address() as AddressInfo).port };
   }
 
@@ -156,7 +175,13 @@ export class WebServer {
     this.sockets.delete(session);
   }
 
+  /** The sessions with a socket open now. */
+  openSessions(): string[] {
+    return [...this.sockets.keys()];
+  }
+
   async close(): Promise<void> {
+    clearInterval(this.beat);
     for (const ws of this.wss.clients) ws.close(1001, 'Beluga is shutting down');
     this.sockets.clear();
     const server = this.server;
@@ -183,6 +208,7 @@ export class WebServer {
       if (url.pathname === '/__beluga/endpoint') return json(res, 200, { web: true });
       if (req.method !== 'GET' && req.method !== 'HEAD') return end(res, 405, 'Method not allowed');
       if (!this.files) return url.pathname === '/' || url.pathname === '/index.html' ? html(res, 503, NOT_BUILT) : end(res, 404, 'Not found');
+      if (url.pathname === '/' || url.pathname === '/index.html') return this.page(req, res);
       const file = this.files.serve(url.pathname, { acceptEncoding: header(req, 'accept-encoding'), ifNoneMatch: header(req, 'if-none-match') });
       if (!file) return end(res, 404, 'Not found');
       const https = req.headers['x-forwarded-proto'] === 'https';
@@ -195,12 +221,22 @@ export class WebServer {
     }
   }
 
+  /** The app's page, with its data in it: never kept by the browser, as it changes with what you choose. */
+  private page(req: IncomingMessage, res: ServerResponse): void {
+    const text = this.files?.text('index.html');
+    if (text === undefined) return end(res, 404, 'Not found');
+    const { body, encoding } = packed(Buffer.from(this.opts.page ? pageWith(text, this.opts.page()) : text), header(req, 'accept-encoding'));
+    const https = req.headers['x-forwarded-proto'] === 'https';
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', vary: 'Accept-Encoding', 'content-length': String(body.length), ...(encoding === 'identity' ? {} : { 'content-encoding': encoding }), 'content-security-policy': appCsp(req.headers.host!, https) });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  }
+
   private upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
     const refuse = (status: number, text: string): void => {
       socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
       socket.destroy();
     };
-    const path = (req.url ?? '').split('?')[0];
+    const [path, query] = (req.url ?? '').split('?');
     if (path !== '/ws') return refuse(404, 'Not Found');
     if (!this.hostAllowed(req.headers.host)) return refuse(421, 'Misdirected Request');
     if (!sameOrigin(header(req, 'origin'), req.headers.host)) return refuse(403, 'Forbidden');
@@ -209,14 +245,42 @@ export class WebServer {
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       const mine = this.sockets.get(session) ?? new Set<WebSocket>();
       this.sockets.set(session, new Set([...mine, ws]));
+      this.answered.add(ws);
+      ws.on('pong', () => this.answered.add(ws));
       ws.once('close', () => {
         const left = [...(this.sockets.get(session) ?? [])].filter((s) => s !== ws);
         if (left.length) this.sockets.set(session, new Set(left));
         else this.sockets.delete(session);
       });
+      if (new URLSearchParams(query).get('gz') === '1') zipSends(ws);
       this.opts.door.adopt(ws);
     });
   }
+}
+
+/** A message this long goes gzipped to a browser that reads it (its state, a long conversation): JSON shrinks five to ten times. */
+const ZIP_FROM_CHARS = 8 * 1024;
+
+/**
+ * Send long messages gzipped, as binary ones, still in the order they were sent. By hand rather than with
+ * permessage-deflate: a tunnel or a proxy in front may not pass that extension on, and then a big state went over a
+ * phone's link as it is.
+ */
+export function zipSends(ws: Pick<WebSocket, 'send' | 'readyState' | 'OPEN'>, from = ZIP_FROM_CHARS): void {
+  const plain = ws.send.bind(ws) as (data: string | Buffer) => void;
+  let waiting = 0;
+  let line: Promise<void> = Promise.resolve();
+  const sendNow = (data: string | Buffer): void => {
+    if (ws.readyState === ws.OPEN) plain(data);
+  };
+  const zipped = (text: string): Promise<string | Buffer> => new Promise((resolve) => gzip(text, { level: 6 }, (err, body) => resolve(err ? text : body)));
+  ws.send = ((data: string) => {
+    const long = data.length >= from;
+    if (!long && !waiting) return sendNow(data);
+    const ready = long ? zipped(data) : data;
+    waiting++;
+    line = line.then(async () => sendNow(await ready)).finally(() => void waiting--);
+  }) as WebSocket['send'];
 }
 
 const header = (req: IncomingMessage, name: string): string | undefined => {

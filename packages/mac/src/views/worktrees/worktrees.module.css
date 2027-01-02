@@ -252,7 +252,7 @@
   margin: 0 auto;
   padding: 10px 12px;
   border-top: 1px solid var(--hairline);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  background: color-mix(in srgb, var(--bg) var(--float-solid, 88%), transparent);
   backdrop-filter: blur(12px);
 }
 .barText {
@@ -268,4 +268,81 @@
   gap: 3px;
   margin-right: 6px;
   color: var(--text-2);
+}
+
+/* A phone: a row is its tick, its name and branch, what's not in main yet, and ⋯. Who made it, when and how big wait in the wider window. */
+@media (max-width: 700px) {
+  .page {
+    padding: 12px 12px 0;
+  }
+  .head {
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  /* The toolbar says it already. */
+  .title h1 {
+    display: none;
+  }
+  .summary {
+    margin: 0;
+  }
+  .tools {
+    gap: 6px;
+  }
+  .filters {
+    margin: 0 -12px;
+    padding: 0 12px;
+    width: calc(100% + 24px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .filters > * {
+    flex: none;
+    max-width: none;
+  }
+  .headRow,
+  .row {
+    grid-template-columns: 32px minmax(0, 1fr) auto 34px;
+    gap: 0 8px;
+    padding: 0 4px;
+  }
+  .headRow {
+    top: -12px;
+    height: 34px;
+  }
+  .row {
+    min-height: 56px;
+    border-radius: 10px;
+  }
+  .row:not(.archivedRow) > :nth-child(3),
+  .row:not(.archivedRow) > :nth-child(n + 5):not(:last-child),
+  .headRow:not(.archivedRow) > :nth-child(3),
+  .headRow:not(.archivedRow) > :nth-child(n + 5):not(:last-child) {
+    display: none;
+  }
+  /* Archived: Restore and Delete go under the name. */
+  .headRow.archivedRow,
+  .row.archivedRow {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  .archivedRow > :nth-child(3),
+  .archivedRow > :nth-child(5) {
+    display: none;
+  }
+  .row.archivedRow > :last-child {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+    padding-bottom: 8px;
+  }
+  .more {
+    opacity: 1;
+  }
+  .bar {
+    flex-wrap: wrap;
+    margin: 0 -12px;
+    width: calc(100% + 24px);
+  }
+  .barText {
+    flex: 1 0 100%;
+  }
 }

@@ -6,7 +6,8 @@ import { PUBLIC_JOIN_LIMITS } from '../src/daemon/reach/public.js';
 import { WebAccess, webConfigPath } from '../src/daemon/web-access.js';
 import { SECURE_COOKIE } from '../src/daemon/web-join.js';
 import { webSessionsPath } from '../src/daemon/web-sessions.js';
-import { type Reply, builtUi } from './web-helpers.js';
+import { LINK_TRIES } from '../src/daemon/web-sessions.js';
+import { PASSWORD, type Reply, builtUi, cheapPassword, upgrade } from './web-helpers.js';
 
 /** A Cloudflare that opens tunnels on demand: each gets a new name, and can be made to die. */
 function fakeCloudflare(): { open: (port: number, onDied: (reason: string) => void) => Promise<Tunnel>; opened: Array<{ port: number; url: string; closed: boolean; die: () => void }> } {
@@ -35,8 +36,8 @@ function via(port: number, method: string, urlPath: string, opts: { host: string
   });
 }
 
-const join = (port: number, host: string, secret: string, visitor?: string): Promise<Reply> =>
-  via(port, 'POST', '/join', { host, ...(visitor ? { visitor } : {}), headers: { origin: host.includes(':') ? `http://${host}` : `https://${host}`, 'content-type': 'application/json' }, body: JSON.stringify({ secret }) });
+const join = (port: number, host: string, secret: string, visitor?: string, password: string | undefined = PASSWORD): Promise<Reply> =>
+  via(port, 'POST', '/join', { host, ...(visitor ? { visitor } : {}), headers: { origin: host.includes(':') ? `http://${host}` : `https://${host}`, 'content-type': 'application/json' }, body: JSON.stringify({ secret, ...(password ? { password } : {}) }) });
 
 const accesses: WebAccess[] = [];
 afterEach(async () => {
@@ -45,13 +46,17 @@ afterEach(async () => {
   rmSync(webConfigPath(), { force: true });
 });
 
-async function publicAccess(remember = false): Promise<{ web: WebAccess; port: number; cf: ReturnType<typeof fakeCloudflare> }> {
+async function publicAccess(remember = false, withPassword = true): Promise<{ web: WebAccess; port: number; cf: ReturnType<typeof fakeCloudflare>; wrong: string[]; signedIn: string[] }> {
   const cf = fakeCloudflare();
-  const web = new WebAccess({ door: { adopt: (ws) => ws.close() }, root: builtUi(), remember, publicReach: { open: cf.open, reachable: async () => true, retryMs: () => 10 } });
+  const password = cheapPassword();
+  if (withPassword) await password.set(PASSWORD);
+  const wrong: string[] = [];
+  const signedIn: string[] = [];
+  const web = new WebAccess({ password, onSignIn: (b) => signedIn.push(b.name), onWrong: (what) => wrong.push(what), door: { adopt: (ws) => ws.close() }, root: builtUi(), remember, publicReach: { open: cf.open, reachable: async () => true, retryMs: () => 10 } });
   accesses.push(web);
   await web.start({ port: 0 });
   const port = Number(new URL(web.status().url!).port);
-  return { web, port, cf };
+  return { web, port, cf, wrong, signedIn };
 }
 
 describe('beluga web --public (BLG-658)', () => {
@@ -116,5 +121,65 @@ describe('join limits through the public address (BLG-658)', () => {
     expect((await join(port, host, wrong, '192.0.2.250')).status).toBe(429);
     // Not the local port: a different limiter.
     expect((await join(port, `127.0.0.1:${port}`, wrong)).status).toBe(401);
+  });
+});
+
+describe('the password on the public address (BLG-1997)', () => {
+  const html = { accept: 'text/html' };
+
+  it('is closed without one: no new link, and one left on from before answers nobody, a browser let in before too', async () => {
+    const { web, port } = await publicAccess(false, false);
+    await expect(web.goPublic()).rejects.toThrow(/needs a password/);
+    const old = web.sessions.admit('x').cookie;
+    const pub = await web.goPublic({ remembered: true });
+    const host = new URL(pub.url).host;
+    const headers = { ...html, cookie: `${SECURE_COOKIE}=${old}` };
+    const page = await via(port, 'GET', '/', { host, visitor: '203.0.113.9', headers });
+    expect(page.status).toBe(401);
+    expect(page.body.toString()).toContain('needs a password first');
+    expect((await via(port, 'GET', '/assets/index-Ab12Cd34.js', { host, visitor: '203.0.113.9', headers })).status).toBe(401);
+    expect((await join(port, host, pub.link.url.split('#')[1]!, '203.0.113.9')).status).toBe(401);
+    expect((await upgrade(port, { host, origin: `https://${host}`, 'x-forwarded-proto': 'https', cookie: headers.cookie })).status).toBe(401);
+    // Set: the same browser still has to give it.
+    await web.setPassword(PASSWORD);
+    expect((await via(port, 'GET', '/', { host, visitor: '203.0.113.9', headers })).body.toString()).toContain('Enter your password');
+    expect(() => web.clearPassword()).toThrow(/public link needs its password/);
+  });
+
+  it('asks for it with a good link only, and a link takes five wrong ones, also when they come at once', async () => {
+    const { web, port, wrong, signedIn } = await publicAccess();
+    const pub = await web.goPublic();
+    const host = new URL(pub.url).host;
+    const secret = pub.link.url.split('#')[1]!;
+    // A wrong link never hears that there is a password.
+    expect(JSON.parse((await join(port, host, 'C'.repeat(22), '192.0.2.1')).body.toString())).not.toHaveProperty('password');
+    const asked = await join(port, host, secret, '192.0.2.1', '');
+    expect(asked.status).toBe(401);
+    expect(JSON.parse(asked.body.toString())).toEqual({ password: true });
+    const tries = await Promise.all(Array.from({ length: LINK_TRIES * 2 }, (_, i) => join(port, host, secret, `192.0.2.${i}`, `wrong number ${i}`)));
+    expect(tries.every((t) => t.status === 401 || t.status === 503)).toBe(true);
+    for (let i = 0; i < LINK_TRIES; i++) await join(port, host, secret, '192.0.2.9', 'wrong again');
+    expect((await join(port, host, secret, '192.0.2.1')).status).toBe(401);
+    expect(wrong).toEqual(['link']);
+    expect(signedIn).toEqual([]);
+    // The owner makes another: nobody is locked out.
+    expect((await join(port, host, (await web.link(undefined, undefined, undefined, 'public')).url.split('#')[1]!, '192.0.2.1')).status).toBe(200);
+    expect(signedIn).toHaveLength(1);
+  });
+
+  it('sends plain http to https, and hears nothing else over it', async () => {
+    const { web, port } = await publicAccess();
+    const pub = await web.goPublic();
+    const host = new URL(pub.url).host;
+    const plain = { host, headers: { 'x-forwarded-proto': 'http', origin: `http://${host}`, 'content-type': 'application/json' } };
+    const moved = await via(port, 'GET', '/join', plain);
+    expect([moved.status, moved.headers.location]).toEqual([308, `${pub.url}/join`]);
+    const secret = pub.link.url.split('#')[1]!;
+    expect((await via(port, 'POST', '/join', { ...plain, body: JSON.stringify({ secret, password: PASSWORD }) })).status).toBe(403);
+    const ok = await join(port, host, secret, '203.0.113.9');
+    expect(ok.status).toBe(200);
+    expect(ok.headers['strict-transport-security']).toMatch(/max-age=\d+/);
+    const cookie = String(ok.headers['set-cookie']?.[0]).split(';')[0]!;
+    expect((await upgrade(port, { host, origin: `http://${host}`, 'x-forwarded-proto': 'http', cookie })).status).toBe(401);
   });
 });

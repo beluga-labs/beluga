@@ -7,7 +7,7 @@ import WebSocket from 'ws';
 import { readSelf, serveProblem } from '../src/daemon/reach/tailscale.js';
 import { WebAccess, webConfigPath } from '../src/daemon/web-access.js';
 import { webSessionsPath } from '../src/daemon/web-sessions.js';
-import { type Reply, builtUi } from './web-helpers.js';
+import { PASSWORD, type Reply, builtUi, cheapPassword } from './web-helpers.js';
 
 const NAME = 'box.tail1234.ts.net';
 const OWN = 'kay@example.com';
@@ -73,10 +73,10 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function tailnetAccess(mode: Mode = 'running', remember = false): Promise<{ web: WebAccess; port: number; ts: ReturnType<typeof fakeTailscale>; adopted: WebSocket[] }> {
+async function tailnetAccess(mode: Mode = 'running', remember = false, password = cheapPassword()): Promise<{ web: WebAccess; port: number; ts: ReturnType<typeof fakeTailscale>; adopted: WebSocket[] }> {
   const ts = fakeTailscale(dir, mode);
   const adopted: WebSocket[] = [];
-  const web = new WebAccess({ door: { adopt: (ws) => void adopted.push(ws) }, root: builtUi(), remember, tailscaleReach: { bin: ts.bin } });
+  const web = new WebAccess({ password, door: { adopt: (ws) => void adopted.push(ws) }, root: builtUi(), remember, tailscaleReach: { bin: ts.bin } });
   accesses.push(web);
   await web.start({ port: 0 });
   return { web, port: Number(new URL(web.status().url!).port), ts, adopted };
@@ -119,6 +119,23 @@ describe('beluga web --tailscale (BLG-656)', () => {
     expect(joined.status).toBe(200);
     const cookie = String(joined.headers['set-cookie']?.[0]).split(';')[0]!;
     expect((await via(port, 'GET', '/', { ...asLogin('mia@example.com'), cookie })).status).toBe(200);
+  });
+
+  it.skipIf(WINDOWS)('with a password set, your login only takes the link’s place: the password is still asked (BLG-1997)', async () => {
+    const password = cheapPassword();
+    await password.set(PASSWORD);
+    const { web, port } = await tailnetAccess('running', false, password);
+    await web.goTailscale();
+    const page = await via(port, 'GET', '/', asLogin(OWN));
+    expect(page.status).toBe(401);
+    expect(page.body.toString()).toContain('Enter your password');
+    const post = (login: string, typed: string) => via(port, 'POST', '/unlock', { ...asLogin(login), origin: `https://${NAME}`, 'content-type': 'application/json' }, JSON.stringify({ password: typed }));
+    expect((await post('mia@example.com', PASSWORD)).status).toBe(401);
+    expect((await post(OWN, 'not this one')).status).toBe(401);
+    const ok = await post(OWN, PASSWORD);
+    expect(ok.status).toBe(200);
+    expect((await via(port, 'GET', '/', { ...asLogin(OWN), cookie: String(ok.headers['set-cookie']?.[0]).split(';')[0]! })).status).toBe(200);
+    expect((await via(port, 'GET', '/', asLogin(OWN))).status).toBe(401);
   });
 
   it.skipIf(WINDOWS)('believes the login header only from tailscaled, under the ts.net name, while Serve is on', async () => {

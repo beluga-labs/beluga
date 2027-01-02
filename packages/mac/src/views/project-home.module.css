@@ -559,3 +559,48 @@ button.rowPr:focus-visible {
   margin-top: 4px;
   color: var(--text-3);
 }
+
+/* A phone: the icon, the name and the settings on one line; where main stands and what's there across the page under it. */
+@media (max-width: 700px) {
+  .column {
+    padding: 14px 12px 32px;
+    gap: 20px;
+  }
+  .header {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 36px;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .heading {
+    display: contents;
+  }
+  .name {
+    font-size: 1.4rem;
+  }
+  .settingsButton {
+    grid-column: 3;
+    grid-row: 1;
+    margin: 0;
+  }
+  .meta,
+  .stats {
+    grid-column: 1 / -1;
+  }
+  .stats {
+    flex-wrap: nowrap;
+    min-width: 0;
+    margin: 0 -12px;
+    padding: 2px 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .stats > * {
+    flex: none;
+  }
+  .stat {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 16px;
+  }
+}

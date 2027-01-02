@@ -246,3 +246,24 @@
     transition: none;
   }
 }
+
+/* A phone: the progress across the top, and the words with the whole width. */
+@media (max-width: 700px) {
+  .top {
+    gap: 8px;
+    padding: 12px 12px 0;
+  }
+  .progress {
+    min-width: 0;
+    gap: 3px;
+  }
+  .progress.progress > .segment {
+    min-width: 0;
+  }
+  .stage {
+    padding: 0 20px 6vh;
+  }
+  .bars > li {
+    grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+  }
+}

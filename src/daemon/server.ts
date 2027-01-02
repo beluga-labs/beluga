@@ -69,7 +69,7 @@ const byteLength = (raw: Buffer | ArrayBuffer | Buffer[]): number => (Array.isAr
 const EXTERNAL_MANAGERS: ReadonlySet<string> = new Set(['mac', 'cli', 'test']);
 export const mayCall = (kind: string, method: string): boolean => !method.startsWith('external.') || EXTERNAL_MANAGERS.has(kind);
 /** What only the Mac app and the command line may do: managing browsers' access (BLG-653). */
-export const WEB_ADMIN: ReadonlySet<string> = new Set(['web.link', 'web.sessions.revoke', 'web.stop', 'web.public', 'web.tailscale']);
+export const WEB_ADMIN: ReadonlySet<string> = new Set(['web.link', 'web.sessions.revoke', 'web.stop', 'web.public', 'web.tailscale', 'web.password.set', 'web.password.clear', 'web.password.suggest', 'web.window']);
 
 /** A computer's screen asked for one: who gets it (src/machines/door.ts). The hello's token was checked. */
 export type MachineRoute = (id: string, ws: WebSocket, hello: Extract<ReturnType<typeof parseClientFrame>, { t: 'hello' }>) => void;

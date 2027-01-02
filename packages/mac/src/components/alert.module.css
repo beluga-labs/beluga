@@ -284,3 +284,13 @@
   border-color: color-mix(in srgb, var(--control-destructive) 70%, var(--text));
   box-shadow: var(--control-drop), var(--control-accent-sheen);
 }
+
+@media (max-width: 700px) {
+  .alert,
+  .alert.wide {
+    top: 12dvh;
+    width: calc(100vw - 24px);
+    max-height: 76dvh;
+    border-radius: 16px;
+  }
+}

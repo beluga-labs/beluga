@@ -601,10 +601,14 @@ export const PHONE: Record<Method, Side> = {
   'web.link': 'mac',
   'web.sessions.list': 'mac',
   'web.sessions.revoke': 'mac',
+  'web.password.set': 'mac',
+  'web.password.clear': 'mac',
+  'web.password.suggest': 'mac',
   'web.stop': 'mac',
   'web.public': 'mac',
   'web.tailscale': 'mac',
   'web.ways': 'mac',
+  'web.window': 'mac',
   'web.download': 'mac',
 
   // ---- Your Mac's chats (BLG-102): since 1.14 the phone lists them, starts one and deletes one

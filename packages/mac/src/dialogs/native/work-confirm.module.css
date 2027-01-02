@@ -4,7 +4,7 @@
   width: 320px;
   padding: 14px 14px 12px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
+  background: color-mix(in srgb, var(--bg-raised) var(--float-solid, 96%), transparent);
   backdrop-filter: blur(30px) saturate(1.7);
   -webkit-backdrop-filter: blur(30px) saturate(1.7);
   box-shadow: var(--shadow-pop), 0 18px 50px rgba(0, 0, 0, 0.18);

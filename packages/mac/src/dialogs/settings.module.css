@@ -588,8 +588,18 @@
   .bodyHead {
     order: -1;
     flex: none;
-    min-height: 56px;
+    gap: 8px;
+    min-height: 52px;
     padding: 0 6px 0 16px;
+    border-bottom: 0;
+  }
+  .paneTitle {
+    flex: 1;
+  }
+  /* Under the row of pages (Settings.tsx puts them there on a phone). */
+  .tabs {
+    flex: none;
+    padding: 8px 12px 0;
   }
   .nav {
     display: flex;
@@ -628,14 +638,27 @@
     white-space: nowrap;
   }
   .scroll {
-    padding: 12px 14px 28px;
+    padding: 12px 12px 28px;
   }
   .row {
     flex-wrap: wrap;
-    gap: 8px 16px;
+    gap: 8px 12px;
+    padding: 10px 14px;
   }
+  /* Each colour in its own round, on as many rows as they need. */
+  .swatches {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .swatches button.swatch {
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    min-height: 30px;
+  }
+  /* Words on the left, a short control (a pop-up, a button) right of them; one that doesn't fit goes under. */
   .rowText {
-    flex: 1 1 100%;
+    flex: 1 1 12rem;
   }
   /* A switch sits beside its words: drawn at its own size, in a target a fingertip wide (styles/phone.css). */
   .row:has(.control > .switch:only-child) {

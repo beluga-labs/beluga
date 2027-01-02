@@ -178,7 +178,8 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
         {right ? <div className={s.extra}>{right}</div> : null}
         {/* The window's own wherever you are: this Mac's search and one bell (BLG-790 brings every computer's). */}
         <AtHome>
-          <SearchButton />
+          {/* On a phone a chat's name needs the room: the drawer has search, and its menu Find or Do Anything…. */}
+          {phone && (view.kind === 'workspace' || view.kind === 'conversation' || view.kind === 'room') ? null : <SearchButton />}
           <NotificationBell />
         </AtHome>
         <Slot name="toolbar.end" />

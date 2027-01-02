@@ -220,3 +220,16 @@
   /* Even all round: a drop below would fill the gap under it, and the step would look pushed up. */
   box-shadow: 0 0 1.5px rgba(0, 0, 0, 0.14);
 }
+
+/* A phone: five words are wider than the sheet beside their label: they swipe. */
+@media (max-width: 700px) {
+  .scale {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .step {
+    flex: none;
+    padding: 0 10px;
+  }
+}

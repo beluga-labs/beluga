@@ -3,6 +3,7 @@ import { filedUnder, shownBody } from '@beluga/core/plans/model.js';
 import { cx } from '../components/ui.js';
 import { ResizeHandle } from '../layout/panel/ResizeHandle.js';
 import { PLAN_CHAT_TOGGLE } from '../lib/panel.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { OPEN_DECISION } from './plan-ask-model.js';
 import { PlanChat } from './PlanChat.js';
 import { PlanStage, setPlanLayout, usePlanLayout } from './PlanStage.js';
@@ -17,15 +18,20 @@ import p from './plans.module.css';
 export function PlanPage({ id, task }: { id: string; task?: string }) {
   const plan = usePlans().plans.find((x) => x.id === id);
   const layout = usePlanLayout();
-  const open = chatOpen(layout, id);
-  const show = useCallback((next: boolean) => setPlanLayout((l) => setChatOpen(l, id, next)), [id]);
+  const draft = !plan?.body || Boolean(plan?.draft);
+  // On a phone the chat covers the plan: the plan comes first, and the chat is opened each time. One still being written is its chat.
+  const phone = usePhoneLayout();
+  const [over, setOver] = useState<boolean>();
+  useEffect(() => setOver(undefined), [id]);
+  const open = phone ? (over ?? draft) : chatOpen(layout, id);
+  const show = useCallback((next: boolean) => (phone ? setOver(next) : setPlanLayout((l) => setChatOpen(l, id, next))), [id, phone]);
   const chat = useMemo(() => ({ open, show }), [open, show]);
   // ⌥⌘0 (and View › Show Panel): on a plan's page its right side is the chat.
   useEffect(() => {
-    const toggle = (): void => setPlanLayout((l) => setChatOpen(l, id, !chatOpen(l, id)));
+    const toggle = (): void => show(!open);
     document.addEventListener(PLAN_CHAT_TOGGLE, toggle);
     return () => document.removeEventListener(PLAN_CHAT_TOGGLE, toggle);
-  }, [id]);
+  }, [open, show]);
   // Decide… on a task of yours (the outline, its details): the conversation, where its card is.
   useEffect(() => {
     const decide = (): void => show(true);
@@ -33,7 +39,6 @@ export function PlanPage({ id, task }: { id: string; task?: string }) {
     return () => document.removeEventListener(OPEN_DECISION, decide);
   }, [show]);
   const home = plan?.home;
-  const draft = !plan?.body || Boolean(plan?.draft);
   const drafting = !plan?.body && !(plan && shownBody(plan))?.milestones.length;
   const beside = useCallback(
     (stage: ReactElement) => (

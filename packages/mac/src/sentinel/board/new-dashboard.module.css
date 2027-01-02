@@ -167,3 +167,32 @@
   border-radius: 2px;
   background: var(--coat-line);
 }
+
+/* A phone: one to a row, its picture beside its words. */
+@media (max-width: 700px) {
+  .all {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    max-height: none;
+  }
+  .one {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px;
+  }
+  .one > .mini {
+    flex: none;
+    width: 112px;
+    height: 92px;
+    gap: 3px;
+    grid-auto-rows: minmax(0, 1fr);
+    padding: 6px;
+  }
+  .mini > i {
+    padding: 2px;
+  }
+  .words {
+    flex: 1;
+    min-width: 0;
+  }
+}

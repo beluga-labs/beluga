@@ -32,15 +32,17 @@ export function connectViewOf({ failed, waitedMs, wasConnected }: Connecting): C
   return wasConnected ? 'reconnecting' : 'starting';
 }
 
-/** The headline for each. */
-export function connectTitle(view: ConnectView, wasConnected: boolean): string {
-  if (view === 'starting') return 'Starting Beluga…';
+/** The headline for each. `web`: a browser on the web port, where Beluga runs already and only the way to it takes time. */
+export function connectTitle(view: ConnectView, wasConnected: boolean, web = false): string {
   if (view === 'reconnecting') return 'Reconnecting to Beluga…';
+  if (web) return view === 'starting' ? 'Opening Beluga…' : 'Your computer doesn’t answer';
+  if (view === 'starting') return 'Starting Beluga…';
   return wasConnected ? 'Beluga is taking longer than usual to come back' : 'Beluga is taking longer than usual to start';
 }
 
 /** A calm second line once the wait is noticeable (never a reason, never a button). */
-export function connectNote(view: ConnectView, waitedMs: number): string | undefined {
-  if (view === 'slow') return 'Still trying. If it stays like this, quit Beluga and open it again.';
-  return waitedMs >= STARTING_LINGERS_MS ? 'This can take a little while, longer when your computer is busy.' : undefined;
+export function connectNote(view: ConnectView, waitedMs: number, web = false): string | undefined {
+  if (view === 'slow') return web ? 'Still trying. Check that it’s on, awake and online.' : 'Still trying. If it stays like this, quit Beluga and open it again.';
+  if (waitedMs < STARTING_LINGERS_MS) return undefined;
+  return web ? 'The connection is slow here. It’s still coming.' : 'This can take a little while, longer when your computer is busy.';
 }

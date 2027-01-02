@@ -438,3 +438,18 @@ button.crumb:hover {
 .contents {
   display: contents;
 }
+
+/* A phone: the name gets the row, with its size at the end (when it changed is in its details). */
+@media (max-width: 700px) {
+  .columns,
+  .row {
+    grid-template-columns: minmax(0, 1fr) 70px;
+  }
+  .columns {
+    padding: 8px 14px 4px;
+  }
+  .date,
+  .columns > :nth-child(2):not(:last-child) {
+    display: none;
+  }
+}

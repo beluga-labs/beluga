@@ -208,12 +208,19 @@
     transform var(--dur) var(--ease-out),
     visibility 0s linear var(--dur);
 }
+/* Close sits at the end of the tabs' own row: no row of its own over them. The strip keeps clear of it as it does of a window's buttons. */
+.phoneSheet {
+  --window-controls-w: 48px;
+}
 .phoneSheetBar {
-  display: flex;
-  justify-content: flex-end;
-  flex: none;
-  padding: env(safe-area-inset-top, 0) 6px 0;
-  border-bottom: 0.5px solid var(--hairline);
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 44px;
 }
 .phoneSheetBody {
   position: relative;

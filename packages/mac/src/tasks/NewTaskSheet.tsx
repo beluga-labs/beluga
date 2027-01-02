@@ -18,6 +18,7 @@ import { assigneeChoices, boardChoices } from './tasks-model.js';
 import { useTaggable } from './use-taggable.js';
 import { useBoard, usePeople, useSelf, useSolo, useTaskActions, useTasksPrefs } from './use-tasks.js';
 import n from './NewTaskSheet.module.css';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { useActions } from '../lib/actions.js';
 
@@ -95,6 +96,8 @@ function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTa
   const solo = useSolo(project);
   const tagged = useTaggable(project, self.id, projects.find((p) => p.id === project)?.name);
   const box = useRef<HTMLTextAreaElement>(null);
+  // A phone has no keys to say.
+  const byKey = usePhoneLayout() ? '' : ` ${chordLabel('Cmd+Enter')} creates it.`;
   const tags = useBoxSuggestions({ text: describe, setText: setDescribe, people: tagged.people, className: n.suggestions });
   if (!projects.length) {
     // The sidebar's own "Add a Project…", one click away (every OS has it; not every one has a File menu).
@@ -152,7 +155,7 @@ function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTa
           <Field label="Title" htmlFor="task-title">
             <TextInput id="task-title" value={title} onChange={setTitle} maxLength={200} placeholder="Rate-limit the login endpoint" data-autofocus />
           </Field>
-          <Field label="Goal" htmlFor="task-goal" hint={`What it’s for and what done looks like. Markdown; ${chordLabel('Cmd+Enter')} creates it.`}>
+          <Field label="Goal" htmlFor="task-goal" hint={`What it’s for and what done looks like. Markdown;${byKey}`}>
             <TextArea id="task-goal" value={goal} onChange={setGoal} rows={4} placeholder="10 tries a minute per IP, then 429. Logins from the app keep working." />
           </Field>
         </>
@@ -182,8 +185,8 @@ function NewTaskForm({ boardId, projectId, status, stage, parent, close }: NewTa
           </div>
           <div className={n.hint}>
             {solo
-              ? `Ask for several tasks, or an epic with its parts, and Create makes them all. @ names a friend. ${chordLabel('Cmd+Enter')} creates it.`
-              : `Ask for several tasks, or an epic with its parts, and name who each is for (@ picks them): Create makes and assigns them all. ${chordLabel('Cmd+Enter')} creates it.`}
+              ? `Ask for several tasks, or an epic with its parts, and Create makes them all. @ names a friend.${byKey}`
+              : `Ask for several tasks, or an epic with its parts, and name who each is for (@ picks them): Create makes and assigns them all.${byKey}`}
           </div>
         </div>
       )}
