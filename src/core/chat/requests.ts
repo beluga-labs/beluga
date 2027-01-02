@@ -10,13 +10,18 @@ import { FRESH_MS } from './claude.js';
  * A friend's Claude answering your own ask in a chat with something that needs their Mac (BLG-353):
  * you already asked, so your Mac sends it there as your request at once (the gateway), where their
  * trust settings or their Allow decide. Only for an ask of yours that called their Claude in, only
- * while the answer is fresh, and each answer once. One that can't be sent keeps its button.
+ * while the answer is fresh, and once for each friend you asked: a friend whose computers run an older
+ * Beluga may answer from two of them. Of your own computers, the one you asked from sends it. One that
+ * isn't sent keeps its button.
  */
 
-const KEEP = 500;
+const KEEP = 1_000;
+
+/** Your ask of this friend's agent, which the answer `m` is to. */
+const askOf = (m: MessageView): string => `${m.claude!.for}>${m.from}`;
 
 export interface AnswerRequestsOptions {
-  readonly mesh: Pick<Mesh, 'peerId' | 'on' | 'off' | 'conversation'>;
+  readonly mesh: Pick<Mesh, 'peerId' | 'on' | 'off' | 'conversation' | 'wroteHere'>;
   /** The gateway's ask (throws when tasks between Claudes are off). */
   readonly ask: (input: AskInput) => TaskView;
   /** It couldn't be sent (their Mac doesn't take requests, the gateway is off). */
@@ -47,14 +52,14 @@ export class AnswerRequests {
     const me = this.opts.mesh.peerId;
     const request = m.claude?.request;
     if (!request || m.mine || m.from === me || m.status === 'locked') return false;
-    if ((this.opts.now ?? Date.now)() - m.ts > FRESH_MS || this.handled.includes(m.id)) return false;
+    if ((this.opts.now ?? Date.now)() - m.ts > FRESH_MS || this.handled.includes(m.id) || this.handled.includes(askOf(m))) return false;
     const asked = this.opts.mesh.conversation(m.conversation).find((x) => x.id === m.claude!.for);
-    return Boolean(asked && asked.mine && !asked.claude && asks(asked, m.from));
+    return Boolean(asked && asked.mine && this.opts.mesh.wroteHere(asked.id) && !asked.claude && asks(asked, m.from));
   }
 
   private consider(m: MessageView): void {
     if (!this.due(m)) return;
-    this.handled.push(m.id);
+    this.handled.push(m.id, askOf(m));
     while (this.handled.length > KEEP) this.handled.shift();
     if (this.opts.handledFile) writeJson(this.opts.handledFile, this.handled);
     const request = m.claude!.request!;

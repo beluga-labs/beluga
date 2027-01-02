@@ -4,7 +4,7 @@ For whoever runs the `beluga-labs` organisation. This file is not published (`pa
 
 Who can push to `beluga-labs/beluga-labs.github.io` decides what code runs on the phones of everyone who uses the start page. So as few people and programs as possible can, and each change can be seen.
 
-The organisation is on GitHub's free plan. Everything below works there, because the repository is public. The commands follow GitHub's REST documentation as of January 2027. None of them has been run yet.
+The organisation is on GitHub's free plan. Everything below works there, because the repository is public. Steps 2 to 6 were done on 2 January 2027, and a push that rewrites `main` was tried and refused. Step 1 is done in GitHub's settings by the owner; check it with the commands there.
 
 ## 1. Before it: the accounts
 
@@ -36,13 +36,13 @@ Questions belong in `beluga-labs/beluga`, so issues and the wiki are off here. `
 
 ## 3. The first version
 
-Run this from the checkout of a release's tag:
+The page alone went online first, built with `node packages/start/build.mjs <folder>`, as no release knew it yet. Each release adds its version from then on. By hand, from the checkout of a release's tag:
 
 ```sh
 node scripts/publish-start-page.mjs --root <the release's web page> --push         # says what would change
 ```
 
-Look at it, then do step 4 to 6, and then push with `--yes`. The command waits until GitHub shows the page and checks each file. The first time, turn on Pages (step 4) as soon as the push is done: Pages needs a branch to serve.
+Look at it, then do step 4 to 6, and then push with `--yes`. The command waits until GitHub shows the page and checks each file. GitHub turns Pages on by itself with the first push to a repository of this name.
 
 ## 4. Pages, from the branch
 

@@ -13,7 +13,7 @@ const NOW = 1_800_000_000_000;
 
 /** A mesh with one conversation: what's in it, and new messages as they come. */
 function rig(log: MessageView[]) {
-  const mesh = Object.assign(new EventEmitter(), { peerId: ME, conversation: () => log });
+  const mesh = Object.assign(new EventEmitter(), { peerId: ME, conversation: () => log, wroteHere: (id: string) => id !== 'elsewhere' });
   const sent: AskInput[] = [];
   const problems: string[] = [];
   let fail: string | undefined;
@@ -44,13 +44,18 @@ describe('a friend’s Claude answering your ask with something for their Mac (B
     const a = answer('m2', BERCA, 'm1');
     r.arrive(a);
     r.arrive(a); // a resync brings it again
+    // The friend's other computer, on an older Beluga, answers the same ask too.
+    r.arrive(answer('m3', BERCA, 'm1'));
     expect(r.sent).toEqual([{ person: BERCA, ask: 'Open https://example.com in the browser', by: 'person', conversation: CONV, answer: 'm2', needs: ['device'] }]);
   });
 
   it('never for someone else’s ask, an answer without a request, a Claude you didn’t call in, or an old answer', () => {
     const mine = msg('m1', ME, { ask: { to: [BERCA] } });
     const theirs = msg('m2', MIA, { ask: { to: [BERCA] } });
-    const r = rig([mine, theirs]);
+    // Asked from another computer of yours: that one sends it.
+    const elsewhere = msg('elsewhere', ME, { ask: { to: [BERCA] } });
+    const r = rig([mine, theirs, elsewhere]);
+    r.arrive(answer('a0', BERCA, 'elsewhere'));
     r.arrive(answer('a1', BERCA, 'm2'));
     r.arrive(msg('a2', BERCA, { claude: { for: 'm1' } }));
     r.arrive(answer('a3', MIA, 'm1'));

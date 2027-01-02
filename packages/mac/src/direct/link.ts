@@ -19,6 +19,7 @@ const REPEAT_MS = [3_000, 6_000, 12_000, 20_000] as const;
 /** They heard each other and still aren't connected: ask for the way around, and keep trying. */
 const STUCK_MS = 3_500;
 const SILENT_MS = 3_000;
+const AGAIN_MS = 12_000;
 const GIVE_UP_MS = 60_000;
 /** A word of the computer's that it's back counts this long. */
 const FRESH_MS = 15 * 60_000;
@@ -315,8 +316,13 @@ function connect(kept: Kept, onGone: () => void, onAround: () => void): { done: 
           if (first.sdp) await pc.setRemoteDescription({ type: 'answer', sdp: first.sdp }).catch(() => undefined);
           for (const e of early.splice(0)) if (e.re === first.id) for (const c of e.cands) await add(c);
           if (late.length) void leave({ k: 'more', n: toHex(random(16)), re: first.id, at: Date.now(), from: 'phone', cands: late.splice(0) });
+          const way = earlyWays.get(first.id);
+          if (way && !socket) return goAround(way, first.id);
           after(first.sdp ? STUCK_MS : 0, () => {
-            void leave({ k: 'around', n: toHex(random(16)), re: first.id, at: Date.now() });
+            const askAround = (): void => void (socket || leave({ k: 'around', n: toHex(random(16)), re: first.id, at: Date.now() }));
+            askAround();
+            // It's opening one, and nothing came: its word may have got lost.
+            after(AGAIN_MS, askAround);
             // Who answered isn't there any more (the computer started again meanwhile): from the start.
             after(SILENT_MS, () => void (soon || socket || fail('It went quiet')));
           });
@@ -327,9 +333,12 @@ function connect(kept: Kept, onGone: () => void, onAround: () => void): { done: 
           else if (said.re === answer.id) for (const c of said.cands) await add(c);
         }
         if (said.k === 'soon' && said.re === answer?.id) (soon = true), onAround();
+        // They come by different points, so it may be here before the answer is.
+        if (said.k === 'way' && !answer) earlyWays.set(said.re, said.url);
         if (said.k === 'way' && answer && said.re === answer.id && !socket) await goAround(said.url, said.re);
       };
       const early: Extract<Said, { k: 'more' }>[] = [];
+      const earlyWays = new Map<string, string>();
       const add = (c: { c: string; m: string }): Promise<void> => pc.addIceCandidate({ candidate: c.c, sdpMid: c.m }).catch(() => undefined);
 
       const goAround = async (url: string, re: string): Promise<void> => {
