@@ -204,3 +204,21 @@
   font-size: 15px;
   font-weight: 540;
 }
+
+/* A phone: its ⋯ is in the corner, by its name, so the buttons have their row to themselves. */
+@media (max-width: 700px) {
+  .end {
+    position: relative;
+    padding: 12px 14px;
+    column-gap: 12px;
+  }
+  .end .what strong {
+    display: block;
+    padding-right: 34px;
+  }
+  .end .act > button:last-child {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+  }
+}

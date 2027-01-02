@@ -13,7 +13,7 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { STOPPED_REASON } from '@beluga/ipc/protocol.js';
 import { App } from './App.js';
 import { brandText } from './lib/brand.js';
-import { capabilities, connect, inApp } from './lib/boot.js';
+import { capabilities, connect, connectWaitMs, inApp, webServed } from './lib/boot.js';
 import { BelugaProvider } from './lib/beluga.js';
 import { apply, zoom } from './lib/prefs.js';
 import { useClock, watchWindow } from './lib/window-active.js';
@@ -56,7 +56,7 @@ function Root() {
     let alive = true;
     // Waits longer each time in a row it fails (up to 10 s), so a broken Beluga isn't hammered.
     const retry = (): void => void setTimeout(() => alive && setAttempt((n) => n + 1), Math.min(10_000, 500 * 2 ** Math.min(failures.current++, 5)));
-    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Beluga didn't answer")), 15_000));
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Beluga didn't answer")), connectWaitMs()));
     Promise.race([connect(capabilities(zoom)), timeout])
       .then((c) => {
         if (!alive) return c.close();
@@ -95,13 +95,13 @@ function Root() {
     // reason and Try again come only once it has really taken long.
     const waitedMs = Math.max(0, now - since.current);
     const view = connectViewOf({ failed: Boolean(error), waitedMs, wasConnected: wasConnected.current });
-    const note = connectNote(view, waitedMs);
+    const note = connectNote(view, waitedMs, webServed());
     return (
       <div className={s.connecting} data-tauri-drag-region>
         <UpdateLayer connected={false} />
         <div className={s.connectBox} role="status">
           {view === 'slow' ? null : <DotMatrix size={18} />}
-          <strong>{connectTitle(view, wasConnected.current)}</strong>
+          <strong>{connectTitle(view, wasConnected.current, webServed())}</strong>
           {note ? <span>{note}</span> : null}
           {view === 'slow' && error ? <span className={s.connectWhy}>{brandText(error)}</span> : null}
           {view === 'slow' ? <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button> : null}

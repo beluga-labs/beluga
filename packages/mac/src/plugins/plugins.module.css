@@ -485,3 +485,44 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+
+/* A phone: buttons as wide as their words, on as many rows as they need; a plugin's tools under its name. */
+@media (max-width: 700px) {
+  .bar {
+    flex-wrap: wrap;
+  }
+  .bar > button {
+    flex: none;
+  }
+  .itemRow {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
+  .itemText {
+    flex: 1 1 calc(100% - 60px);
+  }
+  .itemName {
+    flex-wrap: wrap;
+    gap: 0 7px;
+  }
+  .itemDetail {
+    white-space: normal;
+  }
+  .tools {
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .teamRow,
+  .problems {
+    padding-left: 14px;
+  }
+  .spot {
+    flex-wrap: wrap;
+    padding-left: 14px;
+  }
+  .preview {
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 14px;
+  }
+}

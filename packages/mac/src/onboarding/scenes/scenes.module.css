@@ -15,7 +15,7 @@
 }
 
 .glass {
-  background: color-mix(in srgb, var(--bg-raised) 84%, transparent);
+  background: color-mix(in srgb, var(--bg-raised) var(--float-solid, 84%), transparent);
   backdrop-filter: blur(28px) saturate(1.5);
   -webkit-backdrop-filter: blur(28px) saturate(1.5);
   border-radius: 14px;

@@ -133,3 +133,25 @@ button.tile:focus-visible {
   flex: none;
   color: var(--text-3);
 }
+
+/* A phone: its name and buttons on one line, when it was last read under them, and two amounts a row. */
+@media (max-width: 700px) {
+  .head {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 8px;
+    margin: 0 0 6px 4px;
+  }
+  .head .sub {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 8px;
+  }
+  .tile:only-child,
+  .tile.all:first-child:nth-last-child(odd) {
+    grid-column: 1 / -1;
+  }
+}

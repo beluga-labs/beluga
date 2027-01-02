@@ -49,3 +49,16 @@
   gap: 8px;
   margin-top: 16px;
 }
+
+/* A phone: which chat it is has the free width, and New Chat always fits beside it. */
+@media (max-width: 700px) {
+  .pick {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    height: 36px;
+  }
+  .pick > span {
+    flex: 0 1 auto;
+  }
+}

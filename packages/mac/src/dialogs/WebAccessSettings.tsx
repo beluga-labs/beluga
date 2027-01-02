@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { BelugaClient } from '@beluga/ipc/client.js';
+import { Alert } from '../components/Alert.js';
 import { Icon } from '../components/Icon.js';
 import { Button } from '../components/ui.js';
 import { webServed } from '../lib/boot.js';
@@ -10,7 +11,9 @@ import { QrCode } from '../network/QrCode.js';
 import { ago } from '../phone/phone-model.js';
 import p from '../phone/phone.module.css';
 import { Group, Row, Select, Switch } from './settings-controls.js';
+import { WebPasswordForm } from './WebPasswordForm.js';
 import s from './settings.module.css';
+import w from './web-password.module.css';
 
 type WebApi = BelugaClient['api']['web'];
 type Status = Awaited<ReturnType<WebApi['sessions.list']>>;
@@ -26,16 +29,24 @@ const wayOf = (st: Status | undefined): Way => (st?.public ? 'public' : st?.tail
 
 /** What each way means, under the choice. */
 function wayDetail(way: Way, st: Status | undefined): string {
-  if (way === 'tailscale') return st?.tailscale?.login ? `Your own Tailscale login (${st.tailscale.login}) gets in without a link, on any of your devices. Others on your tailnet need one.` : 'Only your tailnet reaches it (Tailscale Serve, never Funnel). Each browser needs a link.';
-  if (way === 'public') return 'Anyone with a join link gets in, from anywhere, through a Cloudflare tunnel. The address alone shows only a page that asks for a link.';
+  if (way === 'tailscale') return st?.tailscale?.login ? `Your own Tailscale login (${st.tailscale.login}) gets in without a link, on any of your devices${st.password.set ? ', once it gives the password' : ''}. Others on your tailnet need one.` : 'Only your tailnet reaches it (Tailscale Serve, never Funnel). Each browser needs a link.';
+  if (way === 'public') return 'Works from anywhere, through a Cloudflare tunnel. A browser needs a link and your password; the address alone shows nothing. Cloudflare carries the traffic and could read it: for a way nobody in between can read, use Tailscale or the phone app.';
   return 'This computer’s browsers, or another computer through SSH: beluga connect you@this-computer. Nothing is opened to the network.';
+}
+
+/** A browser signs itself out (a borrowed computer): Beluga forgets it, and it forgets Beluga. */
+async function signOutHere(): Promise<void> {
+  const res = await fetch('/sign-out', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Beluga didn’t sign this browser out. Try again.');
+  location.replace('/');
 }
 
 /**
  * Settings › Advanced › Web access (BLG-650, BLG-659): your whole Beluga in any browser, off until
  * you turn it on. One switch, then how browsers reach it: this computer only, your tailnet
  * (offered when Tailscale is installed and logged in) or a public link; a join link as a QR with
- * Copy; the browsers let in, each with Remove. A browser itself only sees the list: who gets in is
+ * Copy; the password each browser must give too (BLG-1997), which the public link can't do without;
+ * the browsers let in, each with Remove. A browser itself only sees the list: who gets in is
  * decided from the Mac app or `beluga web` (BLG-653).
  */
 export function WebAccessSettings() {
@@ -46,6 +57,9 @@ export function WebAccessSettings() {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();
+  /** The password's form is open: on its own, or on the way to the public link. */
+  const [asking, setAsking] = useState<'password' | 'public'>();
+  const [removing, setRemoving] = useState(false);
   const [now, setNow] = useState(Date.now());
   const manage = !webServed();
 
@@ -95,8 +109,13 @@ export function WebAccessSettings() {
           await client.api.web.stop();
         });
 
-  const choose = (next: Way): Promise<void> =>
-    run(next === 'public' ? 'Opening a public link (this can take a minute)…' : next === 'tailscale' ? 'Serving on your tailnet…' : 'Closing the other ways in…', async () => {
+  const choose = (next: Way, hasPassword = status?.password.set ?? false): Promise<void> => {
+    if (next === 'public' && !hasPassword) {
+      setAsking('public');
+      return Promise.resolve();
+    }
+    setAsking(undefined);
+    return run(next === 'public' ? 'Opening a public link (this can take a minute)…' : next === 'tailscale' ? 'Serving on your tailnet…' : 'Closing the other ways in…', async () => {
       show(undefined);
       if (way === 'tailscale' && next !== 'tailscale') await client.api.web.tailscale(false);
       if (way === 'public' && next !== 'public') await client.api.web.public(false);
@@ -104,12 +123,15 @@ export function WebAccessSettings() {
       else if (next === 'public') show((await client.api.web.public(true))?.link);
       else show(await client.api.web.link());
     });
+  };
 
   const newLink = (): Promise<void> => run('Making a link…', async () => show(await client.api.web.link(way === 'local' ? undefined : { via: way })));
 
   const live = link && link.expiresAt > now ? link : undefined;
   const sessions = status?.sessions ?? [];
   const address = way === 'tailscale' ? status?.tailscale?.url : way === 'public' ? status?.public?.url : status?.url;
+  const password = status?.password;
+  const closed = way === 'public' && password?.set === false;
   const reopening = way === 'public' && status?.public && status.public.state !== 'on';
   const options = [
     { value: 'local' as const, label: 'This computer only' },
@@ -126,6 +148,41 @@ export function WebAccessSettings() {
           <Row label="Reached from" detail={wayDetail(way, status)}>
             <Select label="How browsers reach Beluga" value={way} options={options} disabled={!!busy} onChange={(v) => void choose(v)} />
           </Row>
+          <Row
+            label="Password"
+            detail={
+              password?.set
+                ? `${password.setAt ? `Set ${ago(password.setAt, now)}. ` : ''}Every browser gives it with its link, and again after 12 hours away or a week.`
+                : closed
+                  ? 'The public link stays closed until you set one.'
+                  : 'Besides its link, a browser then has to give this. The public link needs one.'
+            }
+          >
+            <span className={w.control}>
+              {password?.set && way !== 'public' ? (
+                <Button variant="quiet" disabled={!!busy} onClick={() => setRemoving(true)}>
+                  Remove
+                </Button>
+              ) : null}
+              <Button variant={closed ? 'primary' : 'plain'} icon="lock" disabled={!!busy || !!asking} onClick={() => setAsking('password')}>
+                {password?.set ? 'Change…' : 'Set Password…'}
+              </Button>
+            </span>
+          </Row>
+          {asking ? (
+            <WebPasswordForm
+              api={client.api.web}
+              changing={password?.set ?? false}
+              {...(asking === 'public' ? { saveLabel: 'Save and Open the Link' } : {})}
+              onCancel={() => setAsking(undefined)}
+              onSaved={() => {
+                const next = asking;
+                setAsking(undefined);
+                refresh();
+                if (next === 'public') void choose('public', true);
+              }}
+            />
+          ) : null}
           {address ? (
             <Row label="Address" detail={way === 'local' ? 'Only this computer reaches it.' : 'Without a link it shows only a page that asks for one.'}>
               <code className={s.webLink} title={address}>
@@ -137,8 +194,10 @@ export function WebAccessSettings() {
               <span />
             </Row>
           ) : null}
-          <Row label="Let a browser in" detail="A link works once, for 10 minutes. Anyone with it can get in: send it only to yourself.">
-            <Button variant={sessions.length ? 'plain' : 'primary'} icon="link" disabled={!!busy} onClick={() => void newLink()}>
+          <Row label="Let a browser in" detail={
+              password?.set ? 'A link works once, for 10 minutes, with your password.' : 'A link works once, for 10 minutes. Anyone with it can get in: send it only to yourself.'
+            }>
+            <Button variant={sessions.length ? 'plain' : 'primary'} icon="link" disabled={!!busy || closed} onClick={() => void newLink()}>
               New Link
             </Button>
           </Row>
@@ -171,6 +230,31 @@ export function WebAccessSettings() {
         </div>
       ) : null}
       {error ? <div className={p.error}>{error}</div> : null}
+      {manage ? null : (
+        <Row label="This browser" detail="On a computer that isn’t yours, sign out when you’re done. It needs a new link to come back.">
+          <Button disabled={!!busy} onClick={() => void run('Signing out…', signOutHere)}>
+            Sign Out
+          </Button>
+        </Row>
+      )}
+      {removing ? (
+        <Alert
+          title="Remove the password?"
+          message="Every browser is signed out, and a join link alone lets one in again."
+          tone="caution"
+          icon="lock"
+          confirm={{
+            label: 'Remove Password',
+            destructive: true,
+            onClick: () => {
+              setRemoving(false);
+              setAsking(undefined);
+              void run('Removing…', () => client.api.web['password.clear']());
+            },
+          }}
+          onCancel={() => setRemoving(false)}
+        />
+      ) : null}
       {on || sessions.length ? (
         <div className={p.inSettings}>
           <div className={p.devices} aria-label="Browsers let in" role="list">
@@ -187,6 +271,7 @@ export function WebAccessSettings() {
                       <span className={p.deviceName}>{b.name}</span>
                       <span className={p.dim}>
                         Let in {ago(b.createdAt, now)} · seen {ago(b.lastSeenAt, now)}
+                        {b.locked ? ' · locked, needs the password' : ''}
                       </span>
                     </span>
                     {manage ? (

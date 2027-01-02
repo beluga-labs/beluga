@@ -2495,15 +2495,46 @@ textarea.goalBox {
   }
   .pageHead {
     flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px 12px 10px;
+    gap: 6px;
+    padding: 6px 12px 8px;
   }
   .headMain {
     flex: 1 1 100%;
   }
+  .titleRow {
+    align-items: center;
+    gap: 4px;
+  }
+  .back {
+    align-self: center;
+    margin-top: 0;
+  }
+  /* One row: how it runs swipes under what you can do, which stays at its end. */
   .headActions {
-    flex-wrap: wrap;
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
     max-width: 100%;
+    padding-top: 0;
+  }
+  .headHow {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    margin-left: -12px;
+    padding-left: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .headHow > * {
+    flex: none;
+  }
+  .headDo {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
   }
 }
 
@@ -2542,4 +2573,93 @@ button.projectChip {
   font-size: 11px;
   font-weight: 600;
   color: var(--text-2);
+}
+
+/* A phone: a plan's name and what's next take the line, its milestones, state and when the one under it. */
+@media (max-width: 700px) {
+  .listBar {
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  .rows {
+    padding: 6px 4px 24px;
+  }
+  .row {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 12px 10px;
+  }
+  .rowMain {
+    flex: 1 0 100%;
+  }
+  .rowWhen {
+    width: auto;
+    margin-left: auto;
+  }
+}
+
+/*
+ * A phone: the plan as a list. A milestone's name has its own line, with where it stands under it; a task is its name
+ * on up to two lines and its state (its key, points and when are in its details).
+ */
+@media (max-width: 700px) {
+  .outline {
+    gap: 10px;
+    padding: 56px 12px 28px;
+  }
+  .oHead {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+  /* The name's line: its number, the name, ⋯. Then a line of the rest, under the name. */
+  .oHead > .oTitle {
+    width: calc(100% - 78px);
+    white-space: normal;
+  }
+  .oHead > button:last-child {
+    order: 1;
+  }
+  .oHead > .oTitle ~ :not(button:last-child) {
+    order: 3;
+  }
+  .oHead::after {
+    content: '';
+    order: 2;
+    flex: 0 0 100%;
+  }
+  .oHead > .msState {
+    margin-left: 32px;
+  }
+  .oTask {
+    gap: 6px;
+  }
+  .oTaskMain {
+    height: auto;
+    min-height: 42px;
+    padding: 6px;
+  }
+  .oTaskTitle {
+    display: -webkit-box;
+    white-space: normal;
+    font-size: 14px;
+    line-height: 1.35;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .oTaskMain .taskKey,
+  .oTaskMeta .points,
+  .oTaskMeta .muted,
+  .oTaskMeta .oStep {
+    display: none;
+  }
+  .oTaskMeta {
+    flex: none;
+    font-size: 12.5px;
+  }
+  .oGate {
+    min-height: 40px;
+  }
+  .oGate .gateCheck {
+    flex: none;
+  }
 }

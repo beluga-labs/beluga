@@ -538,3 +538,8 @@
     flex: none;
   }
 }
+@media (max-width: 700px) {
+  .tipKeys {
+    display: none;
+  }
+}

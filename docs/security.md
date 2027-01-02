@@ -225,19 +225,51 @@ shell, read and write your files. So the web port is treated as the most sensiti
   (`~/.beluga/web-sessions.json`, 0600).
 - **Revoking is immediate.** Settings › Advanced › Web access and `beluga web sessions` list
   browsers; Revoke forgets one, stops hearing its socket at once and cuts it off, and its page
-  locks. Only the Mac app and the command line make links, revoke and close the port: a browser
-  can't, so a stolen cookie can't mint itself a new session before you revoke it.
+  locks. Only the app and the command line make links, set the password, revoke and close the port; the
+  API refuses a browser. **That is a hurdle, not a wall:** a browser that is in has a terminal, and can type
+  `beluga web link` there. So after removing a browser you don't know, look through the whole list and set a
+  new password from the app, which locks every other one.
+- **A password besides the link** (`src/daemon/web-password.ts`). The public link can't be turned on
+  without one; for this computer and the tailnet it is your choice. A browser then needs two things: what it
+  *has* (a one-time link, its cookie, or your Tailscale login) and what you *know*. The daemon checks both
+  for every page, file and socket, never only the page.
+  - **Only a hash is kept:** scrypt (N=2^17, r=8, p=1, about 130 MB a guess) with a random salt, in
+    `~/.beluga/web-password.json` (0600), compared in constant time. At least 10 characters, and not a
+    common one. A damaged file opens nothing until you set a new password.
+  - **A stranger can't try it.** Without a good link or a browser's own cookie nothing asks for the
+    password, no hash is computed, and nothing says that there is one. So a stranger can't guess,
+    can't keep the computer busy, and can't lock you out.
+  - **Wrong ones cost.** A link takes 5, then stops working. A browser let in before gets 5, then
+    waits 1, 5, 15 and then 60 minutes after each one more, also across restarts. Each try is counted
+    before it is checked, so many at once don't get more. There is no lock-out for good: a new link
+    and the right password open that browser at once.
+  - **Browsers lock** after 12 hours with nobody at them, and 7 days after the password was typed, open
+    tabs included: only opening the page or touching it counts as being there, not what a tab asks for by
+    itself. A socket that stops answering is closed within a minute and a half. The cookie changes each time it is unlocked. A new password locks every browser; no password signs
+    every browser out.
+  - **You hear about it.** A new browser raises a notice on the computer, and so do wrong passwords
+    that used up a link or made a browser wait, and a password that was changed or removed.
 - **Nothing before a session.** Without one the port answers with the Ask for a link page and
   refuses the socket; only the web app's manifest and icons are public.
 - **Your Tailscale login, and only on your tailnet.** `beluga web --tailscale` uses Tailscale
-  Serve, never Funnel. The machine owner's Tailscale login gets a session without a join link; the
+  Serve, never Funnel. The machine owner's Tailscale login gets in without a join link, and with a password set it still has to give that; the
   `Tailscale-User-Login` header that says so is believed only from loopback (tailscaled), under the
   `ts.net` name, while Serve is on. Another account on the same machine could forge it, so on a
-  shared server use join links. A tagged machine trusts nobody's login.
-- **A public link is guarded by its join links.** `beluga web --public` puts the port behind a
-  Cloudflare quick tunnel: anyone with the address reaches the Ask for a link page, and anyone
-  with a join link gets in. Wrong links through it are cut off harder (5 per visitor, 20 in all
+  shared server set a password or use join links. A tagged machine trusts nobody's login.
+- **A public link is guarded by its join links and the password.** `beluga web --public` puts the port
+  behind a Cloudflare quick tunnel: anyone with the address reaches the Ask for a link page, and only
+  a join link together with the password gets in. Plain http there is sent to https (and a POST or a
+  socket over it refused), and https answers carry HSTS. Wrong links through it are cut off harder (5 per visitor, 20 in all
   per 10 minutes). `beluga web --off` closes it, and it stays closed across restarts.
+- **Who can read the traffic.** On a hotel's or a café's Wi-Fi: nobody. The connection is https, so the
+  network sees the host name and how much is sent, not the password, the cookie or what you do. **Cloudflare
+  can**: with a public link, https ends at Cloudflare, which passes everything on through its tunnel to
+  your computer. It could read all of it, the password included. Encrypting inside the page would not
+  change that in earnest: the page's own code arrives the same way, so whoever can read it could also
+  change it. When nobody in between may be able to read, use Tailscale (https ends on your
+  computer, inside WireGuard) or the phone app (Noise, end to end).
+- **A borrowed computer.** Sign Out (Settings › Advanced › Web access) makes Beluga forget the browser and clears
+  what the page kept there. It can't help against a computer that records what you type.
 - **On a server, Claude's token stays put.** `beluga setup` keeps the `claude setup-token` token
   in `~/.beluga/claude-token` (0600) and hands it only to the Claude Code it runs; it is never
   printed, logged or sent to a phone or browser. How to run Beluga on a server, and what each way
@@ -267,9 +299,21 @@ paths) got a 401 or 404; foreign, missing and `null` Origins and rebinding Host 
 | 8 | Uploads and download copies were never cleared; Windows device names | low | copies cleared and uploads older than 30 days swept at start; `CON`, `NUL`… get a prefix |
 | 9 | Big uploads cut off after 5 minutes; `filename*` not RFC 5987; browsers counted as the Mac app for notifications | info | 30-minute request timeout for the port; RFC 5987 encoding; browsers are `web` screens, the Mac app gets notifications first |
 
-Accepted: no notice yet when a browser joins (the daemon log says so; Settings lists it); no
-upload quota beyond 512 MB per file and the 30-day sweep; a library's `eval` probe is blocked by
-the policy, as it is in the Mac app.
+### Review of the password (BLG-1997)
+
+An independent review of the same files with the password, probed against a demo: nothing got app files,
+data or the socket without both a link (or a known browser) and the password.
+
+| # | Finding | Severity | Fixed |
+| --- | --- | --- | --- |
+| 1 | A browser that is in can make a link or set the password through its own terminal, which this page denied | medium | said plainly above; a changed password raises a notice, as a new browser does |
+| 2 | An open tab, or a dead connection, never reached the 12-hour lock | medium | only a person's use puts the lock off; sockets have to answer a ping |
+| 3 | Turning Tailscale off left the sockets it had let in | low | they are cut off with it |
+| 4 | A stranger could hold a connection for 30 minutes by never finishing a request | low | 10 seconds for a body at the door, and a refused request closes its connection |
+| 5 | The port in a Host header wasn't checked, and is written into the page's policy | info | a name and a number, nothing else |
+
+Accepted: no upload quota beyond 512 MB per file and the 30-day sweep; a library's `eval` probe is
+blocked by the policy, as it is in the Mac app.
 
 ## OpenCode runs
 

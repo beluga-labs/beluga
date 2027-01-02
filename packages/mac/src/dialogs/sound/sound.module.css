@@ -197,3 +197,18 @@
 .pickerFor {
   font-weight: 500;
 }
+
+/* A phone: what to do about it goes under the words, as wide as they are. */
+@media (max-width: 700px) {
+  .status {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .statusText {
+    flex: 1 1 calc(100% - 40px);
+  }
+  .status > button {
+    flex: 1;
+    justify-content: center;
+  }
+}

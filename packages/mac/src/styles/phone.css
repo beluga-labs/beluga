@@ -1,16 +1,28 @@
 /*
- * A phone's browser (BLG-6: Beluga on a server, opened from a phone). Below lib/phone-layout.ts's
- * width the frame is one column (layout/PhoneFrame.tsx); here, everything you tap is at least
- * 44px, as iOS and Android ask, and a field never makes the page zoom in. The app's own window is
- * never this narrow, so none of this reaches the desktop. What a pointer reveals on hover is shown
- * on a touch screen by the build (touch-reveal.ts).
+ * A phone's browser (BLG-6: Beluga opened through a link). Below lib/phone-layout.ts's width the frame is one column
+ * (layout/PhoneFrame.tsx); here, the sizes: what you tap is a comfortable 34 to 44px with room around it, rows are a
+ * fingertip high, and a field never makes the page zoom in. What floats is solid: a phone has no room for text showing
+ * through text. The app's own window is never this narrow, so none of this reaches the desktop. What a pointer reveals
+ * on hover is shown on a touch screen by the build (touch-reveal.ts); where that would cover something, the part's own
+ * stylesheet says what a phone shows instead.
  */
 @media (max-width: 700px) {
   :root {
-    --control-h-large: 44px !important;
-    --control-h: 44px !important;
-    --control-h-small: 44px !important;
-    --titlebar-h: 56px !important;
+    --text-size: 14px !important;
+    --control-h-large: 40px !important;
+    --control-h: 36px !important;
+    --control-h-small: 34px !important;
+    --control-radius-large: 10px !important;
+    --control-radius: 9px !important;
+    --control-radius-small: 8px !important;
+    --control-text-large: 14px !important;
+    --control-text: 14px !important;
+    --control-text-small: 13px !important;
+    --titlebar-h: 52px !important;
+    --row: 40px !important;
+    --row-tall: 50px !important;
+    --chat-side: 12px;
+    --float-solid: 100%;
   }
 
   html {
@@ -23,19 +35,19 @@
     /* A swipe at the edge scrolls the list, never the page (pull-to-refresh would reload Beluga). */
     overscroll-behavior: none;
   }
+  /* A tap is a tap at once: no wait for a second one to zoom. */
+  :is(button, a, input, textarea, select, summary, [role]) {
+    touch-action: manipulation;
+  }
 
-  /* Everything you tap: at least a fingertip high (and wide, when it's only an icon). */
-  :is(button, [role='button'], [role='tab'], [role='option'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='combobox'], [role='switch'], [role='checkbox'], [role='radio'], summary, select):not([hidden], [aria-hidden='true'], .xterm *) {
-    min-height: 44px;
+  /* A menu's rows: a fingertip high, as they stand one on another with no room between them. */
+  :where([role='option'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio']):where(:not([hidden], [aria-hidden='true'], .xterm *)) {
+    min-height: 42px;
   }
-  :is(button, [role='button'], [role='tab'], [role='combobox'], [role='checkbox'], [role='radio']):not([hidden], [aria-hidden='true'], .xterm *) {
-    min-width: 44px;
-  }
-  /* A link in a line of text stays in the line; a link that stands alone is a target. */
-  a[href]:not(p a, li a, td a, :is(.selectable, [class*='markdown'], [class*='prose']) a) {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
+  /* Everything else you tap has room around it. (:where: a part's own stylesheet says otherwise when it has to.) */
+  :where(button, [role='button'], [role='tab'], [role='combobox'], [role='checkbox'], [role='radio'], summary, select):where(:not([hidden], [aria-hidden='true'], .xterm *)) {
+    min-width: 32px;
+    min-height: 32px;
   }
 
   /* 16px or more: iOS zooms the page into a smaller field when you tap it. */
@@ -44,15 +56,13 @@
   select,
   [contenteditable='true'] {
     font-size: max(16px, 1em) !important;
-    min-height: 44px;
   }
 
-  /* Dockview's tabs (the panel's Changes, Files, Info; the terminal's): a fingertip high. */
-  .dv-tabs-and-actions-container {
-    height: 44px !important;
+  /* Dockview's tabs (the panel's Changes, Files, Info; the terminal's). */
+  .dockview-theme-beluga .dv-groupview {
+    --tab-h: 44px;
   }
   .dv-tab {
-    min-height: 44px;
     display: flex;
     align-items: center;
   }

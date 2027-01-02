@@ -305,3 +305,31 @@ button.chip:hover {
 :global([data-motion='reduce']) .clash {
   animation: none;
 }
+
+@media (max-width: 700px) {
+  .bar {
+    top: -12px;
+    margin: -12px -12px 10px;
+    padding: 10px 12px 8px;
+  }
+  .search {
+    height: 38px;
+    border-radius: 10px;
+  }
+  /* The × would sit on the key itself: here it's beside it. */
+  .chipWrap {
+    align-items: center;
+  }
+  .chipWrap .remove {
+    position: static;
+    width: 28px;
+    min-width: 28px;
+    background: none;
+    box-shadow: none;
+    transform: none;
+  }
+  .keys {
+    gap: 2px;
+    max-width: 60%;
+  }
+}

@@ -283,3 +283,8 @@
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
+@media (max-width: 700px) {
+  .trustRow {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

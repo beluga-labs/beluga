@@ -198,17 +198,42 @@
     position: relative;
   }
   .page {
-    padding: 12px 14px 32px;
+    padding: 12px 12px 32px;
   }
   .head {
-    padding: 0 14px;
+    gap: 0 8px;
+    padding: 0 12px;
+  }
+  /* What you can do on a tab takes the whole second row: the search (or the chat's name) has the free width. */
+  .grow {
+    display: none;
   }
   .headActions {
-    padding: 6px 0 8px;
+    flex: 1 0 100%;
+    min-width: 0;
+    padding: 4px 0 8px;
+  }
+  .tabs {
+    flex: 1;
+    gap: 18px;
+  }
+  /* One button alone (Add Widgets) fits beside the tabs. */
+  .headActions:has(> button:only-child) {
+    flex: none;
+    padding: 0;
+  }
+  .headActions:empty {
+    display: none;
   }
   .find {
-    flex: 1 1 160px;
+    flex: 1 1 0;
     min-width: 0;
+    height: 38px;
+    border-radius: 10px;
+  }
+  /* A panel's inside follows the panel, which is the page's width here. */
+  .panel > .panelInner {
+    width: 100% !important;
   }
   .panel {
     position: absolute;

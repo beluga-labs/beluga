@@ -533,6 +533,7 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('advanced', 'Web access', [
     ['Open Beluga in a browser', 'Use Beluga from a browser.', 'web browser remote access'],
     ['Reached from', 'This computer, your network, or anywhere.', 'local network tunnel internet'],
+    ['Password', 'What each browser gives besides its link.', 'password lock secure browser public'],
     ['Address', 'Where the browser opens Beluga.', 'url address link'],
     ['Let a browser in', 'A link that works once, for 10 minutes.', 'link browser login'],
   ]),

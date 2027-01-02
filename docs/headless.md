@@ -182,6 +182,7 @@ never from a browser.
 beluga web link          # a new join link
 beluga web sessions      # the browsers let in
 beluga web revoke <name> # sign one out, at once
+beluga web password      # a password every browser must give too (the public link needs one)
 beluga web --off         # close browser access, every way in
 ```
 
@@ -253,8 +254,11 @@ beluga web --public
 ```
 
 It opens a Cloudflare tunnel and prints a `https://….trycloudflare.com` address with a join link
-under it. That link works from anywhere, once, for 10 minutes. **Anyone with a join link gets
-in**; the address alone shows only a page that asks for one, and wrong links are limited hard.
+under it. It needs a password first, and asks you for one (`beluga web password` sets or changes
+it; from a script, pipe it in). The link works from anywhere, once, for 10 minutes, and **a browser needs
+both the link and the password**. The address alone shows only a page that asks for a link.
+The browser asks for the password again after 12 hours away, and once a week. Cloudflare carries the
+traffic and could read it; Tailscale keeps it between your devices.
 Keep join links to yourself, and `beluga web sessions` shows who came in. Run
 `beluga web --public` again for a new join link.
 
@@ -295,7 +299,7 @@ phone and browser gets its own way in, which you can take back.
 | Your Beluga app | anyone, over the internet | an app your identity signed, by its own key | nothing | `beluga computers forget` |
 | Tailscale | your tailnet only | your Tailscale login; others with a join link | nothing (Tailscale Serve) | `beluga web --off` |
 | SSH | whoever can ssh in | a browser with a join link | nothing | `beluga web revoke` |
-| Public link | anyone with the address | a browser with a join link | nothing (an outgoing tunnel) | `beluga web --off` |
+| Public link | anyone with the address | a browser with a join link and your password | nothing (an outgoing tunnel) | `beluga web --off` |
 
 A browser or phone that's in can do what you can on the server: run agents, open a shell, read and
 write your files. So:

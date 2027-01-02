@@ -248,7 +248,7 @@
 /* A phone (BLG-6): the bar keeps to the sidebar button, the title and the few buttons every page needs. */
 @media (max-width: 700px) {
   .toolbar,
-  .noSidebar {
+  :global(html) .toolbar.noSidebar {
     gap: 2px;
     padding: 0 4px;
   }
@@ -261,22 +261,81 @@
   .crumb {
     display: none;
   }
-  /* A page's own actions (Create PR, its branch, who's here) on a second row: the title keeps the first. */
+  /*
+   * The name gets the first row, with ⋯ and the few buttons every page needs. A page's main action and
+   * its branch (Create PR, Merge, who's here) take a slim row under it, and only when there are any: the
+   * branch's name at its start, its button small at its end.
+   */
   .toolbar {
     flex-wrap: wrap;
     height: auto;
     min-height: var(--titlebar-h);
   }
-  .right {
+  .toolbar::after {
+    content: '';
+    order: 5;
+    flex: 0 0 100%;
+  }
+  .right,
+  .extra,
+  .center:empty {
     display: contents;
   }
-  .extra:not(:empty) {
+  .extra > :not(.tools, .divider) {
+    --control-h-large: 32px;
+    --control-radius-large: 16px;
+    --control-text-large: 13px;
     order: 10;
-    flex: 1 0 100%;
+    margin: 0 8px 8px 0;
+  }
+  .extra > .strip {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 32px;
+    margin: 0 10px 8px 14px;
+    color: var(--text-3);
+    font-size: 0.92rem;
+    white-space: nowrap;
+  }
+  /* A friend's or a group's chat has only icons (its call, who's in it, ⋯): they stay beside the name. */
+  .extra:not(:has(.tools, .primaryWrap)) > * {
+    order: 0;
     margin: 0;
-    padding: 0 4px 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
+  }
+  .extra > .divider {
+    display: none;
+  }
+  .center:not(:empty) {
+    order: 9;
+    margin: 0 4px 8px;
+  }
+  .subtitle {
+    gap: 8px;
+  }
+  .titles {
+    min-height: var(--titlebar-h);
+  }
+  .metaState {
+    display: block;
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .metaState > :first-child {
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+  .subtitle > .meta:only-child:not(.metaState, .metaBranch, .metaPr) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* What it does now says more than which branch it's on: the branch goes when both don't fit. */
+  .metaState + .metaBranch {
+    display: none;
   }
 }
 

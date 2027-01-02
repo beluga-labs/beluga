@@ -1126,11 +1126,15 @@ export const MEMBER: Record<Method, MemberSide> = {
   // ---- web
   'web.link': 'refuse',
   'web.ways': 'refuse',
+  'web.window': 'refuse',
   'web.sessions.list': 'refuse',
   'web.sessions.revoke': 'refuse',
   'web.download': 'refuse',
   'web.public': 'refuse',
   'web.tailscale': 'refuse',
+  'web.password.set': 'refuse',
+  'web.password.clear': 'refuse',
+  'web.password.suggest': 'refuse',
   'web.stop': 'refuse',
 };
 

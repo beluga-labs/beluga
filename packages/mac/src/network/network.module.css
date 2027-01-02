@@ -1635,7 +1635,7 @@
   padding: 4px;
   border: 1px solid var(--hairline);
   border-radius: 14px;
-  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  background: color-mix(in srgb, var(--bg-raised) var(--float-solid, 94%), transparent);
   backdrop-filter: blur(24px) saturate(1.6);
   -webkit-backdrop-filter: blur(24px) saturate(1.6);
   box-shadow: var(--shadow-pop);
@@ -2187,4 +2187,38 @@
   margin: 10px 0 0;
   color: var(--text-3);
   font-size: 0.9rem;
+}
+
+/*
+ * A phone: a conversation's name has the title row to itself (who is in it, and what their agents do, is a tap away in
+ * the members list and the panel), and pictures keep to the bubble.
+ */
+@media (max-width: 700px) {
+  .titleRow .pills {
+    display: none;
+  }
+  .tab {
+    flex: none;
+  }
+}
+
+/* A phone: Add a Friend's two halves one under the other. */
+@media (max-width: 700px) {
+  .halves {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .half + .half {
+    border-top: 0.5px solid var(--hairline);
+    border-left: 0;
+  }
+}
+
+/* A phone: a chat tab's × has a place of its own after the name. */
+@media (max-width: 700px) {
+  .tab {
+    height: 34px;
+  }
+  .tab:has(.tabClose) .tabMain {
+    padding-right: 34px;
+  }
 }

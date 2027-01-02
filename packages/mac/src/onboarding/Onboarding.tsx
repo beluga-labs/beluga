@@ -1,6 +1,6 @@
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { APP_VERSION } from '../lib/boot.js';
+import { APP_VERSION, webServed } from '../lib/boot.js';
 import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { useProjectsState } from '../lib/projects-state.js';
 import { stillLoading } from '../lib/projects-state-model.js';
@@ -47,9 +47,11 @@ function arrive(): void {
 export function useOnboarding(): { open: boolean; start: Step; fade: boolean; close: (how: 'finished' | 'skipped') => void; arrive: () => void; picked: () => void } {
   const api = useApi();
   const telemetry = useApp((st) => st.telemetry);
+  // A browser on a computer where Beluga is already in use (it has projects): been through there, or never needed.
+  const inUse = useApp((st) => st.projects.length > 0);
   // A level clicked in this onboarding (ShareStep): known here at once, before the daemon's copy comes back.
   const pickedHere = useRef(false);
-  const [open, setOpen] = useState(() => shouldShow(localStorage, window.location.search));
+  const [open, setOpen] = useState(() => shouldShow(localStorage, window.location.search) && !(webServed() && inUse));
   // Where it opens: the step it was left on the first time through, or the welcome.
   const [start, setStart] = useState<Step>(() => resumeAt(localStorage) ?? 'hello');
   // Shown at launch it covers the window from its first frame (fading in, the app showed through

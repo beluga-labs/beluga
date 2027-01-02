@@ -324,7 +324,7 @@
   overflow-y: auto;
   padding: 5px;
   border-radius: var(--radius-l);
-  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  background: color-mix(in srgb, var(--bg-raised) var(--float-solid, 94%), transparent);
   backdrop-filter: blur(24px) saturate(1.6);
   -webkit-backdrop-filter: blur(24px) saturate(1.6);
   box-shadow: var(--shadow-pop);
@@ -688,4 +688,69 @@
 }
 :global(:root[data-edges='lit']) .box:not(.asking):focus-within {
   box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--accent) 55%, var(--hairline-strong)), var(--rim);
+}
+
+/* On a phone, with no Tab: a tap takes it. */
+.suggestedTake {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 2;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--bg-hover);
+  color: var(--accent);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+/*
+ * A phone: one row of icons a thumb can hit, with Send always in it. The chips' arrows and the context's number step
+ * aside (their menus say the rest), and there are no keys to tell about.
+ */
+@media (max-width: 700px) {
+  .wrap {
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+  .legend {
+    display: none;
+  }
+  .box {
+    border-radius: 18px;
+  }
+  .input {
+    padding: 12px 14px 6px;
+    line-height: 22px;
+  }
+  .bar {
+    gap: 2px;
+    padding: 2px 8px 8px;
+  }
+  .bar button {
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    justify-content: center;
+  }
+  .bar .chip {
+    gap: 4px;
+    padding: 0 7px;
+    border-radius: 17px;
+  }
+  .bar > button > svg:last-child:not(:first-child, :only-child) {
+    display: none;
+  }
+  .send {
+    border-radius: 17px;
+  }
+  .split,
+  .stop {
+    height: 34px;
+    border-radius: 17px;
+  }
+  .suggestions {
+    right: var(--chat-side);
+    left: var(--chat-side);
+    max-height: min(300px, 42dvh);
+  }
 }

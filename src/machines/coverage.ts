@@ -1120,11 +1120,15 @@ export const MACHINE: Record<Method, MachineSide> = {
   // Refused: browsers are let in on the computer itself.
   'web.link': 'refuse',
   'web.ways': 'refuse',
+  'web.window': 'refuse',
   'web.sessions.list': 'refuse',
   'web.sessions.revoke': 'refuse',
   'web.download': 'drive',
   'web.public': 'refuse',
   'web.tailscale': 'refuse',
+  'web.password.set': 'refuse',
+  'web.password.clear': 'refuse',
+  'web.password.suggest': 'refuse',
   'web.stop': 'refuse',
   // ---- chats (chat links: a chat's chip, a chat's copy)
   'chats.resolve': 'drive',

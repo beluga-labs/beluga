@@ -50,7 +50,7 @@
   max-height: min(420px, var(--radix-popover-content-available-height, 420px));
   padding: 6px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  background: color-mix(in srgb, var(--bg-raised) var(--float-solid, 94%), transparent);
   backdrop-filter: blur(30px) saturate(1.7);
   -webkit-backdrop-filter: blur(30px) saturate(1.7);
   box-shadow: var(--shadow-pop), 0 18px 50px rgba(0, 0, 0, 0.18);

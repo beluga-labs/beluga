@@ -7,44 +7,50 @@ import { type KeyPlatform, keyPlatform } from './shortcuts-model.js';
  * window's platform (keyPlatform; tests pass one in). Pure, no window needed.
  */
 
+let served: KeyPlatform | undefined;
+/** In a browser on the web port: what Beluga runs on, as its page says. Its Finder and its "this Mac", not the phone's. */
+export const setComputerPlatform = (p: KeyPlatform): void => void (served = p);
+/** The computer Beluga runs on: the window's own, or the one that served this page. (Keys follow the keyboard in front of you: keyPlatform.) */
+const computerPlatform = (): KeyPlatform => served ?? keyPlatform();
+
 /** The file manager: Finder, File Explorer, Files. */
-export const fileManager = (p: KeyPlatform = keyPlatform()): string => fileManagerFor(p);
+export const fileManager = (p: KeyPlatform = computerPlatform()): string => fileManagerFor(p);
 
 /**
  * The item that shows a file where it is: "Show in Finder", "Show in File Explorer", "Show in
  * Folder" (Linux has no one file manager). With what it shows: "Show Log in Finder", "Show Log in Files".
  */
-export const revealLabel = (what?: string, p: KeyPlatform = keyPlatform()): string => (what ? `Show ${what} in ${fileManager(p)}` : p === 'linux' ? 'Show in Folder' : `Show in ${fileManager(p)}`);
+export const revealLabel = (what?: string, p: KeyPlatform = computerPlatform()): string => (what ? `Show ${what} in ${fileManager(p)}` : p === 'linux' ? 'Show in Folder' : `Show in ${fileManager(p)}`);
 
 /** The item that opens a folder there: "Open in Finder", "Open in File Explorer", "Open Folder". */
-export const openFolderLabel = (p: KeyPlatform = keyPlatform()): string => (p === 'linux' ? 'Open Folder' : `Open in ${fileManager(p)}`);
+export const openFolderLabel = (p: KeyPlatform = computerPlatform()): string => (p === 'linux' ? 'Open Folder' : `Open in ${fileManager(p)}`);
 
 /** A phrase at the start of a sentence: "This Mac", "Your PC". */
 export { upFirst };
 
 /** The computer in a sentence: "this Mac", "this PC", "this Linux". */
-export const thisComputer = (p: KeyPlatform = keyPlatform()): string => thisComputerFor(p);
+export const thisComputer = (p: KeyPlatform = computerPlatform()): string => thisComputerFor(p);
 
 /** Settings › Agent › Tests and builds' row, and its search entry: "Take turns on this PC". */
-export const takeTurnsLabel = (p: KeyPlatform = keyPlatform()): string => `Take turns on ${thisComputer(p)}`;
+export const takeTurnsLabel = (p: KeyPlatform = computerPlatform()): string => `Take turns on ${thisComputer(p)}`;
 
 /** The computer's own word, for "my Mac" or "the PC": Mac, PC, Linux. */
-export const computerWord = (p: KeyPlatform = keyPlatform()): string => computerWordFor(p);
+export const computerWord = (p: KeyPlatform = computerPlatform()): string => computerWordFor(p);
 
 /** Yours in a sentence: "your Mac", "your PC", "your Linux". */
-export const yourComputer = (p: KeyPlatform = keyPlatform()): string => `your ${computerWord(p)}`;
+export const yourComputer = (p: KeyPlatform = computerPlatform()): string => `your ${computerWord(p)}`;
 
 /** The same in a Title Case label ("Delete from This PC…"): Mac, PC, Linux. */
-export const computerTitle = (p: KeyPlatform = keyPlatform()): string => upFirst(computerWord(p));
+export const computerTitle = (p: KeyPlatform = computerPlatform()): string => upFirst(computerWord(p));
 
 /** The system's settings app: System Settings on a Mac, Settings elsewhere. */
-export const systemSettingsName = (p: KeyPlatform = keyPlatform()): string => (p === 'mac' ? 'System Settings' : 'Settings');
+export const systemSettingsName = (p: KeyPlatform = computerPlatform()): string => (p === 'mac' ? 'System Settings' : 'Settings');
 
 /** The system by name: macOS, Windows, Linux. */
 export const osName = (p: KeyPlatform = keyPlatform()): string => (p === 'mac' ? 'macOS' : p === 'windows' ? 'Windows' : 'Linux');
 
 /** Where the whale sits: the Menu Bar on a Mac, the System Tray elsewhere (a title; lower-case it in a sentence). */
-export const trayName = (p: KeyPlatform = keyPlatform()): string => (p === 'mac' ? 'Menu Bar' : 'System Tray');
+export const trayName = (p: KeyPlatform = computerPlatform()): string => (p === 'mac' ? 'Menu Bar' : 'System Tray');
 
 /** Where the app's icon and its badge sit: the Dock, the taskbar, the dock. */
 export const dockName = (p: KeyPlatform = keyPlatform()): string => (p === 'mac' ? 'Dock' : p === 'windows' ? 'taskbar' : 'dock');

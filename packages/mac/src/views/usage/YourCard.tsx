@@ -3,6 +3,7 @@ import type { AppState } from '@beluga/core/store.js';
 import { type StatsSnapshot, dailySeries, streaks, totalsBy, totalsOf } from '@beluga/shared/stats.js';
 import { Icon } from '../../components/Icon.js';
 import { Button, cx, personColor } from '../../components/ui.js';
+import { isPhoneWidth } from '../../lib/phone-layout.js';
 import { useAvatarUrl } from '../../lib/avatars.js';
 import { ownNameOf } from '../../lib/own-name.js';
 import { drawBack, drawFront, drawStrap, loadPicture } from './card-face.js';
@@ -56,6 +57,9 @@ function useDrawn(): Drawn {
 /** How tall the card hangs (px), and how far below the box's bottom it reaches (so it hangs out of its box). */
 const CARD_PX = 430;
 const OVERHANG_PX = 56;
+/** The same on a phone: in the 400 px the pass has over the words. */
+const PHONE_CARD_PX = 300;
+const PHONE_TOP_PX = 70;
 /** When narrow, how far down the card's top is from the box's. */
 const NARROW_TOP_PX = 96;
 /** The layer reaches this far below your card's box; pulled further, its canvas grows (`spill`). */
@@ -106,17 +110,19 @@ function useLayer(): { ref: React.RefObject<HTMLElement | null>; size: number; s
     return () => ro.disconnect();
   }, []);
   const narrow = box.width < 736;
+  // On a phone the words are right under it: a smaller pass, whole in its own place.
+  const cardPx = narrow && isPhoneWidth(window.innerWidth) ? PHONE_CARD_PX : CARD_PX;
   // The layer: the box (when narrow, the pass's own place: 400 px) and the bleed below.
   const tall = (narrow ? 400 : box.height) + BLEED_BELOW;
-  const size = Math.min(0.9, CARD_PX / tall);
+  const size = Math.min(0.9, cardPx / tall);
   // Lanyard puts the card's top at 0.12–0.42 of the layer's height (strapLength 0–1).
-  const cardTop = narrow ? NARROW_TOP_PX : Math.max(NARROW_TOP_PX, box.height + OVERHANG_PX - CARD_PX);
+  const cardTop = narrow ? (cardPx === CARD_PX ? NARROW_TOP_PX : PHONE_TOP_PX) : Math.max(NARROW_TOP_PX, box.height + OVERHANG_PX - CARD_PX);
   const strapLength = Math.min(1, Math.max(0, (cardTop / tall - 0.12) / 0.3));
   // Where the strap hangs, from the box's left side: the middle when narrow, else over the left column.
   const hangX = narrow ? box.width / 2 : 0.27 * (box.width + 80) - 40;
   const anchor = (box.left + hangX) / (box.left + box.width + BLEED_RIGHT);
   // The same place for the flat pass (FlatPass), from the box's own corner.
-  const flat = { x: hangX, top: cardTop, height: CARD_PX };
+  const flat = { x: hangX, top: cardTop, height: cardPx };
   return { ref, size, strapLength, anchor, spill: box.spill, style: { top: 0, left: -box.left, right: -BLEED_RIGHT, height: tall }, flat };
 }
 

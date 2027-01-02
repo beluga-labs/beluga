@@ -5,7 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { type ITheme, Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useBeluga } from '../lib/beluga.js';
 import { getPrefs, usePrefs } from '../lib/prefs.js';
 import { importedTheme, terminalOptions } from '../lib/terminal-look.js';
@@ -14,6 +14,9 @@ import { keyPlatform } from '../lib/shortcuts-model.js';
 import { openExternal } from '../lib/system.js';
 import { worthABar } from '../lib/selection-bar.js';
 import { TERM_SELECTION_EVENT, selectionBox, type TermSelection } from '../lib/terminal-selection.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
+import { TerminalKeys, withCtrl } from './TerminalKeys.js';
+import k from './terminal-keys.module.css';
 import s from '../views/terminal.module.css';
 
 /** ⌘← start of line (^A), ⌘→ end of line (^E), ⌘⌫ delete to the start (^U). */
@@ -68,7 +71,15 @@ export function Xterm({ termKey, start, focus = true, gpu = true, extend, onKey,
   own.current = { extend, onKey, readOnly };
   const { client } = useBeluga();
   const box = useRef<HTMLDivElement>(null);
-  const live = useRef<{ term: Terminal; refit: () => void } | undefined>(undefined);
+  const live = useRef<{ term: Terminal; refit: () => void; type: (data: string) => void } | undefined>(undefined);
+  const phone = usePhoneLayout();
+  // A phone's Ctrl (TerminalKeys): lit, the next key goes with it.
+  const [ctrl, setCtrl] = useState(false);
+  const ctrlHeld = useRef(false);
+  const holdCtrl = (on: boolean): void => {
+    ctrlHeld.current = on;
+    setCtrl(on);
+  };
   const prefs = usePrefs();
   const look = terminalOptions(prefs);
   // The program is started once per terminal: not again when it shows up in the state, when
@@ -108,7 +119,8 @@ export function Xterm({ termKey, start, focus = true, gpu = true, extend, onKey,
     // The GPU draws a full-window terminal smoothly; when WebGL isn't there (or its context is lost), the DOM does.
     // Low Power mode (BLG-621): the DOM always, no GPU textures (a terminal opened since it turned on).
     let webgl: WebglAddon | undefined;
-    if (gpu && !client.store.getDomain().powerSaving) {
+    // A phone's browser draws it with the DOM: a small screen needs no more, and it takes the GPU away from pages behind others.
+    if (gpu && !phone && !client.store.getDomain().powerSaving) {
       try {
         webgl = new WebglAddon();
         webgl.onContextLoss(() => {
@@ -175,7 +187,12 @@ export function Xterm({ termKey, start, focus = true, gpu = true, extend, onKey,
     };
     if (started && typeof (started as Promise<unknown>).then === 'function') void (started as Promise<unknown>).then(attach, attach);
     else attach();
-    const input = term.onData(send);
+    const type = (d: string): void => {
+      if (!ctrlHeld.current) return send(d);
+      holdCtrl(false);
+      send(withCtrl(d));
+    };
+    const input = term.onData(type);
     const extra = own.current.extend?.(term, { search, write: send });
     // The Mac's line keys, as Terminal and iTerm send them: xterm leaves ⌘ keys to the app.
     term.attachCustomKeyEventHandler((e) => {
@@ -265,7 +282,7 @@ export function Xterm({ termKey, start, focus = true, gpu = true, extend, onKey,
       clearTimeout(settle);
       settle = setTimeout(refit, settleMs);
     };
-    live.current = { term, refit };
+    live.current = { term, refit, type };
     // The e2e tests read what a terminal shows (a GPU-drawn one has no text in the page).
     if (import.meta.env.DEV) ((window as unknown as { __belugaTerms?: Record<string, Terminal> }).__belugaTerms ??= {})[termKey] = term;
     const resize = new ResizeObserver(settleMs > 0 ? settled : refit);
@@ -308,6 +325,13 @@ export function Xterm({ termKey, start, focus = true, gpu = true, extend, onKey,
     if (box.current) box.current.style.background = themeNow().background;
     t.refit();
   }, [look.fontFamily, look.fontSize, look.lineHeight, look.cursorStyle, look.cursorBlink, look.scrollback, look.macOptionIsMeta, prefs.termTheme]);
-  return <div ref={box} className={s.xterm} title={readOnly} data-read-only={readOnly ? '' : undefined} />;
+  const screen = <div ref={box} className={s.xterm} title={readOnly} data-read-only={readOnly ? '' : undefined} />;
+  if (!phone) return screen;
+  return (
+    <div className={k.withKeys}>
+      {screen}
+      {readOnly ? null : <TerminalKeys ctrl={ctrl} onCtrl={() => holdCtrl(!ctrl)} onSend={(d) => live.current?.type(d)} />}
+    </div>
+  );
 }
 

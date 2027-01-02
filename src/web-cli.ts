@@ -6,6 +6,8 @@ import { type WebSessionInfo, WebSessions } from './daemon/web-sessions.js';
 import { forgetWebConfig, readWebConfig } from './daemon/web-access.js';
 import { publicWords } from './daemon/reach/public.js';
 import { TailscaleReach, tailscaleWords } from './daemon/reach/tailscale.js';
+import { WebPassword, passwordProblem } from './daemon/web-password.js';
+import { readLine } from './cli/prompt.js';
 import { qrLines } from './cli/qr.js';
 
 /**
@@ -15,12 +17,13 @@ import { qrLines } from './cli/qr.js';
  */
 
 export const WEB_USAGE = `beluga web [--listen host:port] [--allow-host name] [--insecure-http]   a link that lets a browser in (opens the web port, 127.0.0.1:7777)
-beluga web --public                                     a https link that works anywhere (a Cloudflare tunnel); anyone with a join link gets in
+beluga web --public                                     a https link that works anywhere (a Cloudflare tunnel); a browser needs a join link and your password
 beluga web --tailscale                                  https on your tailnet (Tailscale Serve); your own login gets in
 beluga web --off                                        browser access off: the web port, the public link, Tailscale Serve
 beluga web link                                         another link from the Beluga that runs
 beluga web sessions                                     the browsers let in
 beluga web revoke <id or name>                          sign a browser out now
+beluga web password [--clear]                           set or change the password browsers must give, or remove it
 beluga web stop                                         close the web port`;
 
 type Out = (text: string) => void;
@@ -35,7 +38,51 @@ const ago = (ms: number): string => {
 
 export function formatSessions(sessions: readonly WebSessionInfo[], now = Date.now()): string {
   if (!sessions.length) return 'No browsers are let in. Run `beluga web` for a link.\n';
-  return `${sessions.map((s) => `${s.id}  ${s.name.padEnd(24)}  joined ${new Date(s.createdAt).toLocaleDateString()}, last seen ${ago(now - s.lastSeenAt)}`).join('\n')}\n`;
+  return `${sessions.map((s) => `${s.id}  ${s.name.padEnd(24)}  joined ${new Date(s.createdAt).toLocaleDateString()}, last seen ${ago(now - s.lastSeenAt)}${s.locked ? ', locked (needs the password)' : ''}`).join('\n')}\n`;
+}
+
+/** All of what is piped in, without its last line break. */
+async function pipedIn(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(Buffer.from(c as Buffer));
+  return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+}
+
+/** A new password: typed twice with nothing shown, or piped in (never an argument: those show in `ps` and the shell's history). */
+async function askPassword(): Promise<string> {
+  if (!process.stdin.isTTY) return pipedIn();
+  const first = await readLine('New password for browsers (at least 10 characters, nothing shows as you type): ', { hidden: true });
+  const problem = passwordProblem(first);
+  if (problem) throw new Error(problem);
+  if ((await readLine('The same again: ', { hidden: true })) !== first) throw new Error('The two were different. Nothing changed.');
+  return first;
+}
+
+/** `beluga web password`: set, change or `--clear` it, in the Beluga that runs or for its next start. */
+async function passwordCommand(rest: readonly string[], out: Out): Promise<void> {
+  const clear = rest.includes('--clear');
+  if (rest.length > (clear ? 1 : 0)) throw new Error('`beluga web password` asks for it (or reads it from a pipe). Don’t write it in the command: others could read it there.');
+  const next = clear ? undefined : await askPassword();
+  const client = await attach();
+  try {
+    if (next === undefined) {
+      if (client) await client.call('web.password.clear');
+      else {
+        if (readWebConfig()?.public) throw new Error('The public link needs its password. `beluga web --off` first.');
+        new WebPassword().clear();
+        new WebSessions().forgetAll();
+      }
+      return void out('Browsers need no password now, and every browser is signed out.\n');
+    }
+    if (client) await client.call('web.password.set', next);
+    else {
+      await new WebPassword().set(next);
+      new WebSessions().lockAll();
+    }
+    out('Password set. Every browser asks for it: new ones with their link, and the ones let in before.\n');
+  } finally {
+    client?.close();
+  }
 }
 
 async function attach(): Promise<SocketClient | undefined> {
@@ -70,6 +117,10 @@ export async function webCommand(argv: readonly string[], out: Out = (t) => void
     }
     return undefined;
   }
+  if (sub === 'password') {
+    await passwordCommand(rest, out);
+    return undefined;
+  }
   if (argv.includes('--off')) {
     if (argv.length > 1) throw new Error('`beluga web --off` takes nothing else.');
     const client = await attach();
@@ -91,8 +142,19 @@ export async function webCommand(argv: readonly string[], out: Out = (t) => void
   const client = await attach();
   // `web link` only asks: run over ssh (`beluga connect`), it must never keep a Beluga in that session.
   if (!client && link) throw new Error('Beluga isn’t running here. `beluga up` starts it.');
-  if (!client) return { web, rest: daemonArgs };
+  const askFirst = async (isSet: boolean, set: (password: string) => Promise<unknown>): Promise<void> => {
+    if (!web.public || isSet) return;
+    if (!process.stdin.isTTY) throw new Error('The public link needs a password first. Set one with `beluga web password`.');
+    out('The public link works from anywhere, so it needs a password besides the link.\n');
+    await set(await askPassword());
+  };
+  if (!client) {
+    const password = new WebPassword();
+    await askFirst(password.isSet, (p) => password.set(p));
+    return { web, rest: daemonArgs };
+  }
   try {
+    if (web.public) await askFirst((await client.call('web.sessions.list')).password.set, (p) => client.call('web.password.set', p));
     const listen = argv.some((a) => a.startsWith('--listen')) ? `${web.host.includes(':') ? `[${web.host}]` : web.host}:${web.port}` : undefined;
     const opts = { ...(listen ? { listen } : {}), ...(web.allowedHosts.length ? { allowHosts: [...web.allowedHosts] } : {}), ...(web.insecureHttp ? { insecureHttp: true } : {}) };
     if ((web.public || web.tailscale) && Object.keys(opts).length) await client.call('web.link', opts);

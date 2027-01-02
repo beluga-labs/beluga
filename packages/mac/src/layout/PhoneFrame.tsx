@@ -1,12 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { IconButton, cx } from '../components/ui.js';
 import { useApp } from '../lib/beluga.js';
 import { phoneEntryPrefs, phoneExitPrefs } from '../lib/phone-layout.js';
+import { usePhoneBack } from '../lib/phone-back.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { CenterPane, PanelPane } from '../machines/MachinePane.js';
 import { FrameContext } from './frame.js';
 import { DOCK_THEME } from './RightPanel.js';
 import { Sidebar } from './Sidebar.js';
+import { useDrawerSwipe } from './use-drawer-swipe.js';
 import { useWindowWidth } from './panel/ResizeHandle.js';
 import s from './Shell.module.css';
 
@@ -43,7 +45,7 @@ const pageKey = (view: { kind: string; id?: unknown }): string => `${view.kind}:
 /**
  * The window on a phone (BLG-6; lib/phone-layout.ts): one column. The page fills the screen; the
  * sidebar is a drawer over it (the toolbar's sidebar button opens it, the scrim or a picked row
- * closes it) and the panel (changes, files, info) a sheet over it with its own Close. Same
+ * or a swipe closes it, a swipe brings it in) and the panel (changes, files, info) a sheet over it with its own Close. Same
  * regions as the desktop frame (Workbench.tsx), so every page and tab is the one you know.
  */
 export function PhoneFrame() {
@@ -78,11 +80,23 @@ export function PhoneFrame() {
 
   useKeyboardRoom();
 
+  const frame = useRef<HTMLDivElement>(null);
+  const drawerEl = useRef<HTMLDivElement>(null);
+  const scrimEl = useRef<HTMLDivElement>(null);
+  const setDrawer = useCallback((open: boolean): void => patch(open === getPrefs().sidebar ? {} : { sidebar: open }), []);
+  useDrawerSwipe(frame, drawerEl, scrimEl, drawer, !panelOpen, setDrawer);
+  usePhoneBack(() => {
+    const open = getPrefs();
+    if (!open.sidebar && !open.inspector) return false;
+    setPrefs(open.sidebar ? { sidebar: false } : { inspector: false });
+    return true;
+  });
+
   const shared = useMemo(() => ({ onPanelMin: noop, onCenterMin: noop, onPanelOpen: setPanelOpen, panelOpen, onPlanShowing: noop, planShowing: false, centerRoom: width }), [panelOpen, width]);
 
   return (
     <FrameContext.Provider value={shared}>
-      <div className={cx(s.frame, s.phoneFrame, DOCK_THEME.className)} data-layout="phone">
+      <div ref={frame} className={cx(s.frame, s.phoneFrame, DOCK_THEME.className)} data-layout="phone" data-covered={drawer || panelOpen}>
         <div className={s.phoneCenter} data-region="center" inert={drawer || panelOpen}>
           <CenterPane />
         </div>
@@ -94,8 +108,8 @@ export function PhoneFrame() {
             <PanelPane onMinWidth={noop} />
           </div>
         </div>
-        <div className={cx(s.phoneScrim, drawer && s.phoneOpen)} aria-hidden onClick={() => setPrefs({ sidebar: false })} />
-        <div className={cx(s.phoneDrawer, drawer && s.phoneOpen)} aria-hidden={!drawer} inert={!drawer}>
+        <div ref={scrimEl} className={cx(s.phoneScrim, drawer && s.phoneOpen)} aria-hidden onClick={() => setPrefs({ sidebar: false })} />
+        <div ref={drawerEl} className={cx(s.phoneDrawer, drawer && s.phoneOpen)} aria-hidden={!drawer} inert={!drawer}>
           <Sidebar />
         </div>
       </div>

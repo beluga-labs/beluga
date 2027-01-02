@@ -360,3 +360,16 @@
   color: var(--text-3);
   font-size: 12px;
 }
+
+/* A phone: the conversation keeps to the screen, with the same sides as a chat's. */
+@media (max-width: 700px) {
+  .pageColumn {
+    padding: 12px 12px 32px;
+  }
+  .pageTitleRow {
+    align-items: flex-start;
+  }
+  .pageMeta {
+    flex-wrap: wrap;
+  }
+}

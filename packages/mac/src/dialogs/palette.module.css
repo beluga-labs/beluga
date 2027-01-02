@@ -18,7 +18,7 @@
   transform: translateX(-50%);
   width: min(700px, calc(100vw - 48px));
   border-radius: 14px;
-  background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
+  background: color-mix(in srgb, var(--bg-raised) var(--float-solid, 96%), transparent);
   backdrop-filter: blur(30px) saturate(1.7);
   -webkit-backdrop-filter: blur(30px) saturate(1.7);
   box-shadow: var(--shadow-pop), 0 30px 80px rgba(0, 0, 0, 0.22);
@@ -236,4 +236,19 @@
   margin-right: 4px;
   color: var(--text-2);
   font-weight: 500;
+}
+
+/* A phone: under the top edge, as wide as the screen lets it, so its list ends above the keyboard. */
+@media (max-width: 700px) {
+  .palette {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    width: calc(100vw - 16px);
+    max-height: calc(var(--phone-vh, 100dvh) - 16px);
+    overflow: auto;
+  }
+}
+@media (max-width: 700px) {
+  .foot {
+    display: none;
+  }
 }

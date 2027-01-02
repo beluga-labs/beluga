@@ -178,7 +178,8 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
         {right ? <div className={s.extra}>{right}</div> : null}
         {/* The window's own wherever you are: this Mac's search and one bell (BLG-790 brings every computer's). */}
         <AtHome>
-          <SearchButton />
+          {/* On a phone a chat's name needs the room: the drawer has search, and its menu Find or Do Anything…. */}
+          {phone && (view.kind === 'workspace' || view.kind === 'conversation' || view.kind === 'room') ? null : <SearchButton />}
           <NotificationBell />
         </AtHome>
         <Slot name="toolbar.end" />
@@ -247,6 +248,7 @@ export function Toolbar() {
   const state = useApp(toolbarPick, sameToolbar);
   // Drawn again when a preference it reads changes (the Chat · Terminal · Both switch follows Settings › Terminal).
   const { termView, rowColors } = usePrefs();
+  const phone = usePhoneLayout();
   usePanelRuntime((r) => r.picked);
   const view = state.view;
   // Continue On ▸ another computer of yours (BLG-808).
@@ -307,6 +309,8 @@ export function Toolbar() {
     // Where the branch stands (Merged, Conflicts, its PR) is said once, by the branch pill beside the
     // name: the subtitle keeps to what Claude is doing, or what needs you.
     const live = !branch || state.made.live;
+    // A phone: the branch's button has a row of its own, with the branch's name at its start instead of under the title.
+    const strip = phone && (plainBranch || primary || state.worktrees.some((w) => w.branch)) ? (ws.branch ?? (state.worktrees.length === 1 ? state.worktrees[0]?.ws.branch : undefined) ?? '') : undefined;
     return (
       <Shell
         headerRef={headerRef}
@@ -335,12 +339,12 @@ export function Toolbar() {
             ) : null}
             {/* Never cut: past 70% it's worth seeing (the branch and the rest give way). */}
             <ContextNote channel={`ws:${ws.id}`} className={s.meta} />
-            {ws.branch ? (
+            {ws.branch && strip === undefined ? (
               <span className={cx(s.meta, s.metaBranch)} title={ws.branch}>
                 <Icon name="branch" size={11} />
                 <span className={s.ellipsis}>{ws.branch}</span>
               </span>
-            ) : ws.kind === 'chat' ? (
+            ) : ws.branch ? null : ws.kind === 'chat' ? (
               <span className={s.meta}>{ws.turn ? (ws.turnAt === 'holding' ? `Has the main folder · ${ws.turn.branch}` : 'Waiting for the main folder') : ws.askOnly ? (planForHome(state.plans, `ws:${ws.id}`) ? 'The plan’s conversation · main folder' : 'Main folder') : 'Agent chat'}</span>
             ) : null}
             {pr && !branch ? (
@@ -354,6 +358,12 @@ export function Toolbar() {
         center={switchW ? <ConvoSwitch wsId={ws.id} iconOnly={switchW === SWITCH_ICONS_W} /> : undefined}
         right={
           <>
+            {strip === undefined ? null : (
+              <span className={s.strip} title={strip}>
+                {strip ? <Icon name="branch" size={12} /> : null}
+                <span className={s.ellipsis}>{strip}</span>
+              </span>
+            )}
             {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
             {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} deployLive={deploy ? deployLive(deploy) : false} {...(ws.afterDeploy ? { afterDeploy: ws.afterDeploy.then } : {})} /> : null}

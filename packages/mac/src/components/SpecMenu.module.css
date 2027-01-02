@@ -11,7 +11,7 @@
   scrollbar-width: none;
   padding: 5px;
   border-radius: 9px;
-  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  background: color-mix(in srgb, var(--bg-raised) var(--float-solid, 92%), transparent);
   backdrop-filter: blur(24px) saturate(1.6);
   -webkit-backdrop-filter: blur(24px) saturate(1.6);
   box-shadow: var(--shadow-pop);
@@ -300,4 +300,19 @@
 .macos .keys {
   margin-left: 24px;
   font-size: inherit;
+}
+
+/* A phone: rows a fingertip high with their words in the middle, and no keys (there's no keyboard to press them on). */
+@media (max-width: 700px) {
+  .menu {
+    max-width: calc(100vw - 16px);
+  }
+  .item {
+    justify-content: center;
+    padding: 4px 12px;
+    border-radius: 8px;
+  }
+  .keys {
+    display: none;
+  }
 }

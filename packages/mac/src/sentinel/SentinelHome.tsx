@@ -7,6 +7,7 @@ import { MAX_RUN_AT_ONCE, type Sentinel, type SentinelState } from '@beluga/core
 import { Icon } from '../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Empty, IconButton } from '../components/ui.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { projectsOf } from './step-parts.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
@@ -110,9 +111,13 @@ type Go = (tab: HomeTab, board?: string) => void;
 function AddWidgets() {
   const dashboard = useShownDashboard();
   const adding = useGallery() !== undefined;
+  const phone = usePhoneLayout();
   if (!dashboard) return null;
+  const toggle = (): void => (adding ? closeGallery() : openGallery(dashboard));
+  // A phone: beside the tabs, with no row of its own.
+  if (phone) return <IconButton size="large" icon="plus" label="Add Widgets" aria-pressed={adding} onClick={toggle} />;
   return (
-    <Button variant="primary" size="small" icon="plus" aria-pressed={adding} onClick={() => (adding ? closeGallery() : openGallery(dashboard))}>
+    <Button variant="primary" size="small" icon="plus" aria-pressed={adding} onClick={toggle}>
       Add Widgets
     </Button>
   );

@@ -48,14 +48,26 @@ Each browser is a device of yours, like a phone (`src/daemon/web-sessions.ts`, `
   for a **session cookie**: `HttpOnly`, `SameSite=Strict`, `Path=/`, and on https `Secure` with the
   `__Host-` prefix. Only its SHA-256 is kept, in `~/.beluga/web-sessions.json` (0600), with the
   browser's name (browser and OS from its User-Agent), when it joined and when it was last seen. A
-  browser not seen for 90 days has to join again.
-- Without a valid cookie the web port serves only the **Ask for a link** page (and 401s), never the
+  browser not seen for 90 days (30 with a password set) has to join again.
+- **The password** (`src/daemon/web-password.ts`, `web-join.ts`, its pages in `web-door-page.ts`):
+  optional for this computer and the tailnet, needed by the public link. With one set, a link asks
+  for it before it lets a browser in (`POST /join {secret}` answers `{password: true}`, and the page
+  shows the field), and a browser let in before is **locked** until it gives it (`POST /unlock`).
+  A browser locks after 12 hours away, and 7 days after the password was typed even while open (a
+  timer looks each minute and cuts its socket, code 4401). Setting a new one locks every browser;
+  removing it signs every browser out. What it protects against: docs/security.md.
+- **Signing out** from the browser itself: Settings › Advanced › Web access › This browser
+  (`POST /sign-out`), for a computer that isn't yours.
+- A used link opened again in a browser that is let in just opens Beluga.
+- A new browser, and wrong passwords that used up a link or made a browser wait, raise a notice on
+  the computer (`src/daemon/web-notices.ts`).
+- Without a valid cookie (or with a locked browser's) the web port serves only the **Ask for a link** page (the password page) (and 401s), never the
   UI's files, and refuses the socket.
 - **Revoking** one (`beluga web revoke <id or name>`, or Remove in Settings › Advanced › Web
   access) forgets it and closes its sockets at once (code 4401); its page reloads into the Ask page.
 - The `web.*` API (`src/ipc/web-api.ts`): `web.link`, `web.sessions.list`, `web.sessions.revoke`,
-  `web.stop`, `web.public`, `web.tailscale`, `web.download`. A browser is a `web` screen: it may list browsers and download, but
-  links, revokes and closing the port are the Mac app's and the command line's. The CLI is
+  `web.stop`, `web.public`, `web.tailscale`, `web.password.set`, `web.password.clear`, `web.password.suggest`, `web.download`. A browser is a `web` screen: it may list browsers and download, but
+  links, revokes, the password and closing the port are the app's and the command line's. The CLI is
   `src/web-cli.ts`.
 
 ## Reaching it from elsewhere
@@ -71,7 +83,7 @@ Each browser is a device of yours, like a phone (`src/daemon/web-sessions.ts`, `
   machine's name and login from `tailscale status --json`, then runs `tailscale serve --bg
   --https=443 http://127.0.0.1:7777` (Serve, never Funnel: only the tailnet reaches it) and prints
   `https://<box>.<tailnet>.ts.net` with a QR for a phone's browser. Your own Tailscale login (this
-  machine's owner, BLG-655) gets in without a join link; anyone else on the tailnet needs one; on a
+  machine's owner, BLG-655) gets in without a join link (with a password set it still gives that); anyone else on the tailnet needs one; on a
   tagged machine nobody's login is trusted. The `Tailscale-User-Login` header is believed only on
   requests from loopback (tailscaled), under the ts.net name, while Serve is on; another local
   account on a shared box could forge it, so on such a box use join links. Missing Tailscale, a
@@ -81,7 +93,9 @@ Each browser is a device of yours, like a phone (`src/daemon/web-sessions.ts`, `
 - **A public link** (`beluga web --public`, `src/daemon/reach/public.ts`): a Cloudflare quick
   tunnel (the cloudflared the rooms and the phone relay use) to the web port. It prints the
   `https://<name>.trycloudflare.com` address and a join link under it, and says plainly what that
-  exposes: **anyone with a join link gets in**. The address alone shows only the Ask for a link
+  exposes: **anyone with a join link and the password gets in**. It needs a password first (the
+  command asks for one); one left on from before there were passwords opens, and answers every request with
+  a page that says to set one. Plain http is sent to https. The address alone shows only the Ask for a link
   page. The web port answers to that name only while the tunnel is up. Wrong join links through it
   are limited harder (5 per visitor, by Cloudflare's `CF-Connecting-IP`, and 20 in all per 10
   minutes; a good link always works). When cloudflared stops or its name stops answering, a new
@@ -111,6 +125,41 @@ Either way, let the web port answer to that name and take a link under it:
 `beluga web --allow-host beluga.example.com`, then open the link with `127.0.0.1:7777` replaced by
 `beluga.example.com`. The join limits there are the local port's (Caddy's requests all come from
 loopback, so they share one count): keep the proxy for yourself.
+
+## The same Beluga as on the computer
+
+What a window looks like is kept by each window (its theme, accent, text size, colours of rows, which lists are
+grouped, that the welcome is done), so a new browser used to start from nothing, with the welcome first.
+
+- The app sends those choices to the daemon when they change (`web.window`, `packages/mac/src/lib/window-share.ts`).
+  Only the keys in `src/shared/window-seed.ts` go: never text you wrote, and not what is about one screen (the
+  sidebar's width, how the panel is arranged, the microphone). They're kept in `~/.beluga/web-window.json` (0600).
+- The daemon puts them in the page it serves as a JSON block (`src/daemon/web-page.ts`), and
+  `packages/mac/public/web-start.js` puts them in the browser's storage before anything reads it. A choice this browser
+  still has as it was given follows the computer; one you change in the browser stays.
+- The welcome shows in a browser only on a computer where Beluga isn't in use yet (a new server): not when it was
+  finished or skipped in the app, and not when there are projects.
+
+## How it opens fast
+
+- **The state comes zipped.** The socket's first message is Beluga's whole state, megabytes for a busy one. A browser asks
+  for `/ws?gz=1`, and every message over 8 KB comes as a gzipped binary one, in order (`zipSends` in
+  `src/daemon/web.ts`, `packages/mac/src/lib/web-socket.ts`). Not with the socket's own compression: a tunnel or proxy
+  in front may not pass that on.
+- **The socket opens before the code.** `web-start.js` opens it and says hello while the code is still loading, so the
+  state comes beside it; the page already knows it's served, so it asks nothing first. After a drop it asks
+  `/__beluga/endpoint` again, to hear whether it's still let in.
+- **A slow link is waited for.** The app gives up on a daemon after 10 seconds and starts over, which on a slow link
+  began the download again each time. A browser waits 60.
+- **The code is kept.** Hashed files are cached for a year, so a return visit gets the page (never stored, it has your
+  choices in it) and the state. A new version of Beluga loads its changed files once.
+
+## On a phone
+
+Below 700 px the window is one column (`layout/PhoneFrame.tsx`, `styles/phone.css`): the sidebar is a drawer that follows
+your finger, the panel a sheet, dialogs come up from the bottom, and a terminal has a row with the keys a phone's
+keyboard lacks (Esc, Tab, Ctrl, arrows). The phone's own Back closes what's open, then goes to the page before, and
+leaves Beluga only when there's nothing left to go back to (`lib/phone-back.ts`).
 
 ## The app's native bits in a browser
 

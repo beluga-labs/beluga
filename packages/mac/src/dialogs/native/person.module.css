@@ -384,3 +384,12 @@
   align-items: center;
   gap: 3px;
 }
+
+/* A phone: the card keeps to the screen. */
+@media (max-width: 700px) {
+  .card {
+    width: calc(100vw - 24px);
+    max-width: none;
+    min-width: 0;
+  }
+}

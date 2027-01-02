@@ -480,3 +480,40 @@ button.filter {
 .propHint {
   color: var(--text-3);
 }
+
+/* A phone: a run is its title and where it ran, then how long it runs (or when it did) and ⋯. */
+@media (max-width: 700px) {
+  .list {
+    padding: 0 0 24px;
+  }
+  .row,
+  .list .row {
+    gap: 10px;
+    padding: 11px 4px 11px 14px;
+  }
+  /* The title first, on two lines when it needs them; its marks after it. */
+  .rowTitle {
+    display: -webkit-box;
+    white-space: normal;
+    font-size: 14px;
+    line-height: 1.35;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .rowSub {
+    font-size: 12.5px;
+  }
+  .took:not(.tookLive),
+  .tookLive ~ .when {
+    display: none;
+  }
+  .when {
+    width: auto;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .filter {
+    flex: none;
+    height: 36px;
+  }
+}

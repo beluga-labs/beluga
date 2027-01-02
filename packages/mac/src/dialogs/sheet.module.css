@@ -142,3 +142,31 @@
   justify-content: flex-end;
   padding: 4px 16px 14px;
 }
+
+/* A phone: a sheet comes up from the bottom edge, as wide as the screen, and sits on the keyboard when it's up. */
+@media (max-width: 700px) {
+  .sheet {
+    top: auto;
+    right: 0;
+    bottom: max(0px, calc(100dvh - var(--phone-vh, 100dvh)));
+    left: 0;
+    /* Over the width a sheet asks for itself (FormSheet's style). */
+    width: 100% !important;
+    max-width: none;
+    max-height: 88dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-radius: 18px 18px 0 0;
+    transform: none;
+    animation: rise 260ms var(--ease-out);
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+@media (max-width: 700px) and (prefers-reduced-motion: reduce) {
+  .sheet {
+    animation: none;
+  }
+}

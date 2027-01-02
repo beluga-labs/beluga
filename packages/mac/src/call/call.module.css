@@ -773,3 +773,51 @@
 .stageOwnPointer canvas {
   cursor: none;
 }
+
+/* A phone: everything you can press in a call is in sight, Leave first of all; who is in it gives way. */
+@media (max-width: 700px) {
+  .strip {
+    gap: 6px;
+    padding: 6px 8px 6px 12px;
+  }
+  .strip > .stripTitle {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .strip > .stripTime {
+    white-space: nowrap;
+  }
+  .strip > .people {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .strip .controls {
+    gap: 2px;
+  }
+  .strip .control {
+    flex: none;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+  }
+  .strip .controlMore {
+    width: 22px;
+    min-width: 22px;
+  }
+}
+
+/* What went wrong has a line of its own under the buttons: cut short it says nothing. */
+@media (max-width: 700px) {
+  .strip {
+    flex-wrap: wrap;
+  }
+  .strip > .problem {
+    order: 1;
+    flex: 1 0 100%;
+    max-width: none;
+    padding-bottom: 4px;
+    white-space: normal;
+  }
+}

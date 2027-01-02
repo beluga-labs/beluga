@@ -3,8 +3,10 @@ import path from 'node:path';
 import { z } from 'zod';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
-import { joinRoute, locked, sessionCookie, viaHttps } from './web-join.js';
+import { activeRoute, inUse, type DoorOptions, closedFor, doorRoutes, locked, sessionCookie, viaHttps } from './web-join.js';
+import { WebPassword, suggestPassword } from './web-password.js';
 import { type JoinLink, JoinLimiter, type WebSessionInfo, WebSessions } from './web-sessions.js';
+import { readWindow } from './web-page.js';
 import { WebFiles, sweepUploads } from './web-files.js';
 import { PublicReach, type PublicReachOptions, type PublicState } from './reach/public.js';
 import { TailscaleReach, type TailscaleReachOptions, type TailscaleState } from './reach/tailscale.js';
@@ -50,6 +52,8 @@ export interface WebStatus {
   readonly on: boolean;
   readonly url?: string;
   readonly sessions: readonly WebSessionInfo[];
+  /** Whether browsers need a password besides their link, and since when. */
+  readonly password: { readonly set: boolean; readonly setAt?: number };
   /** The public link (`beluga web --public`), while it's on. */
   readonly public?: PublicState;
   /** On the tailnet (`beluga web --tailscale`), while Serve is on. */
@@ -67,13 +71,26 @@ export interface PublicLink {
   readonly link: JoinLink;
 }
 
+/** Said wherever the public link is asked for with no password set. */
+export const PUBLIC_NEEDS_PASSWORD = 'The public link needs a password first: set one in Settings › Advanced › Web access, or with `beluga web password`.';
+/** Browsers whose time is up are looked for this often. */
+const LOOK_EVERY_MS = 60_000;
+
 const isLoopbackHost = (host: string | undefined): boolean => !host || host === 'localhost' || /^127\./.test(host) || host === '::1';
 
 export interface WebAccessOptions {
   readonly door: WebSocketDoor;
   readonly root?: string;
   readonly log?: (line: string) => void;
+  /** This Beluga's version, for the page's first hello. */
+  readonly version?: string;
   readonly sessions?: WebSessions;
+  readonly password?: WebPassword;
+  /** A new browser signed in, or wrong passwords used up a link or made a browser wait: told on this computer. */
+  readonly onSignIn?: DoorOptions['onSignIn'];
+  readonly onWrong?: DoorOptions['onWrong'];
+  /** The password was set, changed or taken away, from the app or the command line: told too, as it opens the door. */
+  readonly onPassword?: (what: 'set' | 'cleared') => void;
   /** Remember the port across restarts (off in tests). Default true. */
   readonly remember?: boolean;
   /** How the public link opens its tunnel (tests use a fake). */
@@ -86,6 +103,9 @@ export interface WebAccessOptions {
 
 export class WebAccess {
   readonly sessions: WebSessions;
+  /** What a browser must know besides having a link (docs/security.md, Web access). */
+  readonly password: WebPassword;
+  private watch?: NodeJS.Timeout;
   /** Uploads from browsers, and one-time download links to them. */
   readonly files = new WebFiles();
   private readonly limiter = new JoinLimiter();
@@ -101,7 +121,8 @@ export class WebAccess {
   private tailscaleWanted = false;
 
   constructor(private readonly opts: WebAccessOptions) {
-    this.sessions = opts.sessions ?? new WebSessions({ onRevoke: (id) => this.server?.drop(id) });
+    this.password = opts.password ?? new WebPassword();
+    this.sessions = opts.sessions ?? new WebSessions({ onRevoke: (id) => this.cutOff(id), needsPassword: () => this.password.isSet });
     this.public = new PublicReach({ ...(opts.log ? { log: opts.log } : {}), ...opts.publicReach });
     this.tailscale = new TailscaleReach({ ...(opts.log ? { log: opts.log } : {}), ...opts.tailscaleReach });
     if (opts.remember !== false) sweepUploads();
@@ -124,8 +145,19 @@ export class WebAccess {
     checkBind(args);
     const refused = this.opts.offTailnetRefused?.();
     if (refused && !isLoopbackHost(args.host)) throw new Error(refused);
+    clearInterval(this.watch);
     await this.server?.close();
     this.server = undefined;
+    const door: DoorOptions = {
+      sessions: this.sessions,
+      password: this.password,
+      limitFor: (req) => (this.public.carries(req) ? { limiter: this.public.limiter, who: PublicReach.visitor(req) } : { limiter: this.limiter, who: req.socket.remoteAddress ?? '?' }),
+      trustedLogin: (req) => this.tailscale.trusted(req),
+      isPublic: (req) => this.public.carries(req),
+      ...(this.opts.onSignIn ? { onSignIn: this.opts.onSignIn } : {}),
+      ...(this.opts.onWrong ? { onWrong: this.opts.onWrong } : {}),
+      ...(this.opts.log ? { log: this.opts.log } : {}),
+    };
     const server = new WebServer({
       door: this.opts.door,
       host: args.host,
@@ -133,16 +165,20 @@ export class WebAccess {
       allowedHosts: args.allowedHosts,
       extraHosts: () => [this.public.host, this.tailscale.host].filter((h): h is string => !!h),
       ...(this.opts.root ? { root: this.opts.root } : {}),
-      // A browser let in, or (BLG-655) your own Tailscale login as Serve vouches for it.
-      authorize: (req) => this.sessions.check(sessionCookie(req, viaHttps(req))) ?? tailscaleSession(this.tailscale.trusted(req)),
-      routes: [joinRoute(this.sessions, (req) => (this.public.carries(req) ? { limiter: this.public.limiter, who: PublicReach.visitor(req) } : { limiter: this.limiter, who: req.socket.remoteAddress ?? '?' }), this.opts.log)],
-      authedRoutes: this.files.routes(this.opts.log),
+      // A browser let in (and not locked), or (BLG-655) your own Tailscale login as Serve vouches for it: with a password set, that only takes the link's place.
+      authorize: (req) => (closedFor(door, req) ? undefined : (this.sessions.check(sessionCookie(req, viaHttps(req)), inUse(req)) ?? (this.password.isSet ? undefined : tailscaleSession(this.tailscale.trusted(req))))),
+      routes: doorRoutes(door),
+      authedRoutes: [activeRoute, ...this.files.routes(this.opts.log)],
       publicFiles: isPublicFile,
-      locked,
+      locked: locked(door),
+      page: () => ({ version: this.opts.version ?? 'web', window: readWindow() }),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
     const at = await server.listen();
     this.server = server;
+    clearInterval(this.watch);
+    this.watch = setInterval(() => this.sessions.lockDue(server.openSessions()), LOOK_EVERY_MS);
+    this.watch.unref();
     this.args = { ...args, port: args.port === 0 ? at.port : args.port };
     this.url = webUrl(at.host, at.port);
     // An address that sends the session in the clear isn't opened again by itself at the next start.
@@ -183,6 +219,8 @@ export class WebAccess {
   async stopTailscale(): Promise<void> {
     this.tailscaleWanted = false;
     await this.tailscale.stop();
+    // Let in by the login alone, they have no session to sign out of: they end with it.
+    for (const id of this.server?.openSessions() ?? []) if (id.startsWith(TAILSCALE_SESSION)) this.server?.drop(id, 'Tailscale was turned off');
     if (this.server) this.remember();
   }
 
@@ -191,9 +229,11 @@ export class WebAccess {
    * first when it's closed. Its https address, and a join link under it. Reopened at every start
    * until turned off.
    */
-  async goPublic(): Promise<PublicLink> {
+  async goPublic(opts: { remembered?: boolean } = {}): Promise<PublicLink> {
     const refused = this.opts.offTailnetRefused?.();
     if (refused) throw new Error(refused);
+    // One that was on before there were passwords opens again, and only says to set one (web-join.ts publicGate).
+    if (!this.password.isSet && !opts.remembered) throw new Error(PUBLIC_NEEDS_PASSWORD);
     await this.start();
     const port = this.loopbackPort('The public link');
     this.publicWanted = true;
@@ -218,6 +258,7 @@ export class WebAccess {
   async link(listen?: string, allowHosts?: readonly string[], insecureHttp?: boolean, via: 'local' | 'tailscale' | 'public' = 'local'): Promise<JoinLink> {
     const url = await this.start({ ...(listen ? parseListen(listen) : {}), ...(allowHosts?.length ? { allowedHosts: allowHosts.map((h) => h.toLowerCase()) } : {}), ...(insecureHttp ? { insecureHttp } : {}) });
     if (via === 'local') return this.sessions.link(url);
+    if (via === 'public' && !this.password.isSet) throw new Error(PUBLIC_NEEDS_PASSWORD);
     const base = via === 'tailscale' ? this.tailscale.state?.url : this.public.state?.url;
     if (!base) throw new Error(via === 'tailscale' ? 'Beluga isn’t on your tailnet now.' : 'The public link isn’t up now.');
     return this.sessions.link(base);
@@ -229,10 +270,37 @@ export class WebAccess {
     return self ? { tailscale: { name: self.name } } : {};
   }
 
+  /** Set or change the password: every browser has to give the new one, and what's open is cut off now. */
+  async setPassword(password: string): Promise<void> {
+    await this.password.set(password);
+    this.sessions.lockAll();
+    for (const id of this.server?.openSessions() ?? []) this.server?.drop(id, 'The password changed');
+    this.opts.log?.('web: a new password for browsers; every browser is locked');
+    this.opts.onPassword?.('set');
+  }
+
+  /** No password: every browser is signed out (a locked one must not open by itself), and a link alone lets one in again. */
+  clearPassword(): void {
+    if (this.publicWanted || this.public.state) throw new Error('The public link needs its password. Turn the public link off first.');
+    this.password.clear();
+    this.sessions.forgetAll();
+    this.opts.log?.('web: no password for browsers any more; every browser is signed out');
+    this.opts.onPassword?.('cleared');
+  }
+
+  /** Close this browser's sockets now (it was revoked, or locked): its page comes back at the door. */
+  cutOff(id: string): void {
+    this.server?.drop(id);
+  }
+
+  suggestPassword(): string {
+    return suggestPassword();
+  }
+
   status(): WebStatus {
     const pub = this.public.state;
     const tailnet = this.tailscale.state;
-    return { on: this.on, ...(this.url && this.server ? { url: this.url } : {}), sessions: this.sessions.list(), ...(pub ? { public: pub } : {}), ...(tailnet ? { tailscale: tailnet } : {}) };
+    return { on: this.on, ...(this.url && this.server ? { url: this.url } : {}), sessions: this.sessions.list(), password: { set: this.password.isSet, ...(this.password.setAt ? { setAt: this.password.setAt } : {}) }, ...(pub ? { public: pub } : {}), ...(tailnet ? { tailscale: tailnet } : {}) };
   }
 
   revoke(idOrName: string): WebSessionInfo {
@@ -245,6 +313,7 @@ export class WebAccess {
     this.publicWanted = false;
     this.public.stop();
     if (this.tailscaleWanted || this.tailscale.state) await this.stopTailscale();
+    clearInterval(this.watch);
     await this.server?.close();
     this.server = undefined;
     this.url = undefined;
@@ -255,6 +324,7 @@ export class WebAccess {
   async close(): Promise<void> {
     await this.opening?.catch(() => undefined);
     this.public.stop();
+    clearInterval(this.watch);
     await this.server?.close();
     this.server = undefined;
   }
@@ -264,7 +334,8 @@ export class WebAccess {
 export const isPublicFile = (pathname: string): boolean => pathname === '/manifest.webmanifest' || pathname === '/favicon.ico' || /^\/icons\/[a-z0-9-]+\.png$/.test(pathname);
 
 /** The socket's name for a browser your Tailscale login vouches for (not a stored session: nothing to revoke but Serve). */
-const tailscaleSession = (login: string | undefined): string | undefined => (login ? `tailscale:${login}` : undefined);
+const TAILSCALE_SESSION = 'tailscale:';
+const tailscaleSession = (login: string | undefined): string | undefined => (login ? `${TAILSCALE_SESSION}${login}` : undefined);
 
 const sameArgs = (a: WebArgs, b: WebArgs): boolean => a.host === b.host && (a.port === b.port || b.port === 0) && a.allowedHosts.join() === b.allowedHosts.join();
 

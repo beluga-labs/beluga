@@ -34,3 +34,10 @@
 .noneYet > span {
   flex: 1;
 }
+
+/* A phone: the page is called Plans already. */
+@media (max-width: 700px) {
+  .caption {
+    display: none;
+  }
+}

@@ -7,7 +7,7 @@ import { hostName } from '../web.js';
  * `beluga web --public`: the web port behind a Cloudflare quick tunnel (the cloudflared rooms and
  * the phone relay already use, net/tunnel.ts), for people with neither Tailscale nor SSH. The
  * https://<name>.trycloudflare.com address alone shows only the Ask for a link page; a join link
- * under it lets a browser in. When cloudflared stops (or its name stops answering), a new tunnel
+ * under it and the password (web-password.ts) let a browser in. When cloudflared stops (or its name stops answering), a new tunnel
  * is opened and its new address announced. Wrong join links through it are limited harder than
  * on the local port, per visitor (Cloudflare's own word for their address) and in all.
  */
@@ -164,9 +164,10 @@ Open this link in your browser to let it in (once, until ${new Date(pub.link.exp
   ${pub.link.url}
 
 What this exposes: the whole Beluga UI (your projects, terminals and Claude)
-to anyone who has a join link, from anywhere. The address alone shows only a
-page that asks for a link, and wrong links are cut off after ${PUBLIC_JOIN_LIMITS.perAddress} tries.
-Cloudflare carries the traffic. The address changes when cloudflared restarts:
+to anyone who has a join link and your password, from anywhere. The address alone
+shows only a page that asks for a link. \`beluga web password\` changes the password.
+Cloudflare carries the traffic and could read it: for a way nobody in between can
+read, use \`beluga web --tailscale\` or the phone app. The address changes when cloudflared restarts:
 \`beluga status\` shows the current one. \`beluga web --off\` closes it.
 `;
 }

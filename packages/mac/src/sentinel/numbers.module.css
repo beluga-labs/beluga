@@ -1060,3 +1060,46 @@
 .docAudio {
   width: 100%;
 }
+
+/*
+ * A phone: a dashboard's name and its buttons on one line, when it was fetched and what it compares with under them.
+ * A tile keeps its ⋯ in the corner beside its name, and is arranged where there is a pointer to drag its edge.
+ */
+@media (max-width: 700px) {
+  .dashHead {
+    flex-wrap: wrap;
+    gap: 2px;
+    margin: 0 0 10px;
+  }
+  .dashName {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dashHead > :is(.fresh, .headPick, .fetching) {
+    order: 1;
+  }
+  .dashHead > .fresh {
+    flex: 1 1 0;
+  }
+  .dashHead > .headPick {
+    white-space: nowrap;
+    margin-right: -7px;
+  }
+  .dashHead::after {
+    content: '';
+    flex: 0 0 100%;
+  }
+  .glance .grid {
+    gap: 10px;
+  }
+  .resize {
+    display: none;
+  }
+  .cell[data-kind] .cellCorner,
+  .cell[data-kind='number'] .cellHead {
+    top: 2px;
+    right: 2px;
+  }
+}

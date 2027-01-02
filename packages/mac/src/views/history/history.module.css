@@ -628,3 +628,13 @@ button.pill_worktree:hover {
   overflow: auto;
   border-top: 0.5px solid var(--hairline);
 }
+
+/* A phone: what a commit says and who made it; its hash is on the commit's own page. */
+@media (max-width: 700px) {
+  .hash {
+    display: none;
+  }
+  .row_full .time {
+    width: auto;
+  }
+}

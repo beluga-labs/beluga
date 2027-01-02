@@ -781,3 +781,24 @@
   margin: 4px 0 22px;
   text-align: center;
 }
+
+/* A phone: what adds or sets up a computer goes under the words; a computer's ⋯ stays by its name. */
+@media (max-width: 700px) {
+  .head {
+    flex-wrap: wrap;
+  }
+  .headText {
+    flex: 1 1 100%;
+  }
+  .nameLine {
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+  /* More than its ⋯ to press: a row of their own under what it is. */
+  .computer:has(> .side > :nth-child(2)) > .side {
+    grid-column: 2 / 4;
+  }
+  .computer:has(> .side > :nth-child(2)) > .main {
+    grid-column: 2 / 4;
+  }
+}
