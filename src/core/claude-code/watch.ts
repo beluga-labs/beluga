@@ -8,7 +8,7 @@ import type { Store } from '../store.js';
 import { type AgentMeta, agentStatus, finishedIn, readMeta } from './agents.js';
 import type { AgentOrigin, CcAgent, CcAgentStatus, CcMessage, CcOutputFile, CcOutputs, CcSession, CcSteps, CcTask, CcTaskOutput, CcTeam } from './model.js';
 import { byLiveThenLatest, taskOutput, tasksOf } from './task-list.js';
-import { agentScratchDir, outputsOnDisk, readOutput } from './output-files.js';
+import { findAgentScratch, outputsOnDisk, readOutput } from './output-files.js';
 import { type PageOptions, TranscriptTracker } from './sessions.js';
 import type { StepRecord } from '../../shared/steps.js';
 import type { Facts } from './transcript.js';
@@ -748,9 +748,9 @@ export class ClaudeCodeWatcher {
     a.tracker ??= new TranscriptTracker(a.file);
     a.tracker.update();
     const root = s.tracker.cwd;
-    const scratch = root && a.meta.toolUseId ? agentScratchDir(root, a.meta.toolUseId) : undefined;
-    const outputs = outputsOnDisk(a.tracker.outputs.list(), root && scratch ? { root, dir: scratch } : undefined);
-    return { outputs, ...(scratch ? { scratch } : {}) };
+    const scratch = root && a.meta.toolUseId ? findAgentScratch(root, a.tracker.cwd, a.meta.toolUseId) : undefined;
+    const outputs = outputsOnDisk(a.tracker.outputs.list(), scratch);
+    return { outputs, ...(scratch ? { scratch: scratch.dir } : {}) };
   }
 
   /** The end of a background command's output (the session's own, or one of its agents'), to follow it. */

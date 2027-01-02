@@ -15,7 +15,7 @@ import { FableLimit } from './fable-limit.js';
 import { STAND_IN_MODEL, isFable } from '../../../shared/fable-limit.js';
 import { CONTINUE_PROMPT, type RunEnd, type RunFailure, RunFailedError, classifyRun } from '../../../shared/run-failure.js';
 import { type Lingering, keepLingering, settleLingering } from './lingering.js';
-import { SubAgentTracker, withAgentScratch } from './subagents.js';
+import { SUBAGENT_TOOLS, SubAgentTracker, withAgentScratch } from './subagents.js';
 import { type RecorderMessage, StepRecorder } from '../../step-recorder.js';
 import { type TrackedMessage, McpAppTracker } from '../../../mcp-apps/tracker.js';
 import { type ContextMessage, ContextReport, breakdownReader, isCompactCommand } from '../../context-report.js';
@@ -53,6 +53,8 @@ import { keepLines, shortCallSpawn, trackedSpawn } from './claude-process.js';
 import { heavyBashInput } from '../../../workspaces/heavy-work.js';
 import { keptBashInput } from '../../../workspaces/test-procs.js';
 import { SCRATCH_DIR } from '../../../shared/scratch-dir.js';
+import { agentScratchRoot } from '../../../workspaces/agent-scratch.js';
+import { ensureScratch } from '../../../workspaces/scratch.js';
 import { type AgentRef, CLAUDE_AGENT, type ClaudeAnswer, ClaudeQuestion } from '../../../protocol.js';
 import type { PlanUsage } from '../../usage.js';
 import { claudeCodeReady, claudeExecutable } from '../../claude-code.js';
@@ -370,6 +372,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Views Claude shows (mcp__beluga_view__show) go into its answers where it puts their tokens.
       const shelf = new ViewShelf();
       const scratchRoot = input.scratchDir ? path.resolve(cwd, input.scratchDir) : undefined;
+      /** The scratch folder of the worktree a sub-agent starts in: a chat can work in more than the one its session is in. */
+      const agentScratch = async (at: string): Promise<string> => {
+        const root = agentScratchRoot(cwd, place?.alsoEdit ?? [], at);
+        return (root === cwd ? undefined : await ensureScratch(root)) ?? scratchRoot ?? cwd;
+      };
       const syncMain = askOnly ? place?.syncMain : undefined;
       // A hidden worktree to fix a conflict in (a plan's head Claude, in its main-folder conversation).
       const fixup = place?.fixup;
@@ -511,7 +518,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (before) return verdict('deny', before);
                   planFile = writesPlan ?? planFile;
                   // A sub-agent is told where its own scratch folder is, so what it makes shows on its page.
-                  const scratched = scratchRoot ? withAgentScratch(hookInput.tool_name, judged, hookInput.tool_use_id, scratchRoot) : undefined;
+                  const scratched = scratchRoot && SUBAGENT_TOOLS.has(hookInput.tool_name) ? withAgentScratch(hookInput.tool_name, judged, hookInput.tool_use_id, await agentScratch(hookInput.cwd)) : undefined;
                   // In a worktree, what's kept on purpose is made to outlive the turn (see workspaces/test-procs.ts).
                   const keptLog = path.join(cwd, SCRATCH_DIR, `kept-${hookInput.tool_use_id.slice(-8)}.log`);
                   const kept = input.env?.KLAUD_WORKTREE ? keptBashInput(hookInput.tool_name, scratched ?? judged, keptLog, compat.CLAUDE_ENV_FILE) : undefined;

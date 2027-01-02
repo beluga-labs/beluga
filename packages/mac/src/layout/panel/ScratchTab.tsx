@@ -2,7 +2,7 @@ import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useMemo
 import type { Location } from '@beluga/core/store.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { activeAssistantChannel, assistantChannel } from '@beluga/shared/assistant.js';
-import { SENT_DIR, SHOWN_SCRATCH_DIRS, isSentPath } from '@beluga/shared/scratch-dir.js';
+import { SENT_DIR, SHOWN_SCRATCH_DIRS, agentScratchName, isSentPath } from '@beluga/shared/scratch-dir.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import { joinPath } from '@beluga/shared/os-path.js';
 import { Icon, type IconName } from '../../components/Icon.js';
@@ -22,8 +22,10 @@ import { FriendFile, waitsForClick } from './FriendFile.js';
 import { NextFileRow, ScratchEmpty, ScratchSkeleton } from './ScratchSkeleton.js';
 import { type ScratchEntry, type ScratchKind, type ScratchSort, type ScratchView, TEMP_LABEL, atEnd, fileKind, followed, foldersWithFiles, isFresh, isTempFile, isViewable, scratchBytes, scratchCount, scratchPlace, scratchState, sortScratch, splitSent, timeAgo, viewTotal } from './scratch-model.js';
 import { ThreadChips, useScratchChannel, useScratchThreads } from './ScratchThreads.js';
-import { ALL, mergeScratch, pickedThread, sortMerged } from './scratch-threads.js';
+import { ALL, type ScratchThread, agentDir, dirLabel, mergeScratch, onlyOf, pickedThread, scratchAgents, sortMerged } from './scratch-threads.js';
 import { type Listing, type ScratchOf, isMac, useNotYours, useScratch, useScratchMany, useScratchNewest, useScratchWhy } from './use-scratch.js';
+import { allSubAgents } from '../../claude-code/subagents-model.js';
+import { sameDeep } from '../../lib/stable.js';
 import s from './panel.module.css';
 import k from './scratch.module.css';
 import { everyWhileShown } from '../../lib/window-active.js';
@@ -195,34 +197,55 @@ function useWorking(of: ScratchOf): boolean {
 }
 
 /**
- * The tab: one folder, and (when the chat has threads, BLG-1688) a row above it to show a thread's
- * folder instead, or All of them in one list. All stays picked for the next chat with threads; another
+ * The tab: one folder, and (when the chat has threads, BLG-1688, or sub-agents that saved something) a
+ * row above it to show a thread's or sub-agent's folder instead, or All of them in one list. All stays picked for the next chat with threads; another
  * chat opened starts again on its own folder otherwise (the tab is keyed by it).
  */
 export function ScratchTab({ of }: { of: ScratchOf }) {
-  const threads = useScratchThreads(useScratchChannel(of));
+  const agents = useAgentFolders(of);
+  const own = useScratchThreads(useScratchChannel(of));
+  const threads = useMemo(() => [...agents, ...own], [agents, own]);
   const all = usePrefs().scratchAll;
   const [picked, setPicked] = useState<string | undefined>(all ? ALL : undefined);
   const thread = pickedThread(threads, picked);
   if (!threads.length) return <ScratchFolder of={of} />;
-  const dot = (id: string | undefined) => <FreshDot of={id ? { wsId: id } : of} />;
+  const entry = threads.find((t) => t.id === thread);
+  const agentOf = (id: string | undefined) => threads.find((t) => t.id === id)?.agent;
+  const dot = (id: string | undefined) => (id && !agentOf(id) ? <FreshDot of={{ wsId: id }} /> : <OwnFreshDot of={of} agent={agentOf(id)} />);
   const pick = (id: string | undefined): void => {
     setPicked(id);
     if ((id === ALL) !== all) setPrefs({ scratchAll: id === ALL });
   };
-  const folders = [{ of, label: 'This chat' }, ...threads.map((t) => ({ of: { wsId: t.id }, label: t.title }))];
+  const folders: Folder[] = [{ of, label: 'This chat', own: true }, ...threads.map((t): Folder => (t.agent ? { of, label: t.title, own: true, agent: t.agent } : { of: { wsId: t.id }, label: t.title }))];
   return (
     <div className={k.withThreads}>
       <ThreadChips threads={threads} current={thread} onPick={pick} dot={dot} />
-      {thread === ALL ? <AllScratch folders={folders} /> : <ScratchFolder key={thread ?? ''} of={thread ? { wsId: thread } : of} />}
+      {thread === ALL ? <AllScratch folders={folders} /> : <ScratchFolder key={thread ?? ''} of={entry && !entry.agent ? { wsId: entry.id } : of} split={!entry || entry.agent !== undefined} agent={entry?.agent} />}
     </div>
   );
 }
 
-/** A folder All lists, and the name its rows carry. */
+const NO_AGENTS: readonly ScratchThread[] = [];
+
+/** The chat's sub-agents with files in its folder (not a friend's: their files are listed with the rest). */
+function useAgentFolders(of: ScratchOf): readonly ScratchThread[] {
+  const list = useScratch(of);
+  const theirs = !isMac(of) && Boolean(of.owner);
+  // Those Beluga follows now, for a folder from before each kept its title.
+  const live = useApp((st) => (theirs ? {} : Object.fromEntries(allSubAgents(st.claudeCode.sessions).flatMap(({ agent }) => (agent.toolUseId ? [[agentScratchName(agent.toolUseId), agent.description]] : [])))), sameDeep);
+  return useMemo(() => (theirs ? NO_AGENTS : scratchAgents(list, (name) => live[name])), [list, live, theirs]);
+}
+
+/** Whether the sub-agent whose folder this is works now. */
+const useAgentWorks = (name: string | undefined): boolean =>
+  useApp((st) => name !== undefined && allSubAgents(st.claudeCode.sessions).some(({ agent }) => agent.status === 'running' && agent.toolUseId !== undefined && agentScratchName(agent.toolUseId) === name));
+
+/** A folder All lists, and the name its rows carry. `own`: the chat's, where each sub-agent (`agent`) has its part. */
 interface Folder {
   readonly of: ScratchOf;
   readonly label: string;
+  readonly own?: true;
+  readonly agent?: string;
 }
 
 /**
@@ -230,7 +253,9 @@ interface Folder {
  * folder it is in; the preview follows the newest file until you pick one, as a folder's does.
  */
 function AllScratch({ folders }: { folders: readonly Folder[] }) {
-  const lists = useScratchMany(folders);
+  const looked = useScratchMany(folders);
+  const parts = folders.map((f) => `${f.own ?? ''}${f.agent ?? ''}`).join('|');
+  const lists = useMemo(() => looked.map((l, i) => (l && folders[i]?.own ? onlyOf(l, folders[i].agent) : l)), [looked, parts]);
   const now = useNow();
   const working = useApp((st) => folders.some((f) => !isMac(f.of) && signalOf(st, `ws:${f.of.wsId}`, f.of.wsId).working));
   const [picked, setPicked] = useState<string>();
@@ -284,10 +309,12 @@ function AllScratch({ folders }: { folders: readonly Folder[] }) {
           </div>
         </div>
         {working ? <NextFileRow /> : null}
-        {!rows.length && !working ? <p className={k.viewEmpty}>Nothing saved yet, here or in its threads. Screenshots, logs and notes the agents save show up here.</p> : null}
-        <div ref={listRef} className={s.list} role="listbox" aria-label="Scratch files from this chat and its threads" tabIndex={0} onKeyDown={onKey}>
+        {!rows.length && !working ? <p className={k.viewEmpty}>Nothing saved yet, here or in its other folders. Screenshots, logs and notes the agents save show up here.</p> : null}
+        <div ref={listRef} className={s.list} role="listbox" aria-label="Scratch files from this chat, its sub-agents and its threads" tabIndex={0} onKeyDown={onKey}>
           {rows.map((r) => {
-            const { root: folder, dir, name } = scratchPlace(r.file.path, SHOWN_SCRATCH_DIRS);
+            const from = folders[r.from]!;
+            const { root: folder, dir: under, name } = scratchPlace(r.file.path, from.agent ? [agentDir(from.agent)] : SHOWN_SCRATCH_DIRS);
+            const dir = dirLabel(r.file.path, under, from.agent ? undefined : lists[r.from]?.agents);
             const fresh = isFresh(r.file.mtime, Math.max(now, Date.now()));
             return (
               <div key={r.key} role="option" aria-selected={r.key === shownKey} className={cx(s.row, r.key === shownKey && s.rowOn, fresh && k.arrived)} title={`${folders[r.from]!.label}: ${r.file.path}`} onClick={() => pick(r.key)}>
@@ -339,13 +366,26 @@ function FreshDot({ of }: { of: ScratchOf }) {
   return newest && isFresh(newest, Math.max(now, Date.now())) ? <span className={k.chipDot} aria-label="new" /> : null;
 }
 
-function ScratchFolder({ of }: { of: ScratchOf }) {
+/** The dot of the chat's own folder, without its sub-agents' files, or of one sub-agent's part of it. */
+function OwnFreshDot({ of, agent }: { of: ScratchOf; agent: string | undefined }) {
+  const list = useScratch(of);
+  const now = useNow();
+  const fresh = list && onlyOf(list, agent).files.some((f) => !isSentPath(f.path) && isFresh(f.mtime, Math.max(now, Date.now())));
+  return fresh ? <span className={k.chipDot} aria-label="new" /> : null;
+}
+
+/** One folder's files. `split`: the chat's own where its sub-agents have chips: only `agent`'s, or only the chat's. */
+function ScratchFolder({ of, split: parted = false, agent }: { of: ScratchOf; split?: boolean; agent?: string | undefined }) {
   const { client } = useBeluga();
   const revealFolder = useRevealLabel('Folder');
   const on = useApp((st) => st.prefs.scratchFolder);
   const owner = isMac(of) ? undefined : of.owner;
-  const working = useWorking(of);
-  const list = useScratch(of);
+  const chatWorks = useWorking(of);
+  const agentWorks = useAgentWorks(agent);
+  const working = agent ? agentWorks : chatWorks;
+  const looked = useScratch(of);
+  const list = useMemo(() => (looked && parted ? onlyOf(looked, agent) : looked), [looked, parted, agent]);
+  const roots = useMemo(() => (agent ? [agentDir(agent)] : SHOWN_SCRATCH_DIRS), [agent]);
   const why = useScratchWhy(of);
   const notYours = useNotYours(of);
   const now = useNow();
@@ -429,7 +469,8 @@ function ScratchFolder({ of }: { of: ScratchOf }) {
           <div className={s.summaryRow}>
             <span className={s.summaryTitle}>{scratchCount(files.length, total)}</span>
             {bytes !== undefined ? <span className={s.dim}>{formatBytes(bytes)}</span> : null}
-            <span className={s.dim}>{sentView ? SENT_DIR : foldersWithFiles(files, SHOWN_SCRATCH_DIRS).join(' · ')}</span>
+            {/* A sub-agent's chip says whose it is: its folder's name would only push the count onto two lines. */}
+            {agent ? null : <span className={s.dim}>{sentView ? SENT_DIR : foldersWithFiles(files, roots).join(' · ')}</span>}
             <span className={s.flex} />
             <SortMenu sort={sort} />
             {owner ? null : <IconButton size="small" icon="folder" label={revealFolder} onClick={() => void revealInFinder(client, sentView ? joinPath(list.root, SENT_DIR) : list.dir)} />}
@@ -439,7 +480,8 @@ function ScratchFolder({ of }: { of: ScratchOf }) {
         {!rows.length && !sentView && !working ? <p className={k.viewEmpty}>Nothing saved by your agent yet. Screenshots, logs and notes it saves while it works show up here.</p> : null}
         <div ref={listRef} className={s.list} role="listbox" aria-label={sentView ? 'Files you sent' : 'Scratch files'} tabIndex={0} onKeyDown={onKey}>
           {rows.map((f) => {
-            const { root: folder, dir, name } = scratchPlace(f.path, sentView ? [SENT_DIR] : SHOWN_SCRATCH_DIRS);
+            const { root: folder, dir: under, name } = scratchPlace(f.path, sentView ? [SENT_DIR] : roots);
+            const dir = agent ? under : dirLabel(f.path, under, list.agents);
             const sel = f.path === shown;
             const fresh = isFresh(f.mtime, Math.max(now, Date.now()));
             return (
@@ -457,7 +499,7 @@ function ScratchFolder({ of }: { of: ScratchOf }) {
                   {name}
                   {dir ? <span className={s.rowDir}>{dir}</span> : null}
                 </span>
-                {!sentView && folder !== SHOWN_SCRATCH_DIRS[0] ? <span className={k.folder} title={isTempFile(f.path) ? TEMP_ONLY_YOURS : undefined}>{folder}</span> : null}
+                {!sentView && folder !== roots[0] ? <span className={k.folder} title={isTempFile(f.path) ? TEMP_ONLY_YOURS : undefined}>{folder}</span> : null}
                 {fresh ? <span className={s.freshDot} aria-label="new" /> : null}
                 <span className={s.size}>{f.size < 1024 ? `${f.size} B` : formatBytes(f.size)}</span>
                 <span className={s.ago}>{timeAgo(f.mtime, Math.max(now, Date.now()))}</span>

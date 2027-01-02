@@ -8,9 +8,9 @@ import { ALL, type ScratchThread, scratchThreads, stepThread } from './scratch-t
 import k from './scratch.module.css';
 
 /**
- * The Scratch tab's row of folders when a chat has threads (BLG-1688): the chat's own first, then
- * each thread's (theirs marked under them), and All: every folder in one list. One click, or the
- * arrow keys, shows another.
+ * The Scratch tab's row of folders when a chat has threads (BLG-1688) or sub-agents that saved
+ * something: the chat's own first, then its sub-agents', then each thread's (theirs marked under
+ * them), and All: every folder in one list. One click, or the arrow keys, shows another.
  */
 
 /** The threads under a chat, by its channel (none: threads are off, or it has none). */
@@ -43,7 +43,7 @@ export function ThreadChips({ threads, current, onPick, dot }: ThreadChipsProps)
     onPick(next);
     e.currentTarget.querySelector<HTMLElement>(`[data-thread="${next ?? ''}"]`)?.focus();
   };
-  const chip = (id: string | undefined, title: string, depth: number) => {
+  const chip = (id: string | undefined, title: string, depth: number, agent = false) => {
     const on = id === current;
     return (
       <button
@@ -54,7 +54,7 @@ export function ThreadChips({ threads, current, onPick, dot }: ThreadChipsProps)
         tabIndex={on ? 0 : -1}
         data-thread={id ?? ''}
         className={cx(k.chip, on && k.chipOn)}
-        title={id === ALL ? 'Every folder at once: this chat’s and its threads’' : id ? `${title}: this thread’s scratch folder` : 'This chat’s own scratch folder'}
+        title={id === ALL ? 'Every folder at once: this chat’s, its sub-agents’ and its threads’' : agent ? `${title}: what this sub-agent saved` : id ? `${title}: this thread’s scratch folder` : 'This chat’s own scratch folder'}
         onClick={() => onPick(id)}
       >
         <Icon name={id === ALL ? 'rows' : id ? (depth > 1 ? 'chevronRight' : 'bot') : 'chat'} size={12} />
@@ -67,7 +67,7 @@ export function ThreadChips({ threads, current, onPick, dot }: ThreadChipsProps)
     <div className={k.chips} role="tablist" aria-label="Whose scratch folder" onKeyDown={onKey}>
       {chip(ALL, 'All', 0)}
       {chip(undefined, 'This chat', 0)}
-      {threads.map((t) => chip(t.id, t.title, t.depth))}
+      {threads.map((t) => chip(t.id, t.title, t.depth, t.agent !== undefined))}
     </div>
   );
 }

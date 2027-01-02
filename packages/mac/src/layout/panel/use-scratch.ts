@@ -26,6 +26,8 @@ export interface Listing {
   /** The folder's, by their path from `root`, and what the agent saved in the temp folder, by their full path. */
   readonly files: readonly ScratchEntry[];
   readonly temp?: readonly ScratchEntry[];
+  /** What each sub-agent with files here was asked to do, by its folder's name. */
+  readonly agents?: Readonly<Record<string, string>>;
   /** All it holds (not there from a friend's Beluga). */
   readonly total?: ScratchTotal;
   /** Where its files are read (Your Mac's; a worktree's is its own share). */
@@ -47,7 +49,7 @@ function askFor(api: Api, of: ScratchOf): Promise<Listing | undefined> {
 /** Another member's folder on a factory: never looked in. */
 export const useNotYours = (of: ScratchOf | undefined): string | undefined => useOwnerReadWhy('workspaces.scratch', of && !isMac(of) && !of.owner ? of.wsId : undefined);
 
-const signature = (l: Listing): string => `${l.dir}\n${l.total?.files}:${l.total?.bytes}\n${l.files.map((f) => `${f.path}:${f.mtime}:${f.size}`).join('|')}`;
+const signature = (l: Listing): string => `${l.dir}\n${JSON.stringify(l.agents ?? {})}\n${l.total?.files}:${l.total?.bytes}\n${l.files.map((f) => `${f.path}:${f.mtime}:${f.size}`).join('|')}`;
 
 /** Each computer's own looks: this Mac's folders and another computer's never mix. */
 const looks = new WeakMap<Api, ScratchLooks<Listing>>();

@@ -2,7 +2,7 @@ import { execFile } from '../core/proc.js';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { SCRATCH_DIR, SHOWN_SCRATCH_DIRS } from '../shared/scratch-dir.js';
+import { AGENT_ABOUT_FILE, AGENT_SCRATCH_DIR, SCRATCH_DIR, SHOWN_SCRATCH_DIRS, agentOfScratchPath } from '../shared/scratch-dir.js';
 import { inGit } from './git.js';
 
 /**
@@ -18,6 +18,9 @@ const EXCLUDE_LINE = `/${SCRATCH_DIR}/`;
 /** How many files the list shows, and how deep it looks. */
 const MAX_FILES = 300;
 const MAX_DEPTH = 4;
+/** Sub-agents' files are listed beside the chat's own, so neither hides the other: how many of each agent's, and of all of them. */
+const MAX_AGENT_FILES = 200;
+const MAX_ALL_AGENT_FILES = 1000;
 /** How many files of one folder are looked at together (a folder can hold tens of thousands). */
 const STAT_BATCH = 64;
 
@@ -89,7 +92,7 @@ export async function listScratch(dir: string): Promise<ScratchFile[]> {
   const files: ScratchFile[] = [];
   const walk = async (rel: string, depth: number): Promise<void> => {
     const entries = await fs.readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => []);
-    const names = entries.filter((e) => e.isFile()).map((e) => `${rel}/${e.name}`);
+    const names = entries.filter((e) => e.isFile() && !(e.name === AGENT_ABOUT_FILE && rel.startsWith(`${AGENT_SCRATCH_DIR}/`))).map((e) => `${rel}/${e.name}`);
     for (let i = 0; i < names.length; i += STAT_BATCH) {
       const batch = names.slice(i, i + STAT_BATCH);
       const stats = await Promise.all(batch.map((name) => fs.stat(path.join(dir, name)).catch(() => undefined)));
@@ -98,29 +101,42 @@ export async function listScratch(dir: string): Promise<ScratchFile[]> {
       });
     }
     if (depth >= MAX_DEPTH) return;
-    for (const e of entries) if (e.isDirectory()) await walk(`${rel}/${e.name}`, depth + 1);
+    for (const e of entries) if (e.isDirectory()) await walk(`${rel}/${e.name}`, rel === AGENT_SCRATCH_DIR ? 1 : depth + 1);
   };
   for (const rel of SHOWN_SCRATCH_DIRS) {
     if (await noLinks(dir, rel)) await walk(rel, 1);
   }
-  return files.sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path)).slice(0, MAX_FILES);
+  return newestOfEach(files.sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path)));
 }
 
-/** How much the shown folders hold, all of it (the list has only the newest MAX_FILES, a few deep). */
+/** The newest of the chat's own files and of each sub-agent's, from a list that is newest first. */
+function newestOfEach(files: readonly ScratchFile[]): ScratchFile[] {
+  const seen = new Map<string | undefined, number>();
+  let agents = 0;
+  return files.filter((f) => {
+    const agent = agentOfScratchPath(f.path);
+    const n = (seen.get(agent) ?? 0) + 1;
+    seen.set(agent, n);
+    if (agent === undefined) return n <= MAX_FILES;
+    return n <= MAX_AGENT_FILES && ++agents <= MAX_ALL_AGENT_FILES;
+  });
+}
+
+/** How much the shown folders hold, all but the sub-agents' folders (the list has only the newest MAX_FILES, a few deep). */
 export interface ScratchTotal {
   readonly files: number;
   readonly bytes: number;
 }
 
 /** Each file under a folder, however deep (no links followed), with its size and when it was last written. */
-async function eachFile(abs: string, seen: (size: number, mtime: number) => void): Promise<void> {
+async function eachFile(abs: string, seen: (size: number, mtime: number) => void, skip?: string): Promise<void> {
   const entries = await fs.readdir(abs, { withFileTypes: true }).catch(() => []);
   const files = entries.filter((e) => e.isFile()).map((e) => path.join(abs, e.name));
   for (let i = 0; i < files.length; i += STAT_BATCH) {
     const stats = await Promise.all(files.slice(i, i + STAT_BATCH).map((f) => fs.lstat(f).catch(() => undefined)));
     for (const st of stats) if (st) seen(st.size, st.mtimeMs);
   }
-  for (const e of entries) if (e.isDirectory()) await eachFile(path.join(abs, e.name), seen);
+  for (const e of entries) if (e.isDirectory() && path.join(abs, e.name) !== skip) await eachFile(path.join(abs, e.name), seen, skip);
 }
 
 /**
@@ -149,7 +165,7 @@ async function countAll(dir: string): Promise<ScratchTotal> {
       await eachFile(path.join(dir, rel), (size) => {
         files += 1;
         bytes += size;
-      });
+      }, path.join(dir, AGENT_SCRATCH_DIR));
   }
   return { files, bytes };
 }

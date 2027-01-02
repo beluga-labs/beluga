@@ -1,7 +1,7 @@
-import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { AGENT_SCRATCH_MARK, buildAgentScratchNote, summarizeTool } from '../../prompt.js';
 import { agentScratchName } from '../../../shared/scratch-dir.js';
+import { makeAgentScratch } from '../../../workspaces/agent-scratch.js';
 import type { SubAgentEvent } from '../../types.js';
 
 /** Tools that launch a sub-agent in Claude Code. */
@@ -16,11 +16,7 @@ export function withAgentScratch(toolName: string, input: Readonly<Record<string
   const prompt = input.prompt;
   if (!SUBAGENT_TOOLS.has(toolName) || typeof prompt !== 'string' || !prompt.trim() || prompt.includes(AGENT_SCRATCH_MARK)) return undefined;
   const dir = path.join(scratch, 'agents', agentScratchName(toolUseId));
-  try {
-    mkdirSync(dir, { recursive: true });
-  } catch {
-    // It can make the folder itself.
-  }
+  makeAgentScratch(dir, [input.description, input.name].find((v): v is string => typeof v === 'string' && v.trim() !== ''));
   return { ...input, prompt: `${prompt}${buildAgentScratchNote(dir)}` };
 }
 
