@@ -25,7 +25,7 @@ import { upload } from '../../lib/pick';
 import { runOf } from '../../lib/chat-runs';
 import { useUnreadOnOpen } from '../../lib/chat-unread';
 import { unreadLine } from '../../../../src/shared/unread';
-import { sends, useSends } from '../../lib/sends';
+import { sends, useSends, wordsOf } from '../../lib/sends';
 import { store } from '../../lib/store';
 import { color, ink, tint } from '../../lib/theme';
 
@@ -142,7 +142,7 @@ export default function Chat() {
             <Animated.View key={p.id} entering={FadeIn.duration(180)} style={{ alignItems: 'flex-end', marginTop: 6 }}>
               <View style={{ maxWidth: '78%', paddingVertical: 9, paddingHorizontal: 13, borderRadius: 19, borderBottomRightRadius: 6, backgroundColor: color.sunken, opacity: p.state === 'failed' ? 1 : 0.6, borderWidth: p.state === 'failed' ? 1 : 0, borderColor: color.error }}>
                 <T v="body" c={color.text} style={{ fontSize: 15.5 }}>
-                  {p.text || 'Photo'}
+                  {wordsOf(p)}
                 </T>
               </View>
               <SendStatus s={p} />
@@ -182,17 +182,17 @@ export default function Chat() {
         <Composer
           placeholder={ask ? `Ask ${ask.label}…` : `Message ${c?.name ?? ''}`}
           bottom={insets.bottom}
-          photos
-          onSend={(text, photos) => {
+          attach
+          onSend={(text, files) => {
             // What you send brings you to the end, to see it go.
             atEnd.current = true;
             const opts = ask ? { ask: ask.ask } : {};
-            // Photos go up first (`put`), then the message names them (lib/sends.ts); shown at once as yours.
-            if (photos.length) sends.message(topic, text, async () => calls.chat(topic, text, { ...opts, files: await Promise.all(photos.map(upload)) }), { photo: true });
+            // Files go up first (`put`), then the message names them (lib/sends.ts); shown at once as yours.
+            if (files.length) sends.message(topic, text, async () => calls.chat(topic, text, { ...opts, files: await upload(files) }), { files });
             else sends.message(topic, text, calls.chat(topic, text, opts));
             setAsk(undefined);
           }}
-          // Behind the + with the photo; who's asked shows in the pill above. The Claude mark, as on the Mac.
+          // Behind the + with photos and files; who's asked shows in the pill above. The Claude mark, as on the Mac.
           more={[{ Icon: SquareTerminal, label: 'Ask: your agent', sub: 'An agent here answers in the chat', tone: 'peach', onPress: () => setPicking(true) }]}
         />
       </KeyboardLift>

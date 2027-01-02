@@ -36,7 +36,7 @@ import { OnComputer, useOn } from '../../lib/scope';
 import { calls } from '../../lib/link/calls';
 import { convAbilities, scoped } from '../../lib/link/scoped';
 import { type BotView, type ConvSummary, type ConvView, type HomeView, type WorkView, type OutputView, type SubAgentView, type Topic, type TurnView, isMacTopic } from '../../lib/link/protocol';
-import { type Send as Pending, sends, useSends, whereOf } from '../../lib/sends';
+import { type Send as Pending, sends, useSends, whereOf, wordsOf } from '../../lib/sends';
 import { SendStatus } from '../../components/SendStatus';
 import { SubAgentSheet } from '../../components/SubAgents';
 import { ContextBar, JumpToLatest, NeedsDock } from '../../components/ConvChrome';
@@ -314,12 +314,12 @@ function Conversation() {
                     ? { label: 'Take Over', onPress: () => void call(calls.takeOver(topic)).catch((e: Error) => store.toast({ text: e.message, tone: 'error' })) }
                     : undefined
             }
-            photos={!on}
-            onSend={(text, photos) => {
+            attach
+            onSend={(text, files) => {
               atEnd.current = true;
-              // Photos go up first (`put`), then the message names them; on the Mac it waits its
+              // Files go up first (`put`), then the message names them; on the Mac it waits its
               // turn while Claude works, as a queued message does.
-              if (photos.length) return sends.message(topic, text, async () => calls.send(topic, text, await Promise.all(photos.map(upload))), { photo: true });
+              if (files.length) return sends.message(topic, text, async () => calls.send(topic, text, await upload(files, on)), { files, ...where });
               // While Claude works, Send queues (after), as on the Mac; Steer is a long-press away.
               const msg = c?.working && !topic.startsWith('conv:task:') ? calls.queue(topic, text) : calls.send(topic, text);
               sends.message(topic, text, msg, where);
@@ -555,7 +555,7 @@ function PendingTurn({ s }: { s: Pending }) {
     <View style={{ alignItems: 'flex-end', paddingLeft: 48 }}>
       <View style={{ backgroundColor: color.card, borderRadius: 20, borderBottomRightRadius: 6, paddingVertical: 10, paddingHorizontal: 14, opacity: s.state === 'failed' ? 1 : 0.6, borderWidth: s.state === 'failed' ? 1 : 0, borderColor: color.error }}>
         <T v="body" style={{ fontSize: 15 }}>
-          {s.text || 'Photo'}
+          {wordsOf(s)}
         </T>
       </View>
       <SendStatus s={s} />

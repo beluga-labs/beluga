@@ -128,6 +128,7 @@ export default function Root() {
             <Stack.Screen name="inbox" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="sentinel/[id]" options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="ask" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+            <Stack.Screen name="share" options={{ animation: 'none' }} />
             <Stack.Screen name="viewer" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
             <Stack.Screen name="need/[id]" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
             {/* Opened from the viewer too, which is a modal: iOS then shows a pushed page as a lowered card, so there it is full screen. */}

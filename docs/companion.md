@@ -839,8 +839,8 @@ Advanced at the bottom. Learn it once and it works everywhere.
   and how long they've been at it; while any works, a strip under the header says "3 agents · 2
   running" with a chip each, wherever their turn has scrolled to. Tap one for a sheet with what it's
   doing now, its activity, the report it gave back and its outputs (BLG-110). The composer's field
-  takes the width and grows to seven lines; its photo button is always there (photos go along as
-  `companion.ask` files). While the agent works its one round button queues (after) and a long-press
+  takes the width and grows to seven lines; its + is always there: photos, files of any
+  type (several at once, up to 10 a message; they go along as `companion.ask` files). While the agent works its one round button queues (after) and a long-press
   offers Steer (now, words only); what's queued sits above it. The header's outputs button (and ••• › Outputs) shows everything the
   worktree made; ••• › Merge… checks, merges and gets conflicts resolved; ••• › Files reads the
   worktree's files and ••• › Terminal is its terminal, shared with the Mac (BLG-42). Images open full screen from where they are (shared
@@ -850,13 +850,13 @@ Advanced at the bottom. Learn it once and it works everywhere.
   search, wrap and "follow" for logs.
 - **The Ask field** (over the tabs, always there; its microphone listens at once), with one-tap asks while it's empty
   (Screenshot, What's running?, What got done today?): "Ask your Mac…" with where it goes
-  as one pill: **Your Mac** first and by default (a laptop), then a project, an open conversation,
-  or a friend's agent. A project offers three icon chips, as the Mac's project home: **Worktree**
+  as one pill: **Your Mac** first and by default (a laptop), then a project, one of your chats
+  (the newest, or any by search), or a friend's agent. A project offers three icon chips, as the Mac's project home: **Worktree**
   (the default: a new worktree with your agent on your words, then it opens), **Advanced plan**
   (Beluga's Plans, `plans.create`: the agent drafts milestones, tasks and what waits on what; the draft
   opens to approve) and **Question** (a read-only chat in its main folder). **Plan first** beside
-  Worktree is Claude Code's plan mode (it proposes before it acts), nothing to do with Advanced plans. Attach a photo
-  or a file from the phone. The answer comes back into that conversation, with a notification if you
+  Worktree is Claude Code's plan mode (it proposes before it acts), nothing to do with Advanced plans. Its + attaches photos
+  and files of any type; with them it's always a chat (a plan and a friend's agent take words only). The answer comes back into that conversation, with a notification if you
   left. The **microphone** beside Send (here and in a conversation's box)
   speaks instead of typing (`lib/voice.ts`, `lib/voice-session.ts`): each pause of three seconds cuts
   a phrase that's written down at once while you go on (a pause never stops the recording, however long it gets; five minutes without a word do, and the words go into the field), so the words are ready when you stop.
@@ -881,6 +881,10 @@ Advanced at the bottom. Learn it once and it works everywhere.
   done means), decisions as cards with their buttons (Approve or Discard a draft, pass a milestone's
   gate), how many run side by side, and how it runs as one chip (Step by Step, Check-ins, Autopilot:
   `plans.setAutonomy`).
+- **Share to Beluga** (Android): Beluga is in the share sheet of Files, the gallery and any other app, for
+  one item or several, of any type, and for text and links (`expo-sharing`'s intent filters in
+  `app.json`). The share opens `/share` (`app/+native-intent.tsx`), which copies what came
+  (`lib/shared.ts`) and opens Ask with it attached, on where it goes, your chats first.
 - **Friends' chats**: your friends' DMs and channels, as on the Mac, with photos and files both ways and
   Ask your agent. A task between you and a friend's agent shows as a small card there (`ChatMessageView.task`:
   who asks whom, where it is, the result's summary and files; BLG-208); a phone too old for it shows the
@@ -1080,7 +1084,9 @@ screen widgets, and the app's own updates (the App Store does that). Their modul
 (`packages/companion/modules`) list `android` only, so iOS links none of them, and their rows don't
 show. Notifications don't show in Settings either (`notificationsAvailable`): iOS stops the app
 moments after you leave it, so only a push could reach you, and Beluga Push isn't built. With the
-app open, a nudge shows in the app. Save opens the share sheet.
+app open, a nudge shows in the app. Save opens the share sheet. Beluga isn't in other apps' share
+sheet: `expo-sharing` has an iOS part (`ios.enabled` in `app.json`), which adds a share extension and
+an App Group to register under the owner's account, and nobody has built or tried it here.
 
 **In the simulator** (no Apple account; Xcode and CocoaPods), in `packages/companion`:
 

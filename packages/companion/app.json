@@ -85,6 +85,20 @@
         }
       ],
       [
+        "expo-sharing",
+        {
+          "android": {
+            "enabled": true,
+            "singleShareMimeTypes": [
+              "*/*"
+            ],
+            "multipleShareMimeTypes": [
+              "*/*"
+            ]
+          }
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

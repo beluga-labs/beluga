@@ -58,7 +58,7 @@ async function onPhone(pcm: Uint8Array, language: string): Promise<string> {
 
 /** A phrase written down on your Mac (BLG-140): the WAV goes up (`put`), the words come back. */
 async function onMac(pcm: Uint8Array, language: string, prompt: string | undefined): Promise<Pick<TranscriptView, 'text' | 'missed'>> {
-  const ref = await store.put('voice.wav', 'audio/wav', toB64(wavOf(pcm)));
+  const ref = await store.put('voice.wav', 'audio/wav', wavOf(pcm));
   const r = await store.call<TranscriptView>(calls.transcribe(ref, computerModel(language, macWhisper()), language, prompt), { queue: false });
   return r ?? { text: '' };
 }

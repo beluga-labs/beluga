@@ -39,9 +39,10 @@ app/                 expo-router screens
   viewer.tsx         images full screen: opens from the thumbnail, pinch, swipe between, swipe down
   reader.tsx         text outputs (logs, txt, json, md): find, wrap, follow a growing log
   plan/[id].tsx      a plan: decisions, milestones as a timeline, tasks
-  chat/[id].tsx      friends' DMs and channels; photos; Ask Claude
+  chat/[id].tsx      friends' DMs and channels; photos and files; Ask Claude
   person/[id].tsx    Message · Ask their Claude · Screenshot
   ask.tsx            the Ask sheet (target one tap away)
+  share.tsx          what another app shares with Beluga: opens Ask with it attached (Android)
   needs.tsx, need/[id].tsx   all that needs you; one item's "•••" sheet (Always, open, details)
   settings.tsx       basics on top (computer, notifications, appearance, sign out), Advanced below
 components/          ui kit (Card, IconBadge, Pill, Row, Button, More), Sheet, Options, Needs
