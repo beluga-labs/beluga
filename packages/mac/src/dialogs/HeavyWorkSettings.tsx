@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HEAVY_RUNS_MAX, HEAVY_WORKERS_MAX, HEAVY_WORK_DEFAULT, type HeavyMode, type HeavyStatus, type HeavyWork, heavyBudgetLine, heavyFor, heavyTitle, withWaiting, heavyWhere } from '@beluga/shared/heavy-work.js';
+import { HEAVY_RUNS_MAX, HEAVY_WORKERS_MAX, HEAVY_WORK_DEFAULT, type HeavyMode, type HeavyStatus, type HeavyWork, heavyBudgetLine, heavyFor, heavyGB, heavyTitle, withWaiting, heavyWhere } from '@beluga/shared/heavy-work.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Segmented, cx } from '../components/ui.js';
 import { HEAVY_ICON } from '../chat/HeavyWait.js';
@@ -53,7 +53,7 @@ function NowList({ status, refresh }: { status: HeavyStatus; refresh: () => void
           <span className={h.title}>{heavyTitle(w)}</span>
           <span className={h.where}>{heavyWhere(w)}</span>
           <span className={h.state}>
-            {w.reason === 'memory' ? 'Waits: memory low' : 'Waits for a turn'} · {heavyFor(w.since, now)}
+            {w.reason === 'memory' ? `Waits for memory${w.needGB ? `, needs about ${heavyGB(w.needGB)}` : ''}` : 'Waits for a turn'} · {heavyFor(w.since, now)}
           </span>
           <Button size="small" icon="play" onClick={() => runNow(w.id)} title="Starts it now, past the limit">
             Run now

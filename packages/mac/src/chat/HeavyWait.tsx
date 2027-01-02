@@ -57,7 +57,7 @@ interface HeavyWaitViewProps {
 
 /** The strip itself, from what the gate says now. */
 export function HeavyWaitView({ status, wait, now, starting, onRunNow, onSettings }: HeavyWaitViewProps) {
-  const limit = wait.reason === 'memory' ? 1 : (status.budget?.runs ?? status.running.length);
+  const limit = status.budget?.runs ?? status.running.length;
   const turns = Math.max(limit, status.running.length);
   const free = status.freeMemory;
   return (
@@ -70,7 +70,7 @@ export function HeavyWaitView({ status, wait, now, starting, onRunNow, onSetting
           Waiting for a turn · {heavyTitle(wait)}
           <span className={s.since}>{heavyFor(wait.since, now)}</span>
         </div>
-        <div className={s.detail}>{heavyWaitReason(status, wait.reason)}</div>
+        <div className={s.detail}>{heavyWaitReason(status, wait)}</div>
         <div className={s.meters}>
           <Tip label={`${status.running.length} of ${limit} turns taken`}>
             <span className={s.meter}>
