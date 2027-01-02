@@ -21,6 +21,7 @@ import { rowHolders } from '@beluga/core/threads/holder.js';
 import { workspaceSignal } from './attention-model.js';
 import { useFilterView } from './ChatFilter.js';
 import { allUnder, insideOf, nestingOf, shownUnder } from './nesting.js';
+import { worksInWords } from './ProjectMarks.js';
 import { Row } from './sidebar-parts.js';
 import { WorkspaceRow, type WorkspaceFold } from './workspace-row.js';
 import s from './subagents.module.css';
@@ -278,9 +279,9 @@ function FamilyRow({ row, indent, selected, onOpen }: { row: ThreadFamilyRow; in
       selected={selected}
       className={cx(s.row, !isThreadWorking(row.state) && s.quiet)}
       icon={<FamilyMark row={row} />}
-      aria-label={`${row.kind === 'agent' ? 'Sub-agent' : 'Thread'} ${row.title}, ${word}`}
+      aria-label={`${row.kind === 'agent' ? 'Sub-agent' : 'Thread'} ${row.title}${row.project ? `, in ${row.project.name}` : ''}, ${word}`}
       label={<FamilyTitle row={row} />}
-      detail={[row.kind === 'agent' ? `Sub-agent: ${row.title}` : `Thread: ${row.title}`, row.agent, row.model, word].filter(Boolean).join(' · ')}
+      detail={[row.kind === 'agent' ? `Sub-agent: ${row.title}` : `Thread: ${row.title}`, row.agent, row.model, word].filter(Boolean).join(' · ') + worksInWords(row.project ? [row.project.name] : [])}
       onClick={onOpen}
       trailing={row.state === 'needs_you' ? <span className={s.needs}>Needs you</span> : <FamilyEnd row={row} now={now} />}
     />

@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 98 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 99 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -251,6 +251,8 @@ export const COMPANION_PROTO = { major: 1, minor: 98 } as const;
  * 1.98 (BLG-2000): Full Beluga, the computer's own page over this link, for a phone it allowed (`HomeView.mac.full`,
  * `web_open` / `web_ack` / `web_close` and a binary frame, `companion.full.ask`). An older computer sends no `full`:
  * the app says to update it. An older phone drops what it doesn't know.
+ * 1.99: `ThreadFamilyView.children[].project`: the project a thread works in, when that isn't its chat's. An older phone
+ * drops it; an older computer sends none.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92, full: 98 } as const;
 
@@ -976,7 +978,7 @@ const ThreadStateView = z.union([z.enum(['queued', 'running', 'needs_you', 'wait
 export const ThreadFamilyView = z.object({
   /** No `topic`: nothing to open (removed, or a Your Mac chat). `gone`: removed, and only its title stays. */
   parent: z.object({ title: z.string().max(300), topic: Topic.optional(), state: ThreadStateView.optional(), gone: z.boolean() }).optional(),
-  children: z.array(z.object({ id, topic: Topic, title: z.string().max(300), state: ThreadStateView, working: z.boolean(), harness: AgentRefView })).max(100),
+  children: z.array(z.object({ id, topic: Topic, title: z.string().max(300), /** 1.99: the project it works in, when that isn't the chat's. */ project: z.string().max(200).optional(), state: ThreadStateView, working: z.boolean(), harness: AgentRefView })).max(100),
   /** SINCE.threadAgents: its native sub-agents, read-only (no Stop, no page of their own), with the chat's harness. */
   agents: z.array(z.object({ id, title: z.string().max(300), state: ThreadStateView, startedAt: ts.optional(), harness: AgentRefView })).max(40).optional(),
   /** This chat's workspace id: `threads.stopAll` takes it. */

@@ -5,6 +5,7 @@ import { Dot, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
+import { ProjectMarks } from '../layout/ProjectMarks.js';
 import { onMachine } from '../machines/pane-model.js';
 import { FamilyEnd, FamilyMark } from './FamilyRow.js';
 import { THREAD_WORDS, type ThreadFamilyRow, startedHere, startedWords } from './threads-model.js';
@@ -56,7 +57,7 @@ function More({ rows, className }: { rows: readonly ThreadFamilyRow[]; className
   const actions = useActions();
   if (!rows.length) return null;
   return (
-    <ActionsDropdown items={rows.map((row) => ({ label: `${row.title} · ${THREAD_WORDS[row.state]}`, onSelect: () => openThread(actions, row) }))}>
+    <ActionsDropdown items={rows.map((row) => ({ label: `${row.title}${row.project ? ` · ${row.project.name}` : ''} · ${THREAD_WORDS[row.state]}`, onSelect: () => openThread(actions, row) }))}>
       <button type="button" className={className} aria-label={`Show ${rows.length} more`}>
         +{rows.length} more
       </button>
@@ -69,9 +70,10 @@ function Chip({ row }: { row: ThreadFamilyRow }) {
   const actions = useActions();
   const now = useNow(row.state === 'running');
   return (
-    <button type="button" className={s.chip} data-state={row.state} aria-label={`Open ${row.kind === 'worktree' ? 'worktree' : 'thread'} ${row.title}`} title={`Open ${row.title}`} onClick={() => openThread(actions, row)}>
+    <button type="button" className={s.chip} data-state={row.state} aria-label={`Open ${row.kind === 'worktree' ? 'worktree' : 'thread'} ${row.title}${row.project ? `, in ${row.project.name}` : ''}`} title={`Open ${row.title}${row.project ? `, in ${row.project.name}` : ''}`} onClick={() => openThread(actions, row)}>
       <FamilyMark row={row} />
       <span className={s.name}>{row.title}</span>
+      {row.project ? <ProjectMarks projects={[row.project]} /> : null}
       <FamilyEnd row={row} now={now} />
     </button>
   );

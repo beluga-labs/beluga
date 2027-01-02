@@ -71,6 +71,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The chip's gap is the icon's space. */
+.chip > :global([data-project-marks]) {
+  margin-left: 0;
+}
 .more,
 .moreNarrow {
   flex: none;

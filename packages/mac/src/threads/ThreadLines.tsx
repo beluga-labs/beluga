@@ -49,6 +49,7 @@ export function ThreadStartLine({ thread }: { thread: ThreadStart }) {
           {thread.title}
         </button>
       )}
+      {thread.project ? <span>in {thread.project.name}</span> : null}
     </div>
   );
 }
