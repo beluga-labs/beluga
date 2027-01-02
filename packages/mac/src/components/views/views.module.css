@@ -2114,6 +2114,7 @@ th[style*='right'] .th {
   font-size: 11px;
   font-weight: 600;
   color: var(--text-2);
+}
 
 /*
  * A phone: the title keeps a line of its own (the card's tools go under it when both don't fit), and a wide
