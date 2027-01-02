@@ -174,7 +174,7 @@ export function TextView({ name, shape, doc, live, raw, tools, onScroll }: { rea
               autoCorrect={false}
               returnKeyType="search"
               onSubmitEditing={() => jump(1)}
-              style={{ flex: 1, color: color.text, fontSize: 15, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) }}
+              style={{ flex: 1, color: color.text, fontSize: 15, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', fontSize: 16 } as object) : {}) }}
             />
             <T v="caption" style={{ fontVariant: ['tabular-nums'] }}>
               {query ? `${hits.length ? hit + 1 : 0}/${hits.length}` : ''}

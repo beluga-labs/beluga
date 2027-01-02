@@ -201,6 +201,33 @@ describe('live runs', () => {
     expect(script.options?.env).toMatchObject({ CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' });
   });
 
+  describe('news of a cut-off background command, which Claude Code takes in by itself', () => {
+    const news = { ...result(''), origin: { kind: 'task-notification' }, num_turns: 0 };
+    const taken = (uuid: string) => ({ type: 'command_lifecycle', state: 'started', command_uuid: uuid });
+    const backend = () => createClaudeBackend({ cwd: '/tmp', autoEdit: false, additionalDirectories: [], bridge });
+
+    it('coming first in a resumed session, it is not the answer: the request is', async () => {
+      // With a suggestion still to come (as in your chats), a run that is over returns at once and reads no more answers.
+      script.prompts = [];
+      script.turns = [() => [news, taken('req-1'), text('picked it up'), { ...result('picked it up'), user_message_uuids: ['req-1'] }]];
+      const answers: string[] = [];
+      expect(await backend().run(runInput({ promptId: 'req-1', onAnswered: (t) => void answers.push(t), onSuggestion: () => undefined }))).toBe('picked it up');
+      expect(answers).toEqual(['picked it up']);
+    });
+
+    it('between turns, it does not answer a message that waits', async () => {
+      let send: ((f: FollowUp) => boolean) | undefined;
+      script.prompts = [];
+      script.turns = [() => [taken('req-1'), tasks('job'), text('started'), result('started')], () => [news, tasks(), text('yes'), result('yes')]];
+      const answers: string[] = [];
+      const done = backend().run(runInput({ promptId: 'req-1', onFollowUps: (s) => void (send = s) }));
+      await vi.waitFor(() => expect(send).toBeDefined());
+      send!({ prompt: 'and?', requesterName: 'kay', viaAgent: false, context: [], onEvent: () => undefined, onDone: (t) => void answers.push(t), onError: () => undefined });
+      expect(await done).toBe('started');
+      expect(answers).toEqual(['yes']);
+    });
+  });
+
   it('a follow-up for another model switches Claude Code to it before it reads the message; the same model, nothing', async () => {
     let send: ((f: FollowUp) => boolean) | undefined;
     script.prompts = [];

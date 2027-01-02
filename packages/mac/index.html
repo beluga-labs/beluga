@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light dark" />
     <title>Beluga</title>
-    <!-- Installable from a browser (`beluga web`): Add to Home Screen / Dock. No service worker: nothing is kept offline. -->
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Installable from a browser (`beluga web`): Add to Home Screen / Dock (docs/web.md, Installing it). -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -15,6 +15,7 @@
     <meta name="theme-color" content="#f4f5f9" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1e1e21" media="(prefers-color-scheme: dark)" />
     <!-- A browser on the web port: the computer's choices and an early socket (docs/web.md). Nothing in the app. -->
+    <script src="/web-app.js"></script>
     <script src="/web-start.js"></script>
     <script src="/zod-jitless.js"></script>
     <script src="/first-paint.js"></script>

@@ -208,8 +208,9 @@
   .segmented {
     flex: 1 0 calc(100% + 24px);
     gap: 6px;
-    margin: 0 -12px;
-    padding: 0 12px;
+    /* A pixel above and below for the picked one's outline: what scrolls sideways is cut there too. */
+    margin: -1px -12px;
+    padding: 1px 12px;
     overflow-x: auto;
     scrollbar-width: none;
     border-radius: 0;

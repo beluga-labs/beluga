@@ -175,7 +175,7 @@ const FRAME_ROOM = MAX_COMPANION_FRAME - 16 * 1024;
 /**
  * One page of a file, read-only: up to FILE_PAGE bytes from `off`, ending at a line's end unless
  * it's the last page, with secrets it holds redacted. A file that isn't UTF-8 text says `binary`.
- * With `refs`, the first page carries the file as an output (1.98): you opened this one, so you can
+ * With `refs`, the first page carries the file as an output (1.100): you opened this one, so you can
  * save it on the phone by the same way, and under the same rules, as a file your agent gives you.
  */
 export async function readPage(root: string, rel: string, off = 0, refs?: RefTable): Promise<FilePageView> {

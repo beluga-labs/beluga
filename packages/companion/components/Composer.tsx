@@ -1,12 +1,11 @@
 import { Image } from 'expo-image';
-import { ArrowUp, ChevronDown, ChevronUp, Clock, Factory, ImagePlus, Laptop, ListPlus, Navigation, Plus, Square, X } from 'lucide-react-native';
+import { ArrowUp, ChevronDown, ChevronUp, Clock, Factory, Laptop, ListPlus, Navigation, Plus, Square, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, withSpring } from 'react-native-reanimated';
-import { composerPlan, FIELD_LINE_HEIGHT, FIELD_PAD, fieldHeight, MAX_PHOTOS } from '../lib/composer';
+import { type Attachment, composerPlan, FIELD_LINE_HEIGHT, FIELD_PAD, fieldHeight } from '../lib/composer';
 import { useSupports } from '../lib/hooks';
-import { type Photo, pickPhotos, withPhotos } from '../lib/pick';
-import { store } from '../lib/store';
+import { useAttachments } from '../lib/pick';
 import { color, ink, spring, tint } from '../lib/theme';
 import { appendSpoken } from '../lib/dictate';
 import { useKeyboardProgress } from '../lib/keyboard';
@@ -14,7 +13,8 @@ import { useVoice, voiceAvailable } from '../lib/voice';
 import { type Option, Options } from './Options';
 import { InlineThing } from './render/Inline';
 import { chatMentionsAsTitles, parseChatRef } from '../lib/render';
-import { Card, haptic, Press, T } from './ui';
+import { fileIcon } from './fileIcon';
+import { Card, haptic, Press, T, toneInk } from './ui';
 import { VoiceButton, VoiceNote, VoiceStage, voiceActive } from './Voice';
 import { matchTags, withTag } from '../../../src/shared/agent-tags';
 import { AgentMarkIcon, agentMark } from './AgentMark';
@@ -46,15 +46,14 @@ function TagChips({ tags, onPick }: { readonly tags: readonly (Tag | PlaceChip)[
 
 /**
  * Write to your Mac: a field that takes the width and grows with what you write (up to seven
- * lines, then it scrolls inside), a photo button that's there whatever you've written, and one
- * round button: Send, or Stop (rose, while Claude works and there's nothing to send). While Claude
+ * lines, then it scrolls inside), a + that's there whatever you've written (photos, files of any
+ * type, and the chat's Ask Claude), and one round button: Send, or Stop (rose, while Claude works and there's nothing to send). While Claude
  * works the button queues (after what it's doing, the Mac's ↩) and a long-press offers Steer (now,
- * the Mac's ⌥↩); what's queued shows above the field. Which does what: lib/composer.ts. More to
- * add than the photo (the chat's Ask Claude) folds with it into one + (a narrow phone's row fits).
+ * the Mac's ⌥↩); what's queued shows above the field. Which does what: lib/composer.ts.
  *
  * The microphone beside it (BLG-161): each pause is written down while you talk; ■ puts the words in
  * the field to edit, the round button sends them as you said them (queued, while Claude works).
- * While it listens, the + and photo step aside so the words have the width.
+ * While it listens, the + steps aside so the words have the width.
  */
 
 /** What waits for Claude here: your messages, and messages from your other chats with their source (1.46). Steer with one now, or take it out. */
@@ -131,22 +130,34 @@ function QueuedFrom({ origin }: { readonly origin: { ref: string; title: string;
   );
 }
 
-/** The photos going with the message, small, each with its ×. */
-export function PhotoStrip({ photos, onRemove }: { readonly photos: readonly Photo[]; readonly onRemove: (uri: string) => void }) {
-  if (!photos.length) return null;
+/** What goes with the message, small, each with its ×: a photo as its picture, any other file by its name. */
+export function AttachmentStrip({ files, onRemove }: { readonly files: readonly Attachment[]; readonly onRemove: (uri: string) => void }) {
+  if (!files.length) return null;
   return (
     <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ gap: 8, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 2 }}>
-        {photos.map((p) => (
-          <Animated.View key={p.uri} entering={FadeIn.duration(200)} exiting={FadeOut.duration(140)} style={{ width: 64, height: 64 }}>
-            <Image source={{ uri: p.uri }} style={{ width: 64, height: 64, borderRadius: 14, backgroundColor: color.sunken }} contentFit="cover" />
-            <Press onPress={() => onRemove(p.uri)} accessibilityLabel="Remove photo" hitSlop={8} style={{ position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: color.card }}>
+        {files.map((p) => (
+          <Animated.View key={p.uri} entering={FadeIn.duration(200)} exiting={FadeOut.duration(140)} style={{ height: 64 }}>
+            {p.mime.startsWith('image/') ? <Image source={{ uri: p.uri }} style={{ width: 64, height: 64, borderRadius: 14, backgroundColor: color.sunken }} contentFit="cover" /> : <FileTile name={p.name} />}
+            <Press onPress={() => onRemove(p.uri)} accessibilityLabel={`Remove ${p.name}`} hitSlop={8} style={{ position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: color.card }}>
               <X color={color.text2} size={13} strokeWidth={1.9} />
             </Press>
           </Animated.View>
         ))}
       </ScrollView>
     </Animated.View>
+  );
+}
+
+function FileTile({ name }: { readonly name: string }) {
+  const { Icon, tone } = fileIcon(name, false);
+  return (
+    <View style={{ height: 64, width: 168, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, paddingRight: 30, borderRadius: 14, backgroundColor: color.sunken }}>
+      <Icon color={toneInk(tone)} size={20} />
+      <T v="caption" c={color.text} numberOfLines={2} style={{ flex: 1, fontWeight: '600' }}>
+        {name}
+      </T>
+    </View>
   );
 }
 
@@ -161,15 +172,15 @@ export function Composer({
   bottom = 0,
   more = [],
   above,
-  photos: canAttach,
+  attach: canAttach,
   tags = [],
   places = [],
   refill,
   disabledAction,
 }: {
   readonly placeholder: string;
-  /** Send (and, while Claude works, queue) what you wrote, with the photos you attached. */
-  readonly onSend: (text: string, photos: readonly Photo[]) => void;
+  /** Send (and, while Claude works, queue) what you wrote, with what you attached. */
+  readonly onSend: (text: string, files: readonly Attachment[]) => void;
   readonly onStop?: () => void;
   /** Stop was pressed and the agent hasn't ended yet (it can take a few seconds): the button says so. */
   readonly stopping?: boolean;
@@ -178,12 +189,12 @@ export function Composer({
   readonly working?: boolean;
   readonly disabled?: string;
   readonly bottom?: number;
-  /** More to add beside the photo (the chat's Ask Claude): with it, behind one +. */
+  /** More to add (the chat's Ask Claude), behind the same +. */
   readonly more?: readonly Option[];
   /** Above the field: what's queued. */
   readonly above?: React.ReactNode;
-  /** Photos can go with a message: the photo button, there whatever you've written. */
-  readonly photos?: boolean;
+  /** Photos and files can go with a message. */
+  readonly attach?: boolean;
   /** The room's agent tags (BLG-520): offered as chips while "@…" is being typed. */
   readonly tags?: readonly Tag[];
   /** Your places (1.77): offered the same way. */
@@ -198,16 +209,16 @@ export function Composer({
     if (refill?.text) setText((t) => [refill.text, t.trim()].filter(Boolean).join('\n'));
   }, [refill?.key]);
   const [h, setH] = useState(fieldHeight(0));
-  const [pics, setPics] = useState<readonly Photo[]>([]);
+  const files = useAttachments();
   const [menu, setMenu] = useState(false);
   const [adding, setAdding] = useState(false);
   // What the long-press sheet sends, read when its row is tapped (after the sheet has closed).
-  const now = useRef({ text: '', pics: [] as readonly Photo[] });
-  now.current = { text, pics };
+  const now = useRef({ text: '', files: files.list });
+  now.current = { text, files: files.list };
   const said = useRef<(words: string) => void>(() => {});
   const voice = useVoice({ text: (words) => setText((t) => appendSpoken(t, words)), send: (words) => said.current(words) });
   const speaking = voice.view.phase === 'listening' || voice.view.phase === 'writing' || (voice.view.phase === 'getting' && voice.view.kept === true);
-  const plan = composerPlan({ working: Boolean(working), hasText: text.trim().length > 0 || speaking, photos: pics.length, canSteer: Boolean(onSteer), canStop: Boolean(onStop) });
+  const plan = composerPlan({ working: Boolean(working), hasText: text.trim().length > 0 || speaking, files: files.list.length, canSteer: Boolean(onSteer), canStop: Boolean(onStop) });
   const live = plan.tap !== 'idle';
   const btn = useAnimatedStyle(() => ({ transform: [{ scale: withSpring(live ? 1 : 0.9, spring.bouncy) }] }));
   // With the keyboard up the home indicator is under it: the composer drops that inset and sits on the keyboard (iOS).
@@ -234,36 +245,29 @@ export function Composer({
   }
   const send = (how: 'send' | 'steer') => {
     const words = now.current.text.trim();
-    const attached = now.current.pics;
+    const attached = now.current.files;
     if (!words && !attached.length) return;
     haptic.commit();
     if (how === 'steer' && onSteer && words && !attached.length) onSteer(words);
     else onSend(words, attached);
     setText('');
-    setPics([]);
+    files.clear();
     setH(fieldHeight(0));
   };
-  // Said and written down: sent (or queued) with the photos, as the round button would.
+  // Said and written down: sent (or queued) with the files, as the round button would.
   said.current = (spoken) => {
     const words = appendSpoken(now.current.text, spoken).trim();
     if (!words) return;
-    onSend(words, now.current.pics);
+    onSend(words, now.current.files);
     setText('');
-    setPics([]);
+    files.clear();
     setH(fieldHeight(0));
   };
-  const full = pics.length >= MAX_PHOTOS;
-  const attach = async () => {
-    if (full) return;
-    const picked = await pickPhotos(MAX_PHOTOS - pics.length).catch((e: Error) => (store.toast({ text: e.message, tone: 'error' }), []));
-    if (picked.length) setPics((l) => withPhotos(l, picked, MAX_PHOTOS));
-  };
-  // What can go with the message: one is its own button, more are behind one +.
-  const adds: readonly Option[] = [...(canAttach ? [{ Icon: ImagePlus, label: 'Add photos', tone: 'sky' as const, hidden: full, onPress: () => void attach() }] : []), ...more];
-  const One = adds.length === 1 ? adds[0]!.Icon : undefined;
+  // What can go with the message, behind one +.
+  const adds: readonly Option[] = [...(canAttach && !files.full ? files.options : []), ...more];
   const recording = voiceActive(voice.view);
   // While Claude works, one quiet line says what the button does (no second button).
-  const hint = stopping ? 'Stopping your agent…' : plan.more.length ? 'Goes after what your agent is doing · hold ↑ to steer now' : working && plan.tap === 'queue' && pics.length ? 'Photos go after what your agent is doing' : undefined;
+  const hint = stopping ? 'Stopping your agent…' : plan.more.length ? 'Goes after what your agent is doing · hold ↑ to steer now' : working && plan.tap === 'queue' && files.list.length ? 'Goes after what your agent is doing' : undefined;
   return (
     <Animated.View style={[{ paddingHorizontal: 10, paddingTop: 6, gap: 6 }, foot]}>
       {above}
@@ -282,17 +286,13 @@ export function Composer({
             <VoiceNote voice={voice} />
           </View>
         ) : null}
-        <PhotoStrip photos={pics} onRemove={(uri) => setPics((l) => l.filter((p) => p.uri !== uri))} />
+        <AttachmentStrip files={files.list} onRemove={files.remove} />
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2 }}>
-          {recording ? null : adds.length > 1 ? (
-            <Press onPress={() => (Keyboard.dismiss(), setAdding(true))} accessibilityLabel="Add" accessibilityHint={adds.map((o) => o.label).join(', ')} hitSlop={4} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
+          {recording || !(canAttach || more.length) ? null : (
+            <Press onPress={() => (Keyboard.dismiss(), setAdding(true))} disabled={!adds.length} accessibilityLabel="Add" accessibilityHint={adds.map((o) => o.label).join(', ')} hitSlop={4} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', opacity: adds.length ? 1 : 0.4 }}>
               <Plus color={color.text2} size={22} />
             </Press>
-          ) : One ? (
-            <Press onPress={adds[0]!.onPress} disabled={canAttach && full} accessibilityLabel={adds[0]!.label} hitSlop={4} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', opacity: canAttach && full ? 0.4 : 1 }}>
-              <One color={color.text2} size={21} />
-            </Press>
-          ) : null}
+          )}
           {recording ? (
             // While it records, the stage is the field: the blob, and the words landing where they'll stay.
             <View style={{ flex: 1, minWidth: 0, paddingLeft: 10 }}>
@@ -315,7 +315,7 @@ export function Composer({
                 lineHeight: FIELD_LINE_HEIGHT,
                 paddingTop: FIELD_PAD,
                 paddingBottom: FIELD_PAD,
-                paddingLeft: adds.length ? 4 : 12,
+                paddingLeft: canAttach || more.length ? 4 : 12,
                 paddingRight: 6,
                 minHeight: fieldHeight(0),
                 maxHeight: fieldHeight(Number.POSITIVE_INFINITY),
@@ -324,9 +324,9 @@ export function Composer({
                 ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
               }}
               onKeyPress={(e) => {
-                // On the web, Enter sends (Shift+Enter is a new line); ⌥↩ steers, as on the Mac.
+                // At a keyboard, Enter sends (Shift+Enter is a new line); ⌥↩ steers, as on the Mac. A phone's own Enter is a new line.
                 const ne = e.nativeEvent as unknown as { key: string; shiftKey?: boolean; altKey?: boolean };
-                if (Platform.OS === 'web' && ne.key === 'Enter' && !ne.shiftKey) {
+                if (Platform.OS === 'web' && ne.key === 'Enter' && !ne.shiftKey && matchMedia('(pointer: fine)').matches) {
                   (e as unknown as { preventDefault(): void }).preventDefault();
                   if (plan.tap === 'stop' || plan.tap === 'idle') return;
                   send(ne.altKey === true && plan.more.includes('steer') ? 'steer' : 'send');

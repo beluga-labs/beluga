@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { usePhoneLayout } from '../../lib/phone-layout.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { dndActive } from '@beluga/shared/quiet.js';
 import { IconButton } from '../../components/ui.js';
@@ -95,6 +96,24 @@ export function Visitor() {
   return visit ? <Comes key={visit.key} visit={visit} leaving={leaving} here={here} leave={() => setLeaving(true)} /> : null;
 }
 
+/** On a phone the card stays over the message box, however tall that gets (a picture in it, a long message). */
+function useAboveTheBox(card: RefObject<HTMLElement | null>, shown: boolean): void {
+  const phone = usePhoneLayout();
+  useLayoutEffect(() => {
+    const box = phone && shown ? document.querySelector<HTMLElement>('[data-composer-box]') : null;
+    if (!box) return;
+    const place = (): void => card.current?.style.setProperty('bottom', `${Math.round(window.innerHeight - box.getBoundingClientRect().top + 12)}px`);
+    const watch = new ResizeObserver(place);
+    watch.observe(box);
+    window.addEventListener('resize', place);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', place);
+      card.current?.style.removeProperty('bottom');
+    };
+  }, [phone, shown]);
+}
+
 function Comes({ visit, leaving, here, leave }: { visit: Visit; leaving: boolean; here: boolean; leave: () => void }) {
   const a = useSentinelActions();
   const item = useApp((st) => st.sentinel.items.find((x) => x.id === visit.sentinelId));
@@ -123,6 +142,8 @@ function Comes({ visit, leaving, here, leave }: { visit: Visit; leaving: boolean
   useEffect(() => {
     if (settled) goes.current();
   }, [settled]);
+  const card = useRef<HTMLElement>(null);
+  useAboveTheBox(card, item !== undefined);
   if (!item) return null;
   // You dealt with it: its notification is read, on every screen.
   const dealt = (): void => {
@@ -133,7 +154,7 @@ function Comes({ visit, leaving, here, leave }: { visit: Visit; leaving: boolean
   const said = splitSaid(visit.text);
   const why = visit.thought ? splitSaid(visit.thought).first : visit.askId ? undefined : said.rest;
   return (
-    <aside className={s.visitor} data-leaving={leaving || undefined} data-testid="sentinel-visit" aria-label={`${me.name} came by`} onClick={dealt} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
+    <aside ref={card} data-visitor="" className={s.visitor} data-leaving={leaving || undefined} data-testid="sentinel-visit" aria-label={`${me.name} came by`} onClick={dealt} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
       <div
         className={s.says}
         role="status"

@@ -5,7 +5,7 @@ import { ofPlan } from './method-tool.js';
 
 const task: Scope = { on: 'task', arg: 'task' };
 const plan: Scope = { on: 'plan', arg: 'plan' };
-const sentinel: Scope = { on: 'sentinel', arg: 'sentinel' };
+const sentinel: Scope = { on: 'sentinel', arg: 'whale' };
 const dashboard: Scope = { on: 'dashboard', arg: 'dashboard' };
 const board: Scope = { on: 'board', arg: 'board' };
 const project: Scope = { on: 'project', arg: 'project' };
@@ -70,24 +70,24 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'plan_remove', method: 'plans.remove', params: ['plan'], scope: plan, takes: ofPlan, description: 'Delete a plan. A person is asked each time.' },
   { name: 'plan_set_style', method: 'plans.setStyle', params: ['style'], scope: none, description: 'Set how you like plans cut.' },
   // ---- sentinels
-  { name: 'sentinel_duplicate', method: 'sentinel.duplicate', params: ['sentinel'], scope: sentinel, description: 'Copy a whale. The copy starts paused.' },
-  { name: 'sentinel_run_delete', method: 'sentinel.runDelete', params: ['run', 'what'], scope: none, takes: (a, calls) => calls.family(calls.chatsOf('run', String(a.run)), 'archive'), description: 'Delete one run of a whale, or only its chat. A person is asked each time.' },
-  { name: 'sentinel_stop_run', method: 'sentinel.stop', params: ['run'], scope: none, description: 'Stop a whale\'s run.' },
-  { name: 'sentinel_runs', method: 'sentinel.runs', params: ['sentinel'], scope: sentinel, description: 'A whale\'s last runs, newest first.' },
-  { name: 'sentinel_run_get', method: 'sentinel.runGet', params: ['run'], scope: none, description: 'One run: its steps\' outputs and its report.' },
-  { name: 'sentinel_ask', method: 'sentinel.ask', params: ['sentinel', 'words'], scope: sentinel, description: 'Your agent changes a whale from your words.' },
-  { name: 'sentinel_recipes', method: 'sentinel.recipes', params: [], scope: { on: 'nothing_private' }, description: 'The ready-made whales Beluga offers.' },
-  { name: 'sentinel_document', method: 'sentinel.document', params: ['sentinel', 'metric', 'column', 'cell'], scope: sentinel, description: 'A document that a whale keeps in a column.' },
-  { name: 'sentinel_storage_document', method: 'sentinel.storageDocument', params: ['sentinel', 'metric', 'column', 'cell'], scope: sentinel, description: 'A stored object that a whale\'s column names.' },
-  { name: 'sentinel_data', method: 'sentinel.dataList', params: ['sentinel'], scope: sentinel, description: 'What a whale keeps: its metrics and its runs\' files.' },
-  { name: 'sentinel_file', method: 'sentinel.file', params: ['sentinel', 'name', 'max'], scope: sentinel, description: 'A file in a whale\'s own folder (sentinel_data lists them), with secrets redacted.' },
-  { name: 'sentinel_run_file', method: 'sentinel.runFile', params: ['run', 'name'], scope: none, description: 'A run\'s file, with secrets redacted.' },
-  { name: 'sentinel_data_export', method: 'sentinel.dataExport', params: ['sentinel', 'what'], scope: sentinel, description: 'Write a metric\'s history or a run\'s files to the Downloads folder.' },
-  { name: 'sentinel_run_row', method: 'sentinel.runRow', params: ['sentinel', 'metric', 'column', 'row'], scope: sentinel, description: 'Run the whale that an action column names, with this row.' },
-  { name: 'sentinel_chat_new', method: 'sentinel.chatNew', params: [], scope: none, description: 'Start a new pod chat.' },
-  { name: 'sentinel_chat_open', method: 'sentinel.chatOpen', params: ['chat'], scope: none, description: 'Make one pod chat the open one.' },
-  { name: 'sentinel_chat_clear', method: 'sentinel.chatClear', params: ['chat'], scope: none, description: 'Clear a pod chat. A person is asked each time.' },
-  { name: 'sentinel_chat_delete', method: 'sentinel.chatDelete', params: ['chat'], scope: none, description: 'Delete a pod chat. A person is asked each time.' },
+  { name: 'whale_duplicate', method: 'sentinel.duplicate', params: ['whale'], scope: sentinel, description: 'Copy a whale. The copy starts paused.' },
+  { name: 'whale_run_delete', method: 'sentinel.runDelete', params: ['run', 'what'], scope: none, takes: (a, calls) => calls.family(calls.chatsOf('run', String(a.run)), 'archive'), description: 'Delete one run of a whale, or only its chat. A person is asked each time.' },
+  { name: 'whale_stop_run', method: 'sentinel.stop', params: ['run'], scope: none, description: 'Stop a whale\'s run.' },
+  { name: 'whale_runs', method: 'sentinel.runs', params: ['whale'], scope: sentinel, description: 'A whale\'s last runs, newest first.' },
+  { name: 'whale_run_get', method: 'sentinel.runGet', params: ['run'], scope: none, description: 'One run: its steps\' outputs and its report.' },
+  { name: 'whale_ask', method: 'sentinel.ask', params: ['whale', 'words'], scope: sentinel, description: 'Your agent changes a whale from your words.' },
+  { name: 'whale_recipes', method: 'sentinel.recipes', params: [], scope: { on: 'nothing_private' }, description: 'The ready-made whales Beluga offers.' },
+  { name: 'whale_document', method: 'sentinel.document', params: ['whale', 'metric', 'column', 'cell'], scope: sentinel, description: 'A document that a whale keeps in a column.' },
+  { name: 'whale_storage_document', method: 'sentinel.storageDocument', params: ['whale', 'metric', 'column', 'cell'], scope: sentinel, description: 'A stored object that a whale\'s column names.' },
+  { name: 'whale_data', method: 'sentinel.dataList', params: ['whale'], scope: sentinel, description: 'What a whale keeps: its metrics and its runs\' files.' },
+  { name: 'whale_file', method: 'sentinel.file', params: ['whale', 'name', 'max'], scope: sentinel, description: 'A file in a whale\'s own folder (whale_data lists them), with secrets redacted.' },
+  { name: 'whale_run_file', method: 'sentinel.runFile', params: ['run', 'name'], scope: none, description: 'A run\'s file, with secrets redacted.' },
+  { name: 'whale_data_export', method: 'sentinel.dataExport', params: ['whale', 'what'], scope: sentinel, description: 'Write a metric\'s history or a run\'s files to the Downloads folder.' },
+  { name: 'whale_run_row', method: 'sentinel.runRow', params: ['whale', 'metric', 'column', 'row'], scope: sentinel, description: 'Run the whale that an action column names, with this row.' },
+  { name: 'whale_chat_new', method: 'sentinel.chatNew', params: [], scope: none, description: 'Start a new pod chat.' },
+  { name: 'whale_chat_open', method: 'sentinel.chatOpen', params: ['chat'], scope: none, description: 'Make one pod chat the open one.' },
+  { name: 'whale_chat_clear', method: 'sentinel.chatClear', params: ['chat'], scope: none, description: 'Clear a pod chat. A person is asked each time.' },
+  { name: 'whale_chat_delete', method: 'sentinel.chatDelete', params: ['chat'], scope: none, description: 'Delete a pod chat. A person is asked each time.' },
   // ---- dashboards
   { name: 'dashboard_refresh', method: 'dashboard.refresh', params: ['dashboard'], scope: dashboard, description: 'Run each whale a dashboard draws from.' },
   { name: 'dashboard_ask', method: 'dashboard.ask', params: ['dashboard', 'words'], scope: dashboard, description: 'Your agent builds a dashboard from your words.' },

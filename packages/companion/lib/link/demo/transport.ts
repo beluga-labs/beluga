@@ -630,7 +630,7 @@ export class DemoTransport implements Transport {
               ),
             );
           }
-          else this.later(2400, () => this.chatReply(topic, who, files.length ? 'oh nice photo 😍' : pick(['ha, nice', 'on it 👍', 'can you send a screenshot?', 'looks great from here', 'ok, give me 5 min'])));
+          else this.later(2400, () => this.chatReply(topic, who, files.length ? 'oh nice 😍' : pick(['ha, nice', 'on it 👍', 'can you send a screenshot?', 'looks great from here', 'ok, give me 5 min'])));
         }
         return ok();
       }
@@ -1214,8 +1214,10 @@ export class DemoTransport implements Transport {
   }
 
   /** Your message (and photos) into a conversation, or a new one in a project; Claude gets to work. */
-  private submit(text: string, target: { project?: string; topic?: string }, files: OutputView[] = [], said?: string): Topic {
+  private submit(words: string, target: { project?: string; topic?: string }, files: OutputView[] = [], said?: string): Topic {
     const w = this.world;
+    // Files sent alone show by their names, as the computer's message does.
+    const text = words || files.map((f) => f.name).join(', ');
     let topic = (target.topic ?? '') as Topic;
     let conv = target.topic ? w.convs.get(target.topic) : undefined;
     if (!conv) {
@@ -1238,7 +1240,7 @@ export class DemoTransport implements Transport {
       : isMacTopic(topic)
         ? 'Nothing heavy: Xcode at 34% CPU, the Simulator at 12%, Beluga under 2%. 9.5 GB of 24 GB memory free.'
         : files.length
-      ? `Got your photo (${files[0]!.name}). It matches what I see in the radar build; nothing to change.`
+      ? `Got ${files.length === 1 ? 'your file' : `all ${files.length} files`}: ${files.map((f) => f.name).join(', ')}.`
       : 'Done. The tests pass (40/40) and nothing else needed changing.');
     let outputs: OutputView[] | undefined;
     if (shot) {

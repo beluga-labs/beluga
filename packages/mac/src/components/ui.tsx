@@ -86,6 +86,9 @@ export function useThumb(track: RefObject<HTMLDivElement | null>, value: string,
     if (!el) return;
     const place = (): void => {
       const on = el.querySelector<HTMLElement>('[aria-selected="true"], [aria-checked="true"]');
+      // How wide its choices are together: on a phone a short switch takes no more room than that (ui.module.css).
+      const last = el.lastElementChild as HTMLElement | null;
+      if (last?.offsetWidth) el.style.setProperty('--segments-w', `${last.offsetLeft + last.offsetWidth + 2}px`);
       if (!on || !on.offsetWidth) return void el.removeAttribute('data-thumb');
       el.style.setProperty('--thumb-x', `${on.offsetLeft}px`);
       el.style.setProperty('--thumb-w', `${on.offsetWidth}px`);
@@ -94,6 +97,9 @@ export function useThumb(track: RefObject<HTMLDivElement | null>, value: string,
       if (!el.hasAttribute('data-thumb')) el.setAttribute('data-thumb', '');
     };
     place();
+    // A switch wider than a phone swipes sideways: the one you're on is in sight.
+    const on = el.querySelector<HTMLElement>('[aria-selected="true"], [aria-checked="true"]');
+    if (on && el.scrollWidth > el.clientWidth + 1) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
     const seen = new ResizeObserver(place);
     seen.observe(el);
     for (const x of el.children) seen.observe(x);

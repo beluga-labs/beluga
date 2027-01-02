@@ -50,6 +50,57 @@ async function chat(title: string, thread?: ThreadRecord): Promise<Workspace> {
   return ws!;
 }
 
+describe('a chat of its own that a chat started', () => {
+  const project = async (name: string) => {
+    const root = path.join(path.dirname(manager.list.find((p) => p.root)!.root), name);
+    mkdirSync(root);
+    sh(root, 'init', '-b', 'main');
+    sh(root, '-c', 'user.email=t@t', '-c', 'user.name=T', 'commit', '--allow-empty', '-m', 'init');
+    await ctl.refresh();
+    return manager.list.find((p) => path.basename(p.root) === name)!.id;
+  };
+  const solo = (starter: string): ThreadRecord => ({ ...record(starter, 'Starter', starter, 1), own: true });
+
+  it('stays when the chat that started it is archived or deleted', async () => {
+    const site = await project('site');
+    const starter = await chat('Starter');
+    const own = (await ctl.newOwnChat([site], 'Alone', { thread: solo(`ws:${starter.id}`) }))!;
+    expect(own.projectId).toBe(site);
+    expect(await ctl.archive(starter.id, false, { quiet: true })).toBe(true);
+    expect(manager.find(own.id)?.archived).toBeFalsy();
+    expect(await ctl.remove(starter.id, { quiet: true })).toBe(true);
+    expect(manager.find(starter.id)).toBeUndefined();
+    expect(manager.find(own.id)?.archived).toBeFalsy();
+    expect(manager.liveWorktreesOf(manager.find(own.id)!)).toHaveLength(1);
+  });
+
+  it('gets one more project later: then it is of neither, and its agent may change both', async () => {
+    const site = await project('site');
+    const own = (await ctl.newOwnChat([site], 'Grows', { thread: solo('ws:x') }))!;
+    expect(ctl.attaches(own)).toBe(true);
+    const moved: Array<[string, string | undefined]> = [];
+    ctl.onTurnMoved((id, requestId) => void moved.push([id, requestId]));
+    await ctl.continueInWorktree(own.id, async () => 'more', { task: 'the other half', project: 'app', quiet: true, after: Promise.resolve() });
+    await ctl.refresh();
+    const now = manager.find(own.id)!;
+    const trees = manager.liveWorktreesOf(now);
+    expect([now.projectId, trees.map((w) => w.projectId)]).toEqual(['chats', [site, projectId]]);
+    expect(ctl.place(`ws:${own.id}`)).toMatchObject({ cwd: trees[0]!.path, alsoEdit: [trees[1]!.path], autoEdit: true });
+    await waitFor(() => moved.length === 1);
+    expect([moved[0]![0], ctl.isMovingOn(own.id)]).toEqual([own.id, false]);
+  });
+
+  it('starts in several at once, from another computer too, and all of it goes when one can’t be made', async () => {
+    const site = await project('site');
+    const both = (await ctl.startWork([projectId, site], 'Do both', { name: 'Both' }))!;
+    expect([both.projectId, both.name, manager.liveWorktreesOf(both).map((w) => w.projectId)]).toEqual(['chats', 'Both', [projectId, site]]);
+    const before = manager.list.flatMap((p) => p.workspaces).length;
+    expect(await ctl.newOwnChat([projectId, 'nope'], 'Half', { thread: solo('ws:x') })).toBeUndefined();
+    await ctl.refresh();
+    expect(manager.list.flatMap((p) => p.workspaces)).toHaveLength(before);
+  });
+});
+
 /** A parent, its two threads, and a thread under the first. */
 async function family() {
   const parent = await chat('Parent');

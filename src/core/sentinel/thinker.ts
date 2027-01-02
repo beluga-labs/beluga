@@ -221,7 +221,7 @@ export class Thinker {
     return momentOf({ ...input, why: this.deps.clean(id, input.why) }, this.deps.newId('mo'), this.deps.metrics(id), this.deps.now(), (text) => wallTime(text, this.deps.tz?.(id)));
   }
 
-  /** What a thought's agent decided (sentinel_conclude): kept until it ends. → what the agent is told. */
+  /** What a thought's agent decided (whale_conclude): kept until it ends. → what the agent is told. */
   decide(g: GoingThought, d: Decision): string {
     const no = refused(d, g.how, g.failed, g.waited);
     if (no) throw new Error(no);

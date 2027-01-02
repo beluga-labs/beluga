@@ -467,6 +467,12 @@ export const PAGE_CSS = `@layer beluga {
   input:focus-visible, select:focus-visible, textarea:focus-visible { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
   ::placeholder { color: var(--text-3); }
   button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: none; box-shadow: var(--focus-ring, 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent)); }
+  /* Under a finger: big enough to hit, and words an iPhone doesn't zoom in on. */
+  @media (pointer: coarse) {
+    button { min-height: max(32px, var(--control-h, 22px)); font-size: 15px; }
+    button.large { min-height: max(40px, var(--control-h-large, 28px)); }
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea { min-height: max(36px, var(--control-h-large, 28px)); font-size: 16px; }
+  }
   hr { border: 0; border-top: 0.5px solid var(--hairline); }
   code, pre { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.92em; }
   ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }

@@ -15,6 +15,7 @@ import tcp from 'bare-tcp';
 import DHT from 'hyperdht';
 import { CompanionClient, DialError, PairRefused, pairDevice } from '../../../src/companion/client';
 import { type LanSocket, type MessagePipe, dhtHealth } from '../../../src/companion/dial';
+import { FullProxy, type FullSocket } from '../../../src/companion/full-proxy';
 import { type MediaSocket, PieceCache, serveMediaSocket, tokenOf } from '../../../src/companion/media-stream';
 import { deviceKeys, fromHex, hex, newSeed } from '../../../src/companion/device-crypto';
 import { KEEPALIVE_MS, type MacFrame, type PhoneFrame } from '../../../src/companion/protocol';
@@ -63,6 +64,40 @@ function mediaBase(): Promise<string> {
     throw e;
   });
   return media;
+}
+
+// ---- Full Beluga: the computer's own page, for the app's web view (src/companion/full-proxy.ts)
+
+let full: { readonly proxy: FullProxy; readonly server: { close(): unknown }; readonly port: number } | undefined;
+
+/** The port stays while Full Beluga is open, whatever the link does: a page that comes back finds it, and waits there for the link. */
+/** One at a time: the first opening and the fetch ahead of it may both ask. */
+let fullOpening: Promise<{ port: number; entry: string }> | undefined;
+const fullOpen = (want: number | undefined): Promise<{ port: number; entry: string }> => (fullOpening ??= startFull(want).finally(() => (fullOpening = undefined)));
+
+function startFull(want: number | undefined): Promise<{ port: number; entry: string }> {
+  if (full) return Promise.resolve({ port: full.port, entry: full.proxy.entry });
+  const proxy = new FullProxy(hex(newSeed()), () => post({ ev: 'full.off' }), hex(newSeed()));
+  const listen = (port: number): Promise<{ port: number; entry: string }> =>
+    new Promise((resolve, reject) => {
+      const server = tcp.createServer((socket) => proxy.take(socket as unknown as FullSocket));
+      server.on('error', (e: Error) => reject(e));
+      server.listen(port, '127.0.0.1', () => {
+        const got = server.address()?.port;
+        if (!got) return reject(new Error('No port for Full Beluga'));
+        full = { proxy, server, port: got };
+        if (client?.connected && client.speaksFull) proxy.setLink(client);
+        resolve({ port: got, entry: proxy.entry });
+      });
+    });
+  // Its usual port, or any other when something has it.
+  return want ? listen(want).catch(() => listen(0)) : listen(0);
+}
+
+function fullStop(): void {
+  full?.proxy.close();
+  full?.server.close();
+  full = undefined;
 }
 
 // ---- the relay's WebSocket, opened by the screens' side (React Native has one, Bare has none)
@@ -131,6 +166,7 @@ async function quiet(): Promise<void> {
 
 function open(msg: Extract<UiToWorklet, { op: 'open' }>): void {
   client?.close();
+  full?.proxy.setLink(undefined);
   const hello = JSON.parse(msg.hello) as Extract<PhoneFrame, { t: 'hello' }>;
   const keys = deviceKeys(fromHex(msg.secret.seed));
   const n = dht();
@@ -153,9 +189,13 @@ function open(msg: Extract<UiToWorklet, { op: 'open' }>): void {
   c.on('computers', (f) => frame(f));
   // 1.16: a byte tunnel to the phone's own debugging port (adb over the link). The worklet has bare-tcp.
   c.on('tun', (f) => onTunnel(c, f));
+  // 1.98: Full Beluga's streams.
+  c.on('webData', (id, data) => full?.proxy.down(id, data));
+  c.on('web', (f) => (f.t === 'web_ack' ? full?.proxy.acked(f.id, f.n) : full?.proxy.ended(f.id, f.why)));
   c.on('close', (code, reason) => {
     if (client !== c) return;
     client = undefined;
+    full?.proxy.setLink(undefined);
     // 4010: this phone was removed on the Mac. 4002: versions don't match.
     post({ ev: 'phase', phase: code === 4010 || code === 4002 ? 'refused' : 'closed', detail: reason || undefined, code, ...tag });
     void quiet();
@@ -167,6 +207,7 @@ function open(msg: Extract<UiToWorklet, { op: 'open' }>): void {
       if (client !== c) return;
       if (c.path) post({ ev: 'path', path: c.path, way: wayOf(c.path), tried: c.tried, ...(c.relay ? { relay: c.relay } : {}), network: net });
       post({ ev: 'phase', phase: 'open', ...tag });
+      if (c.speaksFull) full?.proxy.setLink(c);
       frame({ t: 'welcome', v: { ...w.v }, min: { ...w.v }, mac: w.mac, me: w.me, ...(w.relay ? { relay: w.relay } : {}) });
     },
     (e: Error) => {
@@ -330,6 +371,7 @@ ipc.on(
           client?.bye();
           client?.close();
           client = undefined;
+          full?.proxy.setLink(undefined);
           for (const [id, s] of [...sockets]) {
             sockets.delete(id);
             s.close?.(1000);
@@ -355,6 +397,14 @@ ipc.on(
             (e: Error) => post({ ev: 'media', id: msg.id, error: e.message }),
           );
           return;
+        case 'full':
+          fullOpen(msg.port).then(
+            (f) => post({ ev: 'full', id: msg.id, ...f }),
+            (e: Error) => post({ ev: 'full', id: msg.id, error: e.message }),
+          );
+          return;
+        case 'full.stop':
+          return fullStop();
         case 'pair.cancel':
           pairings.delete(msg.id);
           void quiet();

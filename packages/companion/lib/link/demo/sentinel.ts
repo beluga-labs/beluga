@@ -59,7 +59,7 @@ export function makeSentinels(): DemoSentinels {
     ],
     runs: BRIEFS.map(([headline, body], i) => {
       const start = at(i + (at(0, 7) < now ? 0 : 1), 7);
-      return { id: `run_brief${i}`, by: 'schedule', state: 'done', headline, startedAt: start, endedAt: start + 2 * MIN + i * 7_000, text: `${headline}\n\n${body}` };
+      return { id: `run_brief${i}`, by: 'schedule', state: 'done', headline, startedAt: start, endedAt: start + 2 * MIN + i * 7_000, agent: true, text: `${headline}\n\n${body}` };
     }),
   };
   const t2 = now - 40 * MIN;

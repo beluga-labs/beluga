@@ -56,6 +56,7 @@ import { THREAD_LIMITS_DEFAULT, type ThreadLimits } from '../shared/threads.js';
 import { READS_AFTER_STEP, STOPPING_FOR } from '../shared/claude-notices.js';
 import { type ChatTriage, triageKey } from './triage/model.js';
 import type { CompanionSlice } from '../companion/protocol.js';
+import type { WebConnectState } from '../shared/web-connect.js';
 import type { AskedMark } from '../shared/question-group.js';
 import type { ReactionEvent } from '../shared/reactions.js';
 import type { WrittenBy } from '../shared/written-by.js';
@@ -823,6 +824,8 @@ export interface MainStuck {
 export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice, SyncSlice, SlackSlice, OutsideSlice, PluginsSlice {
   readonly room: string;
   readonly projects: readonly Project[];
+  /** A phone's browser being connected, or a way in for browsers being opened. */
+  readonly webConnect?: WebConnectState;
   /** The first scan of the projects is done: a workspace that isn't in `projects` now is really gone. */
   readonly projectsLoaded: boolean;
   readonly projectGroups: readonly ProjectGroup[];
@@ -1021,6 +1024,8 @@ export type Action =
   | { type: 'identity'; selfId: string; isHost: boolean; home?: string }
   /** Your paired phones (never keys) and the pairing open now (src/companion/host.ts). */
   | { type: 'companion'; companion: CompanionSlice['companion'] }
+  /** Connecting a phone's browser, or a way in being opened (daemon/web-connect.ts). */
+  | { type: 'web_connect'; connect: WebConnectState }
   /** Your Mac's chats changed (one made, opened or deleted; core/assistant). */
   | { type: 'projects_loaded' }
   | { type: 'assistant_chats'; assistant: AssistantChats }
@@ -1545,6 +1550,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return attend(state, action.attention);
     case 'my_shares':
       return { ...state, myShares: action.shares };
+    case 'web_connect':
+      return { ...state, webConnect: action.connect };
     case 'companion':
       return { ...state, companion: action.companion };
     case 'identity':

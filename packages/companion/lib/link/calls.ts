@@ -39,6 +39,7 @@ type PhoneDraft = { title: string; goal: string; acceptance: string[]; labels: s
 
 export const calls = {
   /** Since 1.13 (BLG-127): keep the Mac awake for the phone, never, on power or always. */
+  askFull: (): Call => make('companion.full.ask', [], 'Ask to open Full Beluga'),
   keepAwake: (mode: 'off' | 'power' | 'always'): Call => make('companion.keepAwake', [mode], 'Keep your computer awake'),
   telemetry: (level: 'off' | 'limited' | 'on'): Call => make('telemetry.choose', [level, 'settings'], 'Usage statistics'),
   /** Since 1.32 (BLG-459): one of your providers (by its runtime) becomes your default agent. */
@@ -53,7 +54,7 @@ export const calls = {
   unsettle: (topic: Topic): Call => make('triage.unsettle', [channelOf(topic)], 'Un-settle'),
   snooze: (topic: Topic, until: number): Call => make('triage.snooze', [channelOf(topic), until], 'Remind Me Later'),
   wake: (topic: Topic): Call => make('triage.wake', [channelOf(topic)], 'Show Again Now'),
-  /** A message in a conversation (yours, or shared with you to work in), with photos. */
+  /** A message in a conversation (yours, or shared with you to work in), with files. */
   send: (topic: Topic, text: string, files?: Files): Call => make('companion.ask', [{ target: { topic }, text, ...withFiles(files) }], `Send "${short(text)}"`),
   /** Ask your Mac in a project: a new conversation there (its topic comes back). */
   ask: (project: string, text: string, files?: Files): Call => make('companion.ask', [{ target: { project }, text, ...withFiles(files) }], `Ask "${short(text)}"`),
@@ -190,12 +191,12 @@ export const calls = {
   dictateHear: (id: string, b64: string): Call => make('companion.dictateHear', [id, b64], 'What you say'),
   dictateStop: (id: string): Call => make('companion.dictateStop', [id], 'Write down what you said'),
   dictateCancel: (id: string): Call => make('companion.dictateCancel', [id], 'Stop dictating'),
-  /** Write in a friends' chat (with photos, or asking Claude). */
+  /** Write in a friends' chat (with files, or asking Claude). */
   /** Ask a friend's Claude to do it on their Mac (their chat answer offered it): a request, as from their card. */
   request: (to: string, ask: string, needs?: readonly ('project' | 'shell' | 'files' | 'screen' | 'device')[]): Call => make('gateway.ask', [to, ask, needs?.length ? { needs: [...needs] } : undefined], `Ask "${short(ask)}"`),
   /** `ask`: whose Claude answers too: everyone's ('all') or the chosen people's (peer ids, you included). */
   chat: (topic: Topic, text: string, opts: { files?: Files; ask?: 'all' | readonly string[] } = {}): Call =>
-    make('companion.post', [{ conversation: conversationOf(topic), text, ...withFiles(opts.files), ...(opts.ask ? { ask: opts.ask === 'all' ? ('all' as const) : [...opts.ask] } : {}) }], opts.files?.length ? 'Send a photo' : `Message "${short(text)}"`),
+    make('companion.post', [{ conversation: conversationOf(topic), text, ...withFiles(opts.files), ...(opts.ask ? { ask: opts.ask === 'all' ? ('all' as const) : [...opts.ask] } : {}) }], opts.files?.length ? 'Send files' : `Message "${short(text)}"`),
   read: (topic: Topic): Call => make('network.read', [conversationOf(topic)], 'Mark read'),
   /** 1.30 (BLG-429): delete a direct message (`everyone`: yours, from their Mac too), edit your own, clear the chat on the Mac. */
   deleteMessage: (topic: Topic, id: string, everyone: boolean): Call => make('network.messages.delete', [conversationOf(topic), id, everyone ? { everyone: true } : {}], 'Delete the message'),

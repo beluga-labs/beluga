@@ -15,7 +15,7 @@ import { visualToken } from '../shared/term-visuals.js';
 import type { TerminalSink } from './types.js';
 
 /**
- * Claude's `show` tool (mcp__beluga_view__show): a table, chart, stat tiles, code, colors, gantt, heatmap, calendar or a
+ * Claude's `show` tool (mcp__beluga_view__show): a table, chart, stat tiles, code, colors, gantt, events, heatmap, calendar or a
  * graph from JSON, checked, with its source run once here so it comes with its first rows. It
  * goes into the answer where Claude writes its token ([[view:1]]), or at the end; a token Claude
  * made up (no view behind it) is dropped, never shown as text. The window
@@ -30,7 +30,7 @@ export const SHOW_TOOL = 'mcp__beluga_view__show';
  */
 const PIECES = /^[ \t]*(?<fence>`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\k<fence>[`~]*[ \t]*$|(?![\s\S]))|(?<before>\n*)[ \t]*(?<tick>`?)\[\[view:(?<n>\d+)\]\]\k<tick>[ \t]*:?(?<after>\n*)|(?<span>`+)(?!`)[^\n]*?(?<!`)\k<span>(?!`)/gm;
 /** Rows a view carries in the answer (what everyone sees before, or without, fetching). */
-const SNAPSHOT_ROWS = { table: 50, chart: 500, stats: 50, colors: 64, code: 0, gantt: 200, heatmap: 500, calendar: 500 } as const;
+const SNAPSHOT_ROWS = { table: 50, chart: 500, stats: 50, colors: 64, code: 0, gantt: 200, events: 500, heatmap: 500, calendar: 500 } as const;
 
 /** The views a run showed, and where they go in its answers. */
 export class ViewShelf {
@@ -136,8 +136,8 @@ export function createViewTools(shelf: ViewShelf, cwd: string) {
       ...(shelf instanceof TerminalShelf ? [blockTool(shelf)] : []),
       tool(
         'show',
-        'Show data to the user as a live element in your answer: a table, chart (line, area, bar, pie, donut, scatter), stat tiles, code, a color palette (or picker), a gantt (bars over time), a heatmap (x by y by value), a calendar (values by day), or a graph. Pass the element as JSON (the beluga-view format; for a graph, type "graph" with the beluga-graph fields). Give rows in "data", or a "source" the app fetches more from on its own (file, folder, sqlite, postgres, http, command, or script: code you write for it): it runs once now and the first rows come back to you. Returns the element\'s token: put that exact token on its own line in your answer where the element goes (else it is added at the end). Only tokens this tool returned mean anything: never write one by hand (one with no element is dropped), and show a picture you made as a Markdown image with its absolute path, not with this tool.',
-        { view: z.record(z.string(), z.unknown()).describe('The element: {"type": "table"|"chart"|"stats"|"code"|"colors"|"graph", "title", ...}') },
+        'Show data to the user as a live element in your answer: a table, chart (line, area, bar, pie, donut, scatter), stat tiles, code, a color palette (or picker), a gantt (bars over dates), events (what happened in order, in lanes, with arrows for messages; no dates needed), a heatmap (x by y by value), a calendar (values by day), or a graph. Pass the element as JSON (the beluga-view format; for a graph, type "graph" with the beluga-graph fields). Give rows in "data", or a "source" the app fetches more from on its own (file, folder, sqlite, postgres, http, command, or script: code you write for it): it runs once now and the first rows come back to you. Returns the element\'s token: put that exact token on its own line in your answer where the element goes (else it is added at the end). Only tokens this tool returned mean anything: never write one by hand (one with no element is dropped), and show a picture you made as a Markdown image with its absolute path, not with this tool.',
+        { view: z.record(z.string(), z.unknown()).describe('The element: {"type": "table"|"chart"|"stats"|"code"|"colors"|"gantt"|"events"|"heatmap"|"calendar"|"graph", "title", ...}') },
         async (a) => {
           try {
             return { content: [{ type: 'text' as const, text: await showView(shelf, cwd, a.view) }] };

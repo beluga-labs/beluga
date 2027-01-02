@@ -2,7 +2,7 @@ import { Icon } from '../components/Icon.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
 import { sameFields } from '../lib/stable.js';
-import { type ThreadStart, mixedHarnesses, startedBy } from './threads-model.js';
+import { type ThreadStart, mixedHarnesses, projectWords, startedBy } from './threads-model.js';
 import s from './threads.module.css';
 
 /**
@@ -16,8 +16,12 @@ export function StartedByLine({ channel }: { channel: string }) {
   return (
     <div className={s.startedBy} data-started-by="">
       <Icon name="up" size={11} />
-      <span className={s.kindWord}>Thread</span>
-      <span>· Started by </span>
+      {parent.own ? <span>Started by </span> : (
+        <>
+          <span className={s.kindWord}>Thread</span>
+          <span>· Started by </span>
+        </>
+      )}
       {parent.openId ? (
         <>
           <button type="button" className={s.link} onClick={() => actions.run({ type: 'open_ws', id: parent.openId! })}>
@@ -41,7 +45,7 @@ export function ThreadStartLine({ thread }: { thread: ThreadStart }) {
   return (
     <div className={s.startLine} data-thread-start={thread.id}>
       <span title={thread.agent}>{mixed ? <Icon name={thread.mark} size={12} fill="currentColor" /> : <Icon name="bot" size={12} />}</span>
-      <span>Started thread </span>
+      <span>{thread.own ? 'Started ' : 'Started thread '}</span>
       {thread.archived ? (
         <span className={s.gone}>{thread.title}</span>
       ) : (
@@ -49,6 +53,7 @@ export function ThreadStartLine({ thread }: { thread: ThreadStart }) {
           {thread.title}
         </button>
       )}
+      {thread.projects ? <span>in {projectWords(thread.projects)}</span> : null}
     </div>
   );
 }

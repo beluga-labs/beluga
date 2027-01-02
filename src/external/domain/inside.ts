@@ -18,7 +18,7 @@ export interface InsideAgent {
 const ITS_OWN = new Set<string>([...CHAT_TOOLS, ...STATE_TOOLS, ...PEER_TOOLS, ...DISCOVERY_TOOLS]);
 
 /** By name, not only by list: a new tool of these is its own business too (a sentinel must not turn itself on, or say yes to its own merge, by another door). */
-const ITS_OWN_KIND = /^(sentinels?|dashboards?|metrics?|tasks?|boards?|plans?|threads?|external|approvals?|chat|phone|terminals?)_/;
+const ITS_OWN_KIND = /^(whales?|sentinels?|dashboards?|metrics?|tasks?|boards?|plans?|threads?|external|approvals?|chat|phone|terminals?)_/;
 /** What its commands do under their own rules (a file written, a program started), and what starts an agent. */
 const BY_HAND = new Set<string>(['file_save', 'net_file_save_to', 'start_plan', 'start_worktree', 'start_task', 'ci_investigate_deploy']);
 

@@ -25,6 +25,8 @@ export interface Followed {
 }
 export const FOLLOW = 'voice-pill-follow';
 const TELL_MS = 50;
+/** Said again this often while it listens: the keyboard gets Return back by itself when this window stops saying so (voice_pill.rs). */
+const RETURN_AGAIN_MS = 60_000;
 
 /* ---------- In a browser: the page's own pill ---------- */
 
@@ -50,6 +52,8 @@ export function useDictationAway(shortcut: string | undefined): void {
     /** The shortcut is held for every app: only while Beluga isn't in front (in front, its window hears it). */
     let lent = false;
     let toldAt = 0;
+    /** Return is held for it in every app, last said then. */
+    let returnAt: number | undefined;
     let newest: WaveFrame | undefined;
     // In the order they're made: the pill's window first, what it shows after.
     let turn: Promise<unknown> = Promise.resolve();
@@ -57,6 +61,14 @@ export function useDictationAway(shortcut: string | undefined): void {
     const follow = (on: boolean, lend = false): void => {
       lent = lend;
       native(async () => (await import('@tauri-apps/api/core')).invoke('voice_pill_follow', { on, shortcut: lend ? (shortcut ?? null) : null }));
+    };
+
+    /** Return finishes it from another app too. In front, this window hears the key itself. */
+    const holdReturn = (on: boolean): void => {
+      const now = performance.now();
+      if (on ? returnAt !== undefined && now - returnAt < RETURN_AGAIN_MS : returnAt === undefined) return;
+      returnAt = on ? now : undefined;
+      native(async () => (await import('@tauri-apps/api/core')).invoke('voice_pill_away_return', { on }));
     };
 
     const tell = (more: Omit<Followed, 'wave'>): void => {
@@ -73,6 +85,7 @@ export function useDictationAway(shortcut: string | undefined): void {
     const look = (): void => {
       const d = getDictation();
       const now = isAway(d.kind, homeShows(), focused(), dictatingBoxless());
+      if (inApp()) holdReturn(now && d.kind === 'listening' && !focused());
       if (now) {
         if (inApp() && (!away || lent === focused())) follow(true, !focused());
         away = true;
@@ -98,6 +111,7 @@ export function useDictationAway(shortcut: string | undefined): void {
       for (const off of offs) off();
       window.removeEventListener('focus', look);
       window.removeEventListener('blur', look);
+      if (inApp()) holdReturn(false);
       if (!away) return;
       tell({});
       if (inApp()) follow(false);

@@ -38,7 +38,7 @@ const MINTS: Partial<Record<Method, unknown>> = {
 
 const chat: ChatRef = { id: 'c1', kind: 'project', title: 'c1', projectId: 'p1', projectName: 'api', status: 'idle', createdBy: 'you', creationSource: 'beluga' };
 const reads = { projects: () => [{ id: 'p1', name: 'api' }], chats: () => [chat, { ...chat, id: 'dm:bob', kind: 'dm', projectId: undefined }, { ...chat, id: 'group:g1', kind: 'group', projectId: undefined }] } as unknown as ChatRead;
-const ARGS: Record<string, unknown> = { task: 'BLG-1', plan: 'pl1', sentinel: 's1', dashboard: 'd1', board: 'b1', conversation: 'dm:bob', chat: 'c1', channel: 'ws:c1', project: 'p1', where: 'p1', request: 'r1', dialogue: { channel: 'ws:c1' }, file: 'a.ts', peer: 'bob', dm: 'dm:bob', group: 'g1', text: 'hi', on: true };
+const ARGS: Record<string, unknown> = { task: 'BLG-1', plan: 'pl1', whale: 's1', dashboard: 'd1', board: 'b1', conversation: 'dm:bob', chat: 'c1', channel: 'ws:c1', project: 'p1', where: 'p1', request: 'r1', dialogue: { channel: 'ws:c1' }, file: 'a.ts', peer: 'bob', dm: 'dm:bob', group: 'g1', text: 'hi', on: true };
 const grant: Grant = { id: 'g', name: 'GrokBot', clientId: 'c', redirectHost: 'h', route: 'local', level: 'full', projects: ['p1'], chats: { dms: true, groups: true }, createdAt: 0, expiresAt: Date.now() + 60_000, lastSeen: 0 };
 /** Tools that reach no API method: their own tests read what they answer. */
 const NO_METHOD: ReadonlySet<string> = new Set([...CHAT_TOOLS, ...STATE_TOOLS, ...PEER_TOOLS, ...WORKSPACE_TOOLS, ...DISCOVERY_TOOLS]);

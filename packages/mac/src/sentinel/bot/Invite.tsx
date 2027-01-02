@@ -45,7 +45,7 @@ export function Invite() {
   const bye = (): void => setIs('leaving');
   const show = (): void => (bye(), a.openList());
   return (
-    <aside className={s.visitor} data-leaving={is === 'leaving' || undefined} data-testid="pod-invite" aria-label={`${bot.name} came by`} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
+    <aside data-visitor="" className={s.visitor} data-leaving={is === 'leaving' || undefined} data-testid="pod-invite" aria-label={`${bot.name} came by`} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
       <div className={s.says} role="status">
         <header className={s.head}>
           <strong>{bot.name}</strong>

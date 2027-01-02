@@ -1,6 +1,5 @@
 import { coerceVoice, computerModel, type VoiceChoice, type VoiceSetting } from '../../../src/shared/voice-models';
 import { Resampler } from '../../../src/shared/voice-phrases';
-import { toB64 } from './b64';
 import { wavOf } from './dictate';
 import { kv } from './kv';
 import { calls } from './link/calls';
@@ -63,7 +62,7 @@ const webPlatform: VoicePlatform = {
   allowed: async () => true,
   source: browserMic,
   async write(pcm, choice, prompt) {
-    const ref = await store.put('voice.wav', 'audio/wav', toB64(wavOf(pcm)));
+    const ref = await store.put('voice.wav', 'audio/wav', wavOf(pcm));
     const r = await store.call<TranscriptView>(calls.transcribe(ref, computerModel(choice.language, macWhisper()), choice.language, prompt), { queue: false });
     // No model in the browser can try again: it says why.
     if (r?.missed) throw new Error(r.missed.why);

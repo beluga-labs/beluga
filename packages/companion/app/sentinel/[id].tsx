@@ -250,6 +250,13 @@ export default function SentinelPage() {
                     ))}
                   </View>
                 )}
+                {s.steps.map((st, i) =>
+                  st.only ? (
+                    <T key={i} v="caption" style={{ paddingHorizontal: 20 }}>
+                      {st.name}: {st.only.charAt(0).toLowerCase() + st.only.slice(1)}
+                    </T>
+                  ) : null,
+                )}
               </View>
             ) : null}
 
@@ -280,7 +287,7 @@ export default function SentinelPage() {
                             {r.headline || (r.step ? r.step : st.label)}
                           </T>
                           <T v="caption" numberOfLines={2}>
-                            {[r.step && r.headline ? r.step : undefined, `by ${r.by}`, r.on ? `on ${r.on}` : r.ranBy ? `on ${r.ranBy}’s computer` : undefined, ago(r.endedAt ?? r.startedAt), took(r), r.pr ? `PR #${r.pr.number}` : undefined, r.why].filter(Boolean).join('  ·  ')}
+                            {[r.step && r.headline ? r.step : undefined, `by ${r.by}`, r.on ? `on ${r.on}` : r.ranBy ? `on ${r.ranBy}’s computer` : undefined, ago(r.endedAt ?? r.startedAt), took(r), r.agent === undefined || /^(queued|running)$/.test(r.state) ? undefined : r.agent ? 'used an agent' : 'no agent', r.pr ? `PR #${r.pr.number}` : undefined, r.why].filter(Boolean).join('  ·  ')}
                           </T>
                         </View>
                         {r.report ? <FileText color={color.text3} size={17} /> : canOpen ? shown ? <ChevronDown color={color.text3} size={18} /> : <ChevronRight color={color.text3} size={18} /> : null}

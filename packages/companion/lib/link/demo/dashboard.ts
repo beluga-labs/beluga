@@ -173,8 +173,9 @@ export function makeNumbers(now = Date.now()): DemoNumbers {
       steps: [
         { kind: 'script', name: 'Time the home page' },
         { kind: 'measure', name: 'Keep the numbers' },
+        { kind: 'notify', name: 'Tell me when it is slow', only: 'Only when home page is over 3 s' },
       ],
-      runs: speedRuns.slice(0, 30),
+      runs: speedRuns.slice(0, 30).map((r) => ({ ...r, agent: false })),
     },
     {
       summary: { id: 'sn_jobs', topic: 'sentinel:sn_jobs', name: 'Last job run', icon: 'clock', projectId: 'beluga', project: 'beluga', sentence: 'Every hour', paused: true },

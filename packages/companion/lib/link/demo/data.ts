@@ -164,7 +164,7 @@ export function makeWorld(now = Date.now()): DemoWorld {
     return view;
   };
 
-  // A file you asked your agent for (1.98): an empty zip, to save.
+  // A file you asked your agent for (1.100): an empty zip, to save.
   const build: OutputView = { ref: ref('pixel-weather-0.4.zip'), name: 'pixel-weather-0.4.zip', kind: 'file', handed: true, size: 22, ts: now - 3 * MIN };
   files.set(build.ref, { view: build, mime: 'application/zip', b64: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==' });
 

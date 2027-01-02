@@ -77,7 +77,10 @@ export type UiToWorklet =
   | { readonly op: 'ws.event'; readonly id: number; readonly kind: 'open' | 'message' | 'close'; readonly b64?: string; readonly code?: number }
   | { readonly op: 'pair.cancel'; readonly id: number }
   /** The loopback media server's base URL (started on first ask), for the video player (src/companion/media-stream.ts). */
-  | { readonly op: 'media'; readonly id: number };
+  | { readonly op: 'media'; readonly id: number }
+  /** Full Beluga's loopback port (started on first ask), on `port` when it's free: the web view keeps what it has by its address (src/companion/full-proxy.ts). */
+  | { readonly op: 'full'; readonly id: number; readonly port?: number }
+  | { readonly op: 'full.stop' };
 
 export type LinkPhase = 'dialing' | 'open' | 'closed' | 'unreachable' | 'refused';
 
@@ -99,7 +102,11 @@ export type WorkletToUi =
   | { readonly ev: 'pair.fail'; readonly id: number; readonly reason: string; readonly report?: DialReportJson; readonly refusal?: string }
   | { readonly ev: 'log'; readonly line: string }
   /** `base`: http://127.0.0.1:<port>/<token>, the player's URLs go under it; `error` when it couldn't start. */
-  | { readonly ev: 'media'; readonly id: number; readonly base?: string; readonly error?: string };
+  | { readonly ev: 'media'; readonly id: number; readonly base?: string; readonly error?: string }
+  /** `entry`: where the web view starts, with this run's secret in it. */
+  | { readonly ev: 'full'; readonly id: number; readonly port?: number; readonly entry?: string; readonly error?: string }
+  /** The computer doesn't let this phone (any more). */
+  | { readonly ev: 'full.off' };
 
 /**
  * Newline-delimited JSON over a byte stream, both ways. Lines are cut on the newline byte and each

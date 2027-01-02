@@ -28,7 +28,7 @@ export interface ChunkIn {
   readonly b64: string;
   readonly eof: boolean;
   readonly size: number;
-  /** A text's next piece starts here (1.98): its own bytes count differently, with the secrets blanked. */
+  /** A text's next piece starts here (1.100): its own bytes count differently, with the secrets blanked. */
   readonly next?: number;
 }
 

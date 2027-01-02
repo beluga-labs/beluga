@@ -528,3 +528,10 @@
     align-self: center;
   }
 }
+
+/* A phone in the light: a pale label colour still makes words you can read. */
+@media (max-width: 700px) {
+  :global(:root:not([data-theme='dark'])) .label {
+    color: color-mix(in srgb, var(--label) 34%, var(--text));
+  }
+}

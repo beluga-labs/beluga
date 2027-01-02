@@ -143,6 +143,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.newChat': 'mac',
   'workspaces.startChat': 'phone', // Includes the optional first-message plan mode.
   'workspaces.startWorktree': 'phone',
+  'workspaces.startWork': 'mac',
   'workspaces.branches': 'mac',
   'workspaces.fork': 'mac',
   'workspaces.takeOver': 'phone',
@@ -420,7 +421,7 @@ export const PHONE: Record<Method, Side> = {
   'outside.repos': 'mac',
   'outside.setRepo': 'mac',
   'outside.ownerCode': 'mac',
-  // Plugins change the desktop app (docs/plugins.md): the phone shows none and sets none up.
+  // Plugins (docs/plugins.md): Companion lists their pages (Work › Plugins, HomeView `plugins`) and opens them in Full Beluga. It sets none up.
   'plugins.add': 'mac',
   'plugins.create': 'mac',
   'plugins.allow': 'mac',
@@ -607,8 +608,14 @@ export const PHONE: Record<Method, Side> = {
   'web.stop': 'mac',
   'web.public': 'mac',
   'web.tailscale': 'mac',
+  'web.funnel': 'mac',
+  'web.connect.start': 'mac',
+  'web.connect.link': 'mac',
+  'web.connect.again': 'mac',
+  'web.connect.stop': 'mac',
   'web.ways': 'mac',
   'web.window': 'mac',
+  'web.welcomed': 'mac',
   'web.download': 'mac',
 
   // ---- Your Mac's chats (BLG-102): since 1.14 the phone lists them, starts one and deletes one
@@ -880,6 +887,8 @@ export const PHONE: Record<Method, Side> = {
   'companion.pair.approve': 'mac',
   'companion.pair.cancel': 'mac',
   'companion.devices.remove': 'mac',
+  'companion.devices.full': 'mac',
+  'companion.full.ask': 'phone',
   'companion.phone.use': 'mac',
   'companion.phone.pairAdb': 'mac',
   'companion.phone.wifi': 'mac',

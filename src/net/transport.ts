@@ -12,6 +12,8 @@ interface SocketEvents {
   pong: [];
   /** The other side pinged (stream sockets only; answered with a pong by itself). */
   ping: [];
+  /** Raw bytes for a numbered stream on this link (stream sockets only): Full Beluga on the phone (companion/full-door.ts). */
+  bytes: [number, Buffer];
 }
 
 /**
@@ -26,6 +28,8 @@ export interface MessageSocket extends EventEmitter<SocketEvents> {
   /** Drop at once, without a close frame. */
   terminate(): void;
   ping(): void;
+  /** Send raw bytes for stream `id` (stream sockets only). A side that doesn't know them drops them unread. */
+  sendBytes?(id: number, data: Uint8Array): void;
   /** What waits to go out on it now (BLG-1207): a link that's backed up still answers pings, late frames and all. */
   backlog?(): SocketBacklog;
   /** Which way the bytes go, for the log (BLG-1604): undefined when the transport can't tell. */
@@ -129,7 +133,7 @@ export const fromWebSocket = (ws: WebSocket): MessageSocket => new WsSocket(ws);
  * `deflated` is a text frame compressed (raw deflate), sent only to a side that said `inflates` (BLG-792):
  * a side that doesn't know these two kinds drops them unread, so it never hears a compressed one.
  */
-const KIND = { text: 0, close: 1, ping: 2, pong: 3, deflated: 4, inflates: 5 } as const;
+const KIND = { text: 0, close: 1, ping: 2, pong: 3, deflated: 4, inflates: 5, bytes: 6 } as const;
 /** Text this long or longer goes compressed, when the other side inflates. */
 export const DEFLATE_FROM = 1024;
 type Kind = (typeof KIND)[keyof typeof KIND];
@@ -229,6 +233,13 @@ class StreamSocket extends EventEmitter<SocketEvents> implements MessageSocket {
     this.write(KIND.ping);
   }
 
+  sendBytes(id: number, data: Uint8Array): void {
+    const payload = Buffer.allocUnsafe(4 + data.length);
+    payload.writeUInt32BE(id, 0);
+    payload.set(data, 4);
+    this.write(KIND.bytes, payload);
+  }
+
   backlog(): SocketBacklog {
     return streamBacklog(this.stream);
   }
@@ -287,6 +298,8 @@ class StreamSocket extends EventEmitter<SocketEvents> implements MessageSocket {
         return;
       }
       this.emit('message', text);
+    } else if (kind === KIND.bytes) {
+      if (payload.length > 4) this.emit('bytes', payload.readUInt32BE(0), payload.subarray(4));
     } else if (kind === KIND.inflates && this.compress) this.peerInflates = true;
     else if (kind === KIND.ping) {
       this.write(KIND.pong);

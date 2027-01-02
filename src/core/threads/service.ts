@@ -12,6 +12,7 @@ import { decodeFailure } from '../../shared/run-failure.js';
 import type { Effort } from '../../shared/settings-schema.js';
 import { type RunsFor, subscribedModels } from '../../shared/subscriptions.js';
 import { type ThreadRecord, type ThreadState, type ThreadWork } from '../../shared/threads.js';
+import { otherProjectsOf } from '../../workspaces/listed-in.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import type { DeleteLoss, Project, Workspace } from '../../workspaces/types.js';
 import { hiddenGoes } from '../chat-links/put-away.js';
@@ -24,7 +25,7 @@ import { EFFORTS, chosenAgent } from '../settings.js';
 import type { ModelChoice } from '../sentinel/model.js';
 import { HERE_ONLY, awayPlace, awayStartedWords, elsewhere, awayStatusLines, startAwayThread } from './away.js';
 import { AwayFollower } from './away-follow.js';
-import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadMessageSent, threadTaskPrompt } from './model.js';
+import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, partsOf, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadMessageSent, threadTaskPrompt } from './model.js';
 
 /**
  * Child threads: what the thread tools do, with limits, scope and harness choice enforced here.
@@ -48,6 +49,10 @@ export interface ThreadServiceDeps {
   readonly setThread: (id: string, thread: ThreadRecord) => void;
   readonly newWorktree: (projectId: string, name: string, opts: { readonly base?: string; readonly agent?: AgentRef; readonly thread: ThreadRecord }) => Promise<Workspace | undefined>;
   readonly newChat: (projectId: string, title: string, opts: { readonly dir?: string; readonly thread: ThreadRecord; readonly titleFrom?: string }) => Promise<Workspace | undefined>;
+  /** A chat of its own with a worktree in each of `projects`: it can work in more later. `base`: the branch to start from, for one project. */
+  readonly newOwnChat?: (projects: readonly string[], title: string, opts: { readonly base?: string; readonly thread: ThreadRecord; readonly titleFrom?: string }) => Promise<Workspace | undefined>;
+  /** This chat's turn ends because it got another worktree: its work goes on in a next turn, which Beluga starts (turnMoved). */
+  readonly moving?: (id: string) => boolean;
   readonly setAgent: (id: string, agent: AgentRef) => void;
   /** The subscription picked in the parent chat, for the thread too (a fork keeps its source's the same way). */
   readonly followPick: (id: string, parent: string) => void;
@@ -224,11 +229,11 @@ export class ThreadService {
 
   /** A person's Stop All Running: as stopTree, for the threads under the chat. The chat's own turn goes on, and can start more. */
   stopUnder(channel: string): number {
-    const order = stopOrder(this.nodes(), channel);
+    const order = stopOrder(partsOf(this.nodes()), channel);
     for (const n of order) this.stopCounts.set(n.channel, (this.stopCounts.get(n.channel) ?? 0) + 1);
     const { stopped } = this.stopNodes(order, 'person', 'Stopped by a person, with its parent chat.');
     // Results not yet delivered stay on the record: thread_status and the child's chat have them.
-    for (const n of subtree(this.nodes(), channel)) this.claim(n);
+    for (const n of subtree(partsOf(this.nodes()), channel)) this.claim(n);
     return stopped;
   }
 
@@ -254,6 +259,7 @@ export class ThreadService {
    * starts it again: the parent gets the report once and decides. Call it when the workspaces are loaded.
    */
   recover(): void {
+    this.markOwn();
     const live = this.liveMap();
     const at = Date.now();
     for (const n of this.nodes()) {
@@ -264,6 +270,29 @@ export class ThreadService {
     this.delivery.recover();
     // Threads on other places go on being followed after a restart (BLG-1683).
     this.away.start();
+  }
+
+  /** Threads from before a chat could be of its own: one that works in another project than the chat that started it is. */
+  private markOwn(): void {
+    const projects = this.deps.projects();
+    for (const n of this.nodes()) {
+      const ws = this.deps.find(n.id);
+      if (!ws || n.thread.own || n.thread.parentGone || isSentinelChat(n.thread.parent) || ws.sentinel) continue;
+      if (otherProjectsOf(projects, ws, n.thread.parent).length) this.deps.setThread(n.id, { ...n.thread, own: true });
+    }
+  }
+
+  /**
+   * A chat got another worktree, so its turn ended and its work goes on in a new one (`requestId`;
+   * undefined: it never started). What it owed is owed by that turn: nobody hears of a half-done job.
+   */
+  turnMoved(channel: string, requestId: string | undefined): void {
+    const n = this.nodes().find((x) => x.channel === channel);
+    if (!n?.thread.owed.length) return;
+    for (const id of n.thread.owed) this.sent.delete(id);
+    if (!requestId) return this.settleStale();
+    this.sent.add(requestId);
+    this.deps.setThread(n.id, { ...n.thread, owed: [requestId] });
   }
 
   stop(): void {
@@ -306,7 +335,13 @@ export class ThreadService {
     const from = this.parentOf(parent);
     const input = this.withItsChoice(parent, call);
     const plan = this.planFor(parent, input.plan);
-    const where = this.resolveWhere(parent, from, input);
+    const several = this.severalOf(input);
+    const where = several ? { kind: 'worktree' as const, projectId: several[0]!.id } : this.resolveWhere(parent, from, input);
+    if (several && from.ws?.thread?.readOnly) throw new Error('This chat is a read-only thread, so it cannot start a worktree thread. Beluga started nothing. Use where=read to start a read-only thread.');
+    const silent = input.report === false;
+    // Part of this chat, or a chat of its own: decided here, once, and everything else reads it. Work in another project is never part of this chat; a whale's threads stay the whale's.
+    const own = !this.deps.sentinelChat?.(parent) && (input.own === true || several !== undefined || where.projectId !== from.ws?.projectId);
+    const marks = { ...(own ? { own: true as const } : {}), ...(silent ? { silent: true as const } : {}) };
     // On another computer or a factory (BLG-1667): started there, the way a chat starts there.
     const there = awayPlace(this.deps.places, input);
     if (there) {
@@ -314,7 +349,7 @@ export class ThreadService {
       const base = input.agent ? { runtime: input.agent.runtime, label: input.agent.runtime } : chosenAgent(this.deps.store.getState().prefs);
       const agent = input.agent || model ? ({ ...base, ...(model ? { model } : {}) } as AgentRef) : undefined;
       const title = input.title?.trim() || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
-      const t = await startAwayThread(this.deps.places!, there, { parent, task: input.task, projectId: where.projectId, title, prompt: threadTaskPrompt(from.title, input.task), ...(agent ? { agent } : {}), readOnly: where.kind === 'read' });
+      const t = await startAwayThread(this.deps.places!, there, { parent, task: input.task, projectId: where.projectId, title, prompt: threadTaskPrompt(from.title, input.task, false, { own, silent }), ...(agent ? { agent } : {}), readOnly: where.kind === 'read', ...marks, ...(several ? { with: several.slice(1).map((p) => p.id) } : {}) });
       this.away.add(t);
       return awayStartedWords(t);
     }
@@ -337,15 +372,18 @@ export class ThreadService {
       owed: [requestId],
       ...(input.key ? { key: input.key } : {}),
       ...(where.kind === 'read' ? { readOnly: true as const } : {}),
+      ...marks,
     };
     // A worktree thread of a worktree chat in the same project starts on that chat's branch (BLG-1614): it sees the parent's commits, and its own merge back holds only its work.
-    const base = where.kind === 'worktree' ? (input.base ?? parentBranch(from.ws, where.projectId)) : undefined;
+    const base = where.kind === 'worktree' ? (input.base ?? (own ? undefined : parentBranch(from.ws, where.projectId))) : undefined;
+    const chat = own && where.kind === 'worktree' ? this.deps.newOwnChat : undefined;
+    if (several && !chat) throw new Error('A chat in several projects needs the Beluga app.');
     const given = input.title?.trim();
     const title = given || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
     this.reserved.set(from.root, (this.reserved.get(from.root) ?? 0) + 1);
     let child: Workspace | undefined;
     try {
-      child = where.kind === 'read' ? await this.deps.newChat(where.projectId, title, { ...(where.dir ? { dir: where.dir } : {}), ...(given ? {} : { titleFrom: input.task }), thread }) : await this.deps.newWorktree(where.projectId, title, { ...(base ? { base } : {}), ...(agent ? { agent } : {}), thread });
+      child = chat ? await chat(several?.map((p) => p.id) ?? [where.projectId], title, { ...(base ? { base } : {}), ...(given ? {} : { titleFrom: input.task }), thread }) : where.kind === 'read' ? await this.deps.newChat(where.projectId, title, { ...(where.dir ? { dir: where.dir } : {}), ...(given ? {} : { titleFrom: input.task }), thread }) : await this.deps.newWorktree(where.projectId, title, { ...(base ? { base } : {}), ...(agent ? { agent } : {}), thread });
     } finally {
       this.reserved.set(from.root, (this.reserved.get(from.root) ?? 1) - 1);
       if (!child) this.sent.delete(requestId);
@@ -357,25 +395,58 @@ export class ThreadService {
       throw new Error(RUN_STOPPED);
     }
     // Its chat was archived or deleted while it was being made, so no family held it: it starts nothing, and goes too.
-    if (parent.startsWith(WS) && (await this.deps.goWith?.(child.id, parent.slice(WS.length)))) throw new Error(CHAT_WENT);
-    if (agent && where.kind === 'read') this.deps.setAgent(child.id, agent);
+    if (!own && parent.startsWith(WS) && (await this.deps.goWith?.(child.id, parent.slice(WS.length)))) throw new Error(CHAT_WENT);
+    if (agent && (chat || where.kind === 'read')) this.deps.setAgent(child.id, agent);
     this.deps.followPick(child.id, parent);
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);
     const channel = `${WS}${child.id}`;
     if (plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
-    void this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, 'queue', input.task, member);
+    void this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree', { own, silent }), channel, requestId, 'queue', input.task, member);
     const harness = agent?.label ?? 'your default agent';
-    return `Started thread "${child.id}" (${harness}, ${where.kind === 'read' ? 'read-only chat' : `worktree ${child.branch ?? child.name}`}${plan ? ', plan mode' : ''}). Its result comes back to this chat when its turn ends${base && !input.base ? `, and its commits are merged into this chat's branch ${base}` : ''}. You can end your turn now.`;
+    const at = several ? `a chat of its own with a worktree in each of ${several.map((p) => p.name).join(', ')}` : where.kind === 'read' ? 'read-only chat' : own ? `a chat of its own in ${this.deps.projects().find((p) => p.id === where.projectId)?.name ?? 'its project'}` : `worktree ${child.branch ?? child.name}`;
+    return `Started thread "${child.id}" (${harness}, ${at}${plan ? ', plan mode' : ''}). ${silent ? 'Its result stays in the thread and does not come back to this chat' : 'Its result comes back to this chat when its turn ends'}${!silent && !own && base && !input.base ? `, and its commits are merged into this chat's branch ${base}` : ''}. You can end your turn now.`;
   }
 
-  /** A finished thread's work, brought back to its parent's worktree when it is one. */
-  private carryOf(n: ThreadNode): Promise<ThreadWork | undefined> {
+  /** The projects of a thread that changes several (undefined: it is for one). */
+  private severalOf(input: ThreadStartInput): readonly Project[] | undefined {
+    if (!input.projects) return undefined;
+    if (input.project || input.base || input.where === 'read') throw new Error('With projects, leave out project, base and where: the chat gets a worktree in each of the projects.');
+    const projects = this.deps.projects().filter((p) => p.root);
+    const found = input.projects.map((name) => {
+      const p = projects.find((x) => x.name === name || x.id === name);
+      if (!p) throw new Error(`There is no project "${name}". Use names from: ${projects.map((x) => x.name).join(', ') || 'none'}.`);
+      return p;
+    });
+    const each = [...new Map(found.map((p) => [p.id, p])).values()];
+    if (each.length < 2) throw new Error('projects needs two or more different projects. For one, use project.');
+    return each;
+  }
+
+  /** The git worktrees a thread works in: itself, or those of its chat. */
+  private treesOf(ws: Workspace): readonly Workspace[] {
+    if (ws.kind === 'worktree') return [ws];
+    return (ws.worktrees ?? []).flatMap((id) => {
+      const w = this.deps.find(id);
+      return w?.kind === 'worktree' && !w.archived && w.chat === ws.id ? [w] : [];
+    });
+  }
+
+  /** A finished thread's work, brought back to its parent's worktree when it is one: one after the other, as merges into one folder never overlap. */
+  private async carryOf(n: ThreadNode): Promise<readonly ThreadWork[] | undefined> {
     const child = this.deps.find(n.id);
-    if (!child || n.thread.readOnly || child.kind !== 'worktree' || !this.deps.carry) return Promise.resolve(undefined);
-    const parent = n.thread.parent.startsWith(WS) ? this.deps.find(n.thread.parent.slice(WS.length)) : undefined;
+    const trees = child && !n.thread.readOnly ? this.treesOf(child) : [];
+    if (!trees.length || !this.deps.carry) return undefined;
+    // A chat of its own merges into nobody's branch: its work is told, not taken.
+    const parent = !n.thread.own && n.thread.parent.startsWith(WS) ? this.deps.find(n.thread.parent.slice(WS.length)) : undefined;
     const state = n.thread.outcome?.state;
     const hold = state && state !== 'done' ? `the thread's turn ended as ${state}, so Beluga did not merge its work` : undefined;
-    return this.deps.carry(child, parent?.kind === 'worktree' ? parent : undefined, () => this.liveMap().has(n.thread.parent), hold);
+    const out: ThreadWork[] = [];
+    for (const tree of trees) {
+      // One that fails says nothing: the others, and the result, still go.
+      const work = await this.deps.carry(tree, parent?.kind === 'worktree' ? parent : undefined, () => this.liveMap().has(n.thread.parent), hold).catch(() => undefined);
+      if (work) out.push(work);
+    }
+    return out;
   }
 
   private parentOf(channel: string): ThreadParent {
@@ -500,6 +571,8 @@ export class ThreadService {
       ...(n.thread.outcome ? { endedAt: n.thread.outcome.at } : {}),
       ...(ws?.archived ? { archived: true } : {}),
       ...(n.thread.readOnly ? { readOnly: true } : {}),
+      ...(n.thread.own ? { own: true } : {}),
+      ...(n.thread.silent ? { report: false } : {}),
       ...(n.thread.limit ? { resumesAt: n.thread.limit.at } : {}),
       ...(answer ? { answer: answer.text, ...(answer.cut ? { answerCut: true } : {}) } : {}),
     };
@@ -540,7 +613,7 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_message
 
-  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: ChatSendMode }, member: string | undefined, view?: RunView): string | Promise<string> {
+  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: ChatSendMode; readonly report?: boolean }, member: string | undefined, view?: RunView): string | Promise<string> {
     const n = this.need(caller, input.id, view, 'session.submit');
     const ws = this.deps.find(n.id);
     // Archived: Beluga restores it first (with the threads that went with it), as the app's Restore does.
@@ -551,11 +624,12 @@ export class ThreadService {
     const mode = input.mode ?? 'steer';
     const requestId = randomUUID();
     this.deps.markSentinel?.(n.id);
-    const { stopped: _stopped, ...thread } = n.thread;
-    this.deps.setThread(n.id, { ...thread, owed: [...n.thread.owed, requestId] });
-    return this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), mode === 'interrupt'), n.channel, requestId, mode, input.text, member).then((went) => {
+    const { stopped: _stopped, silent: was, ...thread } = n.thread;
+    const silent = input.report === undefined ? was === true : !input.report;
+    this.deps.setThread(n.id, { ...thread, ...(silent ? { silent: true as const } : {}), owed: [...n.thread.owed, requestId] });
+    return this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), mode === 'interrupt', silent), n.channel, requestId, mode, input.text, member).then((went) => {
       if (!went) throw new Error(`Thread "${n.id}" did not take the message. Its chat says why.`);
-      return threadMessageSent(n.id, mode, went);
+      return threadMessageSent(n.id, mode, went, silent);
     });
   }
 
@@ -601,8 +675,11 @@ export class ThreadService {
 
   /** Refuses a delete of a worktree thread that would lose work, or whose work Beluga cannot check. */
   private async checkLoss(id: string): Promise<void> {
-    if (this.deps.find(id)?.kind !== 'worktree' || !this.deps.deleteLoss) return;
-    const loss = await this.deps.deleteLoss(id).catch(() => undefined);
+    const ws = this.deps.find(id);
+    const check = this.deps.deleteLoss;
+    if (!ws || !check) return;
+    const all = await Promise.all(this.treesOf(ws).map((w) => check(w.id).catch(() => undefined)));
+    const loss = all.every((l) => l !== undefined) ? all.reduce((a, l) => ({ files: a.files + l.files, unpushed: a.unpushed + l.unpushed }), { files: 0, unpushed: 0 }) : undefined;
     if (loss && !loss.files && !loss.unpushed) return;
     const what = loss ? [loss.files ? `${loss.files} uncommitted file${loss.files === 1 ? '' : 's'}` : '', loss.unpushed ? `${loss.unpushed} commit${loss.unpushed === 1 ? '' : 's'} pushed nowhere` : ''].filter(Boolean).join(' and ') : 'work Beluga could not check';
     throw new Error(`Thread "${id}" has ${what}, which a delete would lose. Beluga deleted nothing. Archive it instead (nothing is lost), merge it first, or call again with discard: true.`);
@@ -612,7 +689,7 @@ export class ThreadService {
 
   private stopThreads(caller: string, input: { readonly id: string; readonly reason?: string }, view?: RunView): string {
     const target = this.need(caller, input.id, view, 'threads.stop');
-    const { stopped, ended } = this.stopNodes([...stopOrder(this.nodes(), target.channel), target], 'agent', input.reason);
+    const { stopped, ended } = this.stopNodes([...stopOrder(partsOf(this.nodes()), target.channel), target], 'agent', input.reason);
     return `Stopped ${stopped} thread${stopped === 1 ? '' : 's'}.${ended ? ` ${ended} already ended.` : ''} To continue one, use thread_message.`;
   }
 
@@ -735,6 +812,7 @@ export class ThreadService {
     if (!end) return;
     const id = action.channel.slice(WS.length);
     const thread = this.deps.find(id)?.thread;
+    if (thread?.owed.length && this.deps.moving?.(id)) return;
     // Messages read mid-turn end with this turn: their owed entries settle now, with its answer. So does
     // any other owed request whose card here ended already: nothing comes for it any more.
     const log = this.deps.store.getState().log;

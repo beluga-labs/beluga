@@ -132,7 +132,7 @@ const RunHome = z.object({
   endedAt: z.number().optional(),
   headline: cut(2000).catch(''),
   steps: z
-    .array(z.object({ id: z.string().max(80), state: z.enum(['waiting', 'running', 'done', 'failed', 'skipped']), startedAt: z.number().optional(), endedAt: z.number().optional(), why: cut(4000).optional(), ranWith: cut(200).optional(), looked: z.array(cut(160)).max(40).optional().catch(undefined), used: z.array(cut(100)).max(30).optional().catch(undefined), tried: z.array(z.object({ label: cut(200), why: cut(400) })).max(10).optional() }))
+    .array(z.object({ id: z.string().max(80), state: z.enum(['waiting', 'running', 'done', 'failed', 'skipped']), startedAt: z.number().optional(), endedAt: z.number().optional(), why: cut(4000).optional(), ranWith: cut(200).optional(), looked: z.array(cut(160)).max(40).optional().catch(undefined), used: z.array(cut(100)).max(30).optional().catch(undefined), checked: z.object({ met: z.boolean(), why: cut(1000), told: z.object({ at: z.number(), keys: z.array(z.string().max(20)).max(200) }).optional() }).optional().catch(undefined), tried: z.array(z.object({ label: cut(200), why: cut(400) })).max(10).optional() }))
     .max(40),
   pr: z.object({ number: z.number().int().positive(), url: z.string().max(500).regex(/^(?:https:\/\/\S+)?$/), label: cut(80).optional(), on: cut(40).optional() }).optional().catch(undefined),
   prHead: z.string().max(80).optional().catch(undefined),

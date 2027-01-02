@@ -42,6 +42,10 @@ export const COMPANION_API = {
   'companion.pair.cancel': { args: z.tuple([]) },
   // Remove a phone: its certificate goes, its link drops at once and its key is refused from then on.
   'companion.devices.remove': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/)]) },
+  // Let a phone open Full Beluga here (BLG-2000): everything this computer's Beluga can do, over its own link. Off until you allow it; off again cuts it off now.
+  'companion.devices.full': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/), z.boolean()]) },
+  // The phone asks for that: a notice here (once a minute at most) → { allowed }.
+  'companion.full.ask': { args: z.tuple([]) },
   // How freely your Claude may use a phone (BLG-150, Settings › Devices › Phone): off · ask · use · full.
   'companion.phone.use': { args: z.tuple([z.string().regex(/^[0-9a-f]{16}$/), z.enum(PHONE_USE)]) },
   // Pair this Mac's adb with the phone, using the code it sent (Wireless debugging › Pair with code).

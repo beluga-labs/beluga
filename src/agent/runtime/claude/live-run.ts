@@ -203,6 +203,15 @@ export function startedPrompt(msg: unknown): string | undefined {
   return m.type === 'command_lifecycle' && m.state === 'started' && typeof m.command_uuid === 'string' ? m.command_uuid : undefined;
 }
 
+/**
+ * A turn Claude Code started by itself to take in news of background work, with none of our prompts
+ * in it. Resuming a session whose background command was cut off (Beluga or the computer restarted)
+ * begins with one, before the prompt we sent: its result is no answer to that prompt.
+ */
+export function isOwnTurn(result: { readonly origin?: { readonly kind: string } | undefined }, took: readonly string[] | undefined): boolean {
+  return result.origin?.kind === 'task-notification' && !took?.length;
+}
+
 /** Where one turn's output goes: the request that started the run, or a follow-up sent into it. */
 export interface TurnRoute {
   readonly onEvent: OnEvent;

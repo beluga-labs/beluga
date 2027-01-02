@@ -34,7 +34,7 @@ import { pickBeside, toggleFull } from './split/split-actions.js';
 import { useSplitShowing } from './split/split-sync.js';
 import { ProjectIcon } from '../components/ProjectIcon.js';
 import { projectColor } from '../lib/row-colors.js';
-import { usePhoneLayout } from '../lib/phone-layout.js';
+import { isPhoneWidth, usePhoneLayout } from '../lib/phone-layout.js';
 import { navBack, navForward, useNavAbility } from '../lib/nav.js';
 import { FrameContext } from './frame.js';
 import { panelFits } from '../lib/panel-model.js';
@@ -58,7 +58,6 @@ import { ScreenProject } from '../plugins/ScreenTitle.js';
 import { PluginButtons, PluginTabs } from '../plugins/PluginToolbar.js';
 import { useToolbar } from '../plugins/toolbar.js';
 import { setBuilder, useBuilder } from '../plugins/builder.js';
-import { webServed } from '../lib/boot.js';
 import { Slot } from '../plugins/slots.js';
 import { DraftWorktreeSubtitle } from '../chat/WorktreeDraft.js';
 
@@ -175,7 +174,7 @@ function Shell({ title, subtitle, center, right, headerRef }: { title: ReactNode
       </div>
       <div className={s.right}>
         {/* Whatever still doesn't fit is cut here, never the window buttons: the panel's toggle always shows where there's a panel. */}
-        {right ? <div className={s.extra}>{right}</div> : null}
+        {right ? <div className={cx(s.extra, view.kind !== 'workspace' && s.extraIcons)}>{right}</div> : null}
         {/* The window's own wherever you are: this Mac's search and one bell (BLG-790 brings every computer's). */}
         <AtHome>
           {/* On a phone a chat's name needs the room: the drawer has search, and its menu Find or Do Anything…. */}
@@ -633,7 +632,8 @@ function PluginBar({ view, plugins, projects, headerRef }: { view: Extract<View,
       right={
         <>
           {toolbar?.buttons.length ? <PluginButtons toolbar={toolbar} /> : null}
-          {plugin && !webServed() ? <IconButton size="large" icon="wand" label={`Change ${plugin.name}`} active={changing} onClick={() => setBuilder(plugin.id, !changing)} /> : null}
+          {/* On a phone it is in Settings › Plugins: there is no room here. */}
+          {plugin && !isPhoneWidth(window.innerWidth) ? <IconButton size="large" icon="wand" label={`Change ${plugin.name}`} active={changing} onClick={() => setBuilder(plugin.id, !changing)} /> : null}
         </>
       }
     />

@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 98 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 100 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -248,12 +248,17 @@ export const COMPANION_PROTO = { major: 1, minor: 98 } as const;
  * computer sends none (they are on the whale's page).
  * 1.97: `TurnView.origin.lead`: what a whale's long message shows until it is opened. An older phone
  * shows all of it, and so does a newer one when an older computer sends no lead.
- * 1.98 (B22-133): `OutputView.handed`: a file your agent gave you (send_file to its own user), of any type, saved from wherever it
+ * 1.98 (BLG-2000): Full Beluga, the computer's own page over this link, for a phone it allowed (`HomeView.mac.full`,
+ * `web_open` / `web_ack` / `web_close` and a binary frame, `companion.full.ask`). An older computer sends no `full`:
+ * the app says to update it. An older phone drops what it doesn't know.
+ * 1.99: `ThreadFamilyView.children[].project`: the project a thread works in (several: their names), when that isn't just its chat's. An older phone
+ * drops it; an older computer sends none.
+ * 1.100 (B22-133): `OutputView.handed`: a file your agent gave you (send_file to its own user), of any type, saved from wherever it
  * shows. An older phone shows it too, and saves it only from a page of several files. `chunk.next`: where a text's next piece
  * starts. An older phone goes on from the length it got; an older computer sends none. `FilePageView.file`, `FoundView` refs: a file
  * opened in Files saves and shows like any other. An older phone drops them; with an older computer, Save says to update it.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92, handed: 98 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92, full: 98, handed: 100 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -337,7 +342,7 @@ export const OutputView = z.object({
   ts: ts.optional(),
   /** Who made it: a sub-agent's id, else the conversation's Claude. */
   by: z.string().max(200).optional(),
-  /** 1.98: your agent gave you this file (src/companion/handed.ts). */
+  /** 1.100: your agent gave you this file (src/companion/handed.ts). */
   handed: z.boolean().optional(),
 });
 export type OutputView = z.infer<typeof OutputView>;
@@ -747,10 +752,19 @@ export type PhoneAccount = z.infer<typeof PhoneAccount>;
 
 // ---- views, one per topic
 
+const PluginPageView = z.object({
+  /** `plugin:<id>/<screen>`. */
+  topic: z.string().max(100),
+  title: z.string().max(100),
+  plugin: z.string().max(100),
+  /** One of Beluga's icons by name, or the plugin's own as a small SVG's data URL, to draw in one colour. */
+  icon: z.string().max(12_000).optional(),
+});
 export const HomeView = z.object({
   // 1.13: keepAwake, whether the Mac stays awake for the phone (companion.keepAwake).
+  // 1.98: `full`, whether this phone may open Full Beluga there (BLG-2000); left out: that computer can't (older, or not paired there).
   // 1.54: usage statistics (BLG-922): only when this Mac's build can send them; level unset until chosen.
-  mac: z.object({ name: z.string().max(100), version: z.string().max(40), keepAwake: z.enum(['off', 'power', 'always']).optional(), telemetry: z.object({ level: z.enum(['off', 'limited', 'on']).optional() }).optional() }),
+  mac: z.object({ name: z.string().max(100), version: z.string().max(40), keepAwake: z.enum(['off', 'power', 'always']).optional(), telemetry: z.object({ level: z.enum(['off', 'limited', 'on']).optional() }).optional(), full: z.enum(['off', 'on']).optional() }),
   me: z.object({ name: z.string().max(64), peerId: id }),
   usage: z.array(UsageView).max(8),
   needsYou: z.array(NeedsYou).max(50),
@@ -775,7 +789,10 @@ export const HomeView = z.object({
   account: PhoneAccount.optional(),
   /** 1.69: messages waiting for your offline computers, oldest first. */
   waiting: z.array(WaitingView).max(50).optional(),
+  /** 1.98 (BLG-2003): the pages of the plugins that are on, for a phone that may open Full Beluga, which shows them (`topic`). */
+  plugins: z.array(PluginPageView).max(40).optional(),
 });
+export type PluginPageView = z.infer<typeof PluginPageView>;
 export type HomeView = z.infer<typeof HomeView>;
 
 /**
@@ -969,7 +986,7 @@ const ThreadStateView = z.union([z.enum(['queued', 'running', 'needs_you', 'wait
 export const ThreadFamilyView = z.object({
   /** No `topic`: nothing to open (removed, or a Your Mac chat). `gone`: removed, and only its title stays. */
   parent: z.object({ title: z.string().max(300), topic: Topic.optional(), state: ThreadStateView.optional(), gone: z.boolean() }).optional(),
-  children: z.array(z.object({ id, topic: Topic, title: z.string().max(300), state: ThreadStateView, working: z.boolean(), harness: AgentRefView })).max(100),
+  children: z.array(z.object({ id, topic: Topic, title: z.string().max(300), /** 1.99: the project (or projects) it works in, when that isn't just the chat's. */ project: z.string().max(200).optional(), state: ThreadStateView, working: z.boolean(), harness: AgentRefView })).max(100),
   /** SINCE.threadAgents: its native sub-agents, read-only (no Stop, no page of their own), with the chat's harness. */
   agents: z.array(z.object({ id, title: z.string().max(300), state: ThreadStateView, startedAt: ts.optional(), harness: AgentRefView })).max(40).optional(),
   /** This chat's workspace id: `threads.stopAll` takes it. */
@@ -1358,12 +1375,14 @@ export const SentinelRunView = z.object({
   on: z.string().max(80).optional(),
   /** 1.84: the friend whose computer ran it. */
   ranBy: z.string().max(100).optional(),
+  /** Whether a step of it asked an agent (none: an older Beluga, or it did nothing). */
+  agent: z.boolean().optional(),
 });
 export type SentinelRunView = z.infer<typeof SentinelRunView>;
 
 /** 1.21: a sentinel's page: its summary, its steps (kind and name, never their commands), its last 30 runs (newest first) and what of it waits for you. */
 export const SentinelPageView = SentinelSummary.extend({
-  steps: z.array(z.object({ kind: z.string().max(20), name: z.string().max(100) })).max(40),
+  steps: z.array(z.object({ kind: z.string().max(20), name: z.string().max(100), /** What must hold for it to run, as a sentence. */ only: z.string().max(200).optional() })).max(40),
   runs: z.array(SentinelRunView).max(30),
   needsYou: z.array(NeedsYou).max(10),
   /** 1.25 (BLG-352): its workflow as a `beluga-graph` (JSON): what starts it, its steps, where results land, its last run's states. */
@@ -1656,12 +1675,12 @@ export type FileEntryView = z.infer<typeof FileEntryView>;
 export const FolderView = z.object({ path: z.string().max(4096), entries: z.array(FileEntryView).max(5000), more: z.boolean().optional() });
 export type FolderView = z.infer<typeof FolderView>;
 /** Files and folders whose names match (companion.files.find), by their paths inside the worktree. */
-export const FoundView = z.object({ hits: z.array(z.object({ path: z.string().max(4096), dir: z.boolean(), /** 1.98: a picture or a video opens in the viewer. */ ref: OutputView.shape.ref.optional() })).max(200), more: z.boolean().optional() });
+export const FoundView = z.object({ hits: z.array(z.object({ path: z.string().max(4096), dir: z.boolean(), /** 1.100: a picture or a video opens in the viewer. */ ref: OutputView.shape.ref.optional() })).max(200), more: z.boolean().optional() });
 export type FoundView = z.infer<typeof FoundView>;
 /**
  * A page of a worktree's file, read-only (companion.files.read): `text` from byte `off` (secrets a
  * file holds are redacted), the file's `size`, `eof`, and its language for colours (`lang`, from
- * its name). `binary`: not text; nothing is sent. `file` (1.98, on the first page): the same file as
+ * its name). `binary`: not text; nothing is sent. `file` (1.100, on the first page): the same file as
  * an output, to save it on the phone.
  */
 export const FilePageView = z.object({
@@ -1866,6 +1885,16 @@ export type PhoneControl = z.infer<typeof PhoneControl>;
 /** A tunnel's piece of bytes (`tun_data`), and how much may be in flight before the sender waits for `tun_ack`. */
 export const TUN_PIECE = 48 * 1024;
 export const TUN_WINDOW = 512 * 1024;
+/**
+ * 1.98 (BLG-2000): Full Beluga, the computer's own web page inside the phone app (full-proxy.ts, full-door.ts). One
+ * stream per connection its web view makes: `web_open`, then raw bytes both ways (a binary frame of the link, not
+ * JSON), `web_ack` for what was taken, `web_close`. The computer answers only a phone it allowed (`full`), and a
+ * side sends at most WEB_WINDOW bytes ahead of the acks.
+ */
+export const WEB_PIECE = 64 * 1024;
+export const WEB_WINDOW = 1024 * 1024;
+/** Streams one phone may have open at once (a web view uses six, a socket, and a few that are closing). */
+export const MAX_WEB_STREAMS = 32;
 const tunId = z.number().int().min(1).max(2 ** 31);
 const tunB64 = z.string().max(Math.ceil(TUN_PIECE / 3) * 4 + 4);
 
@@ -2020,6 +2049,10 @@ export const PhoneFrame = z.discriminatedUnion('t', [
   z.object({ t: z.literal('tun_data'), id: tunId, b64: tunB64 }),
   z.object({ t: z.literal('tun_ack'), id: tunId, n: z.number().int().min(1).max(TUN_WINDOW) }),
   z.object({ t: z.literal('tun_close'), id: tunId, error: z.string().max(300).optional() }),
+  /** 1.98: a page stream of Full Beluga (WEB_PIECE above). */
+  z.object({ t: z.literal('web_open'), id: tunId, /** For a plugin's frame alone (daemon/web-plugins.ts): it has no session, and is refused everything else. */ frames: z.literal(true).optional() }),
+  z.object({ t: z.literal('web_ack'), id: tunId, n: z.number().int().min(1).max(WEB_WINDOW) }),
+  z.object({ t: z.literal('web_close'), id: tunId }),
   /**
    * 1.18: a piece of the screen's video (after `mirror {on: true}`): H.264 Annex B, a key frame
    * carrying its SPS/PPS first; `ts` its time (µs); `w`×`h` the video, `sw`×`sh` the screen it
@@ -2047,7 +2080,7 @@ export const MacFrame = z.discriminatedUnion('t', [
   }),
   z.object({ t: z.literal('view'), topic: Topic, rev: z.number().int().min(0), data: z.unknown() }),
   z.object({ t: z.literal('result'), id: z.number().int().min(0), ok: z.boolean(), value: z.unknown().optional(), error: z.string().max(2000).optional() }),
-  z.object({ t: z.literal('chunk'), id: z.number().int().min(0), off: z.number().int().min(0), b64: z.string().max(Math.ceil(COMPANION_PIECE / 3) * 4 + 4), eof: z.boolean(), size: z.number().int().min(0), mime: z.string().max(100), /** 1.98: where a text's next piece starts (redacting changes its length). */ next: z.number().int().min(0).optional() }),
+  z.object({ t: z.literal('chunk'), id: z.number().int().min(0), off: z.number().int().min(0), b64: z.string().max(Math.ceil(COMPANION_PIECE / 3) * 4 + 4), eof: z.boolean(), size: z.number().int().min(0), mime: z.string().max(100), /** 1.100: where a text's next piece starts (redacting changes its length). */ next: z.number().int().min(0).optional() }),
   z.object({ t: z.literal('nudge'), kind: z.enum(['needsYou', 'done', 'mentions']), title: z.string().max(200), body: z.string().max(1000), topic: Topic.optional(), id: z.string().max(64).optional(), at: ts.optional(), sort: NudgeSort.optional(), need: NudgeNeed.optional() }),
   /** 1.90: these needs wait no more (answered on the computer, or gone): their notifications go. */
   z.object({ t: z.literal('untell'), needs: z.array(id).min(1).max(100) }),
@@ -2062,6 +2095,9 @@ export const MacFrame = z.discriminatedUnion('t', [
   z.object({ t: z.literal('tun_data'), id: tunId, b64: tunB64 }),
   z.object({ t: z.literal('tun_ack'), id: tunId, n: z.number().int().min(1).max(TUN_WINDOW) }),
   z.object({ t: z.literal('tun_close'), id: tunId, error: z.string().max(300).optional() }),
+  /** 1.98: Full Beluga's streams. `why`: `off`, this phone isn't allowed (any more). */
+  z.object({ t: z.literal('web_ack'), id: tunId, n: z.number().int().min(1).max(WEB_WINDOW) }),
+  z.object({ t: z.literal('web_close'), id: tunId, why: z.string().max(40).optional() }),
   /** 1.18: the Mac took the screen video's piece `seq` (the phone paces itself by these). */
   z.object({ t: z.literal('vid_ack'), seq: z.number().int().min(0) }),
   /** 1.46: your computers and where to dial each (only to a phone with SINCE.computers): the whole list, each time it changes. */
@@ -2265,6 +2301,8 @@ export interface DeviceView {
   readonly note?: string;
   /** Claude using it (BLG-150): what you allow on the Mac, what the phone allows, and how it's reached now (the host fills this in; an older slice won't have it). */
   readonly control?: PhoneControlView;
+  /** It may open Full Beluga here (BLG-2000, full-phones.ts). */
+  readonly full?: boolean;
 }
 
 /**

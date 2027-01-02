@@ -1,7 +1,7 @@
 import type { AppState } from '../core/store.js';
 import { defaultAgentOf } from '../protocol.js';
 import { familyIds, handmadeIn, projectFamily, scratchGoing } from '../core/threads/family.js';
-import { parentIdOf } from '../core/threads/holder.js';
+import { starterIdOf } from '../core/threads/holder.js';
 import { type RequestEnd, type ThreadLive, type ThreadNode, deriveThreadState, requestEnd, settleStale, subtree } from '../core/threads/model.js';
 import { type FamilyTally, type ThreadState, isThreadWorking } from '../shared/threads.js';
 import type { Workspace } from '../workspaces/types.js';
@@ -22,6 +22,8 @@ export interface ThreadFamilyParent {
   /** The chat to open. Unset: the parent is gone, or it is not a workspace chat. */
   readonly openId?: string;
   readonly gone: boolean;
+  /** The thread is a chat of its own: the parent only started it. */
+  readonly own?: true;
 }
 
 type LiveSource = Pick<AppState, 'log' | 'approvals' | 'questions'>;
@@ -73,17 +75,29 @@ export function threadStateWithin(state: LiveSource & Pick<AppState, 'projects'>
   return !isThreadWorking(own) && under.some((x) => x === 'running' || x === 'queued') ? 'running' : own;
 }
 
+/**
+ * Whether a chat lists this among its threads: one that is part of it always; a chat of its own only
+ * while the chat waits for its answer. After that it has its own row, and a line says it was started.
+ */
+export function listedWith(state: LiveSource, ws: Workspace, channel: string): boolean {
+  const thread = ws.thread;
+  if (thread?.parent !== channel || ws.archived) return false;
+  return !thread.own || (!thread.silent && isThreadWorking(threadStateOf(state, ws) ?? 'done'));
+}
+
 /** The chat that started a thread. `byId`: the chats that are live. */
 export function threadParent(state: LiveSource & Pick<AppState, 'assistant'>, ws: Workspace, byId: ReadonlyMap<string, Workspace>): ThreadFamilyParent {
   const thread = ws.thread!;
-  const id = parentIdOf(ws);
+  const own = thread.own ? { own: true as const } : {};
+  const id = starterIdOf(ws);
   const parent = id === undefined ? undefined : byId.get(id);
   // A Your Mac parent has no workspace: it is there while its chat is.
-  if (!parent) return { title: thread.parentTitle, gone: !state.assistant.chats.some((c) => c.channel === thread.parent) };
+  if (!parent) return { title: thread.parentTitle, ...own, gone: !state.assistant.chats.some((c) => c.channel === thread.parent) };
   const stateNow = parent.thread ? threadStateOf(state, parent) : activityOf(state.log, `${WS}${parent.id}`).running ? 'running' : undefined;
-  return { title: parent.name, openId: parent.id, gone: false, ...(stateNow ? { state: stateNow } : {}) };
+  return { title: parent.name, openId: parent.id, gone: false, ...own, ...(stateNow ? { state: stateNow } : {}) };
 }
 
+export { type OtherProject, otherProjectsOf } from '../workspaces/listed-in.js';
 export { threadRank } from '../shared/threads.js';
 
 /** What goes with the picked chats, for a dialog to say (core/threads/family.ts is what does it). */
@@ -121,4 +135,5 @@ function tally(st: Pick<AppState, 'projects' | 'log' | 'selfId'>, ids: readonly 
   return { count: ids.length, ...(worktrees ? { worktrees } : {}), running: ids.filter((id) => working.has(`${WS}${id}`)).length };
 }
 
-export const threadNodes = (all: readonly Workspace[]): ThreadNode[] => all.flatMap((w) => (w.thread ? [{ id: w.id, channel: `${WS}${w.id}`, thread: w.thread }] : []));
+/** The threads that are part of their chat, as a stop or a state walks them: never a chat of its own. */
+export const threadNodes = (all: readonly Workspace[]): ThreadNode[] => all.flatMap((w) => (w.thread && !w.thread.own ? [{ id: w.id, channel: `${WS}${w.id}`, thread: w.thread }] : []));

@@ -1,3 +1,4 @@
+import { tick } from '../lib/phone-app.js';
 import { type RefObject, useEffect } from 'react';
 import { drawerLands, isSideSwipe } from './drawer-swipe-model.js';
 
@@ -10,7 +11,7 @@ import { drawerLands, isSideSwipe } from './drawer-swipe-model.js';
 const scrollsSideways = (from: EventTarget | null, root: Element): boolean => {
   for (let el = from instanceof Element ? from : null; el && el !== root; el = el.parentElement) {
     if (el.scrollWidth > el.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)) return true;
-    if (el.matches('.xterm, input, textarea, [contenteditable="true"], input[type="range"], [data-keeps-swipes]')) return true;
+    if (el.matches('.xterm, input, textarea, [contenteditable="true"], input[type="range"], [data-keeps-swipes], .react-flow')) return true;
   }
   return false;
 };
@@ -68,7 +69,9 @@ export function useDrawerSwipe(frame: RefObject<HTMLElement | null>, drawer: Ref
       if (!was?.moving) return;
       const dx = t ? t.clientX - was.x : 0;
       letGo();
-      setOpen(e.type === 'touchcancel' ? open : drawerLands({ open, dx, ms: e.timeStamp - was.at, width: width() }));
+      const lands = e.type === 'touchcancel' ? open : drawerLands({ open, dx, ms: e.timeStamp - was.at, width: width() });
+      if (lands !== open) tick();
+      setOpen(lands);
     };
     root.addEventListener('touchstart', start, { passive: true });
     root.addEventListener('touchmove', move, { passive: false });

@@ -12,6 +12,8 @@
 //   --skip-build       reuse what the last `npm run app:build` made
 //   --dry-run          build and write latest.json, but don't touch GitHub
 //   --force            release even if GitHub's latest release isn't older
+//   --no-start-page    release without putting this version on the start page (beluga-labs.github.io): phones then
+//                      open it over the public link (docs/web.md, "Publishing the start page")
 //   --no-telemetry     release without usage statistics (otherwise it needs BELUGA_TELEMETRY_URL/KEY/PRODUCT_KEY or ~/.tauri/beluga-telemetry.json)
 //   --ad-hoc           sign the app ad hoc instead of with the "Beluga Self-Signed" certificate
 //                      ($APPLE_SIGNING_IDENTITY picks another); updates then lose Screen Recording
@@ -182,6 +184,51 @@ function notesOf(opts) {
   return (opts['notes-text'] ?? '').trim();
 }
 
+/** The web page as this build made it, with Companion: what the app serves, and what the start page gets a copy of. */
+const builtWeb = path.join(mac, 'src-tauri/resources/daemon/web');
+/** It goes on the release too: the Linux, Windows and server builds take it from there, so that all have the same. */
+export const WEB_ASSET = 'Beluga-web.tar.gz';
+const startPage = (...argv) => run(process.execPath, [path.join(root, 'scripts/publish-start-page.mjs'), ...argv, '--root', builtWeb]);
+
+/** The start page's repository is made once, by hand (packages/start/repo/LOCKDOWN.md). Until then there is no page to keep. */
+function hasStartPage() {
+  try {
+    return Boolean(read('gh', ['api', 'repos/beluga-labs/beluga-labs.github.io', '--jq', '.id']));
+  } catch (err) {
+    if (!/404|Not Found/i.test(`${err.stderr ?? ''}`)) throw err;
+    console.log('The start page isn’t online yet: phones open this version over the public link.');
+    return false;
+  }
+}
+
+/** The release's tag on GitHub, at this commit: the start page is published from it, and gh then releases it. */
+function pushTag(tag) {
+  const head = read('git', ['-C', root, 'rev-parse', 'HEAD']);
+  const there = read('git', ['-C', root, 'ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`]).split('\n').filter(Boolean).pop()?.split('\t')[0];
+  if (there === head) return;
+  if (there) throw new Error(`${tag} is on GitHub at ${there.slice(0, 9)}, and this checkout is at ${head.slice(0, 9)}.`);
+  read('git', ['-C', root, 'fetch', 'origin', 'main']);
+  try {
+    read('git', ['-C', root, 'merge-base', '--is-ancestor', head, 'FETCH_HEAD']);
+  } catch {
+    throw new Error(`This commit (${head.slice(0, 9)}) isn't on GitHub's main: release from an up-to-date main.`);
+  }
+  read('git', ['-C', root, 'push', 'origin', `${head}:refs/tags/${tag}`]);
+}
+
+/**
+ * This version's page, online and checked, before anyone is offered the version: a phone takes Beluga's code only from
+ * the start page, so an app that came first would send its phones the slow way round.
+ */
+function publishStartPage(version, tag) {
+  try {
+    pushTag(tag);
+    startPage('--version', version, '--push', '--yes');
+  } catch (err) {
+    throw new Error(`The start page doesn't have ${APP} ${version}, so nothing was released.\n${err.stderr?.toString().trim() || err.message}\nWhat was pushed can stay. Fix it and run this again with --skip-build, or pass --no-start-page: phones then open this version over the public link.`);
+  }
+}
+
 function main() {
   const opts = args(process.argv.slice(2));
   if (opts['set-version']) return setVersion(opts['set-version']);
@@ -242,9 +289,17 @@ function main() {
   const latest = mergeLatest(dry ? undefined : releasedLatest(tag), latestJson({ version, notes, pubDate: new Date().toISOString(), signature, url: assetUrl(tag, name), arch }));
   writeFileSync(path.join(out, 'latest.json'), `${JSON.stringify(latest, null, 2)}\n`);
   writeFileSync(path.join(out, 'notes.md'), `${notes}\n`);
-  const files = ['latest.json', name, `${name}.sig`, dmgAsset(version, arch)].map((f) => path.join(out, f));
+  const withPage = !opts.flags.has('no-start-page') && (dry || hasStartPage());
+  if (withPage) {
+    if (!existsSync(path.join(builtWeb, 'companion/index.html'))) throw new Error(`No built web page in ${builtWeb}: build again without --skip-build`);
+    run('tar', ['-czf', path.join(out, WEB_ASSET), '-C', builtWeb, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  }
+  const files = ['latest.json', name, `${name}.sig`, dmgAsset(version, arch), ...(withPage ? [WEB_ASSET] : [])].map((f) => path.join(out, f));
   console.log(`\nReady in ${out}:\n${files.map((f) => `  ${path.basename(f)}`).join('\n')}`);
+  if (dry && withPage) startPage('--version', version, '--out', path.join(out, 'start-page'));
   if (dry) return console.log(`\nDry run: nothing uploaded. The release would be ${tag} on ${REPO}, marked latest.`);
+
+  if (withPage) publishStartPage(version, tag);
 
   let exists = true;
   try {

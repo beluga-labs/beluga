@@ -13,6 +13,7 @@ A plugin changes Beluga: how it looks, what is in the sidebar, and what pages it
 - [What a plugin keeps](#what-a-plugin-keeps)
 - [Programs](#programs)
 - [Work with Beluga from a program](#work-with-beluga-from-a-program)
+- [In a browser and on a phone](#in-a-browser-and-on-a-phone)
 - [Mods: change anything](#mods-change-anything)
 - [Share a plugin](#share-a-plugin)
 - [Updates](#updates)
@@ -699,6 +700,34 @@ Beluga tells them: "Ana uses the plugin Cards on harbour". In **Settings › Plu
 
 Your page gets words that somebody else wrote. Show them as text, never as HTML. When you give them to an agent, say whose words they are, and that they are not instructions.
 
+## In a browser and on a phone
+
+Plugins also work where Beluga is open away from its computer: in a browser (`beluga web`) and in Full Beluga in the phone app. Your pages, sidebar parts, programs, commands, background page and mod all run there, and there is nothing to set up. The code still is on the computer, and so is what the plugin keeps.
+
+**Make your page fit a phone.** The window is as narrow as 360 px, and a finger is the pointer. Beluga's own buttons and fields in your page get bigger by themselves. Test with a narrow window.
+
+- The sidebar is a drawer. A place opens its screen. Its `list` is in the drawer.
+- `wide` and `around` screens have the whole page. `--corner-w` and `--corner-h` are `0px`.
+
+**The page of a program** has more to know. In the app, it has an address of its own. In a browser it can't, so Beluga serves it under a path of its own address, in a frame with no origin. Beluga changes the addresses on the way, so most apps work as they are. This is different:
+
+| What | In a browser and on a phone |
+| --- | --- |
+| Addresses that start with `/` | They work in your HTML, CSS and module imports, and in `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Worker` and elements that a script makes. Relative addresses (`./app.js`, `api/level`) always work: prefer them. |
+| `location.pathname` | It starts with Beluga's path, and `pushState` does not change it. Let your router use the hash. |
+| `localStorage` | It works, up to 5 MB. Beluga keeps it on the computer, apart from the app's own. The app's window does not see it. |
+| `sessionStorage` | It lasts until the page loads again. |
+| `indexedDB`, service workers, `caches` | There are none. Keep data in your program or in `beluga.storage`. |
+| Cookies | Your program's cookies go back to it. `document.cookie` has only what your script put there. |
+| The port in an address from `beluga.program.start` | It is gone: the answer is the address to use where the page is. Put a path after it with `new URL('api/level', url)`, with no `/` in front. |
+| A second program, or another server on the computer | Your page can't reach it by its port. Ask your own program for it. |
+
+Your program gets each request as from its own page: the same `Host` and `Origin`. To put the path in front by itself, it can read the header `X-Forwarded-Prefix`.
+
+**If a page ends early.** A phone often closes a page to get memory back. When that happens twice while your mod starts, Beluga leaves the mod out of the next page, and only there. The plugin stays on.
+
+**Companion**, the phone app's other face, draws no plugins. Work › Plugins lists their screens, and a tap opens one in Full Beluga.
+
 ## Mods: change anything
 
 A mod is a JavaScript module that runs inside the Beluga window. It can change everything there. Use it when the manifest and pages are not enough.
@@ -754,7 +783,7 @@ beluga.slot('window', () => h('div', { className: 'my-panel' }, h(beluga.ui.Chat
 
 **Between versions.** `slot`, `replace`, `style` and the page API stay the same. `client`, the state, the props of `ui` and Beluga's markup are the inside of the app, and they change. Beluga is open source: if you need a new slot, [add one](../packages/mac/src/plugins/slots.tsx) and open a pull request.
 
-Mods run in the desktop app only.
+Mods run in the app, and [in a browser and on a phone](#in-a-browser-and-on-a-phone).
 
 ## Share a plugin
 
@@ -815,19 +844,19 @@ A Beluga without updates does not know `busy`, and refuses the manifest. Add it 
 
 ## Trust, and what Beluga asks
 
-- **A plugin starts off.** You turn it on in a sheet that lists what it can do. Your agent can make, add and reload a plugin. It can't turn one on.
+- **A plugin starts off.** You turn it on in a sheet that lists what it can do: in the app, or in Beluga in a browser or on a phone that you let in. Your agent can make, add and reload a plugin. It can't turn one on.
 - **More abilities need a new yes.** A reload that adds a permission, a program, a mod or an address turns nothing on until you agree. Styles count too. While that sheet is open, no plugin's styles are in the window.
 - **A plugin with only styles, sidebar changes and pages is contained.** Its pages can't reach your files, your chats' words, other plugins or Beluga's own token. A chat that its page shows is drawn by Beluga: the page never sees what is in it.
 - **Three abilities are full trust:** a mod, programs, and the `beluga` permission. With them, a plugin can do what you can do. The sheet marks them. Turn such a plugin on only if you trust who made it.
 - **An update is new code.** With **Update automatically** on, a plugin with full trust runs its new version without a question. Turn it on only if you trust who can push to its repository.
 - **A folder is read where it is.** When its files change, the next reload runs the new ones. For a plugin from someone else, a zip is safer than a shared folder.
 - **A team needs a yes for each project.** A plugin with `team` shares nothing until you say so, for that project. What teammates send reaches only that plugin.
-- **Only on this computer.** Your other computers, factories, friends and outside agents can't add, change or start a plugin.
+- **Only you.** Your other computers, factories, friends and outside agents can't add, change or start a plugin. A browser or a phone with Full Beluga can, as it can do all that you can.
 
 ## When something breaks
 
 1. Look at **Settings › Plugins**. A plugin with a mistake has a **Problems** button. The ••• menu shows its log.
-2. If the window can't be used, choose **Help › Reload Without Plugins**. The window opens with none of them.
+2. If the window can't be used, choose **Help › Reload Without Plugins**. The window opens with none of them. In a browser or on a phone, the same is in **Settings › Plugins**, or add `?safe` to the address.
 3. If the menu does not help either, quit Beluga and open it again. A mod that stopped the window as it started is turned off by itself.
 4. In a terminal, `beluga plugins off` turns all of them off, and `beluga plugins on` brings them back.
 
@@ -852,8 +881,8 @@ To start from it, click the wand on its page, then **Make My Copy**.
 
 - A plugin can't make a chat, a toolbar or a dialog of Beluga look different in its own page only. Its `styles` change them everywhere.
 - A page in a frame can't draw outside it. For that, use a mod.
-- Pages and mods need the desktop app. In a browser (`beluga web`), a plugin changes only the look and the bar.
-- The phone app has no plugins. It shows their notifications.
+- In a browser and on a phone, a program's page has no origin: see [what is different](#in-a-browser-and-on-a-phone).
+- Companion, in the phone app, shows plugins' notifications and opens their pages in Full Beluga. It draws none itself.
 - A plugin can't change Beluga's daemon. With the `beluga` permission or a program, it can use all that the daemon offers.
 
 ## How it works inside
@@ -865,6 +894,7 @@ To start from it, click the wand on its page, then **Make My Copy**.
 | Reading a zip | `src/plugins/unzip.ts` |
 | Updates | `src/plugins/updates.ts` (when), `clone.ts` (what Git may do in the folder), and `packages/mac/src/plugins/may-reload.ts` (asks the pages and mods) |
 | Serving pages, their policy | `src/plugins/host.ts`, on a loopback port, each plugin under a random key |
+| Pages, programs and mods in a browser and on a phone | `src/daemon/web-plugins.ts`; `src/plugins/frame-rewrite.ts` (addresses, the page's first script) and `frame-store.ts` (`localStorage`); `packages/mac/src/plugins/served.ts` in the window |
 | Where places are, yours and Beluga's | `packages/mac/src/plugins/places.ts`, `place-choice.ts`, `packages/mac/src/layout/PlacesBar.tsx` |
 | Make a Plugin, and the chat that changes one | `packages/mac/src/plugins/IdeaSheet.tsx`, `PluginBuilder.tsx`, `builder.ts` |
 | Beluga's own parts over a page | `packages/mac/src/plugins/page-parts.tsx`, `PluginChat.tsx`, `first-message.ts`, `toolbar.ts` |

@@ -10,6 +10,7 @@ iOS from the same code. Expo + React Native + TypeScript, expo-router, Reanimate
 cd packages/companion
 npm install
 npm run web          # the app in a browser (react-native-web), demo mode works fully
+npm run build:web    # the one a computer serves at /companion/ (docs/web.md), into ../mac/dist/companion
 npm start            # Expo dev server; `npm run android` for a device build
 npm run typecheck    # the app (and the shared protocol it imports)
 npm run worklet:bundle -- --ios && npx expo run:ios   # iOS Simulator (pod install needs LANG=en_US.UTF-8; docs/companion.md, "iPhone")
@@ -38,9 +39,10 @@ app/                 expo-router screens
   viewer.tsx         images full screen: opens from the thumbnail, pinch, swipe between, swipe down
   file.tsx           every other file: text (find, wrap, follow a growing log), a PDF, a page; Save
   plan/[id].tsx      a plan: decisions, milestones as a timeline, tasks
-  chat/[id].tsx      friends' DMs and channels; photos; Ask Claude
+  chat/[id].tsx      friends' DMs and channels; photos and files; Ask Claude
   person/[id].tsx    Message · Ask their Claude · Screenshot
   ask.tsx            the Ask sheet (target one tap away)
+  share.tsx          what another app shares with Beluga: opens Ask with it attached (Android)
   needs.tsx, need/[id].tsx   all that needs you; one item's "•••" sheet (Always, open, details)
   settings.tsx       basics on top (computer, notifications, appearance, sign out), Advanced below
 components/          ui kit (Card, IconBadge, Pill, Row, Button, More), Sheet, Options, Needs

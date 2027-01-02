@@ -28,8 +28,9 @@ const known = new WeakMap<object, Held>();
 
 /**
  * Each conversation with no row (by workspace id) → the chat whose row stands for it, at the top of
- * its tree. A thread whose chat has no row itself (gone, archived, Your Mac, a main folder, a plan's
- * own) is not here: it keeps its row, so nothing is ever out of reach. Nor is one of a sentinel's, which has no row (sentinel/whose.ts). A worktree a chat's agent
+ * its tree. A chat of its own that another chat started (ThreadRecord.own) is not here.
+ * Nor is a thread whose chat has no row itself (gone, archived, Your Mac, a main folder, a plan's
+ * own): it keeps its row, so nothing is ever out of reach. Nor is one of a sentinel's, which has no row (sentinel/whose.ts). A worktree a chat's agent
  * made by hand is held by a plan's chat too (the plan's row stands for it). With Agent threads off, only the
  * worktrees a chat made are: no screen shows a chat's threads then.
  */
@@ -38,11 +39,14 @@ export const rowHolders = (state: HolderSource): ReadonlyMap<string, string> => 
 /** The conversations that a chat's row stands for, besides its own. */
 export const heldIn = (state: HolderSource, id: string): readonly string[] => heldOf(state).held.get(id) ?? NONE;
 
-/** The id of the chat a thread links to: none for a kept thread, or one that Your Mac started. */
-export function parentIdOf(ws: Pick<Workspace, 'thread'>): string | undefined {
+/** The id of the chat that started a thread: none for a kept thread, or one that Your Mac started. */
+export function starterIdOf(ws: Pick<Workspace, 'thread'>): string | undefined {
   const parent = ws.thread?.parentGone ? undefined : ws.thread?.parent;
   return parent?.startsWith(WS) ? parent.slice(WS.length) : undefined;
 }
+
+/** The id of the chat a thread is part of: none for a chat of its own (ThreadRecord.own), whoever started it. */
+export const parentIdOf = (ws: Pick<Workspace, 'thread'>): string | undefined => (ws.thread?.own ? undefined : starterIdOf(ws));
 
 function heldOf(state: HolderSource): Held {
   const on = state.prefs.agentThreads === true;

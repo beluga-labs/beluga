@@ -15,7 +15,7 @@ import { FableLimit } from './fable-limit.js';
 import { STAND_IN_MODEL, isFable } from '../../../shared/fable-limit.js';
 import { CONTINUE_PROMPT, type RunEnd, type RunFailure, RunFailedError, classifyRun } from '../../../shared/run-failure.js';
 import { type Lingering, keepLingering, settleLingering } from './lingering.js';
-import { SubAgentTracker, withAgentScratch } from './subagents.js';
+import { SUBAGENT_TOOLS, SubAgentTracker, withAgentScratch } from './subagents.js';
 import { type RecorderMessage, StepRecorder } from '../../step-recorder.js';
 import { type TrackedMessage, McpAppTracker } from '../../../mcp-apps/tracker.js';
 import { type ContextMessage, ContextReport, breakdownReader, isCompactCommand } from '../../context-report.js';
@@ -23,7 +23,7 @@ import { compactEnv } from '../../../shared/context-usage.js';
 import { claudeShellSetup, heldEnvFile, zshCompatEnv } from './zsh-compat.js';
 import { progressCount } from '../../../shared/progress-count.js';
 import { resultText } from '../../../shared/steps.js';
-import { BackgroundAgents, BackgroundStops, type PromptContent, PromptQueue, SAYS_IDLE_ENV, TurnRouter, startedPrompt } from './live-run.js';
+import { BackgroundAgents, BackgroundStops, type PromptContent, PromptQueue, SAYS_IDLE_ENV, TurnRouter, isOwnTurn, startedPrompt } from './live-run.js';
 import { sideCalls } from '../../side-calls.js';
 import { claudeComplete } from './complete.js';
 import { askBtw } from './btw.js';
@@ -40,6 +40,7 @@ import { heldForCommands, holdSignIn, onSubscription, signInChanges, signedInWit
 import { claudeSettingsRouting } from '../subscription-home.js';
 import { settingsFor, settingsOver, settingsWith } from './settings-over.js';
 import { ViewShelf } from '../../view-tools.js';
+import { oldNamesOf } from '../../old-names.js';
 import { runToolSuites } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
@@ -53,6 +54,8 @@ import { keepLines, shortCallSpawn, trackedSpawn } from './claude-process.js';
 import { heavyBashInput } from '../../../workspaces/heavy-work.js';
 import { keptBashInput } from '../../../workspaces/test-procs.js';
 import { SCRATCH_DIR } from '../../../shared/scratch-dir.js';
+import { agentScratchRoot } from '../../../workspaces/agent-scratch.js';
+import { ensureScratch } from '../../../workspaces/scratch.js';
 import { type AgentRef, CLAUDE_AGENT, type ClaudeAnswer, ClaudeQuestion } from '../../../protocol.js';
 import type { PlanUsage } from '../../usage.js';
 import { claudeCodeReady, claudeExecutable } from '../../claude-code.js';
@@ -370,6 +373,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Views Claude shows (mcp__beluga_view__show) go into its answers where it puts their tokens.
       const shelf = new ViewShelf();
       const scratchRoot = input.scratchDir ? path.resolve(cwd, input.scratchDir) : undefined;
+      /** The scratch folder of the worktree a sub-agent starts in: a chat can work in more than the one its session is in. */
+      const agentScratch = async (at: string): Promise<string> => {
+        const root = agentScratchRoot(cwd, place?.alsoEdit ?? [], at);
+        return (root === cwd ? undefined : await ensureScratch(root)) ?? scratchRoot ?? cwd;
+      };
       const syncMain = askOnly ? place?.syncMain : undefined;
       // A hidden worktree to fix a conflict in (a plan's head Claude, in its main-folder conversation).
       const fixup = place?.fixup;
@@ -459,6 +467,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const gateway = mounts ? await input.mcpGateway?.({ runtime: 'claude', cwd, vars: ownVars }, passed).catch(() => undefined) : undefined;
       const closeGateway = (): void => gateway?.close();
       abortController.signal.addEventListener('abort', closeGateway, { once: true });
+      const suites = runToolSuites(tooled, bridge, shelf, cwd);
       const options: Options = {
         cwd,
         additionalDirectories: [...extraDirs, ...(fixup ? [fixup] : [])],
@@ -474,7 +483,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
         // A lean run on a local endpoint leaves your own MCP servers and connectors out (agent/lean-run.ts).
-        mcpServers: { ...(mounts ? throughGateway(ownerMcpServers(cwd, ownVars), gateway) : {}), ...(input.lean ? {} : input.toolsHere?.servers), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        mcpServers: { ...(mounts ? throughGateway(ownerMcpServers(cwd, ownVars), gateway) : {}), ...(input.lean ? {} : input.toolsHere?.servers), ...sdkServers(suites) },
+        // An older chat may still call a tool by the name it had then.
+        toolAliases: oldNamesOf(suites),
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {
@@ -511,7 +522,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (before) return verdict('deny', before);
                   planFile = writesPlan ?? planFile;
                   // A sub-agent is told where its own scratch folder is, so what it makes shows on its page.
-                  const scratched = scratchRoot ? withAgentScratch(hookInput.tool_name, judged, hookInput.tool_use_id, scratchRoot) : undefined;
+                  const scratched = scratchRoot && SUBAGENT_TOOLS.has(hookInput.tool_name) ? withAgentScratch(hookInput.tool_name, judged, hookInput.tool_use_id, await agentScratch(hookInput.cwd)) : undefined;
                   // In a worktree, what's kept on purpose is made to outlive the turn (see workspaces/test-procs.ts).
                   const keptLog = path.join(cwd, SCRATCH_DIR, `kept-${hookInput.tool_use_id.slice(-8)}.log`);
                   const kept = input.env?.KLAUD_WORKTREE ? keptBashInput(hookInput.tool_name, scratched ?? judged, keptLog, compat.CLAUDE_ENV_FILE) : undefined;
@@ -648,7 +659,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Streaming input keeps Claude Code alive after it answers while background agents still
       // work: a one-shot prompt would cut them off 10 minutes later, rejecting their next step.
       const prompts = new PromptQueue();
-      prompts.push(isCompactCommand(input.prompt) ? input.prompt.trim() : content(input), { uuid: input.promptId });
+      const firstPrompt = prompts.push(isCompactCommand(input.prompt) ? input.prompt.trim() : content(input), { uuid: input.promptId });
+      /** Claude Code took the request itself off its queue: until then, a turn that ends is not its answer (see isOwnTurn). */
+      let requestRead = false;
       const background = new BackgroundAgents();
       const stops = new BackgroundStops((task) => q.stopTask(task), (row) => subagents.taskOf(row));
       const turns = new TurnRouter({ onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}), ...(input.onAnswered ? { onDone: input.onAnswered } : {}) });
@@ -694,6 +707,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         if (uuid === false) return false;
         turns.queue(followUp, uuid, steer && !turns.between);
         if (turns.between) armLimit();
+        sayWorking();
         return uuid;
       };
       const send = (followUp: FollowUp): boolean => deliver(followUp, false) !== false;
@@ -730,6 +744,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       /** Agents worked in the background when follow-ups were last offered. */
       let agentsWorked = false;
+      /** Claude Code said a turn begins; the router only sees it at its first word. */
+      let begun = false;
+      const sayWorking = (): void => input.onWorking?.(begun || !turns.between || turns.waiting || background.agents);
       /** After an answer: end the run, or keep it open (taking follow-ups) while agents work. */
       const settle = (): void => {
         const working = background.busy || background.unreported;
@@ -743,6 +760,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         }
         const offered = keptOpen;
         keptOpen = true;
+        begun = false;
+        sayWorking();
         armLimit();
         watchQuiet();
         // Said again when its agents are done and only commands are left, or a later turn started some.
@@ -925,6 +944,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               input.onHarness?.(harnessFacts(msg));
               running = msg.model ?? model;
               // A turn begins, though the router only sees it at its first word: the limit must not close it meanwhile.
+              begun = true;
               armLimit();
             }
             // Claude Code retrying the API (busy, a limit, no network): said on the working line, not a silent "Starting" (BLG-403).
@@ -947,6 +967,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             if (msg.type === 'assistant') {
               for (const e of subagents.assistant(msg.parent_tool_use_id, msg.message.content)) input.onEvent('sub', JSON.stringify(e));
             }
+            if (keptOpen) sayWorking();
             report.observe(msg as ContextMessage);
             if (msg.type === 'system' && 'task_id' in msg) {
               const news = subagents.task(msg as Parameters<SubAgentTracker['task']>[0]);
@@ -960,6 +981,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             // Claude Code took it off its queue into the running turn (between turns, read ignores it: it's a turn of its own).
             const started = startedPrompt(msg);
             if (started) turns.read([started]);
+            if (started !== undefined && started === firstPrompt) requestRead = true;
             apps?.observe(msg as TrackedMessage);
             recorder.observe(msg as RecorderMessage);
             if (msg.type === 'user' && Array.isArray(msg.message.content)) for (const block of msg.message.content) if (block.type === 'tool_result') passed.drop(block.tool_use_id);
@@ -1002,6 +1024,21 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             }
             if (msg.type === 'result') {
               remember(msg.session_id);
+              const tookIn = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
+              if (interrupting === undefined && isOwnTurn(msg, tookIn)) {
+                // Resumed after a cut-off background command, Claude Code takes that news in first: our request comes next.
+                if (!requestRead && !turns.answers.length) {
+                  tools.clear();
+                  launches.clear();
+                  continue;
+                }
+                // News it took in without a word: no turn of anyone's, and never the answer to a message that waits.
+                if (turns.between && msg.subtype === 'success' && !msg.is_error && !msg.result) {
+                  settle();
+                  continue;
+                }
+              }
+              requestRead = true;
               await report.result(msg.modelUsage, breakdownReader(q));
               const turn = turns.current();
               turn.onEvent('usage', JSON.stringify(usageOf(msg.modelUsage ?? {}, msg.total_cost_usd ?? 0, msg.session_id, msg.usage as Parameters<typeof usageOf>[3])));
@@ -1019,7 +1056,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               }
               const stopped = ok ? '' : failure({ result: failedResult, ...ends() }).message;
               // The prompts this turn took in: a message steered in mid-turn is answered by it.
-              const named = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
+              const named = tookIn;
               tools.clear();
               launches.clear();
               if (!ok && msg.subtype === 'success' && msg.api_error_status === 429 && opusGoesOn(named) && goOnWithOpus(named)) continue;

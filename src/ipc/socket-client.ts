@@ -7,6 +7,7 @@ import type { AttachOptions, PtyLink } from '../terminal/emulator.js';
 import type { Args, Method } from './api.js';
 import { type ApiProxy, type ClientKind, type BelugaClient, type HelloKind, type PhoneMirror, type PhoneMirrorStatus, type PhoneTouchData, type PhoneVideoPiece, apiProxy, failureWords, toastsFailure } from './client.js';
 import type { Result } from './handlers.js';
+import { AWAY_WORDS, AwayError, type ComeBack, type LinkState, LATE_UNSURE_WORDS, TOO_LATE_WORDS, UNSURE_WORDS, type WaitingCall, isRead, isSend, stillWanted, waitBefore, whenAway } from './coming-back.js';
 import { type Cap, type ClientFrame, type DaemonFrame, IPC_VERSION, encodeFrame, parseDaemonFrame } from './protocol.js';
 
 /** The parts of the standard WebSocket we use (the browser's, or Node's global one). */
@@ -36,9 +37,32 @@ export interface SocketClientOptions {
   readonly timeoutMs?: number;
   /** After a newer daemon's action this screen can't replay, a fresh snapshot this long after (several in that time: one). */
   readonly catchUpMs?: number;
+  /** A browser's page on the web port: it outlives its socket, and goes on where it was (docs/web.md, Coming back). */
+  readonly comeBack?: ComeBack;
 }
 
+/** A call that has no answer yet. */
+interface Pending {
+  readonly resolve: (v: unknown) => void;
+  readonly reject: (e: Error) => void;
+  readonly method: Method;
+  readonly args: readonly unknown[];
+  readonly at: number;
+  /** It went out (on this socket or one before it). */
+  sent: boolean;
+}
+
+/** An open socket that says nothing for this long is asked; no answer in PROBE_MS, it's gone. */
+const QUIET_MS = 20_000;
+const PROBE_MS = 6_000;
+/** Just looked at again: a socket that died in the background shouldn't hold you up. */
+const WAKE_PROBE_MS = 2_500;
+/** Dropped sooner than this after it came back: the next try waits, as after one that failed. */
+const SETTLED_MS = 5_000;
+
 const OPEN = 1;
+/** The web port's closing code for a browser that's signed out or locked (daemon/web.ts REVOKED_CLOSE). */
+const SIGNED_OUT = 4401;
 /** How soon after a newer daemon's action this screen can't replay it asks for a fresh snapshot. */
 const CATCH_UP_MS = 5000;
 
@@ -82,9 +106,23 @@ class Replica implements DomainSource {
     this.set(withDefaults(state));
   }
 
+  /** Many at once (what a page missed), drawn once. */
+  batch(work: () => void): void {
+    const before = this.state;
+    this.holding = true;
+    try {
+      work();
+    } finally {
+      this.holding = false;
+    }
+    if (this.state !== before) this.set(this.state);
+  }
+
+  private holding = false;
+
   private set(next: DomainState): void {
     this.state = next;
-    for (const l of [...this.listeners]) l();
+    if (!this.holding) for (const l of [...this.listeners]) l();
   }
 }
 
@@ -92,6 +130,7 @@ class Replica implements DomainSource {
 class SocketTerm implements PtyLink {
   running = true;
   exited: PtyExit | undefined;
+  private size: { readonly cols: number; readonly rows: number } | undefined;
   private readonly dataListeners = new Set<(data: string) => void>();
   private readonly exitListeners = new Set<(exit: PtyExit) => void>();
   private buffered: string[] = [];
@@ -100,13 +139,23 @@ class SocketTerm implements PtyLink {
     private readonly key: string,
     private readonly sendFrame: (frame: ClientFrame) => void,
     private readonly forget: () => void,
+    private readonly flow = false,
   ) {}
+
+  /** Ask for the program's output (again, on a new socket: the screen is wiped first, as its last lines come whole). */
+  attach(again = false): void {
+    if (again && this.exited) return;
+    if (again) this.data('\x1bc');
+    this.sendFrame({ t: 'term_attach', term: this.key, ...(this.flow ? { flow: true } : {}) });
+    if (again && this.size) this.sendFrame({ t: 'term_resize', term: this.key, ...this.size });
+  }
 
   write(data: string, reply?: boolean): void {
     this.sendFrame({ t: 'term_input', term: this.key, data, ...(reply ? { reply: true } : {}) });
   }
 
   resize(cols: number, rows: number): void {
+    this.size = { cols, rows };
     this.sendFrame({ t: 'term_resize', term: this.key, cols, rows });
   }
 
@@ -158,7 +207,14 @@ class SocketPhoneMirror implements PhoneMirror {
     private readonly device: string,
     private readonly sendFrame: (frame: ClientFrame) => void,
     private readonly forget: () => void,
+    private readonly opts: { fps?: number; max?: number; video?: boolean } = {},
   ) {}
+
+  /** Ask for the phone's screen (again, on a new socket). */
+  watch(): void {
+    const { fps, max, video } = this.opts;
+    this.sendFrame({ t: 'phone_watch', device: this.device, ...(fps ? { fps } : {}), ...(max ? { max } : {}), ...(video ? { video: true } : {}) });
+  }
 
   onFrame(listener: (f: PhoneFrameData) => void): () => void {
     this.frameListeners.add(listener);
@@ -208,7 +264,9 @@ export class SocketClient implements BelugaClient {
   /** How many screens are attached (this one included). */
   clients = 1;
   private nextId = 0;
-  private readonly pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private readonly pending = new Map<string, Pending>();
+  /** Reads waiting for the link, by what they ask: asked again meanwhile, it's the same one. */
+  private readonly waitingReads = new Map<string, Promise<unknown>>();
   private readonly intentListeners = new Set<(intent: Intent) => void>();
   private readonly callListeners = new Set<(method: Method, args: readonly unknown[], done: Promise<unknown>) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
@@ -223,17 +281,57 @@ export class SocketClient implements BelugaClient {
   private readonly pongs = new Map<string, () => void>();
   private pingSeq = 0;
 
+  // ---- a page that outlives its socket (opts.comeBack)
+  private linkNow: LinkState = { state: 'on' };
+  private readonly linkListeners = new Set<() => void>();
+  /** The daemon start it's attached to. */
+  private boot: string | undefined;
+  /** The daemon's record of this page, as its last welcome said. */
+  private page: string | undefined;
+  /** Which try this is: an older one's socket is never heard. */
+  private round = 0;
+  /** Tries since it was last well. */
+  private tries = 0;
+  private trying: { readonly socket: SocketLike | undefined; readonly at: number } | undefined;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private beat: ReturnType<typeof setInterval> | undefined;
+  private probe: ReturnType<typeof setTimeout> | undefined;
+  private heardAt = Date.now();
+  private joinedAt = Date.now();
+  private offWake: (() => void) | undefined;
+  private attention: ClientFrame | undefined;
+  private waitingNow: readonly WaitingCall[] = [];
+  private readonly unsentListeners = new Set<(call: WaitingCall, why: string) => void>();
+
   private constructor(
-    private readonly socket: SocketLike,
+    private socket: SocketLike,
     private readonly replica: Replica,
-    readonly id: string,
-    readonly daemonVersion: string,
+    private clientId: string,
+    private version: string,
     private readonly opts: SocketClientOptions,
   ) {
     this.kind = opts.kind;
     this.launchDir = opts.launchDir ?? '';
-    this.store = new ClientStore(replica, (a) => this.send({ t: 'attention', attention: { shown: [...a.shown], visible: [...a.visible], files: a.files, front: a.front } }));
+    this.store = new ClientStore(replica, (a) => {
+      this.attention = { t: 'attention', attention: { shown: [...a.shown], visible: [...a.visible], files: a.files, front: a.front } };
+      this.send(this.attention);
+    });
     this.api = apiProxy((method, args) => this.invoke(method, args));
+    if (!opts.comeBack) return;
+    this.offWake = opts.comeBack.onWake?.(() => this.wake());
+    this.beat = setInterval(() => {
+      if (!opts.comeBack!.idle?.() && Date.now() - this.heardAt >= QUIET_MS) this.check();
+    }, QUIET_MS / 2);
+  }
+
+  /** What the daemon calls this screen (another one each time it comes back). */
+  get id(): string {
+    return this.clientId;
+  }
+
+  /** The daemon's version: another one after it updated while this page was away. */
+  get daemonVersion(): string {
+    return this.version;
   }
 
   /** Connect, say hello, and wait for the daemon's welcome. */
@@ -248,7 +346,7 @@ export class SocketClient implements BelugaClient {
         socket.close();
       }, opts.timeoutMs ?? 10_000);
       socket.onopen = () => {
-        const hello: ClientFrame = { t: 'hello', token: opts.token, ipc: IPC_VERSION, kind: opts.kind, version: opts.version, caps: Object.keys(opts.caps ?? {}) as Cap[], ...(opts.launchDir ? { launchDir: opts.launchDir } : {}) };
+        const hello: ClientFrame = { t: 'hello', token: opts.token, ipc: IPC_VERSION, kind: opts.kind, version: opts.version, caps: Object.keys(opts.caps ?? {}) as Cap[], ...(opts.launchDir ? { launchDir: opts.launchDir } : {}), ...(opts.comeBack ? { resume: { screen: opts.comeBack.screen } } : {}) };
         socket.send(encodeFrame(hello));
       };
       socket.onmessage = (ev) => {
@@ -263,13 +361,15 @@ export class SocketClient implements BelugaClient {
         clearTimeout(timer);
         client = new SocketClient(socket, new Replica(frame.snapshot, frame.seq), frame.clientId, frame.version, opts);
         client.clients = frame.clients;
+        client.boot = frame.boot;
+        client.page = frame.page;
         for (const e of early) client.receive(e);
         resolve(client);
       };
       socket.onclose = (ev) => {
         clearTimeout(timer);
         if (!client) return reject(new Error(ev.reason || 'Could not reach the beluga daemon'));
-        client.ended(ev.reason || 'The beluga daemon went away');
+        client.dropped(socket, ev.code, ev.reason || 'The beluga daemon went away');
       };
       socket.onerror = () => undefined;
     });
@@ -301,17 +401,33 @@ export class SocketClient implements BelugaClient {
 
   private invoke(method: Method, args: readonly unknown[], quiet = false): Promise<unknown> {
     if (this.closed) return Promise.reject(new Error('Not connected to Beluga'));
+    // Left-out trailing arguments stay left out (JSON would turn them into null).
+    const list = [...args];
+    while (list.length && list[list.length - 1] === undefined) list.pop();
+    const away = this.linkNow.state === 'away';
+    if (away && whenAway(method, quiet, this.pending.size) === 'refuse') return Promise.reject(new AwayError(AWAY_WORDS));
+    const question = away && isRead(method) ? JSON.stringify([method, list]) : undefined;
+    const asked = question === undefined ? undefined : this.waitingReads.get(question);
+    if (asked) return asked;
     const id = String(++this.nextId);
     const promise = new Promise<unknown>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      // Left-out trailing arguments stay left out (JSON would turn them into null).
-      const list = [...args];
-      while (list.length && list[list.length - 1] === undefined) list.pop();
-      this.send({ t: 'call', id, method, args: list });
+      const call: Pending = { resolve, reject, method, args: list, at: Date.now(), sent: false };
+      this.pending.set(id, call);
+      if (!away) this.sendCall(id, call);
     });
-    if (!quiet && toastsFailure(method)) promise.catch((err: unknown) => this.store.dispatch({ type: 'toast', text: failureWords(err), level: 'error' }));
+    if (question !== undefined) this.waitingReads.set(question, promise);
+    if (away && isSend(method)) this.tellWaiting();
+    if (!quiet && toastsFailure(method)) promise.catch((err: unknown) => (err instanceof AwayError ? undefined : this.store.dispatch({ type: 'toast', text: failureWords(err), level: 'error' })));
     for (const l of [...this.callListeners]) l(method, args, promise);
     return promise;
+  }
+
+  private sendCall(id: string, call: Pending): void {
+    // Only an open socket takes it: one that is just gone leaves it waiting for the next.
+    if (this.opts.comeBack && this.socket.readyState !== OPEN) return;
+    call.sent = true;
+    const done = this.opts.comeBack ? Number(this.pending.keys().next().value) : undefined;
+    this.send({ t: 'call', id, method: call.method, args: [...call.args], ...(done !== undefined ? { done } : {}) });
   }
 
   /** Hear each call as it goes (a factory's screen shows its actions at once: BLG-1676); `done` settles with it. */
@@ -335,9 +451,9 @@ export class SocketClient implements BelugaClient {
     this.terms.get(key)?.close();
     const term = new SocketTerm(key, (f) => this.send(f), () => {
       if (this.terms.get(key) === term) this.terms.delete(key);
-    });
+    }, opts.flow);
     this.terms.set(key, term);
-    this.send({ t: 'term_attach', term: key, ...(opts.flow ? { flow: true } : {}) });
+    term.attach();
     return term;
   }
 
@@ -345,9 +461,9 @@ export class SocketClient implements BelugaClient {
     this.phones.get(device)?.close();
     const mirror = new SocketPhoneMirror(device, (f) => this.send(f), () => {
       if (this.phones.get(device) === mirror) this.phones.delete(device);
-    });
+    }, opts);
     this.phones.set(device, mirror);
-    this.send({ t: 'phone_watch', device, ...(opts.fps ? { fps: opts.fps } : {}), ...(opts.max ? { max: opts.max } : {}), ...(opts.video ? { video: true } : {}) });
+    mirror.watch();
     return mirror;
   }
 
@@ -369,6 +485,7 @@ export class SocketClient implements BelugaClient {
   }
 
   private receive(text: string): void {
+    this.heard();
     const frame = parseDaemonFrame(text);
     switch (frame.t) {
       case 'action':
@@ -398,6 +515,7 @@ export class SocketClient implements BelugaClient {
         const p = this.pending.get(frame.id);
         if (!p) return;
         this.pending.delete(frame.id);
+        if (this.waitingNow.length) this.tellWaiting();
         if (frame.ok) p.resolve(frame.value);
         else p.reject(new Error(frame.error ?? 'failed'));
         return;
@@ -431,7 +549,8 @@ export class SocketClient implements BelugaClient {
         this.clients = frame.count;
         return;
       case 'bye':
-        this.ended(frame.reason);
+        // A page that comes back tries again once its socket closes: the daemon restarts, or went for a while.
+        if (!this.opts.comeBack) this.ended(frame.reason);
         return;
       case 'pong': {
         // A bare pong (an older daemon) answers the oldest ping.
@@ -457,9 +576,212 @@ export class SocketClient implements BelugaClient {
     }
   }
 
+  // ---- coming back (docs/web.md): only with opts.comeBack
+
+  /** Whether it's attached now, or since when it isn't. */
+  get link(): LinkState {
+    return this.linkNow;
+  }
+
+  onLink(listener: () => void): () => void {
+    this.linkListeners.add(listener);
+    return () => void this.linkListeners.delete(listener);
+  }
+
+  /** Words of yours that wait to go (the same list until it changes). */
+  get waiting(): readonly WaitingCall[] {
+    return this.waitingNow;
+  }
+
+  /** Words that went out just before the daemon restarted, and nobody knows whether they arrived. */
+  onUnsure(listener: (call: WaitingCall, why: string) => void): () => void {
+    this.unsentListeners.add(listener);
+    return () => void this.unsentListeners.delete(listener);
+  }
+
+  private setLink(next: LinkState): void {
+    this.linkNow = next;
+    for (const l of [...this.linkListeners]) l();
+  }
+
+  private tellWaiting(): void {
+    this.waitingNow = [...this.pending].filter(([, c]) => isSend(c.method)).map(([id, c]) => ({ id: Number(id), method: c.method, args: c.args, at: c.at }));
+    for (const l of [...this.linkListeners]) l();
+  }
+
+  private heard(): void {
+    this.heardAt = Date.now();
+    clearTimeout(this.probe);
+    this.probe = undefined;
+  }
+
+  /** Is anyone still there? A phone that changed networks has a socket that looks open and isn't. */
+  private check(within = PROBE_MS): void {
+    if (this.linkNow.state !== 'on' || this.probe) return;
+    const socket = this.socket;
+    this.send({ t: 'ping' });
+    this.probe = setTimeout(() => {
+      this.probe = undefined;
+      if (this.socket !== socket || this.linkNow.state !== 'on') return;
+      socket.close();
+      this.dropped(socket, 1006, 'No answer');
+    }, within);
+  }
+
+  /** It's worth trying now: online again, or looked at again. */
+  private wake(): void {
+    if (this.closed) return;
+    if (this.linkNow.state === 'on') return void (this.opts.comeBack!.idle?.() ? undefined : this.check(WAKE_PROBE_MS));
+    // A try that began just now goes on; an older one may hang on a network that's gone.
+    if (this.trying && Date.now() - this.trying.at < 2_000) return;
+    this.tries = 0;
+    this.attempt();
+  }
+
+  private dropped(socket: SocketLike, code: number, reason: string): void {
+    if (this.closed || socket !== this.socket) return;
+    if (!this.opts.comeBack) return this.ended(reason);
+    if (this.linkNow.state === 'away') return;
+    clearTimeout(this.probe);
+    this.probe = undefined;
+    clearTimeout(this.catchUp);
+    this.catchUp = undefined;
+    this.resyncing = false;
+    const now = Date.now();
+    // Signed out (4401), or turned away right after it came back: ask first, and not in a hurry.
+    this.tries = code === SIGNED_OUT || now - this.joinedAt < SETTLED_MS ? this.tries + 1 : 0;
+    this.setLink({ state: 'away', since: now, asOf: this.heardAt, trying: false });
+    this.tellWaiting();
+    this.later(code === SIGNED_OUT ? 0 : waitBefore(this.tries));
+  }
+
+  private later(ms: number): void {
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => this.attempt(), ms);
+  }
+
+  private attempt(): void {
+    clearTimeout(this.retry);
+    this.sweep();
+    const round = ++this.round;
+    const old = this.trying;
+    this.trying = { socket: undefined, at: Date.now() };
+    old?.socket?.close();
+    const away = this.linkNow.state === 'away' ? this.linkNow : undefined;
+    if (away && !away.trying) this.setLink({ ...away, trying: true });
+    const failed = (): void => {
+      if (round !== this.round || this.closed) return;
+      this.trying = undefined;
+      const now = this.linkNow;
+      if (now.state === 'away' && now.trying) this.setLink({ ...now, trying: false });
+      this.later(waitBefore(++this.tries));
+    };
+    // The first try goes straight there; after one that failed, the daemon is asked whether this page is still let in.
+    void (this.tries === 0 ? Promise.resolve(this.opts.url) : this.opts.comeBack!.again()).then((url) => {
+      if (round === this.round && !this.closed) this.dial(url, round, failed);
+    }, failed);
+  }
+
+  private dial(url: string, round: number, failed: () => void): void {
+    const make = this.opts.connect ?? ((u: string) => new (globalThis as unknown as { WebSocket: new (u: string) => SocketLike }).WebSocket(u));
+    let socket: SocketLike;
+    try {
+      socket = make(url);
+    } catch {
+      return failed();
+    }
+    this.trying = { socket, at: Date.now() };
+    const early: string[] = [];
+    let joined = false;
+    const timer = setTimeout(() => {
+      socket.close();
+      failed();
+    }, this.opts.timeoutMs ?? 10_000);
+    socket.onopen = () => {
+      const { comeBack, token, kind, version, caps } = this.opts;
+      socket.send(encodeFrame({ t: 'hello', token, ipc: IPC_VERSION, kind, version, caps: Object.keys(caps ?? {}) as Cap[], resume: { screen: comeBack!.screen, ...(this.boot ? { boot: this.boot, seq: this.replica.seq } : {}), ...(this.page ? { page: this.page } : {}) } }));
+    };
+    socket.onmessage = (ev) => {
+      if (round !== this.round || this.closed) return;
+      const text = typeof ev.data === 'string' ? ev.data : String(ev.data);
+      if (joined) return this.receive(text);
+      const frame = parseDaemonFrame(text);
+      if (frame.t !== 'welcome' && frame.t !== 'resumed') return void early.push(text);
+      clearTimeout(timer);
+      joined = true;
+      this.trying = undefined;
+      this.rejoined(socket, frame);
+      for (const e of early) this.receive(e);
+    };
+    socket.onclose = (ev) => {
+      clearTimeout(timer);
+      if (joined) this.dropped(socket, ev.code, ev.reason);
+      else failed();
+    };
+    socket.onerror = () => undefined;
+  }
+
+  /** Attached again: what it missed first, then everything that lives on the socket, then what was asked meanwhile. */
+  private rejoined(socket: SocketLike, frame: Extract<DaemonFrame, { t: 'welcome' | 'resumed' }>): void {
+    const sameStart = frame.boot !== undefined && frame.boot === this.boot;
+    const known = sameStart && frame.kept === true;
+    this.socket = socket;
+    this.clientId = frame.clientId;
+    this.version = frame.version;
+    this.clients = frame.clients;
+    this.boot = frame.boot;
+    this.page = frame.page;
+    this.joinedAt = Date.now();
+    this.heard();
+    let behind = false;
+    if (frame.t === 'welcome') this.replica.reset(frame.snapshot, frame.seq);
+    else
+      this.replica.batch(() => {
+        for (const a of frame.actions) behind = this.replica.apply(a.seq, a.action) !== 'ok' || behind;
+      });
+    if (behind) this.resync();
+    if (this.attention) this.send(this.attention);
+    for (const t of this.terms.values()) t.attach(true);
+    for (const p of this.phones.values()) p.watch();
+    this.waitingReads.clear();
+    for (const [id, call] of [...this.pending]) {
+      const late = !stillWanted(call.method, Date.now() - call.at);
+      // Pressed too long ago, and it never went out.
+      if (late && !call.sent) {
+        this.pending.delete(id);
+        call.reject(new Error(TOO_LATE_WORDS));
+        continue;
+      }
+      // It went out, and the daemon doesn't know this page's calls any more, or asking again would do it much later than
+      // you pressed: it may have run. Only a question is asked again.
+      if (call.sent && (late || (!known && !isRead(call.method)))) {
+        this.pending.delete(id);
+        if (isSend(call.method)) for (const l of [...this.unsentListeners]) l({ id: Number(id), method: call.method, args: call.args, at: call.at }, UNSURE_WORDS);
+        call.reject(new Error(known ? LATE_UNSURE_WORDS : UNSURE_WORDS));
+      } else this.sendCall(id, call);
+    }
+    this.setLink({ state: 'on' });
+    this.tellWaiting();
+  }
+
+  /** What you pressed too long ago isn't done any more. */
+  private sweep(): void {
+    for (const [id, call] of [...this.pending]) {
+      if (call.sent || stillWanted(call.method, Date.now() - call.at)) continue;
+      this.pending.delete(id);
+      call.reject(new Error(TOO_LATE_WORDS));
+    }
+  }
+
   private ended(reason: string): void {
     if (this.closed) return;
     this.closed = true;
+    this.round++;
+    this.trying?.socket?.close();
+    clearTimeout(this.retry);
+    clearTimeout(this.probe);
+    clearInterval(this.beat);
+    this.offWake?.();
     clearTimeout(this.catchUp);
     for (const p of this.pending.values()) p.reject(new Error(reason));
     this.pending.clear();

@@ -200,6 +200,12 @@ export interface AgentRunInput {
    * `agents`: agents work in the background, not only commands.
    */
   readonly onFollowUps?: (send: ((followUp: FollowUp) => boolean) | undefined, agents?: boolean) => void;
+  /**
+   * Whether an agent works now: true in a turn, and between turns while background agents work;
+   * false while the run is only open for a command it left running. True until said otherwise, and
+   * it may say the same twice. Your stats count agent time by it.
+   */
+  readonly onWorking?: (on: boolean) => void;
   /** The agent's request to its model had no answer (a dropped connection, a timeout) and it sends it again, whole. Not called for an answer that says no (busy, a limit). */
   readonly onConnectionRetry?: () => void;
   /**
@@ -257,7 +263,7 @@ export interface AgentRunInput {
   readonly appTools?: import('./app-tools.js').AppTools;
   /** A sentinel's own run (it acts on what it watched): every run of yours has the sentinel tools, only this one is a sentinel's. */
   readonly sentinelRun?: boolean;
-  /** Your own runs: dashboards and the numbers sentinels keep (server `beluga_dashboard`; sentinel_measure inside a run). */
+  /** Your own runs: dashboards and the numbers sentinels keep (server `beluga_dashboard`; whale_measure inside a run). */
   readonly dashboardTools?: DashboardTools;
   /** Your own runs: the notes of calls you were in (core/calls, BLG-715), to look up, never pasted in. */
   readonly callNotesTools?: CallNotesTools;
@@ -328,7 +334,7 @@ export interface ShareTools {
   stop(ref: string): Promise<string>;
 }
 
-/** Sentinels as Claude's tools (agent/sentinel-tools.ts, server `beluga_sentinel`): each answers in words. */
+/** Sentinels as Claude's tools (agent/sentinel-tools.ts, server `beluga_pod`): each answers in words. */
 export interface SentinelTools {
   /** Inside a sentinel run only: nothing to do this time, the run ends as skipped with the reason. */
   stop?(reason: string): string;
@@ -348,7 +354,7 @@ export interface SentinelTools {
   placeFix?(): Promise<string>;
   list(): string;
   /**
-   * A new sentinel from a draft (it starts paused; the answer links it as `sentinel:<id>`). One with a
+   * A new sentinel from a draft (it starts paused; the answer links it as `whale:<id>`). One with a
    * source runs it once first (BLG-304): saved only when it works, answered with a preview.
    */
   create(draft: import('../core/sentinel/tool-draft.js').ToolDraft): string | Promise<string>;
@@ -454,7 +460,7 @@ export interface ThreadTools {
   start(input: ThreadStartInput): Promise<string>;
   status(input: { readonly id?: string; readonly waitSec?: number }): Promise<string>;
   /** A promise when the thread was archived: Beluga restores it first. */
-  message(input: { readonly id: string; readonly text: string; readonly mode?: ChatSendMode }): string | Promise<string>;
+  message(input: { readonly id: string; readonly text: string; readonly mode?: ChatSendMode; readonly report?: boolean }): string | Promise<string>;
   /** A promise for a thread on another place (BLG-1683): it's stopped there. */
   stop(input: { readonly id: string; readonly reason?: string }): string | Promise<string>;
   /** Archive a thread under this chat, with the threads under it (lossless). */
@@ -468,6 +474,12 @@ export interface ThreadStartInput {
   readonly title?: string;
   readonly agent?: { readonly runtime: string; readonly model?: string; readonly effort?: Effort };
   readonly project?: string;
+  /** A chat of its own, not part of the chat that starts it. Always so in another project. */
+  readonly own?: boolean;
+  /** Several projects: one chat of its own with a worktree in each. */
+  readonly projects?: readonly string[];
+  /** false: its result does not come back to the chat that starts it. */
+  readonly report?: boolean;
   readonly where?: 'worktree' | 'read';
   readonly base?: string;
   readonly plan?: boolean;

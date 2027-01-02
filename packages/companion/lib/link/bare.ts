@@ -34,6 +34,12 @@ export class BareTransport implements Transport {
   /** The base URL while this worklet runs (a new worklet has a new server). */
   private media: Promise<string> | undefined;
 
+  /** Full Beluga is open (or being made ready): the worklet stays when the link goes, for its port and the page that waits there. */
+  private fullOn = false;
+  private readonly fulls = new Map<number, { resolve: (b: { origin: string; entry: string; port: number }) => void; reject: (e: Error) => void }>();
+  private fullSeq = 0;
+  private readonly fullOffs = new Emitter<[]>();
+
   constructor(
     private readonly creds: () => Promise<{ pairing: Pairing; secret: DeviceSecret } | undefined>,
     /** What the computer it dials is called (Mac, PC, Linux: lib/computer-words.ts), for "Your PC is away". */
@@ -122,9 +128,42 @@ export class BareTransport implements Transport {
         else m?.reject(new Error(msg.error ?? 'Videos can’t play right now'));
         return;
       }
+      case 'full': {
+        const f = this.fulls.get(msg.id);
+        this.fulls.delete(msg.id);
+        if (msg.port && msg.entry) f?.resolve({ origin: `http://127.0.0.1:${msg.port}`, entry: msg.entry, port: msg.port });
+        else f?.reject(new Error(msg.error ?? 'Full Beluga can’t open right now'));
+        return;
+      }
+      case 'full.off':
+        return this.fullOffs.emit();
       default:
         return;
     }
+  }
+
+  fullBase(port?: number): Promise<{ origin: string; entry: string; port: number }> {
+    this.fullOn = true;
+    const id = ++this.fullSeq;
+    return new Promise((resolve, reject) => {
+      this.fulls.set(id, { resolve, reject });
+      try {
+        this.post({ op: 'full', id, ...(port ? { port } : {}) });
+      } catch (e) {
+        this.fulls.delete(id);
+        reject(e as Error);
+      }
+    });
+  }
+
+  fullStop(): void {
+    this.fullOn = false;
+    if (!this.worklet) return;
+    this.post({ op: 'full.stop' });
+  }
+
+  onFullOff(listener: () => void): () => void {
+    return this.fullOffs.on(listener);
   }
 
   /**
@@ -242,7 +281,8 @@ export class BareTransport implements Transport {
 
   /** The worklet goes entirely when the link is down: the battery rule. */
   private stopWorklet(): void {
-    if (this.pairs.size > 0) return;
+    // Full Beluga's page is still there behind: with no link the worklet does nothing but hold its port.
+    if (this.pairs.size > 0 || this.fullOn) return;
     for (const ws of this.sockets.values()) ws.close();
     this.sockets.clear();
     this.worklet?.terminate();
@@ -264,6 +304,9 @@ export class BareTransport implements Transport {
     this.sockets.clear();
     this.worklet?.terminate();
     this.worklet = undefined;
+    for (const f of this.fulls.values()) f.reject(new Error('Closed'));
+    this.fulls.clear();
+    this.fullOn = false;
     this.frames.clear();
     this.phases.clear();
     this.pairs.clear();

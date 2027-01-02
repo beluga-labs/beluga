@@ -685,8 +685,11 @@
   transition: box-shadow var(--dur) var(--ease-out), background var(--dur) var(--ease-out), margin-bottom var(--dur) var(--ease-out);
 }
 /* What's under the board starts beside that card. */
-.view:has([data-around-corner]) > .body ~ * {
-  margin-left: var(--corner-w, 0px);
+/* (Not on a phone, which has no such card: a :has() that ends in * makes every new row anywhere restyle the whole page.) */
+@media (min-width: 701px) {
+  .view:has([data-around-corner]) > .body ~ * {
+    margin-left: var(--corner-w, 0px);
+  }
 }
 /*
  * In Work, in a window with the room, a task's page (an issue's, a run's) and the list keep to the
@@ -2963,7 +2966,7 @@
     scroll-padding: 0 12px;
   }
   /* A card on the move scrolls the board itself. */
-  .bodyBoard:has(.boardDragging) {
+  .bodyBoard[data-lifting] {
     scroll-snap-type: none;
   }
   .board {

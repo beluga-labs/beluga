@@ -802,3 +802,16 @@
     grid-column: 2 / 4;
   }
 }
+
+/* A phone: nothing in it is wider than the sheet; a row's buttons go under its words when both don't fit. */
+@media (max-width: 700px) {
+  .add {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .addRow {
+    flex-wrap: wrap;
+  }
+  .addRow > .grow:empty {
+    flex-basis: 0;
+  }
+}

@@ -87,5 +87,5 @@ export const limitsOf = (name: string): readonly string[] => [
   `You run on ${name}, a Linux computer the user’s team shares. It has no monitor and nobody sits at it.`,
   'Your user’s tools there (MCP servers) and their Chrome there are their own, signed in by them. What is on their own computer (its files, its Chrome, its programs, localhost) is not there.',
   'You can’t sign in, type a key, install a program or change who may do what: a person does that. Say which one it is, and where: Settings › Devices › the factory › My Tools There.',
-  'sentinel_place_check says what is wrong there now, from facts. sentinel_place_fix does what is safe: it starts their Chrome again and tries their tools again. Look there before you blame your own steps.',
+  'whale_place_check says what is wrong there now, from facts. whale_place_fix does what is safe: it starts their Chrome again and tries their tools again. Look there before you blame your own steps.',
 ];

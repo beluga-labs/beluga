@@ -15,7 +15,7 @@ import path from 'node:path';
  * a Windows that doesn't clone, nothing changes.
  */
 
-/** statfs's type for APFS on macOS. */
+/** statfs's type for APFS on most Macs. macOS numbers file systems as they load, so it can be another: then a probe tells. */
 const APFS = 0x1a;
 /** clonefile's flag to clone a symlink itself, not what it points to. */
 const CLONE_NOFOLLOW = 1;
@@ -47,8 +47,16 @@ const devOf = (p: string): number | undefined => {
 const reflinkProbes = new Map<number, true | number>();
 const PROBE_AGAIN_MS = 10 * 60_000;
 
-/** Whether `cp --reflink=always` works on the disk `dir` is on. */
-async function reflinks(dir: string, dev: number): Promise<boolean> {
+/** Clones one file (`from` to `to`), or fails: never a plain copy. */
+type CloneFile = (from: string, to: string) => Promise<boolean>;
+const reflink: CloneFile = async (from, to) => (await exec('cp', ['--reflink=always', from, to], 10_000)).ok;
+const clonefile: CloneFile = async (from, to) => {
+  const r = await exec('osascript', ['-l', 'JavaScript', '-e', JXA, from, to], 10_000);
+  return r.ok && r.out.trim() === '0';
+};
+
+/** Whether `clone` works on the disk `dir` is on. */
+async function reflinks(dir: string, dev: number, clone: CloneFile = reflink): Promise<boolean> {
   const known = reflinkProbes.get(dev);
   if (known === true) return true;
   if (typeof known === 'number' && Date.now() - known < PROBE_AGAIN_MS) return false;
@@ -57,7 +65,7 @@ async function reflinks(dir: string, dev: number): Promise<boolean> {
   let ok = false;
   try {
     writeFileSync(probe, 'probe');
-    ok = (await exec('cp', ['--reflink=always', probe, `${probe}-2`], 10_000)).ok;
+    ok = await clone(probe, `${probe}-2`);
   } catch {
     ok = false;
   } finally {
@@ -123,7 +131,7 @@ export async function canClone(from: string, to: string, platform: NodeJS.Platfo
   if (a !== b) return { ok: false, why: 'the project is on another disk than Beluga’s worktrees' };
   if (platform === 'darwin') {
     try {
-      return statfsSync(existing(from)).type === APFS ? { ok: true } : { ok: false, why: 'the project’s disk isn’t APFS' };
+      return statfsSync(existing(from)).type === APFS || (await reflinks(to, a, clonefile)) ? { ok: true } : { ok: false, why: 'the project’s disk isn’t APFS' };
     } catch {
       return { ok: false, why: 'the project’s disk can’t be read' };
     }

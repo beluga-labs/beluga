@@ -170,3 +170,10 @@
 .relayOk {
   background: var(--ok);
 }
+/* Under a phone: whether it may open Full Beluga. */
+.full {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0 4px 40px;
+}

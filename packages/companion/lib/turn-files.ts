@@ -10,7 +10,7 @@ const base = (name: string): string => name.split('/').pop() ?? name;
  * What an answer shows of the files it made (BLG-1446): the pictures it names in its words (at
  * most `TURN_PICS`), else its newest picture. Every other file (logs, notes, scratch) is only
  * counted, behind one chip. An answer that made only text files shows the ones it names, as rows.
- * A file your agent gave you (1.98) shows named or not, a picture first among the pictures.
+ * A file your agent gave you (1.100) shows named or not, a picture first among the pictures.
  */
 export function turnFiles(outputs: readonly OutputView[], words: string): { readonly pics: readonly OutputView[]; readonly named: readonly OutputView[]; readonly hidden: number } {
   const mentioned = (o: OutputView): boolean => o.handed === true || words.includes(base(o.name));

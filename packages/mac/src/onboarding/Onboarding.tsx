@@ -87,6 +87,8 @@ export function useOnboarding(): { open: boolean; start: Step; fade: boolean; cl
       const kept = levelOnLeave(telemetry, pickedHere.current);
       if (kept) void api.telemetry.choose(kept, 'onboarding').catch(() => undefined);
       void api.telemetry.mark('onboarding_done', how).catch(() => undefined);
+      // A server has no app to say it's done: this browser does, for the next one that opens.
+      if (webServed()) void api.web.welcomed(how).catch(() => undefined);
       clearPlace(localStorage);
       setOpen(false);
     },

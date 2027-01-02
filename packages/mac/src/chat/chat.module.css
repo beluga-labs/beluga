@@ -3,12 +3,11 @@
   flex: 1;
   min-height: 0;
   display: flex;
-}
-/* A child thread's chat: its "Started by" line above the conversation. */
-.logWrap:has(> [data-started-by]) {
+  /* A child thread's chat has its "Started by" line above the conversation. (No :has() here or on anything around the
+     list: each row that comes in while you scroll would restyle every row there is.) */
   flex-direction: column;
 }
-.logWrap:has(> [data-started-by]) > .log {
+.logWrap > .log {
   min-height: 0;
 }
 .log {
@@ -983,4 +982,38 @@
 .fromWhale[data-open] .fromWhaleRest {
   grid-template-rows: 1fr;
   opacity: 1;
+}
+
+/* A phone: a code block's buttons stand over the code, not on it; a wide table keeps its first column in sight. */
+@media (max-width: 700px) {
+  .codeBlock {
+    border-radius: var(--radius);
+    background: var(--code-bg);
+  }
+  .codeBlock pre,
+  .shiki :global(pre) {
+    background: none !important;
+    overscroll-behavior-x: contain;
+  }
+  .codeTools {
+    position: static;
+    justify-content: flex-end;
+    padding: 5px 6px 0;
+    margin-bottom: -6px;
+  }
+  .copyCode {
+    min-height: 28px;
+  }
+  .tableWrap {
+    overscroll-behavior-x: contain;
+  }
+  .tableWrap :is(th, td):first-child:not(:last-child) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    max-width: 44vw;
+    background: var(--bg);
+    box-shadow: inset -1px 0 0 var(--hairline);
+    overflow-wrap: break-word;
+  }
 }

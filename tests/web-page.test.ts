@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { pageWith } from '../src/daemon/web-page.js';
+import { keepWelcomed, keepWindow, pageWith, readWindow } from '../src/daemon/web-page.js';
 import { zipSends } from '../src/daemon/web.js';
 import { cleanSeed, windowSeed } from '../src/shared/window-seed.js';
 import { waitFor } from './helpers.js';
@@ -41,6 +43,16 @@ describe('a browser takes the computer’s window choices', () => {
     const kept: Record<string, string> = { [PREFS]: '{"accent":"teal","sidebarWidth":300}', 'beluga.dictation-history.v1': 'words' };
     expect(windowSeed((k) => kept[k] ?? null)).toEqual({ [PREFS]: '{"accent":"teal"}' });
     expect(cleanSeed({ ...kept, other: 'x', [DONE]: 3 })).toEqual({ [PREFS]: kept[PREFS] });
+  });
+
+  it('a welcome done in a browser is done for the next one, and changes nothing else', () => {
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'web-window-')), 'web-window.json');
+    keepWindow({ [PREFS]: '{"accent":"teal"}', [DONE]: '{"how":"started"}' }, file);
+    keepWelcomed('skipped', file, 5);
+    expect(readWindow(file)[PREFS]).toBe('{"accent":"teal"}');
+    expect(JSON.parse(readWindow(file)[DONE]!)).toMatchObject({ how: 'skipped', at: 5 });
+    keepWelcomed('finished', file, 9);
+    expect(readWindow(file)[DONE]).toContain('"at":5');
   });
 
   it('can’t be ended early by a value in it', () => {

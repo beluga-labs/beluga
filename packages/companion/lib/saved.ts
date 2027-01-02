@@ -5,6 +5,7 @@ import { Platform, Share } from 'react-native';
 import { kv } from './kv';
 import { calls } from './link/calls';
 import type { OutputView } from './link/protocol';
+import { served } from './link/served';
 import { type SavedFile, freeName, split, topicsOf } from './saved-list';
 import { CACHE_DIRS, cacheBytes, clearCacheDirs } from './sink';
 import { store } from './store';
@@ -110,7 +111,7 @@ async function localCopy(o: OutputView): Promise<{ file: File; temp: boolean }> 
  * done or failed. A file you asked your agent for is yours to keep: it doesn't go with its conversation.
  */
 export async function saveOutput(o: OutputView, topic?: string): Promise<void> {
-  if (Platform.OS === 'web') return void store.toast({ text: 'Saving works in the phone app.', tone: 'info' });
+  if (Platform.OS === 'web') return saveInBrowser(o);
   let folder: Directory | undefined;
   if (keepsTrack) {
     folder = savedFolder();
@@ -151,6 +152,48 @@ export async function saveOutput(o: OutputView, topic?: string): Promise<void> {
     } catch {
       // the next launch empties the cache
     }
+  }
+}
+
+/**
+ * A text output whole, as the reader shows it: page by page, with the secrets a log printed
+ * redacted by the Mac (never the raw bytes, which `full` would be).
+ */
+function wholeText(ref: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let last = -1;
+    const check = (): void => {
+      const f = store.file(ref, 'text');
+      if (!f || f.status === 'loading') return;
+      if (f.status === 'error') {
+        unsub();
+        reject(new Error(f.error ?? 'Couldn’t get it.'));
+      } else if (f.size !== undefined && f.got < f.size && f.got > last) {
+        last = f.got;
+        store.fetch(ref, 'text', true);
+      } else {
+        unsub();
+        resolve(f.text ?? '');
+      }
+    };
+    const unsub = store.subscribe(`file:${ref}#text`, check);
+    store.fetch(ref, 'text');
+    check();
+  });
+}
+
+/** A browser puts it with its downloads: words as the reader shows them (redacted), anything else straight from the computer. */
+async function saveInBrowser(o: OutputView): Promise<void> {
+  if (!served()) return store.toast({ text: 'Saving works in the phone app.', tone: 'info' });
+  try {
+    const text = isText(o) ? URL.createObjectURL(new Blob([await wholeText(o.ref)], { type: 'text/plain' })) : undefined;
+    const a = document.createElement('a');
+    a.href = text ?? `/companion/media/${encodeURIComponent(o.ref)}/${encodeURIComponent(o.name)}?save`;
+    a.download = o.name;
+    a.click();
+    if (text) setTimeout(() => URL.revokeObjectURL(text), 60_000);
+  } catch (e) {
+    store.toast({ text: `Couldn’t save it: ${(e as Error).message}`, tone: 'error' });
   }
 }
 

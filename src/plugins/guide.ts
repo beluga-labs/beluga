@@ -146,5 +146,10 @@ export default function activate(beluga) {
 
 Also there: \`ui\` (Beluga's own React parts: \`Chat\`, \`Button\`, \`IconButton\`, \`Segmented\`, \`Menu\`, \`Icon\`, \`Badge\`, \`Tip\`, \`Markdown\`…), all of the page API, \`React\`, \`client\` (\`client.api.*\`, \`client.store\`), \`run(action)\`. All of it is undone on a reload. If your mod
 can't undo something, set \`"modReloadsWindow": true\`: a reload of the plugin then reloads the window. No imports from npm: bundle them into your file.
-Mods run only in the Beluga app, not in a browser. Prefer the manifest and pages when they are enough.
+Prefer the manifest and pages when they are enough.
+
+## In a browser and on a phone
+
+Plugins also run where Beluga is open in a browser and in Full Beluga in the phone app. So a page must work at 360 px wide and under a finger.
+A program's page has no origin there and is served under a path. Beluga fixes addresses that start with \`/\`, and \`localStorage\` works. But use relative addresses, let a router use the hash (never \`location.pathname\`), and use no \`indexedDB\`, service worker or second port. \`beluga.program.start\` gives the address to use where the page is: \`new URL('api/level', url)\`, with no \`/\` in front. Only \`X-Forwarded-Prefix\` tells the program.
 `;

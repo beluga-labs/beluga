@@ -1,0 +1,220 @@
+/* Adding Beluga to a phone's Home Screen (WebAppLayer.tsx): a small card over the foot of Overview, and a sheet from below. */
+.card {
+  position: fixed;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 12px;
+  z-index: 37;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 460px;
+  margin-inline: auto;
+  padding: 12px 8px 12px 14px;
+  border-radius: 18px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 0.28s var(--ease-out),
+    transform 0.28s var(--ease-out);
+}
+.card[data-shown] {
+  opacity: 1;
+  transform: none;
+}
+.card:not([data-shown]) {
+  pointer-events: none;
+}
+.card img {
+  flex: none;
+  border-radius: 9px;
+}
+.cardText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+.cardText strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.cardText span {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgb(0 0 0 / 0.32);
+  animation: dim 0.22s var(--ease-out);
+}
+.sheet {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 91;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 480px;
+  max-height: 90dvh;
+  margin-inline: auto;
+  padding: 26px 22px calc(18px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border-radius: 24px 24px 0 0;
+  outline: none;
+  background: var(--bg-raised);
+  text-align: center;
+  animation: rise 0.34s var(--ease-out);
+}
+/* A real window has room: a sheet in the middle of it. */
+@media (min-width: 701px) {
+  .sheet {
+    bottom: auto;
+    top: 18vh;
+    border-radius: 20px;
+    box-shadow: var(--shadow-pop);
+  }
+}
+@keyframes dim {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(60%);
+    opacity: 0;
+  }
+}
+/* The three steps of connecting this phone, as on the pages before (daemon/web-door-page.ts). */
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 0 24px;
+  padding: 0;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+}
+.line li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.line li + li::before {
+  width: 14px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--hairline-strong);
+  content: '';
+}
+.line i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--hairline-strong);
+  border-radius: 50%;
+  font-size: 11.5px;
+  font-style: normal;
+  line-height: 1;
+}
+.line [aria-current] {
+  color: var(--text);
+}
+.line [aria-current] i {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.line [data-was] i {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.icon {
+  border-radius: 15px;
+}
+.title {
+  margin: 14px 0 6px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.why {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  margin: 24px 0 0;
+  padding: 0 6px;
+  list-style: none;
+  text-align: left;
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.sign {
+  flex: none;
+  color: var(--accent);
+}
+.buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-top: 26px;
+}
+.buttons.buttons button {
+  justify-content: center;
+  width: 100%;
+  height: 48px;
+  border-radius: 14px;
+  font-size: 16px;
+}
+.only {
+  margin: 14px 0 0;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.only a {
+  color: var(--accent);
+  white-space: nowrap;
+}
+:global(:root[data-motion='reduce']) :is(.card, .sheet, .overlay) {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .sheet,
+  .overlay {
+    animation: none;
+    transition: none;
+  }
+}

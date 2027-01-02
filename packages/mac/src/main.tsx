@@ -13,7 +13,7 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { STOPPED_REASON } from '@beluga/ipc/protocol.js';
 import { App } from './App.js';
 import { brandText } from './lib/brand.js';
-import { capabilities, connect, connectWaitMs, inApp, webServed } from './lib/boot.js';
+import { capabilities, connect, connectWaitMs, inApp, keptPage, webServed } from './lib/boot.js';
 import { BelugaProvider } from './lib/beluga.js';
 import { apply, zoom } from './lib/prefs.js';
 import { useClock, watchWindow } from './lib/window-active.js';
@@ -51,7 +51,8 @@ function Root() {
   const failures = useRef(0);
   // Since this window began trying (it opened, or Beluga went away), and whether it was ever attached.
   const since = useRef(Date.now());
-  const wasConnected = useRef(false);
+  // A page the phone kept, opened with no signal: Beluga was here before.
+  const wasConnected = useRef(keptPage());
   useEffect(() => {
     let alive = true;
     // Waits longer each time in a row it fails (up to 10 s), so a broken Beluga isn't hammered.

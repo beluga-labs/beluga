@@ -69,12 +69,12 @@ describe('step outputs as files', () => {
     expect(readFileSync(file, 'utf8')).toBe(big);
     const prompt = s.asked[0]!.prompt;
     expect(prompt).not.toContain('THE-VERY-END');
-    expect(prompt).toContain(`<sentinel_step name="Fetch" file="${file}" size="${big.length.toLocaleString('en-US')} characters (`);
+    expect(prompt).toContain(`<whale_step name="Fetch" file="${file}" size="${big.length.toLocaleString('en-US')} characters (`);
     expect(prompt).toContain('format="json"');
     expect(prompt).toContain(big.slice(0, PREVIEW_CHARS).trimEnd());
     expect(prompt).not.toContain(big.slice(0, PREVIEW_CHARS + 50));
     expect(prompt).toContain(`Read the whole of it from ${file}`);
-    expect(prompt.match(/<\/sentinel_step>/g)).toHaveLength(2);
+    expect(prompt.match(/<\/whale_step>/g)).toHaveLength(2);
     // The run's brief shows it the same way, and says how.
     expect(briefs[0]).toContain(`file="${file}"`);
     expect(briefs[0]).not.toContain('THE-VERY-END');

@@ -119,7 +119,7 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
     return JSON.parse(res.content[0]!.text);
   };
   const me = () => boardWork.me();
-  const madeSentinel = async (c: Client): Promise<string> => /`sentinel:([^`]+)`/.exec((await call(c, 'sentinel_create', { name: 'Brief', project: 'bob-api', trigger: TRIGGER, steps: STEPS })).result.text)![1]!;
+  const madeSentinel = async (c: Client): Promise<string> => /`whale:([^`]+)`/.exec((await call(c, 'whale_create', { name: 'Brief', project: 'bob-api', trigger: TRIGGER, steps: STEPS })).result.text)![1]!;
   const activePlan = async () => {
     const made = await plans.create({ projectId: 'api', goal: 'Ship it' });
     plans.plans.writeDraft(made.id, { title: 'Ship', goal: 'g', milestones: [{ title: 'One', criteria: ['c'], tasks: [{ id: 't1', title: 'Task' }] }] }, me());
@@ -194,29 +194,29 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
   });
 
   describe('sentinels and dashboards', () => {
-    it('sentinel_create leaves it paused, and no call turns it on', async () => {
+    it('whale_create leaves it paused, and no call turns it on', async () => {
       const c = await connect();
       const id = await madeSentinel(c);
       expect(sentinels.get(id)).toMatchObject({ paused: true, projectId: 'api' });
-      await c.callTool({ name: 'sentinel_update', arguments: { id, name: 'Renamed', paused: false } });
+      await c.callTool({ name: 'whale_update', arguments: { id, name: 'Renamed', paused: false } });
       expect(sentinels.get(id)).toMatchObject({ paused: true, name: 'Renamed' });
-      await c.callTool({ name: 'sentinel_pause', arguments: { id, paused: false } });
+      await c.callTool({ name: 'whale_pause', arguments: { id, paused: false } });
       expect(sentinels.get(id)?.paused).toBe(true);
-      expect((await call(c, 'sentinel_run', { id })).result?.text ?? '').not.toContain('Started');
+      expect((await call(c, 'whale_run', { id })).result?.text ?? '').not.toContain('Started');
       expect(sentinels.get(id)?.paused).toBe(true);
       for (const tool of (await c.listTools()).tools.filter((t) => t.name.startsWith('sentinel_'))) expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain('paused');
     });
 
-    it.each(['ask', 'trusted', 'full'] as const)('at %s, sentinel_remove and dashboard_remove ask once, with no Always', async (level) => {
+    it.each(['ask', 'trusted', 'full'] as const)('at %s, whale_remove and dashboard_remove ask once, with no Always', async (level) => {
       const c = await connect(level);
       const sentinel = sentinels.create({ name: 'Old', projectId: 'api' } as never);
       const dashboard = sentinels.dashboards.create('Board');
       cards = [];
       answer = 'no';
-      expect(await call(c, 'sentinel_remove', { id: sentinel.id })).toMatchObject({ error: 'declined' });
+      expect(await call(c, 'whale_remove', { id: sentinel.id })).toMatchObject({ error: 'declined' });
       expect(await call(c, 'dashboard_remove', { dashboard: dashboard.id })).toMatchObject({ error: 'declined' });
       expect(cards.map((x) => x.once)).toEqual([true, true]);
-      expect(cards[0]!.detail).toContain(`On sentinel:${sentinel.id}`);
+      expect(cards[0]!.detail).toContain(`On whale:${sentinel.id}`);
       expect(sentinels.get(sentinel.id)).toBeDefined();
       expect(sentinels.dashboards.get(dashboard.id)).toBeDefined();
 
@@ -225,7 +225,7 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       cards = [];
       await call(c, 'dashboard_remove', { dashboard: dashboard.id });
       expect(sentinels.dashboards.get(dashboard.id)).toBeUndefined();
-      await call(c, 'sentinel_remove', { id: sentinel.id });
+      await call(c, 'whale_remove', { id: sentinel.id });
       expect(sentinels.get(sentinel.id)).toBeUndefined();
       expect(cards).toHaveLength(2);
     });
@@ -236,7 +236,7 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       beforeAnswer = () => {
         for (const g of service.grants.list()) service.revoke(g.id);
       };
-      expect(await call(c, 'sentinel_remove', { id })).toMatchObject({ error: 'grant_gone' });
+      expect(await call(c, 'whale_remove', { id })).toMatchObject({ error: 'grant_gone' });
       expect(sentinels.get(id)).toBeDefined();
     });
 
@@ -244,33 +244,33 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       const mine = sentinels.create({ name: 'Your Mac one' } as never);
       const theirs = sentinels.create({ name: 'Theirs', projectId: 'other' } as never);
       const c = await connect();
-      expect(await call(c, 'sentinel_get', { id: mine.id })).toMatchObject({ error: 'project_denied' });
-      expect(await call(c, 'sentinel_remove', { id: theirs.id })).toMatchObject({ error: 'project_denied' });
-      expect(await call(c, 'metric_read', { sentinel: theirs.id, name: 'x' })).toMatchObject({ error: 'project_denied' });
-      expect(await call(c, 'sentinel_create', { name: 'No project', trigger: TRIGGER, steps: STEPS })).toMatchObject({ error: 'project_denied' });
-      const list = (await call(c, 'sentinel_list')).result.text as string;
+      expect(await call(c, 'whale_get', { id: mine.id })).toMatchObject({ error: 'project_denied' });
+      expect(await call(c, 'whale_remove', { id: theirs.id })).toMatchObject({ error: 'project_denied' });
+      expect(await call(c, 'metric_read', { whale: theirs.id, name: 'x' })).toMatchObject({ error: 'project_denied' });
+      expect(await call(c, 'whale_create', { name: 'No project', trigger: TRIGGER, steps: STEPS })).toMatchObject({ error: 'project_denied' });
+      const list = (await call(c, 'whale_list')).result.text as string;
       expect(list).not.toContain('Theirs');
       expect(list).not.toContain('Your Mac one');
       const dashboard = sentinels.dashboards.create('Board');
-      expect(await call(c, 'dashboard_add_tile', { dashboard: dashboard.id, kind: 'number', sentinel: theirs.id, metric: 'x' })).toMatchObject({ error: 'project_denied' });
+      expect(await call(c, 'dashboard_add_tile', { dashboard: dashboard.id, kind: 'number', whale: theirs.id, metric: 'x' })).toMatchObject({ error: 'project_denied' });
       expect(cards).toEqual([]);
     });
 
     it('moving a sentinel to Your Mac or out of its reach is refused', async () => {
       const c = await connect();
       const id = await madeSentinel(c);
-      expect(await call(c, 'sentinel_update', { id, project: null })).toMatchObject({ error: 'project_denied' });
-      expect(await call(c, 'sentinel_update', { id, project: 'other' })).toMatchObject({ error: 'project_denied' });
+      expect(await call(c, 'whale_update', { id, project: null })).toMatchObject({ error: 'project_denied' });
+      expect(await call(c, 'whale_update', { id, project: 'other' })).toMatchObject({ error: 'project_denied' });
       expect(sentinels.get(id)?.projectId).toBe('api');
     });
 
-    it('sentinel_try_source: a card shows the source below full; a secret file and no project are refused', async () => {
+    it('whale_try_source: a card shows the source below full; a secret file and no project are refused', async () => {
       const c = await connect('trusted');
       answer = 'no';
-      await call(c, 'sentinel_try_source', { source: { kind: 'postgres', query: 'SELECT 1' }, project: 'bob-api' });
+      await call(c, 'whale_try_source', { source: { kind: 'postgres', query: 'SELECT 1' }, project: 'bob-api' });
       expect(cards[0]!.detail).toContain('SELECT 1');
-      expect(await call(c, 'sentinel_try_source', { source: { kind: 'postgres', query: 'SELECT 1' } })).toMatchObject({ error: 'project_denied' });
-      expect(await call(c, 'sentinel_try_source', { source: { kind: 'file', path: path.join(dir, '.env') }, project: 'bob-api' })).toMatchObject({ error: 'capability_denied' });
+      expect(await call(c, 'whale_try_source', { source: { kind: 'postgres', query: 'SELECT 1' } })).toMatchObject({ error: 'project_denied' });
+      expect(await call(c, 'whale_try_source', { source: { kind: 'file', path: path.join(dir, '.env') }, project: 'bob-api' })).toMatchObject({ error: 'capability_denied' });
     });
   });
 
@@ -359,7 +359,7 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
 
     it('a sentinel card shows the sources and steps a person approves, and has no Always below full', async () => {
       const c = await connect('trusted');
-      await c.callTool({ name: 'sentinel_create', arguments: { name: 'W', project: 'bob-api', trigger: TRIGGER, steps: [{ ...STEPS[0], title: 'secret_marker' }] } });
+      await c.callTool({ name: 'whale_create', arguments: { name: 'W', project: 'bob-api', trigger: TRIGGER, steps: [{ ...STEPS[0], title: 'secret_marker' }] } });
       const card = cards.at(-1)!;
       expect(card.once).toBe(true);
       expect(card.detail).toContain('secret_marker');
@@ -370,7 +370,7 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       const id = await madeSentinel(c);
       expect(cards).toEqual([]);
       const low = await connect('trusted');
-      await low.callTool({ name: 'sentinel_update', arguments: { id, steps: [{ ...STEPS[0], title: 'other_marker' }] } });
+      await low.callTool({ name: 'whale_update', arguments: { id, steps: [{ ...STEPS[0], title: 'other_marker' }] } });
       expect(cards.at(-1)).toMatchObject({ once: true, detail: expect.stringContaining('other_marker') });
     });
 

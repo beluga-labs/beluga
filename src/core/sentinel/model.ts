@@ -17,6 +17,7 @@ import type { RunsWith } from '../../shared/factory.js';
 import type { CoverView } from './cover.js';
 import type { OwnPlaces } from '../../shared/whale-places.js';
 import type { OutsideReach } from '../../shared/outside.js';
+import { asksEveryRun } from './agent-use.js';
 import { cronDaily, cronSentence } from './cron.js';
 import { type CalendarTrigger, type LinearTrigger, type MailTrigger, accountSentence } from './triggers/kinds.js';
 
@@ -200,6 +201,28 @@ interface StepBase {
   readonly name: string;
   /** The project it works in, when that isn't the sentinel's own: one run can work in several. */
   readonly in?: StepProject;
+  /** It runs only when this holds (condition.ts), and so do the steps after it up to the next one with a condition of its own. None: always. */
+  readonly only?: StepOnly;
+}
+
+/** What must hold for a step to run. `again`: how it goes on while it still holds; none: once, until it is over (or 14 days). */
+export type StepOnly = (
+  | { /** A number the whale kept in this run, against a limit. */ readonly when: 'number'; readonly metric: string; readonly is: OnlyIs; readonly than: number }
+  | { /** How far that number moved since an earlier run: by more than `by` (`percent`: of what it was). */ readonly when: 'change'; readonly metric: string; readonly way: OnlyWay; readonly by: number; readonly percent?: boolean; readonly since: 'previous' | 'day' | 'week' | 'month' }
+  | { /** The step before left something: not nothing, an empty list, 0 or false. `pick`: a JSON path to look at in it. */ readonly when: 'found'; readonly pick?: string }
+) & { readonly again?: 'every-run' };
+export const ONLY_IS = ['under', 'over', 'is', 'is-not'] as const;
+export type OnlyIs = (typeof ONLY_IS)[number];
+export const ONLY_WAYS = ['up', 'down', 'any'] as const;
+export type OnlyWay = (typeof ONLY_WAYS)[number];
+
+/** How a step's condition came out in a run. */
+export interface StepChecked {
+  readonly met: boolean;
+  /** What it saw, with the limit: "New subscribers is 9, under the limit of 14". */
+  readonly why: string;
+  /** What you were told of it, and when: carried from run to run while it holds. */
+  readonly told?: { readonly at: number; readonly keys: readonly string[] };
 }
 
 /** What a run made in one project: a worktree, and the pull request from it. */
@@ -758,6 +781,8 @@ export interface StepRun {
   readonly used?: readonly string[];
   /** The models before it that could not. */
   readonly tried?: readonly TriedModel[];
+  /** How its condition came out (none: it has none, or the run didn't get to it). */
+  readonly checked?: StepChecked;
 }
 
 /** It came later than it was meant to (late.ts): when that was, how many times it missed if more than one, and why. */
@@ -1353,7 +1378,7 @@ export function sentinelChannels(state: SentinelState): ReadonlyMap<string, Sent
 /** The sentinel run a conversation belongs to, if any. */
 export const sentinelOfChannel = (state: SentinelState, channel: string | undefined): SentinelPlaceOwner | undefined => (channel ? sentinelChannels(state).get(channel) : undefined);
 
-/** Tasks a sentinel's Claude makes carry this label ("sentinel:morning-brief"). */
+/** Tasks a sentinel's Claude makes carry this label ("whale:morning-brief"). */
 export const slugOf = (name: string): string =>
   name
     .toLowerCase()
@@ -1362,7 +1387,7 @@ export const slugOf = (name: string): string =>
     .slice(0, 32)
     .replace(/-+$/, '') || 'sentinel';
 
-export const sentinelLabel = (s: Pick<Sentinel, 'name'>): string => `sentinel:${slugOf(s.name)}`;
+export const sentinelLabel = (s: Pick<Sentinel, 'name'>): string => `whale:${slugOf(s.name)}`;
 
 export const TRIGGER_INFO: Readonly<Record<TriggerKind, { readonly label: string; readonly phase: 1 | 2 | 3 }>> = knownOr({
   schedule: { label: 'On a schedule', phase: 1 },
@@ -1751,7 +1776,7 @@ const FREQUENT_AGENT_RUNS = 24;
  */
 export function frequentAgentNote(s: Pick<Sentinel, 'trigger' | 'steps' | 'limits'>): string | undefined {
   const t = s.trigger;
-  if (t.kind !== 'schedule' || (t.every !== 'minutes' && t.every !== 'cron') || !s.steps.some((st) => st.kind === 'claude')) return undefined;
+  if (t.kind !== 'schedule' || (t.every !== 'minutes' && t.every !== 'cron') || !asksEveryRun(s.steps)) return undefined;
   const slots = t.every === 'cron' ? Math.round(cronDaily(t.cron)) : Math.floor((24 * 60) / scheduleMinutes(t));
   const runs = s.limits.perDay ? Math.min(s.limits.perDay, slots) : slots;
   if (runs < FREQUENT_AGENT_RUNS) return undefined;

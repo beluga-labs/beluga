@@ -1,5 +1,5 @@
 import { spawn } from '../proc.js';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { posixSh } from '../../terminal/pty.js';
@@ -17,6 +17,7 @@ import type { FilesSeen, WhaleFiles } from './whale-files.js';
 import type { AgentRef } from '../../protocol.js';
 import type { Effort } from '../../shared/settings-schema.js';
 import {
+  type RunSummary,
   type ClaudeStep,
   type FriendStep,
   type HttpStep,
@@ -51,12 +52,14 @@ import {
 import type { Row, Source } from '../../shared/view-spec.js';
 import { withWork } from './minds.js';
 import { GO_ON_NOTE, type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote, withPick } from './fallback.js';
-import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
+import { type Measured, type MetricLine, keptWords, measureFrom, readOutput } from './metrics.js';
 import { asSentinel } from './acting.js';
 import { serversUsed } from './needs.js';
 import { lookedAt } from './looked.js';
 import { headOf, tailOf } from '../text-cut.js';
 import { type RunBriefInput, sentinelRunPrompt, stepMaterial } from './prompt.js';
+import { STOP_VARIABLE } from './agent-use.js';
+import { type Checked, checkOnly, metWords, newIn, quietWords, toldBefore } from './condition.js';
 import { wallOf } from './clock.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
 import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assistant.js';
@@ -65,7 +68,8 @@ import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assis
  * A run's steps, one after the other (docs/sentinel.md §4, "Runner"): Ask Claude, Run a script,
  * Notify me, Call a service, Open a pull request, Merge if acceptable (§5), Message a chat, Ask a
  * friend's Claude, Run another sentinel. A step's output is text; the run stops when a script exits
- * non-zero, a service answers an error, Claude calls sentinel_stop (skipped: nothing to do), the
+ * non-zero, a service answers an error, Claude calls whale_stop or a script writes why in $WHALE_STOP
+ * (skipped: nothing to do), no step's condition holds (condition.ts: skipped too), the
  * time limit is reached, or you stop it. Steps of later phases are refused with a clear line.
  * Everything it needs is injected, so the tests fake it.
  */
@@ -309,6 +313,10 @@ export interface RunnerDeps {
   readonly ready?: (sentinel: Sentinel, choice: ModelChoice) => Promise<ReadyModel>;
   /** The effort levels an agent's model takes (undefined agent: your default), when they're known. */
   readonly efforts?: (agent: AgentRef | undefined, project: string | undefined) => readonly string[] | undefined;
+  /** Every line one of a whale's numbers was kept as, oldest first (a step's condition looks at them). */
+  readonly numbers?: (sentinelId: string, metric: string) => readonly MetricLine[];
+  /** A whale's runs: what a condition told already. */
+  readonly past?: (sentinelId: string) => readonly RunSummary[];
   /** Keep a run's numbers (the files, the state, the first dashboard) → their names as kept. */
   readonly keep?: (active: ActiveRun, measured: readonly Measured[]) => void;
 }
@@ -367,7 +375,7 @@ export interface ActiveRun {
   deadline: number;
   /** The Claude step running now: its request, its conversation, and what Claude is told there. */
   claude?: { readonly stepId: string; readonly channel: string; readonly brief: string; requestId?: string };
-  /** Claude said there's nothing to do (sentinel_stop). */
+  /** Claude said there's nothing to do (whale_stop). */
   stopReason?: string;
   /** Places made in this run, reused by its later steps. */
   places: Record<string, SentinelPlace>;
@@ -381,7 +389,9 @@ export interface ActiveRun {
   readonly brief?: string;
   /** Its agent needed your yes, and nobody is there to give it: what for (a factory that covers for your computer). */
   asked?: string;
-  /** What its Claude kept with sentinel_measure, for a Keep the numbers step after it. */
+  /** What held for the steps running now (a step's condition): what they are told it is about. */
+  met?: { readonly why: string; readonly items?: string };
+  /** What its Claude kept with whale_measure, for a Keep the numbers step after it. */
   measured?: Measured[];
 }
 
@@ -395,10 +405,17 @@ const PREVIOUS_MAX = 256 * 1024;
 /** Up to this it goes under its old name too (SENTINEL_PREVIOUS). */
 const PREVIOUS_TWICE_MAX = 64 * 1024;
 
+/** Steps that only look: a run of these with no condition met had nothing to do. */
+const LOOKS: ReadonlySet<Step['kind']> = new Set(['script', 'http', 'measure']);
+/** Steps that tell somebody, whatever becomes of the run. */
+const TELLS: ReadonlySet<Step['kind']> = new Set(['notify', 'message', 'chat', 'friend']);
+
 type StepEnd =
   /** `data`: what the next steps get as $WHALE_PREVIOUS_FILE instead of the output (a Keep the numbers step's rows, as JSON). */
   | { readonly kind: 'done'; readonly output: string; readonly channel?: string; readonly ms?: number; readonly data?: unknown }
   | { readonly kind: 'failed'; readonly why: string; readonly output?: string; readonly channel?: string; readonly ms?: number }
+  /** Some of it couldn't be read, and the rest was kept: the steps with a condition still get to look, and the run fails at its end. */
+  | { readonly kind: 'partly'; readonly why: string; readonly output: string; readonly data: unknown; readonly channel?: undefined }
   | { readonly kind: 'skip'; readonly reason: string; readonly output?: string; readonly channel?: string }
   | { readonly kind: 'timeout'; readonly output?: string; readonly channel?: string }
   | { readonly kind: 'stopped'; readonly output?: string; readonly channel?: string }
@@ -450,6 +467,11 @@ export class SentinelRunner {
     let report: string | undefined;
     let lastScript: { readonly ms: number; readonly exit?: number } | undefined;
     let keptLine: string | undefined;
+    // Conditions (condition.ts): whether the steps from here run, why some didn't, and what is told once they did.
+    let shut = false;
+    let broken: { readonly why: string; readonly headline: string } | undefined;
+    const quiet: string[] = [];
+    const telling: Array<{ readonly at: number; readonly keys: readonly string[] }> = [];
     for (let i = 0; i < sentinel.steps.length && !end; i++) {
       const step = sentinel.steps[i]!;
       // Done before Beluga closed: not done again, and what it left is there for the steps after it.
@@ -457,8 +479,16 @@ export class SentinelRunner {
         const output = this.deps.folders.read(active.run.id, `step-${i + 1}.txt`);
         if (output === undefined) continue;
         const data = `step-${i + 1}.json`;
-        const file = this.deps.folders.pathOf(active.run.id, this.deps.folders.read(active.run.id, data) === undefined ? `step-${i + 1}.txt` : data);
-        outputs.push({ name: step.name, output, ...(file ? { file } : {}) });
+        const json = this.deps.folders.read(active.run.id, data);
+        const file = this.deps.folders.pathOf(active.run.id, json === undefined ? `step-${i + 1}.txt` : data);
+        // Its condition held then, and holds for the steps that go on with it.
+        const held = step.only && this.look(active, step, outputs);
+        if (held?.is === 'met') {
+          active.met = this.metWith(sentinel, held, held.keys);
+          telling.push({ at: i, keys: held.keys });
+          shut = false;
+        }
+        outputs.push({ name: step.name, output, ...(file ? { file } : {}), ...(json === undefined ? {} : { data: json }) });
         setStep(i, { output: headOf(output, OUTPUT_KEPT) });
         if (step.kind === 'claude') report = output;
         if ((step.kind === 'measure' || step.kind === 'chat') && output) keptLine = firstLine(output);
@@ -471,6 +501,42 @@ export class SentinelRunner {
       if (this.deps.now() >= active.deadline) {
         end = { state: 'failed', why: 'timed out', headline: `Timed out after ${sentinel.limits.minutes} min` };
         break;
+      }
+      if (step.only) {
+        const now = this.deps.now();
+        const saw = this.look(active, step, outputs);
+        const why = this.clean(sentinel, saw.why);
+        shut = true;
+        active.met = undefined;
+        if (saw.is === 'unread') {
+          // Not known is never "all is normal": the run fails, and says so.
+          const at = { startedAt: now, endedAt: now, why: `${why}, so it can’t be said whether this should run` };
+          setStep(i, broken ? { state: 'skipped', why: at.why } : { state: 'failed', ...at });
+          broken ??= { why, headline: `${step.name}: ${firstLine(why, 100)}` };
+          continue;
+        }
+        if (saw.is === 'not') {
+          setStep(i, { state: 'skipped', why, checked: { met: false, why } });
+          quiet.push(why);
+          continue;
+        }
+        const told = toldBefore(this.deps.past?.(sentinel.id) ?? [], step.id, active.run.id);
+        const { fresh, still } = step.only.again === 'every-run' ? { fresh: saw.keys, still: undefined } : newIn(saw, told, now);
+        const checked = { met: true, why, ...(still ? { told: still } : {}) };
+        if (!fresh.length) {
+          const said = `Still so, and told on ${dateText(still!.at, this.deps.tz?.(sentinel.id))}: ${why}`;
+          setStep(i, { state: 'skipped', why: said, checked });
+          quiet.push(said);
+          continue;
+        }
+        shut = false;
+        active.met = this.metWith(sentinel, saw, fresh);
+        telling.push({ at: i, keys: saw.keys });
+        setStep(i, { checked });
+      }
+      if (shut) {
+        setStep(i, { state: 'skipped' });
+        continue;
       }
       const refused = this.refusal(sentinel, step);
       if (refused) {
@@ -491,7 +557,7 @@ export class SentinelRunner {
       // It isn't over: nothing of it is ended or put away.
       if (active.abort.signal.reason === BELUGA_CLOSES) return active.run;
       // Nothing leaves a step with a secret in it: its output, why it failed, why it stopped.
-      if (result.kind === 'failed' || result.kind === 'end') result = { ...result, why: this.clean(sentinel, result.why) };
+      if (result.kind === 'failed' || result.kind === 'end' || result.kind === 'partly') result = { ...result, why: this.clean(sentinel, result.why) };
       else if (result.kind === 'skip') result = { ...result, reason: this.clean(sentinel, result.reason) };
       const endedAt = this.deps.now();
       const said = result.output === undefined ? undefined : this.clean(sentinel, result.output);
@@ -503,12 +569,14 @@ export class SentinelRunner {
         const name = `step-${i + 1}.txt`;
         let file = this.deps.folders.write(active.run.id, name, output) ? this.deps.folders.pathOf(active.run.id, name) : undefined;
         // What a Keep the numbers step read goes on as JSON (BLG-346): a script after it reads the rows, not the summary.
-        if (result.kind === 'done' && result.data !== undefined) {
+        let data: string | undefined;
+        if ((result.kind === 'done' || result.kind === 'partly') && result.data !== undefined) {
           const json = `step-${i + 1}.json`;
           const text = this.clean(sentinel, JSON.stringify(result.data, null, 2) ?? 'null');
+          data = text;
           file = this.deps.folders.write(active.run.id, json, text) ? (this.deps.folders.pathOf(active.run.id, json) ?? file) : file;
         }
-        outputs.push({ name: step.name, output, ...(file ? { file } : {}) });
+        outputs.push({ name: step.name, output, ...(file ? { file } : {}), ...(data === undefined ? {} : { data }) });
       }
       const kept = output === undefined ? {} : { output: headOf(output, OUTPUT_KEPT) };
       const channel = result.channel ? { channel: result.channel } : {};
@@ -522,6 +590,12 @@ export class SentinelRunner {
           setStep(i, { state: 'done', endedAt, ...kept, ...channel });
           if (step.kind === 'claude') report = output;
           if ((step.kind === 'measure' || step.kind === 'chat') && output) keptLine = firstLine(output);
+          break;
+        case 'partly':
+          setStep(i, { state: 'failed', endedAt, ...kept, ...channel, why: result.why });
+          broken = { why: result.why, headline: `${step.name}: ${firstLine(result.why, 100)}` };
+          // Only what looks for itself goes on: a step without a condition may need what is missing.
+          shut = true;
           break;
         case 'skip':
           setStep(i, { state: 'done', endedAt, ...kept, ...channel, why: result.reason });
@@ -552,13 +626,19 @@ export class SentinelRunner {
       const where = this.deps.folders.pathOf(active.run.id, 'report.md');
       if (where) set({ report: where });
     }
+    if (!end && broken) end = { state: 'failed', ...broken };
+    // Nothing held, and looking is all it did: there was nothing to do.
+    else if (!end && quiet.length && !telling.length && sentinel.steps.every((st, i) => active.run.steps[i]?.state !== 'done' || LOOKS.has(st.kind))) end = { state: 'skipped', why: quietWords(quiet), headline: quietWords(quiet) };
     const state = end?.state ?? 'done';
+    this.markTold(active, telling, state, setStep);
     const headline =
       end?.headline ??
       (active.merged !== undefined
         ? `Merged ${active.run.pr?.number === active.merged ? prName(active.run.pr) : `#${active.merged}`}`
         : report !== undefined && firstLine(report)
         ? firstLine(report)
+        : active.met
+          ? capital(active.met.why)
         : keptLine
           ? keptLine
           : lastScript && !sentinel.steps.some((s) => s.kind === 'claude')
@@ -569,6 +649,35 @@ export class SentinelRunner {
     await this.settleWorktree(active);
     set({ state, headline: this.clean(sentinel, headline), endedAt: this.deps.now(), ...(end?.why ? { why: this.clean(sentinel, end.why) } : {}) });
     return active.run;
+  }
+
+  /** Whether a step's condition holds now. */
+  private look(active: ActiveRun, step: Step, outputs: Outputs): Checked {
+    const s = active.sentinel;
+    const before = outputs.at(-1);
+    return checkOnly(step.only!, { steps: s.steps, runId: active.run.id, lines: (metric) => this.deps.numbers?.(s.id, metric) ?? [], ...(before ? { before: { name: before.name, text: before.data ?? before.output } } : {}) });
+  }
+
+  private metWith(s: Sentinel, met: Extract<Checked, { is: 'met' }>, fresh: readonly string[]): NonNullable<ActiveRun['met']> {
+    const { why, items } = metWords(met, fresh);
+    return { why: this.clean(s, why), ...(items === undefined ? {} : { items: this.clean(s, items) }) };
+  }
+
+  /**
+   * What held counts as told only once the steps about it all went through, and it went out: the run
+   * ended well, or one of them told it itself. Else the next run tells it.
+   */
+  private markTold(active: ActiveRun, telling: ReadonlyArray<{ readonly at: number; readonly keys: readonly string[] }>, state: Run['state'], setStep: (i: number, patch: Partial<StepRun>) => void): void {
+    const { steps } = active.sentinel;
+    for (const { at, keys } of telling) {
+      if (steps[at]!.only?.again === 'every-run') continue;
+      const next = steps.findIndex((st, i) => i > at && st.only);
+      const about = steps.slice(at, next < 0 ? undefined : next);
+      if (about.some((_, n) => active.run.steps[at + n]?.state !== 'done')) continue;
+      if (state !== 'done' && !about.some((st) => TELLS.has(st.kind))) continue;
+      const checked = active.run.steps[at]!.checked;
+      if (checked) setStep(at, { checked: { ...checked, told: { at: this.deps.now(), keys } } });
+    }
   }
 
   /** Why a step can't run in this run: a later phase's, or more than the sentinel's access allows. */
@@ -602,7 +711,7 @@ export class SentinelRunner {
       case 'trigger':
         return Promise.resolve(this.triggerStep(active, step, outputs));
       case 'measure':
-        return this.measureStep(active, step, outputs);
+        return this.measureStep(active, step, outputs, active.sentinel.steps.slice(index + 1));
       default:
         return Promise.resolve({ kind: 'failed', why: `${STEP_INFO[(step as Step).kind].label} isn’t available yet (step ${index + 1})` });
     }
@@ -967,10 +1076,10 @@ export class SentinelRunner {
 
   /**
    * Named numbers (or rows) from the step before's output, a view source, or what Claude kept with
-   * sentinel_measure, kept with the run's time. A name it can't find fails the step (it says which);
+   * whale_measure, kept with the run's time. A name it can't find fails the step (it says which);
    * its output is what it kept, in words.
    */
-  private async measureStep(active: ActiveRun, step: MeasureStep, outputs: Outputs): Promise<StepEnd> {
+  private async measureStep(active: ActiveRun, step: MeasureStep, outputs: Outputs, after: readonly Step[]): Promise<StepEnd> {
     const keep = this.deps.keep;
     if (!keep) return { kind: 'failed', why: 'keeping numbers needs the Beluga app' };
     let found: Measured[];
@@ -1009,13 +1118,19 @@ export class SentinelRunner {
         raw = before.output;
         passedOn = typeof data === 'string' ? undefined : data;
       }
+      // The next step asks whether anything was found: no rows is an answer, not a failure.
+      if (Array.isArray(data) && !data.length && after[0]?.only?.when === 'found') {
+        keep(active, step.metrics.filter((m) => m.kind === 'rows').map((m) => ({ name: m.name, ...(m.label ? { label: m.label } : {}), rows: [], columns: [] })));
+        return { kind: 'done', output: 'Found nothing', data: [] };
+      }
       ({ found, missing } = measureFrom(data, step.metrics, step.keep, raw));
       if (!found.length) return { kind: 'failed', why: step.metrics.length ? `found none of ${step.metrics.map((m) => m.name).join(', ')} in ${step.from === 'source' ? 'the source’s rows' : 'the step before’s output'}` : 'found no numbers to keep' };
     }
     keep(active, found);
     const output = `${keptWords(found)}${missing.length ? `\nNot found: ${missing.join(', ')}` : ''}`;
-    if (missing.length) return { kind: 'failed', why: `didn’t find ${missing.join(', ')} (the rest was kept)`, output };
-    return { kind: 'done', output, data: passedOn ?? Object.fromEntries(found.map((m) => [m.name, m.rows ?? m.series ?? m.output?.text ?? m.value ?? null])) };
+    const data = passedOn ?? Object.fromEntries(found.map((m) => [m.name, m.rows ?? m.series ?? m.output?.text ?? m.value ?? null]));
+    if (missing.length) return { kind: after.some((st) => st.only) ? 'partly' : 'failed', why: `didn’t find ${missing.join(', ')} (the rest was kept)`, output, data };
+    return { kind: 'done', output, data };
   }
 
   // ---------------------------------------------------------------- Run another sentinel
@@ -1041,6 +1156,7 @@ export class SentinelRunner {
       stepFiles: filesByName(outputs),
       ...(project ? { project: { name: project.name, path: project.root } } : {}),
       date: dateText(this.deps.now(), this.deps.tz?.(s.id)),
+      ...(active.met ? { why: active.met.why } : {}),
       sentinel: this.told(s).name,
       tasks: own.tasks,
       worktrees: own.worktrees,
@@ -1104,7 +1220,7 @@ export class SentinelRunner {
       return turn.kind === 'timeout' ? { kind: 'timeout' } : { kind: 'stopped' };
     }
     const stop = new AbortController();
-    const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(s), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(s.id), steps: outputs, minutesLeft: this.remaining(active) / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(s.id)?.vars ?? {}) });
+    const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(s), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(s.id), ...(active.met ? { met: active.met } : {}), steps: outputs, minutesLeft: this.remaining(active) / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(s.id)?.vars ?? {}) });
     try {
       const work = friendsAgent({ sentinel: s, prompt: [brief, ...(active.cut === step.id ? [GO_ON_NOTE] : []), prompt].join('\n\n'), ...(projectId ? { projectId } : {}), ...(place?.workspaceId ? { workspaceId: place.workspaceId } : {}), signal: AbortSignal.any([signal, stop.signal]), tools: friendsTools(active) });
       const said = await race(work.then((text) => ({ ok: true as const, text }), (err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) })), this.remaining(active), signal);
@@ -1147,7 +1263,7 @@ export class SentinelRunner {
     }
     const release = turn.value;
     try {
-      const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(active.sentinel), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(active.sentinel.id), steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}), ...this.filesOf(active.sentinel), ends: this.deps.ends?.(active.sentinel) ?? [] });
+      const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(active.sentinel), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(active.sentinel.id), ...(active.met ? { met: active.met } : {}), steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}), ...this.filesOf(active.sentinel), ends: this.deps.ends?.(active.sentinel) ?? [] });
       // Known before the run starts, so the run is told what it is (Sentinels.forRun).
       active.claude = { stepId: step.id, channel, brief };
       // On the run from now, not from the step's end: what its agent causes while it works is the run's
@@ -1278,13 +1394,43 @@ export class SentinelRunner {
     const limit = Math.min(own, remaining);
     const secret = s.friend && [command, code ?? ''].some(mentionsSecret);
     if (secret) return { kind: 'failed', why: 'it names a file that keeps secrets, and a friend’s whale never reads one here' };
-    const res = await this.deps.shell(command, cwd, limit, env, active.abort.signal, s.friend ? { bare: true } : undefined);
+    const stop = this.stopFile(active.run.id, step);
+    const res = await this.deps.shell(command, cwd, limit, stop ? { ...env, [STOP_VARIABLE]: stop.file } : env, active.abort.signal, s.friend ? { bare: true } : undefined);
+    const nothing = stop?.take();
     if (active.abort.signal.aborted) return { kind: 'stopped', output: res.output };
     if (res.timedOut) return limit < own ? { kind: 'timeout', output: res.output } : { kind: 'failed', why: `took longer than ${Math.round(own / 1000)} s`, output: res.output };
     // `why` (the headline, the notification) is built from the output with its secrets redacted.
     const said = this.clean(active.sentinel, res.output);
     if (res.exitCode !== 0) return { kind: 'failed', why: `exit ${res.exitCode ?? '?'}${said.trim() ? `: ${tail(said)}` : ''}`, output: res.output, ms: res.ms };
+    if (nothing) return { kind: 'skip', reason: nothing, output: res.output };
     return { kind: 'done', output: res.output, ms: res.ms };
+  }
+
+  /**
+   * The file a script writes its reason in when there is nothing to do ($WHALE_STOP): the run then
+   * ends as whale_stop ends it. A file of this step's own, so nothing a script prints does it by accident.
+   */
+  private stopFile(runId: string, step: ScriptStep): { readonly file: string; readonly take: () => string | undefined } | undefined {
+    const name = `stop-${step.id.replace(/[^\w-]/g, '')}.txt`;
+    try {
+      // Empty, also when Beluga closed in the middle of this step before.
+      const kept = this.deps.folders.write(runId, name, '') ? this.deps.folders.pathOf(runId, name) : undefined;
+      const dir = kept ? undefined : mkdtempSync(path.join(os.tmpdir(), 'beluga-stop-'));
+      const file = kept ?? path.join(dir!, name);
+      const take = (): string | undefined => {
+        try {
+          return lineOf(readFileSync(file, 'utf8').slice(0, 2_000), 200) || undefined;
+        } catch {
+          return undefined;
+        } finally {
+          rmSync(dir ?? file, { recursive: true, force: true });
+        }
+      };
+      return { file, take };
+    } catch {
+      // No room for it: the script runs without.
+      return undefined;
+    }
   }
 
   /** Where a script step's code is for this run: script-<step>.<ext> in the run's folder (a temporary folder without one). */
@@ -1313,7 +1459,7 @@ export class SentinelRunner {
     const active: ActiveRun = { run: { id: runId, sentinelId: sentinel.id, by: 'you', trigger: { kind: 'manual', summary: 'You tested its sources' }, state: 'running', startedAt: now, headline: '', steps: [], tasks: [] }, sentinel, abort: new AbortController(), deadline: now + ms, places: {} };
     try {
       const end = await this.scriptStep(active, step, []);
-      if (end.kind === 'done') return { output: this.clean(sentinel, end.output) };
+      if (end.kind === 'done' || end.kind === 'skip') return { output: this.clean(sentinel, end.output ?? '') };
       return { why: end.kind === 'failed' ? end.why : end.kind === 'timeout' ? `took longer than ${Math.round(ms / 1000)} s` : 'stopped' };
     } finally {
       this.deps.folders.remove(runId);
@@ -1324,7 +1470,7 @@ export class SentinelRunner {
     const ctx = this.context(active, outputs, step);
     // What a template fills in (the trigger's payload among it) may hold a secret: never in a notification.
     const title = firstLine(this.clean(active.sentinel, render(step.title?.trim() || '{{whale}}', ctx)), 120) || active.sentinel.name;
-    const body = this.clean(active.sentinel, (step.body?.trim() ? render(step.body, ctx) : firstLine(ctx.previous ?? '', 200)) || 'It ran');
+    const body = this.clean(active.sentinel, (step.body?.trim() ? render(step.body, ctx) : step.only && ctx.why ? capital(ctx.why) : firstLine(ctx.previous ?? '', 200)) || 'It ran');
     const channel = active.run.channel;
     // The run's id is the key: its end isn't told again.
     this.deps.notify({ kind: 'done', tag: 'sentinel', title, body: firstLine(body, 300), key: active.run.id, ...(channel ? { channel } : {}) }, active.sentinel);
@@ -1391,6 +1537,8 @@ interface StepOutput {
   readonly output: string;
   /** Its whole output in the run's folder (none in memory, or the write failed). */
   readonly file?: string;
+  /** What a Keep the numbers step read, as JSON (its output is only its line). */
+  readonly data?: string;
 }
 
 type Outputs = ReadonlyArray<StepOutput>;

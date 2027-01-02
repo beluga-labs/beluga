@@ -521,7 +521,7 @@ describe('the service', () => {
   describe('two projects', () => {
     const AGENTS = 'rtl_pub_agents_123456';
     const BELUGA = 'rtl_pub_beluga_123456';
-    const belugaTurn = () => turn({ tools: [{ id: 'b1', name: 'mcp__beluga_sentinel__sentinel_create', startedAt: 2_000, endedAt: 2_100, ok: true }, { id: 't1', name: 'mcp__github__search', startedAt: 3_000, endedAt: 3_100, ok: true }], text: { prompt: 'my words', answer: 'its words' } });
+    const belugaTurn = () => turn({ tools: [{ id: 'b1', name: 'mcp__beluga_pod__whale_create', startedAt: 2_000, endedAt: 2_100, ok: true }, { id: 't1', name: 'mcp__github__search', startedAt: 3_000, endedAt: 3_100, ok: true }], text: { prompt: 'my words', answer: 'its words' } });
     const setup = (keys: { key: string; productKey?: string }) => {
       const sent: Array<{ key: string; url: string; body: string }> = [];
       const fetch = vi.fn(async (url: string, init: RequestInit) => {
@@ -542,7 +542,7 @@ describe('the service', () => {
       expect(sent.length).toBeGreaterThan(0);
       expect(to(AGENTS)).toBe('');
       const beluga = to(BELUGA);
-      expect(beluga).toContain('mcp__beluga_sentinel__sentinel_create');
+      expect(beluga).toContain('mcp__beluga_pod__whale_create');
       expect(beluga).toContain('ratel.beluga.onboarding_done');
       expect(beluga).toContain('ratel.beluga.level');
       for (const leak of ['github', 'claude-opus-5-5', 'gen_ai.usage', 'my words']) expect(beluga).not.toContain(leak);
@@ -555,7 +555,7 @@ describe('the service', () => {
       service.choose('limited', 'settings');
       await service.stop();
       expect(to(AGENTS)).toBe('');
-      expect(to(BELUGA)).toContain('mcp__beluga_sentinel__sentinel_create');
+      expect(to(BELUGA)).toContain('mcp__beluga_pod__whale_create');
     });
   });
 });

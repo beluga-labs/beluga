@@ -5,6 +5,7 @@ import type { Store } from '../store.js';
 import type { SentinelChats } from './chat.js';
 import { type Notice, noticeOf } from './bot-notice.js';
 import { NOT_NOW, REACH, REACH_PAIR, REACH_PHONE, givesWay, reachQuestion, tipOf } from './bot-tips.js';
+import { checksFirst } from './agent-use.js';
 import { botChannel, botOf, isNewborn, sentinelOfBotChannel, worthSaying } from './bot.js';
 import type { CoverSaid } from './cover-model.js';
 import { type LooseEnd, withoutMarks } from './ends.js';
@@ -49,7 +50,7 @@ export interface BotVoiceDeps {
   readonly metrics: (sentinelId: string) => readonly MetricSeries[];
   /** Whether a dashboard shows something of it already. */
   readonly onDashboard: (sentinelId: string) => boolean;
-  /** Its numbers on a dashboard → the dashboard's name. */
+  /** Its numbers on the dashboard that fits it → which one, in words. */
   readonly addTiles: (sentinelId: string, desktop?: boolean) => string;
   /** You let it make the change it offered (and it runs again), or not. */
   readonly mended: (sentinelId: string, yes: boolean) => void;
@@ -137,7 +138,7 @@ export class BotVoice {
     // One from while you were away comes with the others, in one line.
     if (before !== undefined) return;
     // That it stopped is told however it tells you.
-    if (failedRun ? s.notify !== 'off' || s.paused : s.notify === 'mac' || s.notify === 'both') this.deps.notify({ kind: failedRun ? 'problems' : 'done', tag: 'sentinel', title: botOf(s).name, body: firstLine(withoutMarks(text), 240), key, channel: botChannel(s.id) }, s);
+    if (failedRun ? s.notify !== 'off' || s.paused || checksFirst(s) : s.notify === 'mac' || s.notify === 'both') this.deps.notify({ kind: failedRun ? 'problems' : 'done', tag: 'sentinel', title: botOf(s).name, body: firstLine(withoutMarks(text), 240), key, channel: botChannel(s.id) }, s);
   }
 
   /** It put itself right, and the run that shows it worked: what was wrong and what it changed, with the way back (`key`). */
@@ -288,15 +289,17 @@ export class BotVoice {
     if (ask.offer === 'reach' && (choice === REACH_PHONE || choice === REACH_PAIR)) {
       done();
       this.deps.reachPhone(sentinelId);
-      return this.says(s, choice === REACH_PHONE ? 'Done: I tell you on your phone too.' : `Open Settings › Devices › Phone on ${YOUR_COMPUTER} and press Pair a Phone…. Once it’s paired, I tell you there too.`, { kind: 'note' });
+      return this.says(s, choice === REACH_PHONE ? 'Done: I tell you on your phone too.' : `Open Settings › Devices › Phone on ${YOUR_COMPUTER} and press Connect a Phone…, then With the Beluga app. Once it’s paired, I tell you there too.`, { kind: 'note' });
     }
     if (ask.does && !ask.does[choice]) {
       done();
       return this.says(s, 'All right.', { kind: 'note' });
     }
     if (ask.offer === 'tile') {
+      // Put there first: when that fails, the question stays open.
+      const on = choice === TILE_YES || choice === TILE_DESK ? this.deps.addTiles(sentinelId, choice === TILE_DESK) : undefined;
       done();
-      this.says(s, choice === TILE_YES ? `Done: it’s on ${this.deps.addTiles(sentinelId)}, and it changes each time I run.` : choice === TILE_DESK ? `Done: it’s on your desktop, and on ${this.deps.addTiles(sentinelId, true)}. Drag it where you like.` : 'All right. Ask me any time.', { kind: 'note' });
+      this.says(s, on === undefined ? 'All right. Ask me any time.' : choice === TILE_DESK ? `Done: it’s on your desktop, and on ${on}. Drag it where you like.` : `Done: it’s on ${on}, and it changes each time I run.`, { kind: 'note' });
       return;
     }
     if (!this.deps.ask) throw new Error('Answering needs the Beluga app with your agent on');

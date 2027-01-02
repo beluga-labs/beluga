@@ -1,7 +1,7 @@
 /**
  * ```mermaid blocks drawn our way: read into a `beluga-graph` (flowcharts, state diagrams, ER and
- * class diagrams, sequence diagrams as a walkthrough) or a `beluga-view` (a pie as a chart, a gantt
- * as a gantt), so they look like everything else the window draws and work on the phone too. What
+ * class diagrams) or a `beluga-view` (a pie as a chart, a gantt as a gantt, a sequence diagram as
+ * events in lanes), so they look like everything else the window draws and work on the phone too. What
  * isn't read here (mindmaps, journeys…) is left to Mermaid itself on the Mac. Pure.
  */
 
@@ -473,17 +473,21 @@ function classDiagram(lines: string[]): MermaidResult | undefined {
 
 // ---------------------------------------------------------------- sequence diagram
 
+/** What a block inside it says: "alt first time" → "If first time". */
+const BLOCK_WORDS: Readonly<Record<string, string>> = { alt: 'If', else: 'Else', opt: 'Optional:', loop: 'Loop:', par: 'In parallel:', and: 'And:', critical: 'Critical:', option: 'Option:', break: 'Break:' };
+
 function sequenceDiagram(lines: string[]): MermaidResult | undefined {
-  const nodes = new Map<string, GNode>();
-  const edges: GEdge[] = [];
-  const steps: { title: string; text?: string; focus: string[] }[] = [];
+  const names = new Map<string, string>();
+  const order: string[] = [];
+  const data: Record<string, string | number>[] = [];
+  /** What each open block is: only those drawn as a part end with a line. */
+  const blocks: boolean[] = [];
   let title: string | undefined;
-  const who = (raw: string, label?: string, actor = false): string => {
+  let n = 0;
+  const who = (raw: string, label?: string): string => {
     const id = cleanId(raw);
-    if (!nodes.has(id)) {
-      const name = label ? words(label) : raw;
-      nodes.set(id, { id, label: name, type: actor ? 'actor' : (guessKind(name) ?? 'service') });
-    } else if (label) nodes.get(id)!.label = words(label);
+    if (!names.has(id)) order.push(id);
+    if (label || !names.has(id)) names.set(id, label ? words(label).replace(/\n/g, ' ') : raw);
     return id;
   };
   for (const raw of lines.slice(1)) {
@@ -493,32 +497,46 @@ function sequenceDiagram(lines: string[]): MermaidResult | undefined {
       title = words(t[1]!);
       continue;
     }
-    const p = /^(participant|actor)\s+(.+?)(?:\s+as\s+(.+))?$/.exec(line);
+    const p = /^(?:create\s+)?(?:participant|actor)\s+(.+?)(?:\s+as\s+(.+))?$/.exec(line);
     if (p) {
-      who(p[2]!, p[3], p[1] === 'actor');
+      who(p[1]!, p[2]);
+      continue;
+    }
+    const part = /^(alt|else|opt|loop|par|and|critical|option|break|rect|box)\b\s*(.*)$/.exec(line);
+    if (part && !/--?>|--?x|--?\)/.test(line)) {
+      const drawn = BLOCK_WORDS[part[1]!];
+      if (!/^(else|and|option)$/.test(part[1]!)) blocks.push(drawn !== undefined);
+      if (drawn) data.push({ section: `${drawn} ${words(part[2]!)}`.trim().replace(/:$/, '') });
+      continue;
+    }
+    if (line === 'end') {
+      if (blocks.pop()) data.push({ section: '' });
       continue;
     }
     const m = /^([^\s:+-][^:]*?)\s*(-->>|->>|-->|->|--x|-x|--\)|-\))\s*([+-]?)\s*([^:]+?)\s*:\s*(.*)$/.exec(line);
     if (m) {
-      const a = who(m[1]!.trim());
-      const b = who(m[4]!.trim());
-      const n = steps.length + 1;
-      const text = words(m[5]!);
-      const reply = m[2]!.startsWith('--');
-      if (a !== b && edges.length < 300) {
-        const id = `m${n}`;
-        edges.push({ id, from: a, to: b, label: `${n}. ${text}`.slice(0, 60), kind: reply ? 'data' : m[2]!.includes(')') ? 'async' : 'call' });
-        steps.push({ title: `${n}. ${nodes.get(a)!.label} → ${nodes.get(b)!.label}`.slice(0, 80), ...(text ? { text: text.slice(0, 600) } : {}), focus: [a, b, id] });
-      } else steps.push({ title: `${n}. ${nodes.get(a)!.label}`.slice(0, 80), ...(text ? { text: text.slice(0, 600) } : {}), focus: [a] });
+      const from = who(m[1]!.trim());
+      const to = who(m[4]!.trim());
+      const arrow = m[2]!;
+      const kind = arrow.includes(')') ? 'async' : arrow.startsWith('--') ? 'reply' : 'message';
+      data.push({ step: ++n, from, ...(from === to ? {} : { to }), event: words(m[5]!) || '…', kind: from === to ? 'event' : kind, ...(arrow.endsWith('x') ? { status: 'lost' } : {}) });
       continue;
     }
     const note = /^note\s+(?:over|left of|right of)\s+([^:]+):\s*(.+)$/i.exec(line);
-    if (note && steps.length) {
-      const last = steps.at(-1)!;
-      last.text = `${last.text ? `${last.text}\n\n` : ''}${words(note[2]!)}`.slice(0, 600);
-    }
+    if (note) data.push({ from: who(note[1]!.split(',')[0]!.trim()), event: words(note[2]!), kind: 'note' });
   }
-  return finish(title, 'right', nodes, edges, { steps: steps.slice(0, 30) });
+  if (!n) return undefined;
+  // Lanes by the names people read; two with the same name keep their ids beside it.
+  const label = (id: string): string => {
+    const name = names.get(id)!;
+    return order.some((o) => o !== id && names.get(o) === name) ? `${name} (${id})` : name;
+  };
+  const rows = data.filter((d, i) => d.section !== '' || (i < data.length - 1 && data[i + 1]!.section === undefined)).map((d) => {
+    const { from, to, ...rest } = d;
+    if (from === undefined) return rest;
+    return to === undefined ? { lane: label(String(from)), ...rest } : { ...rest, from: label(String(from)), to: label(String(to)) };
+  });
+  return { kind: 'view', spec: { type: 'events', ...(title ? { title } : {}), lanes: order.map(label), data: rows } };
 }
 
 // ---------------------------------------------------------------- pie and gantt: views

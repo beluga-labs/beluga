@@ -130,7 +130,7 @@ export default function Files() {
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
-            style={{ flex: 1, color: color.text, fontSize: 15, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) }}
+            style={{ flex: 1, color: color.text, fontSize: 15, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', fontSize: 16 } as object) : {}) }}
           />
           {finding ? <ActivityIndicator size="small" color={color.text3} /> : null}
           {query ? (

@@ -45,7 +45,7 @@ export const viewKey = (id: string, topic: Topic): string => `${id}|${topic}`;
 export class ComputerWork {
   private readonly views = new Map<string, ComputerView>();
   private readonly subs = new Map<string, Map<Topic, number>>();
-  private readonly pending = new Map<number, { readonly id: string; readonly resolve: (v: unknown) => void; readonly reject: (e: Error) => void; readonly timer: ReturnType<typeof setTimeout> }>();
+  private readonly pending = new Map<number, { readonly id: string; readonly resolve: (v: unknown) => void; readonly reject: (e: Error) => void; readonly timer: ReturnType<typeof setTimeout> | undefined }>();
   private seq = 1;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -130,14 +130,23 @@ export class ComputerWork {
 
   /** An API call on that computer's own link (the phone table applies there). Never queued: it says when it's away. */
   call<T = unknown>(id: string, method: string, args: readonly unknown[]): Promise<T> {
-    const n = this.seq++;
+    return this.ask<T>(id, { t: 'call', id: this.nextId(), method, args: [...args] }, this.opts.timeoutMs ?? CALL_TIMEOUT_MS);
+  }
+
+  nextId(): number {
+    return this.seq++;
+  }
+
+  /** One frame that computer answers by its id. Without `ms` (a piece of a file, which takes as long as the link does) only a dropped link ends the wait. */
+  ask<T = unknown>(id: string, frame: Extract<PhoneFrame, { t: 'call' | 'put' }>, ms?: number): Promise<T> {
+    const n = frame.id;
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = ms === undefined ? undefined : setTimeout(() => {
         if (!this.pending.delete(n)) return;
         reject(new Error(`${this.opts.name(id) ?? 'That computer'} didn’t answer.`));
-      }, this.opts.timeoutMs ?? CALL_TIMEOUT_MS);
+      }, ms);
       this.pending.set(n, { id, resolve: resolve as (v: unknown) => void, reject, timer });
-      if (!this.opts.send(id, { t: 'call', id: n, method, args: [...args] })) {
+      if (!this.opts.send(id, frame)) {
         this.pending.delete(n);
         clearTimeout(timer);
         reject(new Error(`${this.opts.name(id) ?? 'That computer'} is away.`));

@@ -2526,6 +2526,8 @@ textarea.goalBox {
     padding-left: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+    /* It goes on under a finger: its end fades instead of cutting a word. */
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
   }
   .headHow > * {
     flex: none;

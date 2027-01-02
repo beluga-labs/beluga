@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
-import { ArrowDownToLine, Factory, Bell, Cable, RefreshCw, Search, ChevronDown, ChevronUp, Download, HardDrive, Info, LogOut, Mic, Monitor, MonitorSmartphone, Moon, MoonStar, Network, ShieldCheck, SlidersHorizontal, Smartphone, Sun } from 'lucide-react-native';
+import { AppWindow, ArrowDownToLine, Factory, Bell, Cable, RefreshCw, Rocket, Search, ChevronDown, ChevronUp, Download, HardDrive, Info, LogOut, Mic, Monitor, MonitorSmartphone, Moon, MoonStar, Network, ShieldCheck, SlidersHorizontal, Smartphone, Sun } from 'lucide-react-native';
 import { Segments } from '../components/Segments';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, Platform, ScrollView, Switch, View } from 'react-native';
@@ -9,13 +9,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { turnStayOn } from '../components/HomeRows';
 import { REACH, useReach } from '../components/Reach';
 import { Header, Screen, useScrolled } from '../components/Screen';
+import { AppOnlyRow } from '../components/AppOnly';
+import { InstallRow } from '../components/WebApp';
 import { Card, haptic, Pill, Row, T } from '../components/ui';
+import { askToAllow, openFull, setStartsFull, startsFull, useFull, useFullAllowed } from '../lib/full';
 import { appearance, type Choice } from '../lib/appearance';
 import { useLink, useSupports, useView, useComputerWords } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
 import type { HomeView } from '../lib/link/protocol';
 import { COMPANION_PROTO } from '../lib/link/protocol';
 import { pathLabel } from '../lib/link/diagnose';
+import { leaveServed, served } from '../lib/link/served';
 import { sizeOf } from '../components/Outputs';
 import { useSaved } from '../lib/saved';
 import { totalBytes } from '../lib/saved-list';
@@ -130,6 +134,7 @@ export default function Settings() {
         <Animated.View entering={FadeIn.duration(300)}>
           <Card>
             <Row first Icon={Monitor} tone="mint" label={link.mac?.name ?? link.pairing?.macName ?? w.Your} sub={link.mode === 'demo' ? `Demo ${w.Title}` : `Beluga ${link.mac?.version ?? ''}`} right={<Pill label={link.phase === 'open' ? 'Linked' : link.phase === 'asleep' ? 'Asleep' : 'Away'} tone={link.phase === 'open' ? 'mint' : 'sky'} />} />
+            <FullRows />
             <Row Icon={Bell} label="Notifications" {...(reach ? { sub: REACH[reach].title } : {})} onPress={() => router.push('/notifications')} />
             {Platform.OS !== 'web' && voiceAvailable() ? <VoiceRow /> : null}
             {canControl ? (
@@ -161,6 +166,8 @@ export default function Settings() {
                 onPress={openAccessibilitySettings}
               />
             ) : null}
+            <InstallRow />
+            {served() ? <AppOnlyRow /> : null}
             {update.release && update.phase !== 'current' ? (
               <Row Icon={ArrowDownToLine} tone="mint" label={`Update to Beluga ${update.release.version}`} sub={update.phase === 'downloading' ? `Downloading ${Math.round((update.progress ?? 0) * 100)}%` : update.phase === 'ready' ? 'Ready to install' : 'See what’s new'} onPress={() => setUpdateOpen(true)} />
             ) : null}
@@ -173,6 +180,13 @@ export default function Settings() {
                   haptic.warn();
                   setConfirm(true);
                   return;
+                }
+                // A browser's session ends on the computer; its page is the door's from then on.
+                if (served()) {
+                  const out = await leaveServed().catch(() => undefined);
+                  if (!out) return void (setConfirm(false), store.toast({ text: out === false ? 'Your Tailscale login lets this browser in: there is nothing to sign out of here.' : `${w.Your} didn’t answer. Try again.`, tone: 'info' }));
+                  await store.signOut();
+                  return void location.replace('/');
                 }
                 const r = await store.signOut();
                 if (link.mode === 'bare' && !r.onMac) store.toast({ text: `Signed out here. ${w.Your} was away: remove this phone there too (Settings › Devices › Phone).`, tone: 'warn' });
@@ -208,11 +222,11 @@ export default function Settings() {
         {advanced ? (
           <Animated.View entering={FadeIn.duration(250)} style={{ gap: 20 }}>
             <Card>
-            <Row first Icon={HardDrive} tone="sky" label="Storage" sub={saved.length ? `${saved.length} saved · ${sizeOf(totalBytes(saved))}` : 'What Beluga keeps on this phone'} onPress={() => router.push('/storage')} />
-            <Row Icon={Factory} tone="lavender" label="Join a Factory" sub="A computer your team works on together: paste or type the invite a teammate sent" onPress={() => router.push('/join')} />
+            {served() ? null : <Row first Icon={HardDrive} tone="sky" label="Storage" sub={saved.length ? `${saved.length} saved · ${sizeOf(totalBytes(saved))}` : 'What Beluga keeps on this phone'} onPress={() => router.push('/storage')} />}
+            <Row first={Boolean(served())} Icon={Factory} tone="lavender" label="Join a Factory" sub="A computer your team works on together: paste or type the invite a teammate sent" onPress={() => router.push('/join')} />
             {supportsAgents ? <Row Icon={Cable} tone="lavender" label="External agents" sub="What they did, and stopping them" onPress={() => router.push('/agents')} /> : null}
             </Card>
-            {link.mode === 'bare' ? (
+            {link.mode === 'bare' && !served() ? (
               <View style={{ gap: 8 }}>
                 <T v="eyebrow" style={{ paddingHorizontal: 6 }}>
                   Connection
@@ -360,4 +374,35 @@ function VoiceRow() {
   const c = voiceChoice();
   const suggested = voiceSetting().preset === 'suggested';
   return <Row Icon={Mic} tone="peach" label="Voice" sub={`${c.where === 'mac' ? `On ${w.your}` : 'On this phone'} · ${VOICE_MODELS[c.model].label}${suggested ? ' (suggested)' : ''}`} onPress={() => router.push('/voice')} />;
+}
+
+/**
+ * Full Beluga (BLG-2000): the computer's own Beluga in this app. Companion is what the app starts with unless you say
+ * otherwise here. Until the computer allows this phone, the row asks it to.
+ */
+function FullRows() {
+  const w = useComputerWords();
+  const link = useLink();
+  const allowed = useFullAllowed();
+  useFull();
+  if (link.mode !== 'bare' || !allowed) return null;
+  if (allowed === 'off') return <Row Icon={AppWindow} tone="lavender" label="Full Beluga" sub={`Tap to ask ${w.your} to allow it`} onPress={() => void askToAllow()} chevron={false} />;
+  const on = startsFull();
+  return (
+    <>
+      <Row Icon={AppWindow} tone="lavender" label="Open Full Beluga" sub={`The same Beluga as on ${w.your}`} onPress={() => void openFull()} />
+      <Row
+        Icon={Rocket}
+        label="Start in Full Beluga"
+        sub={served() ? (on ? 'This browser opens there' : 'This browser opens in Companion') : on ? 'The app and its notifications open there' : 'The app opens in Companion'}
+        right={
+          <View pointerEvents="none">
+            <Switch value={on} trackColor={{ true: ink.mint, false: color.hairlineStrong }} thumbColor={color.white} {...(Platform.OS === 'web' ? ({ activeThumbColor: color.white } as object) : {})} />
+          </View>
+        }
+        onPress={() => (haptic.tap(), setStartsFull(!on))}
+        chevron={false}
+      />
+    </>
+  );
 }

@@ -551,3 +551,29 @@
     display: none;
   }
 }
+
+/* A phone: a wide table moves under a finger, its first column stays. */
+@media (max-width: 700px) {
+  .tableWrap {
+    overscroll-behavior-x: contain;
+  }
+  .tableWrap th,
+  .tableWrap td {
+    padding: 0.5em 0.75em;
+  }
+  .tableWrap :is(th, td):first-child:not(:last-child) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    max-width: 44vw;
+    overflow-wrap: break-word;
+    background: linear-gradient(var(--first-tint, transparent), var(--first-tint, transparent)), var(--bg);
+    box-shadow: inset -1px 0 0 var(--hairline);
+  }
+  .tableWrap th:first-child {
+    --first-tint: color-mix(in srgb, var(--text) 4%, transparent);
+  }
+  .tableWrap tbody tr:nth-child(even) {
+    --first-tint: var(--md-faint);
+  }
+}

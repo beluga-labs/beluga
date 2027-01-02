@@ -21,6 +21,7 @@ describe('the table of what your app may do on a computer', () => {
         // Plugins change that computer's own app and run programs there.
         ...METHODS.filter((m) => m.startsWith('plugins.')),
         'web.ways',
+        'web.welcomed',
         'web.sessions.list',
         'account.status',
         'account.save',
@@ -36,6 +37,7 @@ describe('the table of what your app may do on a computer', () => {
         'companion.phone.pairAdb',
         'companion.phone.pairCable',
         'companion.devices.remove',
+        'companion.full.ask',
         'machines.pair.start',
         'machines.pair.status',
         'machines.pair.cancel',

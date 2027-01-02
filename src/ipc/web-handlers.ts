@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Session } from '../core/session.js';
 import { webAccessOf } from '../daemon/web-access.js';
-import { keepWindow } from '../daemon/web-page.js';
+import { keepWelcomed, keepWindow } from '../daemon/web-page.js';
 import type { Args, Method } from './api.js';
 
 /** What each `web.*` method does (see web-api.ts). */
@@ -19,9 +19,19 @@ export const WEB_HANDLERS = {
   'web.password.clear': (s) => webAccessOf(s).clearPassword(),
   'web.password.suggest': (s) => webAccessOf(s).suggestPassword(),
   'web.window': (_s, values) => keepWindow(values),
+  'web.welcomed': (_s, how) => keepWelcomed(how),
+  'web.connect.start': (s, opts) => webAccessOf(s).connectPhone(opts?.password),
+  'web.connect.link': (s) => webAccessOf(s).connect.link() ?? null,
+  'web.connect.again': (s) => webAccessOf(s).connect.again(),
+  'web.connect.stop': (s) => webAccessOf(s).connect.stop(),
   'web.stop': (s) => webAccessOf(s).stop(),
   'web.tailscale': async (s, on) => {
     if (on) return webAccessOf(s).goTailscale();
+    await webAccessOf(s).stopTailscale();
+    return null;
+  },
+  'web.funnel': async (s, on) => {
+    if (on) return webAccessOf(s).goFunnel();
     await webAccessOf(s).stopTailscale();
     return null;
   },

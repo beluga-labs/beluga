@@ -13,10 +13,10 @@ export interface MarkedProject {
   readonly name: string;
 }
 
-/** The projects a chat works in, after its name: each one's icon, its name on hover. */
+/** The projects a chat or thread works in, after its name: each one's icon, its name on hover. */
 export function ProjectMarks({ projects }: { readonly projects: readonly MarkedProject[] }) {
   return (
-    <span className={s.projectMarks}>
+    <span className={s.projectMarks} data-project-marks="">
       {projects.map((p) => (
         <ProjectMark key={p.id ?? p.name} {...p} />
       ))}

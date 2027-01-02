@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import { request } from 'node:http';
+import { type AddressInfo, type Socket, connect, createServer } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Tunnel } from '../src/net/tunnel.js';
 import { PUBLIC_JOIN_LIMITS } from '../src/daemon/reach/public.js';
@@ -143,7 +144,7 @@ describe('the password on the public address (BLG-1997)', () => {
     // Set: the same browser still has to give it.
     await web.setPassword(PASSWORD);
     expect((await via(port, 'GET', '/', { host, visitor: '203.0.113.9', headers })).body.toString()).toContain('Enter your password');
-    expect(() => web.clearPassword()).toThrow(/public link needs its password/);
+    expect(() => web.clearPassword()).toThrow(/needs its password/);
   });
 
   it('asks for it with a good link only, and a link takes five wrong ones, also when they come at once', async () => {
@@ -181,5 +182,55 @@ describe('the password on the public address (BLG-1997)', () => {
     expect(ok.headers['strict-transport-security']).toMatch(/max-age=\d+/);
     const cookie = String(ok.headers['set-cookie']?.[0]).split(';')[0]!;
     expect((await upgrade(port, { host, origin: `http://${host}`, 'x-forwarded-proto': 'http', cookie })).status).toBe(401);
+  });
+});
+
+describe('a browser that comes straight to this computer (src/direct)', () => {
+  /** A request on a connection that is this browser's, whatever it says. */
+  async function straight(web: WebAccess, session: string, method: string, at: string, body = '', headers = ''): Promise<string> {
+    const { opts } = web.direct as unknown as { opts: { serve: (s: Socket, id: string) => void } };
+    const listener = createServer((s) => opts.serve(s, session));
+    await new Promise<void>((r) => listener.listen(0, '127.0.0.1', r));
+    try {
+      return await new Promise((resolve, reject) => {
+        const s = connect((listener.address() as AddressInfo).port, '127.0.0.1', () => s.write(`${method} ${at} HTTP/1.1\r\nHost: long-gone.trycloudflare.com\r\nOrigin: https://long-gone.trycloudflare.com\r\nX-Forwarded-Proto: https\r\nAccept: text/html\r\n${headers}Content-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`));
+        let all = '';
+        s.on('data', (d) => (all += d.toString())).on('close', () => resolve(all)).on('error', reject);
+      });
+    } finally {
+      listener.close();
+    }
+  }
+
+  it('is at the same door: the password when it locked, nothing once it was removed, and no other browser’s key', async () => {
+    const { web, port } = await publicAccess();
+    const { url, link } = await web.goPublic();
+    const host = new URL(url).host;
+    const joined = await join(port, host, link.url.split('#')[1]!, '203.0.113.9');
+    const cookie = String(joined.headers['set-cookie']).split(';')[0]!;
+    const id = web.sessions.list()[0]!.id;
+    web.stopPublic();
+    expect(await straight(web, id, 'GET', '/')).toMatch(/^HTTP\/1\.1 200[\s\S]*<title>Beluga/);
+    // Becoming known is for the page over the public link, never for a connection that is somebody's already, nor for this computer's own address.
+    expect(await straight(web, id, 'POST', '/__beluga/direct', '{"key":"AAAA"}')).toMatch(/^HTTP\/1\.1 403/);
+    expect((await via(port, 'POST', '/__beluga/direct', { host: `127.0.0.1:${port}`, headers: { cookie: cookie.replace('__Host-', ''), origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' }, body: '{"key":"AAAA"}' })).status).toBe(403);
+
+    await web.setPassword(PASSWORD);
+    const door = await straight(web, id, 'GET', '/');
+    expect(door).toMatch(/^HTTP\/1\.1 401/);
+    expect(door).toContain('<script src="/link.js">');
+    expect(await straight(web, id, 'POST', '/unlock', '{"password":"wrong"}')).toMatch(/^HTTP\/1\.1 401/);
+    expect(await straight(web, id, 'POST', '/unlock', JSON.stringify({ password: PASSWORD }))).toMatch(/^HTTP\/1\.1 200/);
+    expect(await straight(web, id, 'GET', '/')).toMatch(/^HTTP\/1\.1 200/);
+
+    web.revoke(id);
+    expect(await straight(web, id, 'GET', '/')).toMatch(/^HTTP\/1\.1 401[\s\S]*Ask for a link/);
+  });
+
+  it('a tunnel opened for plugins’ frames shows nothing else, and only while it’s lent', async () => {
+    const { web, port } = await publicAccess();
+    const direct = web.direct as unknown as { around: unknown; aroundAt: string; borrowed: unknown };
+    Object.assign(direct, { around: { way: Promise.resolve({ url: 'https://lent.trycloudflare.com', close: () => undefined }) }, aroundAt: 'lent.trycloudflare.com', borrowed: { until: Date.now() + 1000, pages: new Set(['https://long-gone.trycloudflare.com']) } });
+    for (const at of ['/', '/join', '/icons/icon-192.png', '/ws', '/__plugin/x/y/1/a.html']) expect((await via(port, 'GET', at, { host: 'lent.trycloudflare.com' })).status).toBe(421);
   });
 });

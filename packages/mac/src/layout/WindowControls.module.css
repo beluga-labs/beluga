@@ -12,13 +12,16 @@
      closes): these would inherit it and take no clicks. The window's buttons always work. */
   pointer-events: auto;
 }
-/* …or the toolbar, while the panel is closed. */
-:global(:root:has([data-panel='closed'])) .controls {
-  height: var(--titlebar-h);
-}
-/* The recap (views/usage/Recap.tsx) fills the window and has its own close: nothing over it. */
-:global(:root:has([data-recap])) .controls {
-  display: none;
+/* (Never on a phone: a :has() on the root costs each new row there a look at the whole page.) */
+@media (min-width: 701px) {
+  /* …or the toolbar, while the panel is closed. */
+  :global(:root:has([data-panel='closed'])) .controls {
+    height: var(--titlebar-h);
+  }
+  /* The recap (views/usage/Recap.tsx) fills the window and has its own close: nothing over it. */
+  :global(:root:has([data-recap])) .controls {
+    display: none;
+  }
 }
 .button {
   flex: 1;

@@ -15,7 +15,7 @@ two in step.
 | What needs you: approvals, your agent's questions, friends' requests, plan decisions, with a push notification | Code in conversations: no diffs, no code blocks in answers (they show as a "code · 24 lines" chip) |
 | Live work: conversations, your agent's answers, sub-agents and their steps | Changes, review, commit; git writes beyond Merge |
 | Outputs: screenshots, images, logs, test output, reports, PDFs (anything `isArtifact` calls an output) | Editing any file, from anywhere |
-| Any file you ask your agent for in a conversation, to save on the phone: an app, an archive, a document, up to 1 GB (1.98) | A file your agent only names |
+| Any file you ask your agent for in a conversation, to save on the phone: an app, an archive, a document, up to 1 GB (1.100) | A file your agent only names |
 | A worktree's **Files**, read-only: browse, search by name, read source with colours (BLG-42) | Secrets (`isSecretPath`), whatever the screen |
 | A worktree's **Terminal**, interactive: the same session as the Mac's terminal dock, both typing (BLG-42) | The Mac's other shells, or files outside a worktree |
 | Plans as they're designed and run: milestones, tasks, decisions | Editing plans' structure (approve, decide and comment only) |
@@ -68,7 +68,7 @@ Beluga has no accounts: you are your Ed25519 identity (`~/.beluga/identity.json`
 private key never leaves the Mac. The phone gets its own key and a **device certificate** your
 identity signs, so it can prove it speaks for you without being able to sign as you.
 
-1. **Mac › Settings › Devices › Phone › Pair a Phone** opens a one-time pairing (`beluga://device#<secret>`,
+1. **Mac › Settings › Devices › Phone › Connect a Phone… › With the Beluga app** opens a one-time pairing (`beluga://device#<secret>`,
    128 bits, 10 minutes, one use) as a QR code, plus a short code to type (`K7QM-4XPA-R2TD`, as
    friend codes, but stretched with Argon2id at 64 MiB so the phone can do it with sodium; works
    for 10 minutes).
@@ -363,7 +363,7 @@ with `call companion.older`.
 player plays it, and an older phone says it can't. `ProseView.files` says what each ref is, and
 which inline code names an output (a tap opens it). What may not go says so in words, never its path.
 
-**A file you asked for (1.98, `src/companion/handed.ts`).** Ask your agent for a file in a conversation and it
+**A file you asked for (1.100, `src/companion/handed.ts`).** Ask your agent for a file in a conversation and it
 calls `send_file` with the peer `me` (its own user's name or id does the same): never a transfer, since the file is on
 your Mac already. The file becomes one of that conversation's outputs, in the answer that gave it
 (`OutputView.handed`), whatever its type and under its own name. Nothing is copied: the phone saves it
@@ -389,7 +389,7 @@ a friend's message, a worktree's Files, a whale's report, a kept table's documen
   Wrap and Formatted, a PDF's pages, a web page with nothing allowed to run, or "No preview for this type of file".
 - **Save** is one button (`components/SaveButton.tsx`), top right on both, with how far it got in it.
 
-A worktree's file is read by its path, and the first page carries the same file as an output (`FilePageView.file`, 1.98), so
+A worktree's file is read by its path, and the first page carries the same file as an output (`FilePageView.file`, 1.100), so
 Save takes the way above: a program as it is, text with its secrets blanked. An older computer sends none, and Save says to
 update Beluga there.
 
@@ -523,6 +523,69 @@ the same output live, and either can type.
   device (the firewall, the pinned keys, the certificate you issued and can revoke), and it's
   logged on the Mac: which phone opened, started or closed which terminal, and how many characters
   it typed, never what.
+
+## In a browser
+
+The same app runs in a browser at `/companion/` on the computer's web port, with a WebSocket for its link and the browser's
+session for its pairing ([docs/web.md](web.md), "Companion in a browser"). What differs is in `.web.ts` files beside the
+phone's: the link (`lib/link/bare.web.ts`, `served.web.ts`), Full Beluga as the page next door (`lib/full.web.ts`), dictation
+through the computer (`lib/voice.web.ts`). Saving is a download. A new screen or native module needs a web answer too: work
+there, or stay out of the way (`served()`, `Platform.OS`).
+
+## Full Beluga (BLG-2000)
+
+Companion is made for a phone and leaves things out on purpose. Full Beluga is the other face of the app: the same page a
+browser shows ([docs/web.md](web.md)), with everything the computer's Beluga can do, in a web view inside the app.
+Companion is what the app starts with; Settings has Open Full Beluga, and Start in Full Beluga.
+
+**The way there is the phone's own link**, never the public one: no address, no join link, no password, and a relay in
+between sees only ciphertext.
+
+```beluga-graph
+{"title": "Full Beluga's page over the phone's link", "direction": "right",
+ "nodes": [
+  {"id": "web", "type": "client", "label": "Web view", "sublabel": "components/FullLayer.tsx", "group": "phone"},
+  {"id": "proxy", "type": "service", "label": "Loopback port", "sublabel": "full-proxy.ts · in the link worklet", "group": "phone", "emphasis": true},
+  {"id": "phone", "type": "group", "label": "Your phone"},
+  {"id": "door", "type": "service", "label": "Full door", "sublabel": "full-door.ts · is this phone allowed?", "group": "pc", "emphasis": true},
+  {"id": "srv", "type": "service", "label": "Web port's server", "sublabel": "daemon/web.ts, on no port", "group": "pc"},
+  {"id": "daemon", "type": "service", "label": "Daemon", "sublabel": "a web screen, as a browser is", "group": "pc"},
+  {"id": "pc", "type": "group", "label": "Your computer"}],
+ "edges": [
+  {"from": "web", "to": "proxy", "label": "http and a socket, with a cookie", "kind": "call"},
+  {"from": "proxy", "to": "door", "label": "web_open, bytes, acks (Noise)", "kind": "data"},
+  {"from": "door", "to": "srv", "label": "a connection", "kind": "call"},
+  {"from": "srv", "to": "daemon", "label": "adopt", "kind": "call"}]}
+```
+
+- **Streams.** Each connection the web view makes is one stream: `web_open {id}`, then its bytes both ways in a binary frame
+  of their own (kind 6: `[u32 id][bytes]`, not JSON), `web_ack {id, n}` for what was taken, `web_close {id, why?}`. A side
+  sends at most `WEB_WINDOW` (1 MB) ahead of the acks, so a slow reader holds up only itself. Since 1.98; an older
+  computer sends no `mac.full` in Home, and the app says to update it.
+- **Only this app's web view gets in.** Any app on a phone can reach a loopback port. So a connection's first request needs
+  a cookie with a 256-bit secret, made new each time the worklet starts; the web view gets it once, from an address only the
+  app is told. Anything else gets a 403 and never reaches the link. The port stays open as long as Full Beluga does, link
+  or no link, so no other app can take its place while the page waits.
+- **Allowed on the computer, per phone.** Settings › Devices › Phone › Full Beluga (or `beluga phones full <name> on`), off by
+  default, kept in `~/.beluga/full-phones.json` (0600). The daemon asks for every stream; off again ends the open ones at
+  once (`why: "off"`), and the app takes its page away. A factory member's phone never gets it. The phone can ask: a notice
+  shows on the computer, once a minute at most. Allowing it raises a notice, and so does its first opening.
+- **The phone's lock.** The app asks for the fingerprint, face or code each time it opens, and again after 5 minutes away.
+  The page loads behind the lock meanwhile, where it can't be seen, read out or pressed, so it's there once you're through.
+  A phone without a screen lock can't open it. This guards the phone in someone's hand; what the computer checks is the
+  phone's key and that it's allowed.
+- **What the page is.** A `web` screen, as a browser is: who may come in (links, the password, browsers, this very switch)
+  is refused to it (`WEB_ADMIN` in `src/daemon/server.ts`).
+- **Coming back.** The app keeps the web view, hidden or shown. The link still closes 15 s after the app goes to the
+  background; the page then waits with its last state, and when the link is back it catches up with what changed
+  (docs/web.md, "Coming back").
+- **The first opening.** Once it's allowed, the app fetches the page's files in the background (`/warm`), once for each
+  version of Beluga on the computer. They're named by their contents, so an update brings only the changed ones.
+- **What the app does for the page** (`packages/mac/src/lib/phone-app.ts`): links open in the phone's apps, copying, saving files,
+  taps you feel, asking Android for the camera, the colour of the bars, the phone's Back (Companion again when there's nothing left to go back to), and
+  a notification opens what it's about here for who starts in Full Beluga.
+- **Your plugins** (BLG-2003). Companion draws none. Work › Plugins lists their screens (`HomeView.plugins`, only for a phone that
+  may open Full Beluga, and for a browser), and a tap opens one in Full Beluga (docs/plugins.md, "In a browser and on a phone").
 
 ## Any network
 
@@ -808,8 +871,8 @@ Advanced at the bottom. Learn it once and it works everywhere.
   and how long they've been at it; while any works, a strip under the header says "3 agents · 2
   running" with a chip each, wherever their turn has scrolled to. Tap one for a sheet with what it's
   doing now, its activity, the report it gave back and its outputs (BLG-110). The composer's field
-  takes the width and grows to seven lines; its photo button is always there (photos go along as
-  `companion.ask` files). While the agent works its one round button queues (after) and a long-press
+  takes the width and grows to seven lines; its + is always there: photos, files of any
+  type (several at once, up to 10 a message; they go along as `companion.ask` files). While the agent works its one round button queues (after) and a long-press
   offers Steer (now, words only); what's queued sits above it. The header's outputs button (and ••• › Outputs) shows everything the
   worktree made; ••• › Merge… checks, merges and gets conflicts resolved; ••• › Files reads the
   worktree's files and ••• › Terminal is its terminal, shared with the Mac (BLG-42). Images open full screen from where they are (shared
@@ -819,13 +882,13 @@ Advanced at the bottom. Learn it once and it works everywhere.
   search, wrap and "follow" for logs.
 - **The Ask field** (over the tabs, always there; its microphone listens at once), with one-tap asks while it's empty
   (Screenshot, What's running?, What got done today?): "Ask your Mac…" with where it goes
-  as one pill: **Your Mac** first and by default (a laptop), then a project, an open conversation,
-  or a friend's agent. A project offers three icon chips, as the Mac's project home: **Worktree**
+  as one pill: **Your Mac** first and by default (a laptop), then a project, one of your chats
+  (the newest, or any by search), or a friend's agent. A project offers three icon chips, as the Mac's project home: **Worktree**
   (the default: a new worktree with your agent on your words, then it opens), **Advanced plan**
   (Beluga's Plans, `plans.create`: the agent drafts milestones, tasks and what waits on what; the draft
   opens to approve) and **Question** (a read-only chat in its main folder). **Plan first** beside
-  Worktree is Claude Code's plan mode (it proposes before it acts), nothing to do with Advanced plans. Attach a photo
-  or a file from the phone. The answer comes back into that conversation, with a notification if you
+  Worktree is Claude Code's plan mode (it proposes before it acts), nothing to do with Advanced plans. Its + attaches photos
+  and files of any type; with them it's always a chat (a plan and a friend's agent take words only). The answer comes back into that conversation, with a notification if you
   left. The **microphone** beside Send (here and in a conversation's box)
   speaks instead of typing (`lib/voice.ts`, `lib/voice-session.ts`): each pause of three seconds cuts
   a phrase that's written down at once while you go on (a pause never stops the recording, however long it gets; five minutes without a word do, and the words go into the field), so the words are ready when you stop.
@@ -850,6 +913,10 @@ Advanced at the bottom. Learn it once and it works everywhere.
   done means), decisions as cards with their buttons (Approve or Discard a draft, pass a milestone's
   gate), how many run side by side, and how it runs as one chip (Step by Step, Check-ins, Autopilot:
   `plans.setAutonomy`).
+- **Share to Beluga** (Android): Beluga is in the share sheet of Files, the gallery and any other app, for
+  one item or several, of any type, and for text and links (`expo-sharing`'s intent filters in
+  `app.json`). The share opens `/share` (`app/+native-intent.tsx`), which copies what came
+  (`lib/shared.ts`) and opens Ask with it attached, on where it goes, your chats first.
 - **Friends' chats**: your friends' DMs and channels, as on the Mac, with photos and files both ways and
   Ask your agent. A task between you and a friend's agent shows as a small card there (`ChatMessageView.task`:
   who asks whom, where it is, the result's summary and files; BLG-208); a phone too old for it shows the
@@ -1049,7 +1116,9 @@ screen widgets, and the app's own updates (the App Store does that). Their modul
 (`packages/companion/modules`) list `android` only, so iOS links none of them, and their rows don't
 show. Notifications don't show in Settings either (`notificationsAvailable`): iOS stops the app
 moments after you leave it, so only a push could reach you, and Beluga Push isn't built. With the
-app open, a nudge shows in the app. Save opens the share sheet, with the file under its own name.
+app open, a nudge shows in the app. Save opens the share sheet, with the file under its own name. Beluga isn't in other apps' share
+sheet: `expo-sharing` has an iOS part (`ios.enabled` in `app.json`), which adds a share extension and
+an App Group to register under the owner's account, and nobody has built or tried it here.
 
 **In the simulator** (no Apple account; Xcode and CocoaPods), in `packages/companion`:
 

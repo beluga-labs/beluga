@@ -55,7 +55,7 @@ You can change the level any time in **Settings › General › Usage statistics
 
 All of it goes to the Beluga project.
 
-- **Calls to Beluga's own tools,** for every runtime (Claude, Codex, OpenCode, Copilot, Antigravity, local models). These are the tools named `mcp__beluga…`, such as `mcp__beluga_board__task_update` or `mcp__beluga_sentinel__sentinel_create`. For each turn that used one:
+- **Calls to Beluga's own tools,** for every runtime (Claude, Codex, OpenCode, Copilot, Antigravity, local models). These are the tools named `mcp__beluga…`, such as `mcp__beluga_board__task_update` or `mcp__beluga_pod__whale_create`. For each turn that used one:
   - which agent ran it and where (a worktree, a project, a plan, a whale's own run, a friend's task), and how the turn ended: finished, stopped (by you, a steer or a timeout: never counted as a failure) or failed. A failed turn has a kind (your usage limit, signed out, a crash, the network, the provider's API, or another error) and the first line of what it said, stripped (below);
   - each Beluga tool call by name, how long it took and whether it failed. A failure has a kind (a timeout, a refusal, a stop, a failed command, a rejected input, or another error) and the first line of what Beluga's tool said, stripped (below). A call that you declined, or didn't answer, isn't a failure: it says so instead. A call that waited for you (an approval, a question) says how long you took and how you answered; one that waited behind the calls before it says how long it waited. A tool's input and output are never sent.
 

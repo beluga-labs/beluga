@@ -2,6 +2,7 @@ import { AppState, type AppStateStatus, Linking, Platform } from 'react-native';
 import { fromB64, fromUtf8, toB64 } from './b64';
 import { kv } from './kv';
 import { BareTransport } from './link/bare';
+import { served } from './link/served';
 import { ComputerLinks, type ComputerLinkState, type KeptComputers } from './link/computers';
 import { ComputerWork, type ComputerView } from './link/computer-work';
 import type { ComputerHome } from './link/homes';
@@ -189,12 +190,14 @@ class Store {
   async boot(): Promise<void> {
     if (this.booted) return;
     this.booted = true;
-    const mode = kv.get<Mode>('mode');
-    const pairing = mode === 'bare' ? await secure.get<Pairing>('pairing') : undefined;
+    // In a browser, the computer that served the page is the one (link/served.web.ts): nothing to pair.
+    const here = served();
+    const mode = here ? 'bare' : kv.get<Mode>('mode');
+    const pairing = mode === 'bare' && !here ? await secure.get<Pairing>('pairing') : undefined;
     for (const [topic, v] of Object.entries(kv.get<Record<string, { data: unknown; rev: number; at: number }>>('views') ?? {})) {
       this.views.set(topic, { ...v, stale: true });
     }
-    if (mode === 'demo' || (mode === 'bare' && pairing)) this.use(mode, pairing);
+    if (mode === 'demo' || (mode === 'bare' && (pairing || here))) this.use(mode, pairing);
     this.setState({ ready: true });
     this.active = AppState.currentState === 'active';
     AppState.addEventListener('change', (s) => this.onAppState(s));
@@ -215,11 +218,12 @@ class Store {
       return p && s ? { pairing: p, secret: s } : undefined;
     }, () => this.words().word);
     this.transport = t;
-    if (mode === 'bare') this.computerLinks = this.linkComputers();
+    // Your other computers are dialed by their keys, which a browser can't.
+    if (mode === 'bare' && !served()) this.computerLinks = this.linkComputers();
     if (t instanceof DemoTransport && kv.get<boolean>('demo-asleep')) t.setAsleep(true);
-    this.unsubs = [t.onFrame((f) => this.onFrame(f)), t.onPhase((p, d, i) => this.onPhase(p, d, i)), (t as Transport).onPath?.((i: PathInfo) => this.onPath(i)) ?? (() => {})];
+    this.unsubs = [t.onFrame((f) => this.onFrame(f)), t.onPhase((p, d, i) => this.onPhase(p, d, i)), (t as Transport).onPath?.((i: PathInfo) => this.onPath(i)) ?? (() => {}), (t as Transport).onFullOff?.(() => this.emit('full.off')) ?? (() => {})];
     // The demo is a Mac; a real pairing's computer says what it runs in its computers list (kept from last time).
-    const platform = mode === 'demo' ? 'macos' : asComputerPlatform(kv.get<string>('computer-platform'));
+    const platform = mode === 'demo' ? 'macos' : (served()?.platform ?? asComputerPlatform(kv.get<string>('computer-platform')));
     this.setState({ mode, pairing, phase: 'closed', platform });
   }
 
@@ -469,7 +473,9 @@ class Store {
    */
   async signOut(): Promise<{ onMac: boolean }> {
     let onMac = false;
-    if (this.state.phase === 'open') onMac = await this.call(calls.signOut(), { queue: false }).then(() => true, () => false);
+    // A browser ends its session first (Settings): its link is gone with it.
+    if (served()) onMac = true;
+    else if (this.state.phase === 'open') onMac = await this.call(calls.signOut(), { queue: false }).then(() => true, () => false);
     this.transport?.send({ t: 'bye' });
     this.dropTransport();
     this.stayingAway = false;
@@ -841,6 +847,11 @@ class Store {
     return this.welcomed && this.state.phase === 'open' && Boolean(this.transport);
   }
 
+  /** Not linked, and a link may still come by itself soon (the app just opened, or it dropped): the computer wasn't found away. */
+  get linking(): boolean {
+    return !this.linked && this.state.phase !== 'asleep' && this.state.phase !== 'refused';
+  }
+
   // ---- your Mac using this phone (BLG-150)
 
   private offAcc?: () => void;
@@ -1057,23 +1068,27 @@ class Store {
 
   /**
    * Send a file to the Mac (`put`, pieces of COMPANION_PIECE in order, one id): → its `up:` ref,
-   * for companion.ask / companion.post. Only while linked (a photo isn't queued).
+   * for companion.ask / companion.post. Only while linked (a file isn't queued). `on`: to one of
+   * your computers, over its own link.
    */
-  async put(name: string, mime: string, b64: string): Promise<string> {
-    const bytes = fromB64(b64);
-    if (bytes.length > MAX_UPLOAD_BYTES) throw new Error('That file is too big to send (up to 25 MB).');
-    if (this.state.phase !== 'open' || !this.transport) throw new Error(`${this.words().Your} is away.`);
-    const id = this.seq++;
+  async put(name: string, mime: string, bytes: Uint8Array, on?: string): Promise<string> {
+    if (bytes.length > MAX_UPLOAD_BYTES) throw new Error(`${name} is too big to send (up to 25 MB).`);
+    const work = on ? this.computerWork : undefined;
+    if (on ? !work : this.state.phase !== 'open' || !this.transport) throw new Error(`${this.words(on).Your} is away.`);
+    const id = work ? work.nextId() : this.seq++;
     for (let off = 0; ; off += COMPANION_PIECE) {
       const piece = bytes.subarray(off, off + COMPANION_PIECE);
       const eof = off + piece.length >= bytes.length;
-      const value = (await new Promise<unknown>((resolve, reject) => {
-        if (!this.transport) return reject(new Error(`${this.words().Your} is away.`));
-        this.pending.set(id, { resolve, reject });
-        this.transport.send({ t: 'put', id, name: name.slice(0, 200) || 'photo.jpg', mime: mime.slice(0, 100), size: bytes.length, off, b64: toB64(piece), eof });
-      })) as { ref?: string } | undefined;
+      const frame = { t: 'put' as const, id, name: name.slice(0, 200) || 'file', mime: mime.slice(0, 100), size: bytes.length, off, b64: toB64(piece), eof };
+      const value = (await (work
+        ? work.ask(on!, frame)
+        : new Promise<unknown>((resolve, reject) => {
+            if (!this.transport) return reject(new Error(`${this.words().Your} is away.`));
+            this.pending.set(id, { resolve, reject });
+            this.transport.send(frame);
+          }))) as { ref?: string } | undefined;
       if (eof) {
-        if (!value?.ref) throw new Error(`${this.words().Your} didn't take the file.`);
+        if (!value?.ref) throw new Error(`${this.words(on).Your} didn't take the file.`);
         return value.ref;
       }
     }
@@ -1284,6 +1299,19 @@ class Store {
     if (!t?.mediaBase) throw new Error(`Videos and sounds play when the phone is linked to ${this.words().your}.`);
     if (this.state.phase !== 'open') throw new Error(`${this.words().Your} is away.`);
     return `${await t.mediaBase()}${mediaPath(o.ref, o.name)}`;
+  }
+
+  // ---- Full Beluga (BLG-2000, lib/full.ts): the computer's own page, through the link worklet's port
+
+  canFull(): boolean {
+    return Boolean(this.transport?.fullBase);
+  }
+  fullBase(port?: number): Promise<{ origin: string; entry: string; port: number }> {
+    const t = this.transport;
+    return t?.fullBase ? t.fullBase(port) : Promise.reject(new Error(`Full Beluga needs the link to ${this.words().your}.`));
+  }
+  fullStop(): void {
+    this.transport?.fullStop?.();
   }
 
   private setFile(key: string, s: FileState): void {

@@ -143,3 +143,19 @@
   color: var(--text-2);
   font-size: 12px;
 }
+
+/* A phone: whole lines, wrapped beside one number (the new one; a removed line keeps its old one). */
+@media (max-width: 700px) {
+  .row {
+    min-width: 0;
+  }
+  .text {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .diff .row:not(.del) > .num:first-child,
+  .diff .del > .num:nth-child(2) {
+    display: none;
+  }
+}

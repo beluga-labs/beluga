@@ -369,7 +369,33 @@
   .pageTitleRow {
     align-items: flex-start;
   }
+  .pageTitleRow > svg {
+    flex: none;
+    margin-top: 5px;
+  }
   .pageMeta {
     flex-wrap: wrap;
+  }
+  .path em {
+    flex: none;
+    white-space: nowrap;
+  }
+  .writeNote {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .writeBar > .grow {
+    display: none;
+  }
+  .writeBar > button {
+    flex: none;
+  }
+  .writeNote > svg {
+    flex: none;
+  }
+  /* A verdict is centred on its line of name and date, which is taller here. */
+  .verdict {
+    top: 13px;
+    right: 44px;
   }
 }

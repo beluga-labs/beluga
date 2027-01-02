@@ -22,6 +22,7 @@ import { CodeView } from './Code.js';
 import { ColorsView } from './Colors.js';
 import { ControlsBar } from './Controls.js';
 import { GanttView } from './Gantt.js';
+import { EventsView } from './Events.js';
 import { HeatmapView } from './Heatmap.js';
 import { CalendarView } from './Calendar.js';
 import { tableRows, tableView } from './md-table.js';
@@ -36,10 +37,10 @@ import v from './views.module.css';
 
 const Chart = lazy(() => import('./Chart.js'));
 
-const ICON: Record<ViewType, IconName> = { table: 'table', chart: 'chartLine', stats: 'gauge', code: 'command', colors: 'palette', gantt: 'gantt', heatmap: 'heat', calendar: 'calendar' };
-const NOUN: Record<ViewType, string> = { table: 'a table', chart: 'a chart', stats: 'stats', code: 'code', colors: 'colors', gantt: 'a timeline', heatmap: 'a heatmap', calendar: 'a calendar' };
+const ICON: Record<ViewType, IconName> = { table: 'table', chart: 'chartLine', stats: 'gauge', code: 'command', colors: 'palette', gantt: 'gantt', events: 'lanes', heatmap: 'heat', calendar: 'calendar' };
+const NOUN: Record<ViewType, string> = { table: 'a table', chart: 'a chart', stats: 'stats', code: 'code', colors: 'colors', gantt: 'a gantt', events: 'a timeline', heatmap: 'a heatmap', calendar: 'a calendar' };
 /** Views drawn from all their rows at once (not a page of them). */
-const WHOLE: ReadonlySet<ViewType> = new Set(['chart', 'gantt', 'heatmap', 'calendar']);
+const WHOLE: ReadonlySet<ViewType> = new Set(['chart', 'gantt', 'events', 'heatmap', 'calendar']);
 
 export const ViewBlock = memo(function ViewBlock({ code, type, live = false, local = false }: { code: string; type?: ViewType | 'any'; live?: boolean; local?: boolean }) {
   const parsed = useMemo(() => parseView(code, type === 'any' ? undefined : type), [code, type]);
@@ -103,7 +104,7 @@ function ViewCard({ view, code, warnings, local, bare = false }: { view: View; c
   return (
     <>
       <ActionsContext items={items}>
-        <figure ref={ref} className={cx(v.card, bare && v.bare)} data-type={view.type} data-state="ready" aria-label={view.title ? `${label(view.type)}: ${view.title}` : label(view.type)}>
+        <figure ref={ref} className={cx(v.card, bare && v.bare)} data-type={view.type} data-shape={asChart ? 'chart' : 'table'} data-state="ready" aria-label={view.title ? `${label(view.type)}: ${view.title}` : label(view.type)}>
           <Head view={view} data={data} warnings={warnings} shape={shape} setShape={canSwitch ? setShape : undefined} copy={tableCopy ? { copied, failed, onCopy: copyTable } : undefined} more={exportable ? items : undefined} onExpand={!bare && items[0]?.label === 'Open in Full Window' ? () => setFull(true) : undefined} bare={bare} />
           <ControlsBar view={view} data={data} />
           {data.needsApproval ? <Approve command={data.needsApproval} onRun={data.approve} /> : null}
@@ -189,7 +190,7 @@ function exportItems(view: View, data: ViewData, say: (text: string, ok: boolean
   ];
 }
 
-const LABEL: Record<ViewType, string> = { table: 'Table', chart: 'Chart', stats: 'Stats', code: 'Code', colors: 'Colors', gantt: 'Timeline', heatmap: 'Heatmap', calendar: 'Calendar' };
+const LABEL: Record<ViewType, string> = { table: 'Table', chart: 'Chart', stats: 'Stats', code: 'Code', colors: 'Colors', gantt: 'Gantt', events: 'Timeline', heatmap: 'Heatmap', calendar: 'Calendar' };
 const label = (t: ViewType): string => LABEL[t];
 
 function Body({ view, data, shape, full }: { view: View; data: ViewData; shape: Shape; full: boolean }) {
@@ -202,6 +203,8 @@ function Body({ view, data, shape, full }: { view: View; data: ViewData; shape: 
       return <ColorsView view={view} />;
     case 'gantt':
       return <GanttView view={view} data={data} full={full} />;
+    case 'events':
+      return <EventsView view={view} data={data} full={full} />;
     case 'heatmap':
       return <HeatmapView view={view} data={data} />;
     case 'calendar':

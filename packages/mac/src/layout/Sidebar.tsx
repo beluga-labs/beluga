@@ -12,6 +12,8 @@ import { useActions } from '../lib/actions.js';
 import { inApp } from '../lib/boot.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
+import { companionBeside, inPhoneApp, toCompanion } from '../lib/phone-app.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { setPrefs, usePrefs } from '../lib/prefs.js';
 import { RoomRow, RoomSection } from '../dialogs/native/RoomPopover.js';
 import { ChatsMenu } from './ChatsMenu.js';
@@ -118,6 +120,7 @@ function useFolderDrop(): { ref: React.RefObject<HTMLElement | null>; over: bool
  */
 export function Sidebar({ corner = false }: { corner?: boolean }) {
   const drop = useFolderDrop();
+  const phone = usePhoneLayout();
   // A chat's row picked up: what's carried, and the chat that would take it.
   const chatDrag = useChatDrag();
   // What the sidebar lists: the tile picked in the bar of places, or the place whose page is open (Workbench.tsx).
@@ -148,6 +151,8 @@ export function Sidebar({ corner = false }: { corner?: boolean }) {
         )}
         {/* Only the sidebar's own toggle up here: Usage and Settings are in the card at the bottom. */}
         <span className={s.titleEnd}>
+          {/* On a phone, in the app or its browser: Companion, one tap away (lib/phone-app.ts). */}
+          {inPhoneApp() || (phone && companionBeside()) ? <IconButton size="large" icon="phone" label="Back to Companion" onClick={toCompanion} /> : null}
           <IconButton size="large" icon="sidebar" label="Hide sidebar" keys={shortcutKeys('toggle-sidebar')} onClick={() => setPrefs({ sidebar: false })} />
         </span>
       </div>

@@ -499,8 +499,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Wireless debugging', 'Pair the phone for adb over Wi‑Fi.', 'adb wireless debugging developer'],
     ['Beluga Link', 'The phone’s small add-on app.', 'accessibility link app'],
   ]),
-  group('phone', 'Pair a phone', 'Show the code to pair a new phone.', 'pair qr code android iphone companion app'),
-  ...rows('phone', 'Pair a phone', [['The Beluga app', 'Your phone gets its own key.', 'app download install']]),
+  ...rows('phone', 'Connect a phone', [['Connect a phone', 'One code to scan: in its browser, or with the Beluga app.', 'pair qr code android iphone companion app download install browser']]),
 
   // Voice
   ...rows('voice', 'Writing it down', [
@@ -531,10 +530,13 @@ export const SETTINGS: readonly Entry[] = [
   // Advanced
   ...rows('advanced', 'Claude Code', [['Use Claude Code from PATH', 'Run the claude you installed instead of Beluga’s copy.', 'claude code path installed own binary download disk']]),
   ...rows('advanced', 'Web access', [
+    ['Connect a phone', 'Beluga on an iPhone or an Android phone.', 'phone qr code iphone android scan'],
     ['Open Beluga in a browser', 'Use Beluga from a browser.', 'web browser remote access'],
     ['Reached from', 'This computer, your network, or anywhere.', 'local network tunnel internet'],
     ['Password', 'What each browser gives besides its link.', 'password lock secure browser public'],
     ['Address', 'Where the browser opens Beluga.', 'url address link'],
+    ['Add to Home Screen', 'Beluga as an app on your phone.', 'install pwa web app icon phone iphone android'],
+    ['Notifications here', 'In this browser, also with Beluga closed.', 'push notify browser phone'],
     ['Let a browser in', 'A link that works once, for 10 minutes.', 'link browser login'],
   ]),
 

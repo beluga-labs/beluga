@@ -30,7 +30,7 @@ describe('Beluga itself in a sentinel’s hands', () => {
 
   it('starts no agent and reaches nobody through it, and gets no second way to its own tools', () => {
     const inside = EXTERNAL_TOOLS.filter(insideTool);
-    expect(inside.filter((n) => ['launch_or_send', 'reach_people'].includes(TOOL_ACCESS[n]) || /sentinel|dashboard|^(task|plan|board|beluga)_|autopilot|approv/.test(n))).toEqual([]);
+    expect(inside.filter((n) => ['launch_or_send', 'reach_people'].includes(TOOL_ACCESS[n]) || /sentinel|whale_|dashboard|^(task|plan|board|beluga)_|autopilot|approv/.test(n))).toEqual([]);
     expect(inside.length).toBeGreaterThan(200);
   });
 

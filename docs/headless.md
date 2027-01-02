@@ -195,6 +195,17 @@ text size) is kept by each browser.
 
 ### On a phone's browser
 
+The short way, on the server:
+
+```sh
+beluga web phone
+```
+
+It asks for a password when there is none, opens a way in, and prints a code. Scan it with the phone's camera and type the
+password. The phone then shows how to add Beluga to its Home Screen, and the command says when it's done. It tries again by itself when
+Cloudflare or your network is slow. The ways below are for when you want to choose yourself.
+
+
 On a screen 700px wide or less (any phone), the app is one column. The page fills the screen.
 The sidebar button at the top left opens the sidebar as a drawer, which closes once you pick a
 row. The panel button at the top right brings up Changes, Files and Info as a full-screen sheet
@@ -205,7 +216,7 @@ replaces the app's back and forward buttons.
 It's made for checking in and steering: the Overview, a worktree's chat, its changes and diffs,
 tasks and their briefs, the group chat, and what waits for you under the bell. The terminal, the
 plan canvas, arranging the panel, dragging things in, calls, and commenting on a diff's lines
-are for a computer. For notifications while the browser is closed, use the phone app.
+are for a computer. Once Beluga is on the phone's Home Screen it can also send notifications while it's closed.
 
 ### Through Tailscale
 
@@ -244,6 +255,18 @@ ssh -N -L 7777:127.0.0.1:7777 you@your-server
 ```
 
 Leave that running and open the join link on the laptop.
+
+### A public address that stays
+
+For a phone or a browser without Tailscale, when the server has it:
+
+```sh
+beluga web --funnel
+```
+
+It opens `https://<server>.<tailnet>.ts.net` to the internet through Tailscale Funnel. The address never changes, so Beluga can
+be added to a phone's Home Screen from it. It needs a password first, and a browser needs both a join link and the password. The
+first time, Tailscale may ask you to allow Funnel: the command prints the page for that.
 
 ### A public link
 
@@ -299,6 +322,7 @@ phone and browser gets its own way in, which you can take back.
 | Your Beluga app | anyone, over the internet | an app your identity signed, by its own key | nothing | `beluga computers forget` |
 | Tailscale | your tailnet only | your Tailscale login; others with a join link | nothing (Tailscale Serve) | `beluga web --off` |
 | SSH | whoever can ssh in | a browser with a join link | nothing | `beluga web revoke` |
+| Public address (Funnel) | anyone with the address | a browser with a join link and your password | nothing (Tailscale Funnel) | `beluga web --off` |
 | Public link | anyone with the address | a browser with a join link and your password | nothing (an outgoing tunnel) | `beluga web --off` |
 
 A browser or phone that's in can do what you can on the server: run agents, open a shell, read and

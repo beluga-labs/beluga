@@ -56,8 +56,17 @@ describe('which scratch projects a delete takes', () => {
 });
 
 describe('whose row stands for a thread', () => {
-  it('a thread in another project is under the chat that started it, at any depth', () => {
-    const s = state([ws('top'), ws('kid', { ...inApp, thread: thread('top') }), ws('grand', { ...inApp, thread: thread('kid', { depth: 2 }) })]);
+  it('a chat of its own has its own row, holds its own threads, and does not go with the chat that started it', () => {
+    const list = [ws('top'), ws('kid', { ...inApp, thread: thread('top', { own: true }) }), ws('grand', { ...inApp, thread: thread('kid', { depth: 2 }) })];
+    const s = state(list);
+    expect(holders(s)).toEqual({ grand: 'kid' });
+    expect(heldIn(s, 'top')).toEqual([]);
+    expect(familyIds(list, 'top')).toEqual([]);
+    expect(familyIds(list, 'kid')).toEqual(['grand']);
+  });
+
+  it('a thread in its chat’s project is under that chat, at any depth', () => {
+    const s = state([ws('top', inApp), ws('kid', { ...inApp, thread: thread('top') }), ws('grand', { ...inApp, thread: thread('kid', { depth: 2 }) })]);
     expect(holders(s)).toEqual({ kid: 'top', grand: 'top' });
     expect([...heldIn(s, 'top')].sort()).toEqual(['grand', 'kid']);
     expect(heldIn(s, 'kid')).toEqual([]);

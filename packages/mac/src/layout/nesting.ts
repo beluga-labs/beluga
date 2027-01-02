@@ -13,6 +13,7 @@ import { isAgentWorktree } from '../claude-code/subagents-model.js';
  * started as tasks and (threads off) its threads, each a conversation of its own. One the chat works
  * in, or that its agent made by hand, has no conversation: it is part of the chat (`inside`) and is
  * drawn nowhere; the chat's row, header and Info panel show it. With threads on, its threads are drawn there by the Threads panel's rule (threads-model.ts).
+ * A chat of its own that another chat started has its own row, with threads on or off.
  * Only where a row is drawn: whose record, unread and category speak for it stays core/threads/holder.ts.
  * Pure (tests/mac-nesting.test.ts).
  */

@@ -362,6 +362,17 @@
   font-size: 11.5px;
   color: var(--text-3);
 }
+/* When a step has a condition: read in full, as it decides whether the step runs at all. */
+.stepOnly {
+  margin: 0;
+  padding: 0 8px 6px 68px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+input.amount {
+  flex: none;
+  width: 84px;
+}
 .stepLater {
   font-size: 11px;
   color: var(--warn);
@@ -1069,9 +1080,11 @@ button.link:hover {
 .sideTrail:not(:has(.sideWord)):has(> :not(.sideOpen)) .sideOpen {
   right: 100%;
 }
-/* A long name ends before it. */
-.sideRow:is(:hover, :has(.sideOpen:focus-visible)):has(.sideOpen):not(:has(.sideWord)) > :has(> .sideWho) {
-  padding-right: 18px;
+/* A long name ends before it. (Not on a phone, which has no pointer: the rule could match any element, so each new row anywhere restyled the whole page.) */
+@media (min-width: 701px) {
+  .sideRow:is(:hover, :has(.sideOpen:focus-visible)):has(.sideOpen):not(:has(.sideWord)) > :has(> .sideWho) {
+    padding-right: 18px;
+  }
 }
 /* A paused sentinel: its icon and name a step quieter. */
 .sidePaused {

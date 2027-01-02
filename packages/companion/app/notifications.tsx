@@ -7,6 +7,8 @@ import { Options } from '../components/Options';
 import { REACH, useReach } from '../components/Reach';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { Button, Card, haptic, Row, StatusDot, T } from '../components/ui';
+import { InstallSheet } from '../components/WebApp';
+import { webApp } from '../../../src/shared/web-app';
 import { MoonStar } from 'lucide-react-native';
 import { useComputerWords, useLink } from '../lib/hooks';
 import { type NoticeKey, type NotifyPrefs, quietNow } from '../lib/notice-rules';
@@ -33,6 +35,7 @@ export default function NotificationSettings() {
   const [p, setP] = useState<NotifyPrefs>(prefs());
   const [stay, setStayOn] = useState(stayOn());
   const [quieting, setQuieting] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const canStay = link.mode === 'bare' && stayAvailable();
   const save = (next: NotifyPrefs) => {
     haptic.tap();
@@ -56,7 +59,7 @@ export default function NotificationSettings() {
   );
   const quiet = quietNow(p, Date.now());
   const r = reach ? REACH[reach] : undefined;
-  const fix = reach === 'blocked' ? { label: 'Turn on', run: () => void permission(true).then(again) } : reach === 'open-only' && canStay ? { label: 'Stay connected', run: toggleStay } : reach === 'battery' ? { label: 'Allow in background', run: askBatteryUnrestricted } : undefined;
+  const fix = reach === 'blocked' ? { label: 'Turn on', run: () => void permission(true).then(again) } : reach === 'open-only' && canStay ? { label: 'Stay connected', run: toggleStay } : reach === 'browser-off' ? { label: 'Turn on', run: () => void webApp()?.pushOn(p).catch((e: Error) => store.toast({ text: e.message, tone: 'error' })).then(again) } : reach === 'browser-install' ? { label: 'Show me how', run: () => setInstalling(true) } : reach === 'battery' ? { label: 'Allow in background', run: askBatteryUnrestricted } : undefined;
   return (
     <Screen>
       <Header scrolled={scrolled} back title="Notifications" />
@@ -78,7 +81,8 @@ export default function NotificationSettings() {
 
         <Card>
           {canStay ? <Row first label="Stay connected" sub="Works with the app closed. Uses more battery" right={toggle(stay)} onPress={toggleStay} chevron={false} /> : null}
-          <Row first={!canStay} label="Do Not Disturb" sub={quiet ? `On ${dndLabel({ dnd: p.dnd ?? null })}` : 'Off'} right={toggle(quiet)} onPress={() => (quiet ? save({ ...p, dnd: null }) : setQuieting(true))} chevron={false} />
+          {webApp() && (reach === 'yes' || reach === 'quiet') ? <Row first label="On in this browser" sub="Also with Beluga closed" right={toggle(true)} onPress={() => void webApp()?.pushOff().catch((e: Error) => store.toast({ text: e.message, tone: 'error' })).then(again)} chevron={false} /> : null}
+          <Row first={!canStay && !(webApp() && (reach === 'yes' || reach === 'quiet'))} label="Do Not Disturb" sub={quiet ? `On ${dndLabel({ dnd: p.dnd ?? null })}` : 'Off'} right={toggle(quiet)} onPress={() => (quiet ? save({ ...p, dnd: null }) : setQuieting(true))} chevron={false} />
         </Card>
 
         <View style={{ gap: 8 }}>
@@ -95,6 +99,7 @@ export default function NotificationSettings() {
           </T>
         </View>
       </ScrollView>
+      <InstallSheet visible={installing} onClose={() => setInstalling(false)} />
       <Options visible={quieting} onClose={() => setQuieting(false)} title="Do Not Disturb" options={DND_CHOICES.map((c) => ({ Icon: MoonStar, label: c.label, onPress: () => save({ ...p, dnd: dndFor(c.value) }) }))} />
     </Screen>
   );

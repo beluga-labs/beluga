@@ -843,3 +843,52 @@
 :global(:root[data-os='mac'][data-transparency='full'][data-look='macos']) .inner {
   border-left: 0;
 }
+
+/*
+ * A phone: what you picked has the whole sheet (the list is one tap back), and its header is two lines:
+ * which file it is with the way back and to the next one, then how it shows.
+ */
+@media (max-width: 700px) {
+  .stackOpen > .top,
+  .stackOpen > .handleX,
+  .stackOpen > .handleY {
+    display: none;
+  }
+  .previewHead {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    height: auto;
+    min-height: 48px;
+    padding: 6px 8px 6px 4px;
+  }
+  .previewName {
+    flex: 1 1 0;
+    min-width: 6rem;
+  }
+  .previewBack {
+    flex: none;
+    order: -1;
+  }
+  .previewDir {
+    display: none;
+  }
+  /* A file's tools go under its name when the two don't fit on a line. */
+  .fileIcon + .previewName {
+    flex-basis: 55%;
+  }
+  .previewStep {
+    display: flex;
+    flex: none;
+    gap: 2px;
+  }
+  .focusBar {
+    height: 44px;
+    gap: 8px;
+  }
+  .back {
+    height: 36px;
+  }
+  .back kbd {
+    display: none;
+  }
+}

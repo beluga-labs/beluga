@@ -4,7 +4,7 @@ import { type View, channelOf } from '@beluga/core/store.js';
 import { planForHome } from '@beluga/core/plans/model.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { setupId } from '@beluga/shared/terminal-keys.js';
-import { findWorkspace, runKeysOf } from '@beluga/ui/workspace-models.js';
+import { chatWorktreesOf, findWorkspace, runKeysOf } from '@beluga/ui/workspace-models.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../components/ui.js';
@@ -128,7 +128,9 @@ function useBadges(): Badges {
   // (Beside Your Mac's chat, its own folder: BLG-704.)
   const mac = view.kind === 'assistant';
   const macChat = useApp((st) => st.assistant?.active);
-  const newest = useScratchNewest(ws ? { wsId: ws.id } : mac ? macScratch(macChat) : undefined);
+  // (A chat that works in worktrees: all of theirs, where its agent saves.)
+  const trees = ws?.kind === 'chat' ? chatWorktreesOf(projects, ws) : [];
+  const newest = useScratchNewest(trees.length ? trees.map((w) => ({ wsId: w.id })) : ws ? [{ wsId: ws.id }] : mac ? [macScratch(macChat)] : []);
   const scratchSeen = useRef(new Map<string, number>());
   const scratchKey = ws?.id ?? (mac ? `mac/${macChat ?? ''}` : undefined);
   const lookingScratch = scratchKey && tabShowing({ view, projects }, 'scratch', prefs);
@@ -348,7 +350,7 @@ function TabBody({ api }: IDockviewPanelProps) {
   const tab = useTabOf(slot);
   const visible = useTabVisible(api);
   const onScreen = view.kind === 'workspace' ? view.id : undefined;
-  // A chat with worktrees: Changes and Files show the one picked, the rest its working folder; its Plan tab stays the chat's.
+  // A chat with worktrees: Changes and Files show the one picked, the rest its working folder (Scratch adds its other worktrees' itself); its Plan tab stays the chat's.
   usePanelRuntime((r) => r.picked);
   const picks = tab !== undefined && PICKED_TABS.has(tab);
   const folder = useApp((st) => (view.kind === 'workspace' ? (picks ? filesWsOf(st) : workingWsOf(st)) : undefined));
@@ -364,12 +366,19 @@ function TabBody({ api }: IDockviewPanelProps) {
   useEffect(() => {
     if (showing) setShown(true);
   }, [showing]);
+  // Said on its box too (styles/dock.css): a :has() there would restyle the conversation beside it at each new row.
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = body.current?.closest('.dv-render-overlay');
+    box?.toggleAttribute('data-away', away);
+    return () => box?.removeAttribute('data-away');
+  }, [away, tab]);
   if (!tab) return null;
   const keep = slot === 'terminal' && shown;
   // Under the chat with a group to itself, the terminal has a ✕ (as its drawer had).
   const alone = slot === 'terminal' && place === 'center' && api.group.panels.length === 1;
   return (
-    <div className={s.body} data-panel-body={slot} data-panel-dock={docked} data-away={away} hidden={!showing}>
+    <div ref={body} className={s.body} data-panel-body={slot} data-panel-dock={docked} data-away={away} hidden={!showing}>
       {showing && picks && onScreen && !making ? <WorktreePicker chatId={onScreen} /> : null}
       {showing ? <ViewSwitch views={viewsOf(tab, tabsOf({ view, projects }))} tab={tab} /> : null}
       {/* A worktree being made has no folder yet: its tabs fill in once it's there. And while the

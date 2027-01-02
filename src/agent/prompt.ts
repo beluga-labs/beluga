@@ -189,6 +189,8 @@ export function buildScratchAppend(dir: string): string {
     `When you name a file or folder in your answer, write its whole path from your working folder (${dir}/pr-12/,`,
     `not scratch/pr-12/ or pr-12/): the app makes it a link that opens it. A file in a checkout you made in the`,
     `scratch folder (to land or review a pull request) too: ${dir}/land-12/src/app.ts, not src/app.ts.`,
+    'Each sub-agent you start with the Agent tool gets a folder of its own, which the app names in its prompt and',
+    'shows the owner under its name: never tell a sub-agent where to save screenshots, logs or notes.',
   ].join('\n');
 }
 
@@ -606,7 +608,9 @@ export function buildAgentScratchNote(dir: string): string {
     `${AGENT_SCRATCH_MARK} ${dir}/ (git-ignored, already created). Save what you make along the way there,`,
     'never to /tmp (only a throwaway test app itself may live there): screenshots, test and command output (e.g. `npm test 2>&1 | tee <folder>/tests.log`),',
     'logs, JSON you fetched, notes. Short descriptive names (01-login.png, tests.log). The owner follows',
-    'this folder live. Never put secrets in it.',
+    'this folder live. Never put secrets in it. It is yours alone and replaces every other place named for such',
+    'files, above or earlier: asked for .beluga/scratch/home-*.png, save home-*.png here. Files already in other',
+    'scratch folders are there to read and run. Give the whole paths of what matters in your report.',
   ].join('\n');
 }
 
@@ -708,9 +712,11 @@ export function buildThreadsAppend(opts: { readonly worktree?: boolean; readonly
     '- Set `project` to the name of the project. A thread can work in each project that Beluga knows, not only in the project of this chat.',
     '- Do not run `git worktree add` by hand, and do not clone a project to change it. Beluga does not follow the work there.',
     '- When Beluga does not know the project, ask the user to add it to Beluga.',
-    '- A thread belongs to this chat. The user sees it under this chat in the sidebar, and in the Threads panel of this chat.',
-    '- When the user archives, restores or deletes this chat, Beluga does the same to its threads and to the worktrees it works in.',
-    '- A thread in the project of this worktree starts on its branch. When its result comes back, Beluga merges its commits into this branch and says so. Work in another project, or work Beluga could not merge, is not shipped: the result says so. Never tell the user that such work is merged or on main before it is.',
+    '- A thread in the project of this chat is part of this chat: the user sees it under this chat, and it is archived, restored and deleted with this chat.',
+    '- A thread in another project, or in several (`projects`), is a chat of its own: it has its own row, it can get worktrees in more projects later, and archiving or deleting this chat does not touch it. Set `own` to true for the same in this project, when the work is not part of what this chat does.',
+    '- You decide if a thread reports back. Set `report` to false when this chat does not need the result, for example when the user asked for separate work somewhere else.',
+    '- When the user archives, restores or deletes this chat, Beluga does the same to the threads that are part of it and to the worktrees it works in.',
+    '- A thread that is part of this worktree starts on its branch. When its result comes back, Beluga merges its commits into this branch and says so. Work in another project, or work Beluga could not merge, is not shipped: the result says so. Never tell the user that such work is merged or on main before it is.',
     '- To put a thread away: thread_archive keeps all of it (thread_message restores it), thread_delete deletes it for good. Do it when the user asks, or when a thread is done and merged.',
   ].join('\n');
 }

@@ -8,6 +8,7 @@ import { ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
 import { Button, Empty, IconButton, Segmented, Tip, cx, greyed } from '../../components/ui.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { usePhoneLayout } from '../../lib/phone-layout.js';
 import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useMyAgentName } from '../../lib/agent-words.js';
 import { focusFor, openFocus, showPanelTab, forgetChangeAsk, peekChangeAsk, usePanelRuntime } from '../../lib/panel.js';
@@ -214,7 +215,8 @@ function peekDiff(wsId: string, path: string, data: object): string | undefined 
  * The selected file, compact: its diff, or the file as itself (Markdown formatted, a picture or a
  * PDF only as itself), with the way to see it full size or in Files.
  */
-function FileDiff({ wsId, path, onClose }: { wsId: string; path: string; onClose: () => void }) {
+function FileDiff({ wsId, path, onClose, onStep }: { wsId: string; path: string; onClose: () => void; onStep: { readonly back?: (() => void) | undefined; readonly next?: (() => void) | undefined } }) {
+  const phone = usePhoneLayout();
   const api = useApi();
   const { client } = useBeluga();
   const prefs = usePrefs();
@@ -243,6 +245,7 @@ function FileDiff({ wsId, path, onClose }: { wsId: string; path: string; onClose
   return (
     <section className={s.preview} aria-label={`Changes in ${name}`}>
       <div className={s.previewHead}>
+        {phone ? <IconButton size="small" icon="back" label="All Changed Files" className={s.previewBack} onClick={onClose} /> : null}
         {st ? <span className={cx(d.letter, st.tone)}>{st.letter}</span> : <Icon name="file" size={13} />}
         <span className={s.previewName} title={path}>
           {name}
@@ -253,7 +256,14 @@ function FileDiff({ wsId, path, onClose }: { wsId: string; path: string; onClose
             {mine.removed ? <span className={d.del}>−{mine.removed}</span> : null}
           </span>
         ) : null}
-        <span className={s.flex} />
+        {phone ? (
+          <span className={s.previewStep}>
+            <IconButton size="small" icon="chevronUp" label="Previous File" disabled={!onStep.back} onClick={onStep.back} />
+            <IconButton size="small" icon="chevronDown" label="Next File" disabled={!onStep.next} onClick={onStep.next} />
+          </span>
+        ) : (
+          <span className={s.flex} />
+        )}
         {showable && !onlyAsFile(path) ? (
           <Segmented size="small"
             label="Show"
@@ -266,8 +276,12 @@ function FileDiff({ wsId, path, onClose }: { wsId: string; path: string; onClose
           />
         ) : null}
         {showable ? <IconButton size="small" icon="folder" label="Show in Files" onClick={showInFiles} /> : null}
-        <IconButton size="small" icon="expand" label="Open in full" keys={chordLabel('Cmd+Enter')} onClick={() => openFocus('diff', wsId)} />
-        <IconButton size="small" icon="x" label="Close" keys="Esc" onClick={onClose} />
+        {phone ? null : (
+          <>
+            <IconButton size="small" icon="expand" label="Open in full" keys={chordLabel('Cmd+Enter')} onClick={() => openFocus('diff', wsId)} />
+            <IconButton size="small" icon="x" label="Close" keys="Esc" onClick={onClose} />
+          </>
+        )}
       </div>
       {look === 'file' && at ? (
         <div className={cx(s.previewBody, s.previewFile, 'selectable')} tabIndex={0}>
@@ -430,8 +444,11 @@ export function ChangesTab({ wsId }: { wsId: string }) {
   };
   // Open full size, the diff is across the center: no second, smaller copy of it here.
   const shown = inFocus ? undefined : open;
+  const pos = order.indexOf(at);
+  const stepTo = (to: number | undefined): (() => void) | undefined => (to === undefined ? undefined : () => show(to));
+  const onStep = { back: pos > 0 ? stepTo(order[pos - 1]) : undefined, next: pos >= 0 ? stepTo(order[pos + 1]) : undefined };
   return (
-    <div ref={split.ref} className={cx(s.stack, split.side && s.stackSide)}>
+    <div ref={split.ref} className={cx(s.stack, split.side && s.stackSide, shown && s.stackOpen)}>
       <div className={s.top} style={split.listStyle}>
         <Summary data={data} loading={loading} grouped={grouped} plastic={plastic} onReload={reload} />
         <div ref={listRef} className={s.list} role="listbox" aria-label="Changed files" tabIndex={0} onKeyDown={onKey}>
@@ -462,7 +479,7 @@ export function ChangesTab({ wsId }: { wsId: string }) {
         <>
           <ResizeHandle label="Resize the list" {...split.handle} />
           <div className={s.second}>
-            <FileDiff wsId={wsId} path={shown} onClose={() => setOpen(undefined)} />
+            <FileDiff wsId={wsId} path={shown} onClose={() => setOpen(undefined)} onStep={onStep} />
             <Actions wsId={wsId} />
           </div>
         </>

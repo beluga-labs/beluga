@@ -5,7 +5,6 @@ import { ProjectIcon } from '../components/ProjectIcon.js';
 import { Dot, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
-import { webServed } from '../lib/boot.js';
 import { sameDeep } from '../lib/stable.js';
 import { Row, Section } from '../layout/sidebar-parts.js';
 import { PluginFrame } from './PluginFrame.js';
@@ -16,7 +15,7 @@ import s from './plugins.module.css';
 /** The sidebar while a plugin's place is picked: its own page, or its screens and, for one per project, your projects. */
 export function PluginSidebar({ plugin, place }: { plugin: PluginView; place: ManifestPlace }) {
   const screens = plugin.manifest?.screens ?? [];
-  if (place.list && !webServed()) {
+  if (place.list) {
     return (
       <div className={s.list} data-plugin={plugin.id}>
         <PluginFrame plugin={plugin} page={place.list} title={place.label} />
@@ -72,7 +71,6 @@ function ProjectRows({ plugin, screen }: { plugin: PluginView; screen: ManifestS
 /** What plugins add to one of Beluga's own sidebars, at its top or bottom. */
 export function PluginSections({ of, at }: { of: OwnPlace; at: 'top' | 'bottom' }) {
   const plugins = pluginsOn(usePlugins());
-  if (webServed()) return null;
   return (
     <>
       {plugins.flatMap((plugin) =>

@@ -1,3 +1,4 @@
+import { agentWords, usedAgent } from '@beluga/core/sentinel/agent-use.js';
 import type { AddressKind } from '@beluga/core/sentinel/webhook-ways.js';
 import { silentOf } from '@beluga/core/sentinel/last-heard.js';
 import { CALENDAR_BEFORE, CALENDAR_VARIABLE, MAIL_VARIABLE } from '@beluga/core/sentinel/triggers/kinds.js';
@@ -305,8 +306,11 @@ export function byWords(run: Pick<RunSummary, 'by' | 'trigger'>, state: Pick<Sen
 /** Under a run's title: "Nightly tests · ran by schedule · Fri 2:00 · 4 min 12 s". */
 export function runLine(run: RunSummary, name: string | undefined, state: Pick<SentinelState, 'items' | 'runs'>, now: number): string {
   const took = run.endedAt !== undefined ? durationText(run.endedAt - run.startedAt) : `${durationText(now - run.startedAt)} so far`;
-  return [name ?? 'A whale', `ran by ${byWords(run, state)}`, whenText(run.startedAt, now), took].join(' · ');
+  return [name ?? 'A whale', `ran by ${byWords(run, state)}`, whenText(run.startedAt, now), took, agentOf(run, state)].filter(Boolean).join(' · ');
 }
+
+/** Whether a run used an agent, in words (none: it did nothing, or it can't be known). */
+export const agentOf = (run: RunSummary, state: Pick<SentinelState, 'items'>): string | undefined => agentWords(usedAgent(run, state.items.find((i) => i.id === run.sentinelId)?.steps ?? []));
 
 /** The history's dot strip: up to the last 30 runs, oldest first, each with its tone. */
 export function dotStrip(runs: readonly RunSummary[], keep = 30): Array<{ readonly id: string; readonly state: RunState; readonly tone: (typeof RUN_STATE_INFO)[RunState]['tone']; readonly label: string }> {
@@ -739,7 +743,7 @@ export const CLAUDE_PRESETS: ReadonlyArray<{ readonly id: string; readonly label
 ];
 
 /** The one line under a text field: what it can say. */
-export const TEMPLATE_HELP = '{{trigger}}, {{previous}}, {{steps.<name>}}, {{project}}, {{date}}; $VAR from Settings › Environment';
+export const TEMPLATE_HELP = '{{trigger}}, {{previous}}, {{steps.<name>}}, {{project}}, {{date}}, {{why}}; $VAR from Settings › Environment';
 
 export interface StepChoice {
   readonly kind: StepKind;
@@ -753,7 +757,7 @@ export interface StepChoice {
 export const withoutGitHub = (project: { readonly github?: boolean } | undefined): boolean => project !== undefined && !project.github;
 
 export function stepChoices(access: Access, noGitHub = false): StepChoice[] {
-  // Wake one of your chats is made by /schedule in that chat (BLG-400) or by your agent (sentinel_create): no Add step for it.
+  // Wake one of your chats is made by /schedule in that chat (BLG-400) or by your agent (whale_create): no Add step for it.
   return (Object.keys(STEP_INFO) as StepKind[]).filter((kind) => kind !== 'chat').map((kind) => {
     const info = STEP_INFO[kind];
     const later = !stepAvailable(kind);
@@ -874,18 +878,18 @@ export function askLine(ask: SentinelAsk | undefined, live: { readonly running: 
   return { who: 'done', text: ask.answer || 'Done' };
 }
 
-/** Claude's words with each `sentinel:<id>` it names said by name (“Open pull requests”), as a one-line status shows them. */
+/** Claude's words with each `whale:<id>` it names said by name (“Open pull requests”), as a one-line status shows them. */
 export function namedLine(text: string, nameOf: (id: string) => string | undefined): string {
-  return text.replace(/`sentinel:([\w-]+)`/g, (m, id: string) => {
+  return text.replace(/`(?:whale|sentinel):([\w-]+)`/g, (m, id: string) => {
     const name = nameOf(id);
     return name ? `“${name}”` : m;
   });
 }
 
-/** A tool step in plain words ("mcp__beluga_sentinel__sentinel_update" → "changing the whale"). */
+/** A tool step in plain words ("mcp__beluga_pod__whale_update" → "changing the whale"). */
 function toolWords(line: string): string {
-  if (/sentinel_update/.test(line)) return 'changing the whale';
-  if (/sentinel_get|sentinel_list/.test(line)) return 'reading the whale';
+  if (/(whale|sentinel)_update/.test(line)) return 'changing the whale';
+  if (/(whale|sentinel)_(get|list)/.test(line)) return 'reading the whale';
   return line.replace(/^mcp__\w+__/, '').slice(0, 120);
 }
 

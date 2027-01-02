@@ -478,3 +478,16 @@
   margin-bottom: 4px;
   border-bottom: 1px solid var(--hairline);
 }
+
+/* A phone: the buttons fit in the block's own line, clear of its text. */
+@media (max-width: 700px) {
+  .termHead {
+    height: 40px;
+  }
+  .term .tools {
+    top: 4px;
+  }
+  .termBody {
+    overscroll-behavior-x: contain;
+  }
+}

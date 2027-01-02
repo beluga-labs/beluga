@@ -12,6 +12,7 @@ import { type ElkInput, type ElkOutput, type Placed, type Point, type Route, pla
 import { layout } from '../components/graph/layout.js';
 import { useSharpZoom } from '../components/graph/sharp-zoom.js';
 import { breath, turn, useLive } from '../lib/live-motion.js';
+import { usePhoneLayout } from '../lib/phone-layout.js';
 import { MILESTONE_STATE, type MilestoneJoin, type PlanGraphShape, TASK_STATE, changeMarks, gateId, graphShape, groupId, lockWords, milestoneJoin, milestoneLink, milestoneNowWords, startingMilestones, taskNodeId, taskWords, tasksSayProject, waitingMilestones } from './plans-model.js';
 import { type Box, COMPACT_STATES, FOLDS_KEY, type Folds, GLIDE_MS, MILESTONE, type MilestoneFrame, PLAN_GAPS, acrossShown, arrowHead, firstFraming, framing, isFolded, joinAt, labelAt, milestoneAnchors, milestoneFrame, milestoneHeadWidth, milestoneRoute, panLimits, placeMilestones, TASK_CARD, readFolds, taskSize, taskWidth, withFold, zoomStep } from './plan-layout.js';
 import { type Collapsed, type Column, type ColumnKind, LIST, type OpenLists, type Spot, atWork, atWorkFold, collapse, columnsOf, isLong, stay, taskSteps } from './plan-collapse.js';
@@ -165,6 +166,9 @@ function movedBy(laid: Laid, by: Point): Laid {
 }
 
 /** ELK's options for a milestone's inside: its tasks left to right by what waits on what. */
+/** On a phone a plan opens close enough to read a task's name; the rest is a swipe away (or Fit to View). */
+const PHONE_READABLE = 0.9;
+
 const INSIDE = {
   'elk.algorithm': 'layered',
   'elk.direction': 'RIGHT',
@@ -559,8 +563,9 @@ function Canvas({ view, keys, selected, onSelect, onStart, startable, readOnly =
     const at = laid && framing(size(), [...laid.boxes.values()]);
     if (at) void flow.setViewport(at, { duration: ms });
   };
+  const phone = usePhoneLayout();
   const frameFirst = (ms: number): void => {
-    const at = laid && firstFraming(size(), { places: laid.boxes, all: shape.milestones.map((m) => m.id), open: view.open.map((m) => m.milestone.id), waiting: waitingMilestones(view) });
+    const at = laid && firstFraming(size(), { places: laid.boxes, all: shape.milestones.map((m) => m.id), open: view.open.map((m) => m.milestone.id), waiting: waitingMilestones(view) }, phone ? PHONE_READABLE : undefined);
     if (at) void flow.setViewport(at, { duration: ms });
   };
   // You can look around the plan, never lose it: its edge stops at the middle of the view.

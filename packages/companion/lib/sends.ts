@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { Attachment } from './composer';
 import { kv } from './kv';
 import { type Call, calls } from './link/calls';
 import type { ChatView, ConvView, Topic } from './link/protocol';
@@ -49,8 +50,8 @@ export interface Send {
   /** A start the Mac took: the conversation it opened, or the plan. */
   readonly topic?: Topic;
   readonly plan?: string;
-  /** It carries a photo (sent first, `put`): not kept across launches. */
-  readonly photo?: boolean;
+  /** What goes with it (sent first, `put`): not kept across launches until it's there. */
+  readonly files?: readonly Attachment[];
   /** Made on one of your computers, over its own link (BLG-810); none: your Mac. */
   readonly on?: string;
   /** It waits in your Mac's outbox for that computer (BLG-1432): its id there, to cancel it. */
@@ -72,8 +73,8 @@ class Sends {
   private snaps = new Map<string, readonly Send[]>();
   private watched = new Set<string>();
   private seq = 1;
-  /** What a failed start leaves for Ask (its words, and where they were going). */
-  draft: { text: string; target: string; how?: string } | undefined;
+  /** What Ask opens with: what a failed start leaves (its words and files, and where they were going), or what another app shared (`shared`: pick where it goes first). */
+  draft: { text: string; target?: string; how?: string; files?: readonly Attachment[]; shared?: boolean } | undefined;
   /** Starts whose screen is open: they go back to Ask themselves on a refusal. */
   private shown = new Set<string>();
 
@@ -85,6 +86,10 @@ class Sends {
     );
     for (const s of this.list) this.watchTopic(s.where);
     store.subscribe('linked', () => this.onLinked());
+    // The link that files waited for won't come: they say so.
+    store.subscribe('state', () => {
+      if (!store.linked && !store.linking) for (const s of this.list) if (s.state === 'waiting' && s.files && !s.call && !s.on) this.run(s.id);
+    });
     // Another computer of yours linked (BLG-850, BLG-1486): a chat message waiting for your Mac can go there.
     store.subscribe('computers', () => {
       if (store.friendsOn()) for (const s of this.list) if (s.state === 'waiting' && s.where.startsWith('chat:')) this.run(s.id);
@@ -127,17 +132,17 @@ class Sends {
   // ---- sending
 
   /** A message into a conversation (`conv:`) or a chat (`chat:`): shown now, confirmed by the Mac. */
-  message(topic: Topic, text: string, call: Call | Prepare, opts: { photo?: boolean; on?: string } = {}): void {
+  message(topic: Topic, text: string, call: Call | Prepare, opts: { files?: readonly Attachment[]; on?: string } = {}): void {
     const where = whereOf(topic, opts.on);
-    const id = this.add({ where, text, seen: mine(where).map((m) => m.id), ...(opts.photo ? { photo: true } : {}), ...(opts.on ? { on: opts.on } : {}) }, call);
+    const id = this.add({ where, text, seen: mine(where).map((m) => m.id), ...(opts.files?.length ? { files: opts.files } : {}), ...(opts.on ? { on: opts.on } : {}) }, call);
     this.watchTopic(where);
     this.run(id);
   }
 
   /** A start from Ask → its id, for its screen (`/starting/<id>`). */
   // `after` (BLG-1543): once a new worktree is made, with its id (Unattended on a factory, set right after).
-  start(start: Start, text: string, call: Call | Prepare, opts: { photo?: boolean; on?: string; after?: (ws: string) => void } = {}): string {
-    const id = this.add({ where: '', text, seen: [], start, ...(opts.photo ? { photo: true } : {}), ...(opts.on ? { on: opts.on } : {}) }, call);
+  start(start: Start, text: string, call: Call | Prepare, opts: { files?: readonly Attachment[]; on?: string; after?: (ws: string) => void } = {}): string {
+    const id = this.add({ where: '', text, seen: [], start, ...(opts.files?.length ? { files: opts.files } : {}), ...(opts.on ? { on: opts.on } : {}) }, call);
     this.patch(id, { where: `new:${id}` });
     if (opts.after) this.afters.set(id, opts.after);
     // Ask opens its screen next: until that screen closes, it reverses a refusal itself.
@@ -176,8 +181,8 @@ class Sends {
     // On a computer: over its own link now, else it waits in your Mac's outbox for it (BLG-1432).
     if (on && !store.linkedTo(on)) return this.park(id, on);
     if (!on && !store.linked) {
-      // A photo goes up only while linked; everything else waits for the Mac.
-      if (s.photo && !s.call) return this.fail(id, `${store.words().Your} is away, and a photo only goes while it answers.`);
+      // Files go up only while linked: they wait for a link on its way (a share opens the app), not for a computer that's away.
+      if (s.files && !s.call && !store.linking) return this.fail(id, `${store.words().Your} is away, and files only go while it answers.`);
       return this.patch(id, { state: 'waiting' });
     }
     this.patch(id, { state: 'sending' });
@@ -200,13 +205,13 @@ class Sends {
   /**
    * A computer the phone can't reach (BLG-1432): a question, a message or a new worktree waits in
    * your Mac's outbox and goes when the computer is back; with your Mac away too, it waits here for
-   * either. A photo or a plan can't wait: the computer is away, as before.
+   * either. Files or a plan can't wait: the computer is away, as before.
    */
   private park(id: string, on: string): void {
     const s = this.get(id)!;
     const name = store.computerName(on) ?? 'That computer';
     const call = s.call;
-    const waits = call && !s.photo && (call.method === 'companion.ask' || call.method === 'workspaces.startWorktree');
+    const waits = call && !s.files && (call.method === 'companion.ask' || call.method === 'workspaces.startWorktree');
     if (!waits || !call) return this.fail(id, `${name} is away.`);
     if (!store.linked) return this.patch(id, { state: 'waiting' });
     if (!store.supports('outboxAdd')) return this.fail(id, `${name} is away.`);
@@ -220,7 +225,7 @@ class Sends {
         if (!value?.waiting) return this.fail(id, `${name} is away.`);
         this.patch(id, { state: 'waiting', parked: value.waiting });
         if (!this.shown.has(id)) {
-          store.toast({ text: `Waits for ${name}: ${short(s.text)}`, tone: 'info' });
+          store.toast({ text: `Waits for ${name}: ${short(wordsOf(s))}`, tone: 'info' });
           this.remove(id);
         }
       },
@@ -237,7 +242,7 @@ class Sends {
       setTimeout(() => this.get(id)?.state === 'sent' && this.remove(id), SHOWN_WITHIN_MS);
       return;
     }
-    // Where the start went: a worktree by its id (with photos, by its topic), a plan, or the conversation a question opened.
+    // Where the start went: a worktree by its id (with files, by its topic), a plan, or the conversation a question opened.
     const back = value as { topic?: Topic; id?: string } | string | undefined;
     const topic = s.start.kind === 'worktree' && typeof back === 'string' ? (`conv:ws:${back}` as Topic) : typeof back === 'object' && back?.topic ? back.topic : undefined;
     const plan = s.start.kind === 'plan' && typeof back === 'object' && back?.id ? back.id : undefined;
@@ -246,7 +251,7 @@ class Sends {
     const after = this.afters.get(id);
     this.afters.delete(id);
     if (after && typeof back === 'string') after(back);
-    if (!this.shown.has(id)) store.toast({ text: `Started: ${short(s.text)}`, tone: 'ok', ...(topic ? { topic } : {}) });
+    if (!this.shown.has(id)) store.toast({ text: `Started: ${short(wordsOf(s))}`, tone: 'ok', ...(topic ? { topic } : {}) });
     setTimeout(() => this.remove(id), START_KEPT_MS);
   }
 
@@ -262,12 +267,18 @@ class Sends {
     const s = this.get(id);
     if (!s) return;
     if (s.start && !this.shown.has(id)) {
-      // Nobody is looking at it: say so, and give Ask the words back.
-      this.draft = { text: s.text, target: s.start.target, how: s.start.kind };
-      store.toast({ text: `Didn't start "${short(s.text)}": ${error}`, tone: 'error' });
-      return this.remove(id);
+      // Nobody is looking at it: say so, and give Ask the words and files back.
+      store.toast({ text: `Didn't start "${short(wordsOf(s))}": ${error}`, tone: 'error' });
+      return this.giveBack(id);
     }
     this.patch(id, { state: 'failed', error });
+  }
+
+  /** A start that didn't go: Ask opens next with its words and files, aimed where they were going. */
+  giveBack(id: string): void {
+    const s = this.get(id);
+    if (s?.start) this.draft = { text: s.text, target: s.start.target, how: s.start.kind, ...(s.files ? { files: s.files } : {}) };
+    this.remove(id);
   }
 
   private onLinked(): void {
@@ -317,11 +328,14 @@ class Sends {
   }
   private changed(): void {
     this.snaps.clear();
-    // A photo's bytes aren't kept; neither is a send that can't be made again without them.
+    // A file's bytes aren't kept; neither is a send that can't be made again without them.
     kv.set('sends', this.list.filter((s) => s.call));
     for (const fn of [...this.listeners]) fn();
   }
 }
+
+/** What you sent, in words: yours, or the names of the files when they went alone. */
+export const wordsOf = (s: Pick<Send, 'text' | 'files'>): string => s.text || (s.files ?? []).map((f) => f.name).join(', ');
 
 /** Where a message shows: its topic, under its computer's id when it's on one (as that computer's views are keyed). */
 export const whereOf = (topic: Topic, on?: string): string => (on ? `${on}|${topic}` : topic);

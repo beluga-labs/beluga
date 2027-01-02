@@ -14,7 +14,7 @@ export interface FileText {
   /** There is more: `load` gets the next piece. */
   readonly more: boolean;
   readonly load: () => void;
-  /** A worktree's file as an output, once read (1.98): what Save saves, and whether it's text at all. */
+  /** A worktree's file as an output, once read (1.100): what Save saves, and whether it's text at all. */
   readonly file?: OutputView;
   readonly binary?: boolean;
 }

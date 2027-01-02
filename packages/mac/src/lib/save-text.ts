@@ -1,4 +1,5 @@
 import { inApp } from './boot.js';
+import { inPhoneApp, tellApp } from './phone-app.js';
 
 /**
  * Save as…: text the window made (a table as CSV or JSON) written to a file you pick. In the app
@@ -15,9 +16,13 @@ async function save(name: string, contents: string, base64: boolean): Promise<st
     const { invoke } = await import('@tauri-apps/api/core');
     return (await invoke<string | null>('save_export', { name, contents, base64 })) ?? undefined;
   }
+  if (inPhoneApp()) return tellApp({ t: 'data', name, b64: base64 ? contents : btoa(utf8Binary(contents)) }), name;
   const url = URL.createObjectURL(base64 ? new Blob([Uint8Array.from(atob(contents), (c) => c.charCodeAt(0))]) : new Blob([contents], { type: 'text/plain;charset=utf-8' }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return name;
 }
+
+/** Text as the bytes of its UTF-8, one character each (what btoa takes). */
+const utf8Binary = (text: string): string => Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join('');

@@ -1,6 +1,6 @@
 # Your pod: whales that work for you — design (BLG-1790)
 
-> **The words (BLG-1819).** People see **Pod** (the place, and all of them together) and **a whale** (one of them; dolphins are small whales). The code, the files in `~/.beluga/sentinel`, the API (`sentinel.*`), the agents' tools (`sentinel_*`) and the links (`sentinel:<id>`) keep the older word, so nothing kept or shared had to change. ⌘K, Settings' search and your agent still understand “sentinel”. This document says sentinel where it speaks of the code.
+> **The words (BLG-1819).** People see **Pod** (the place, and all of them together) and **a whale** (one of them; dolphins are small whales). The code, the files in `~/.beluga/sentinel`, and the API (`sentinel.*`) keep the older word, so nothing kept or shared had to change. What an agent reads and calls says whale, or it would say the old word to people: its tools (`whale_*`, server `beluga_pod`), their arguments and the links (`whale:<id>`). The old names still work and are never listed (`src/shared/whale-words.ts`, `src/agent/old-names.ts`); a phone gets links as `sentinel:<id>`, which every version draws. ⌘K, Settings' search and your agent still understand “sentinel”. This document says sentinel where it speaks of the code.
 
 A sentinel is a small companion that works for you. It has a face, a name and a chat of its own. You tell it what you want in plain words, and it sets itself up. It reports back in its chat, asks when it needs you, and sleeps until you turn it on. Its steps, runs, data and limits are one level deeper, in **Details**.
 
@@ -64,9 +64,9 @@ Each sentinel has its own conversation, kept with the Sentinel chat's (`src/core
 - **Hello**, when it is made with something to do. It says who made it.
 - **What a run found**. A script that keeps a number says nothing each time, because its tile shows it.
 - **Why a run failed**, in Beluga's words, when it couldn't look into it (see It mends itself).
-- **A question** with two to four answers to tap. A run asks with `sentinel_ask_user`. The question shows in the chat, in the pod, as a notification and on the phone. Your answer goes to the sentinel's agent as your words, with the question quoted as material.
-- **A word during a run**, with `sentinel_tell_user`: three at most per run.
-- **An offer**, once: when it first keeps numbers that no dashboard shows, it asks where you want them: on your dashboard, on your desktop, or not now. Beluga does that itself when you tap an answer.
+- **A question** with two to four answers to tap. A run asks with `whale_ask_user`. The question shows in the chat, in the pod, as a notification and on the phone. Your answer goes to the sentinel's agent as your words, with the question quoted as material.
+- **A word during a run**, with `whale_tell_user`: three at most per run.
+- **An offer**, once: when it first keeps numbers that no dashboard shows, it asks where you want them: on your dashboard, on your desktop, or not now. Beluga does that itself when you tap an answer, and the whale says which dashboard it used (§8, Which dashboard).
 
 - **Where to tell you**, once: when you turn it on for the first time, it asks if you want it on your phone too, or only when it matters (`BotVoice.asksReach`). With no phone paired, the answer says how to pair one. It doesn't ask when you said it already, when its settings were changed by hand, or while another whale waits for the same answer. So turning on several at once asks once.
 
@@ -80,7 +80,7 @@ Each sentinel has its own conversation, kept with the Sentinel chat's (`src/core
 
 **How it reaches you** can be said in its chat too: “say it out loud” (`aloud`), “stop popping up” (`comes_by`), “on my phone” (`notify`). Its agent knows whether a phone is paired and never promises a notification that can't arrive. A run can't change `aloud` or `comes_by`, nor can a turn you didn't ask for.
 
-**One can make another.** `sentinel_create` in its chat makes a new one with a character and a chat of its own.
+**One can make another.** `whale_create` in its chat makes a new one with a character and a chat of its own.
 
 **What it notices by itself** (`bot-notice.ts`). After each run Beluga looks at what the sentinel keeps. This costs no agent. It speaks up when:
 
@@ -116,8 +116,8 @@ What it looked at is kept as short lines with the run or the thought (`StepRun.l
 
 A sentinel decides itself when to look at something again, and what comes of it (`mind.ts` has the rules, `thinker.ts` gives it the turn).
 
-- **It sets itself moments** (`Moment`): a time (“tomorrow at 14:00, see if that card went through”) or a number it keeps going over or under a value. It sets them in its chat, in its runs (`sentinel_think_again`) and at the end of a thought. Five at once at most. With none set it gets one: the first the next morning, later ones a week on.
-- **When one comes, it thinks** for a minute in the background: its runs, its numbers, what was said lately, what it knows about you, and what it wants to look up. Then it decides once (`sentinel_conclude`): nothing, tell you, ask you, or run its own job now.
+- **It sets itself moments** (`Moment`): a time (“tomorrow at 14:00, see if that card went through”) or a number it keeps going over or under a value. It sets them in its chat, in its runs (`whale_think_again`) and at the end of a thought. Five at once at most. With none set it gets one: the first the next morning, later ones a week on.
+- **When one comes, it thinks** for a minute in the background: its runs, its numbers, what was said lately, what it knows about you, and what it wants to look up. Then it decides once (`whale_conclude`): nothing, tell you, ask you, or run its own job now.
 - **You see why.** A message or question that came from a thought has the thought over it in one small line: “Two reviews wait since yesterday, and they are at their desk now.” So does a visit in the corner, and the phone. A run's agent gives the same line when it tells or asks you something (`because`).
 - **The rest stays out of your way.** A thought is no run and leaves no chat. What led to nothing is only in **About › On my mind**, with the moments ahead. There you drop a moment, or press **Think Now**.
 
@@ -125,9 +125,11 @@ How often is yours to choose (`Bot.thinks`):
 
 | Choice | Thoughts |
 | --- | --- |
-| **Never** | None. A sentinel from before this starts here |
-| **Now and then** (a new one) | Three a day at most, two hours apart |
+| **Never** (a new one that only watches) | None. A sentinel from before this starts here |
+| **Now and then** (any other new one) | Three a day at most, two hours apart |
 | **Whenever it matters** | Twelve a day at most, twenty minutes apart |
+
+**Only watches** (`onlyWatches` in `agent-use.ts`): it has Look access and steps, and none of them asks an agent on every run. A step that asks an agent (Ask your agent, Wake one of your chats, Ask a friend's agent, Merge) needs a condition of its own or before it, or a script before it that can end the run through `$WHALE_STOP` (docs/sentinel.md, Only when). Thinking would be the only agent such a whale uses on a quiet day. It is decided once, when the whale gets its first steps. A later change of its steps, or a whale that was there already, keeps what it has. You turn it on in **About › On my mind**, or by saying so.
 
 It waits when your plan's five-hour window is 80% used, while it runs, and while a question of its waits for you (12 hours at most). Kept on several of your computers, one of them thinks.
 
@@ -137,12 +139,12 @@ A thought changes no sentinel, itself neither, and no dashboard. With **Tell you
 
 What a whale finds and nobody settled yet is a **loose end** (`ends.ts`). It is kept until it is closed, so a whale never tells you a thing once and forgets it, and never tells it twice as new.
 
-- **One finding is one record.** The whale's agent gives it a key that stays the same (`sentinel_loose_end`). The same key, or an open one that says the same, updates the record.
+- **One finding is one record.** The whale's agent gives it a key that stays the same (`whale_loose_end`). The same key, or an open one that says the same, updates the record.
 - **It comes with the homework done.** The agent looks into it first, as far as its access allows. Then it gives two to four buttons that say exactly what it would do (“Lock the Table”). Point at one to read the plan.
 - **In a report** each finding has its buttons under the words about it: the agent puts `finding:<key>` alone on a line there. One it forgot to place comes at the end.
 - **A tap** asks the whale's agent in its chat, as your word. What the run wrote is quoted as material, and the agent is held to the words on the button. While it works, the loose end says so. When the turn ends with nothing settled and no work linked, the buttons come back.
 - **•••** has Done, Not Important and Remind Me. What you closed stays closed, unless the agent says what is really different now.
-- **It looks again by itself.** Each run and thought sees the open ones. One that thinks also gets a thought for those whose time has come, within the pace you set. It closes one only with what it looked at (`sentinel_loose_end_close`).
+- **It looks again by itself.** Each run and thought sees the open ones. One that thinks also gets a thought for those whose time has come, within the pace you set. It closes one only with what it looked at (`whale_loose_end_close`).
 
 They show on the pod page, in the chat, in Details, on a dashboard (the **Loose ends** tile, first on a new one) and on the phone. An urgent one is in Needs You there too.
 
@@ -167,7 +169,7 @@ The pod page offers a few whales because of what you do (`offers.ts`). **Nothing
 
 ### Last heard
 
-A whale whose next look is 45 minutes past isn't watching (`last-heard.ts`). Its card has it far off in the mist, with when it was last heard and why. The header, the sidebar, `sentinel_list` and the phone say so too, and no “next” time shows.
+A whale whose next look is 45 minutes past isn't watching (`last-heard.ts`). Its card has it far off in the mist, with when it was last heard and why. The header, the sidebar, `whale_list` and the phone say so too, and no “next” time shows.
 
 ### What it thinks with
 
@@ -177,7 +179,7 @@ A whale has an agent, a model and a thinking effort for each of three things (`m
 - **My own thoughts**: what it thinks by itself, and the look into a failed run.
 - **My work**: its steps that name no model of their own, and the threads it starts.
 
-Nothing chosen: as its chat, else Beluga's default. A choice that is gone or signed out gives way to the default, and the run says which model did it. You can say it in its chat too (“think harder”, “use a small model for your thoughts”, “think by yourself more often”): `sentinel_update` takes `thinks_with`, `thinks` and `on_its_own`. Only you decide this, as it uses your plan: a run, a thought or an outside agent can't change it.
+Nothing chosen: as its chat, else Beluga's default. A choice that is gone or signed out gives way to the default, and the run says which model did it. You can say it in its chat too (“think harder”, “use a small model for your thoughts”, “think by yourself more often”): `whale_update` takes `thinks_with`, `thinks` and `on_its_own`. Only you decide this, as it uses your plan: a run, a thought or an outside agent can't change it.
 
 ### Late
 
@@ -204,13 +206,13 @@ What a run leaves behind is anybody's words, so the line between 2's two halves 
 
 It has at most as many thoughts for this as a calm one has a day. **Tell you** (About › On my mind) keeps it to telling. When the failure pauses it, it says so in the same message, with what must be right before you wake it.
 
-No failure stays unsaid. The run is kept as owed (`owed` in `chats.json`) until you were told, or its second try worked. Beluga says it in its own words when your plan has no room, a question of its is open, it ends without deciding, or Beluga was closed in between. A failure because no model was free is always said that way.
+No failure stays unsaid. A whale that checks with plain code first (docs/sentinel.md, Only when) tells a failure also with Notify off: it is quiet when all is well, so its silence must not mean that it broke. The run is kept as owed (`owed` in `chats.json`) until you were told, or its second try worked. Beluga says it in its own words when your plan has no room, a question of its is open, it ends without deciding, or Beluga was closed in between. A failure because no model was free is always said that way.
 
 **It checks its own work.** A run's agent goes over each thing it is about to say and makes sure it saw it in that run. It looks a second time at a number that jumped or an answer that came back empty. When it says it will look at something later, it sets a moment for it.
 
 **How it talks** (`VOICE` in `mind.ts`), the same in its chat, its runs and its thoughts: like a colleague who looked into it. What matters comes first, then why, or what it would do. It says what it saw as seen and what it worked out as worked out.
 
-**It thinks along.** In its chat its agent does small, safe things without asking. It offers the rest with `sentinel_ask_user`, so the next step is a tap. It shows a chart, a table or a picture where that says more.
+**It thinks along.** In its chat its agent does small, safe things without asking. It offers the rest with `whale_ask_user`, so the next step is a tap. It shows a chart, a table or a picture where that says more.
 
 **What it knows about you** (`Sentinel.learned`): up to 20 short lines, like “Wants the number first”. Its agent adds one when you say how you like something in its chat. You add and remove them in **About**. Its chat and its runs go by them. A run cannot write them, so nothing a run reads can.
 
@@ -245,7 +247,7 @@ In a Sentinel chat, a turn is yours when the chat shows the message as said by y
 
 **On this computer only.** A run, and a turn you did not type, starts threads and tasks on this computer: what runs on another one cannot be told from your own work there. When you ask for it in the chat, work on another computer or a factory is fine, and its result comes back to the chat. The limits on threads (how many, how deep) are the usual ones, counted for the sentinel's chat. On a factory a run starts nothing: the member's own chats are not there.
 
-**Its variables** (`VariablesCard.tsx`). A sentinel can hold variables of its own. They lie over its project's, and those lie over yours. Scripts, sources, service calls, agent steps, event triggers and its chat's commands get them. They are kept with your other variables, readable only by you, on this computer: not in the synced state, not on your other computers, not on the phone and not in the room. Screens and agents (`sentinel_variables`) see names, never values. A value of six characters or more is replaced with `[redacted]` in what a run says: its outputs, report, headline, messages and questions (`mask.ts`). They go when you delete the sentinel, and when it moves to another computer: set them again there. One on a factory uses the variables there.
+**Its variables** (`VariablesCard.tsx`). A sentinel can hold variables of its own. They lie over its project's, and those lie over yours. Scripts, sources, service calls, agent steps, event triggers and its chat's commands get them. They are kept with your other variables, readable only by you, on this computer: not in the synced state, not on your other computers, not on the phone and not in the room. Screens and agents (`whale_variables`) see names, never values. A value of six characters or more is replaced with `[redacted]` in what a run says: its outputs, report, headline, messages and questions (`mask.ts`). They go when you delete the sentinel, and when it moves to another computer: set them again there. One on a factory uses the variables there.
 
 **The pod's variables** (`PodVariables.tsx`, Pod › ••• › Variables…). They are for every whale on this computer. The order, the first wins: a whale's own, the pod's, its project's, those of the projects it may use, yours. All that gets a whale's own variables gets these, and they are kept, hidden and redacted in the same way. They stay on this computer: a whale on a factory uses the variables there, and when a factory covers for this computer it is told only the names a whale's steps use. A friend's whale here never gets them, and what goes to a friend is cleaned of their values. No member of a factory can set the pod's variables there.
 
@@ -424,6 +426,7 @@ Before it is turned on, a card over the message box shows the plan in three line
 
 - **What a tile can be.** Number, goal (a ring on its way), chart, parts (a ring) and largest first (bars), days (a calendar), table, how the runs went, a whale speaking, who runs next, and a heading (`tileParts`, `tileDays`, `tileLines` in `dashboard-model.ts`, pure). A raw answer or a long report is not for a dashboard: it stays in the chat of who fetched it. A tile of one from before keeps working, and the picker has them folded away under **Its raw answers**.
 - **Ready ones.** **New Dashboard** offers Money, My Site, Audience, Code and Today (`dashboard-recipes.ts`), drawn small as they will look, or an empty one. A ready one uses the sentinels you have and makes what is missing, asleep.
+- **Which dashboard** (`fitting-dashboard.ts`). When you tap yes to a whale's offer, its numbers go on the dashboard that shows this whale already, so one you put it on yourself always wins. Else they go on the one with the most tiles of its project's other whales, else on the one named after the project. A full one is passed over. When none fits, Beluga makes a new one with the project's name. It doesn't ask again, because you said yes already. A whale with no project goes on **Everything** or **Overview**, and Overview is made when there is neither. Tiles that are there already never move.
 - **Its colour.** A dashboard can have one of the pod's quiet colours. It washes the page and leads its charts.
 - **Full Screen** shows it alone and large, for a screen on a wall (`board/Wall.tsx`). Escape leaves.
 - **Moving a tile.** Take it anywhere but its buttons. A copy follows the pointer, the others glide out of the way, and its place shows where it lands. Escape puts it back. ⌥ and an arrow moves the one in focus (`board/`).

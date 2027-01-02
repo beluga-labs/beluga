@@ -56,6 +56,10 @@ export function macViewFor(state: DomainState, target: OpenTarget): View | undef
       return state.board.issues.some((i) => i.id === id) ? { kind: 'task', id } : undefined;
     }
     if (topic.startsWith('chat:')) return { kind: 'conversation', id: topic.slice(5) };
+    if (topic.startsWith('plugin:')) {
+      const [plugin = '', screen = ''] = topic.slice('plugin:'.length).split('/');
+      return state.plugins.items.some((p) => p.id === plugin && p.status === 'on' && p.manifest?.screens.some((x) => x.id === screen)) ? { kind: 'plugin', plugin, screen } : undefined;
+    }
     if (topic.startsWith('sentinel:')) {
       const id = topic.slice('sentinel:'.length);
       return state.sentinel.items.some((i) => i.id === id) ? { kind: 'sentinel_page', id } : undefined;

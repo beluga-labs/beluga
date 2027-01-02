@@ -4,7 +4,8 @@ import { z } from 'zod';
  * Heavy work (BLG-1212): tests, builds and type checks your agents start take turns, machine-wide,
  * so ten worktrees testing at once don't push the Mac into swap. How many run at once, and with how
  * many workers each, follows the Mac's memory and cores (Auto), a preset, or your own numbers
- * (Settings › Advanced › Limits). While memory is tight, only one starts at a time.
+ * (Settings › Advanced › Limits). Within that, one starts only when the memory it needs is there,
+ * counting what those just started have still to take; with nothing else running, one always may.
  * Browser-safe: zod only. The gate itself is src/workspaces/heavy-work.ts.
  */
 
@@ -38,7 +39,7 @@ export interface HeavyBudget {
   readonly runs: number;
   /** Workers each one may use. */
   readonly workers: number;
-  /** Below this much free memory (percent), only one starts at a time. */
+  /** Free memory (percent) kept for your apps: another starts only when this much is left over. */
   readonly lowMemory: number;
 }
 
@@ -70,13 +71,17 @@ export function heavyBudget(pref: HeavyWork, size: MachineSize): HeavyBudget | u
     case 'gentle':
       return { runs: Math.max(1, Math.ceil(auto.runs / 2)), workers: Math.max(1, Math.ceil(auto.workers / 2)), lowMemory: 35 };
     case 'fast':
-      return { runs: Math.min(HEAVY_RUNS_MAX, auto.runs * 2), workers: clamp(Math.max(auto.workers, cores / 2), 1, Math.min(cores, HEAVY_WORKERS_MAX)), lowMemory: 10 };
+      return { runs: Math.min(HEAVY_RUNS_MAX, auto.runs * 2), workers: clamp(Math.max(auto.workers, cores / 2), 1, Math.min(cores, HEAVY_WORKERS_MAX)), lowMemory: 15 };
     case 'custom':
       return { runs: clamp(pref.runs, 1, HEAVY_RUNS_MAX), workers: clamp(pref.workers, 1, Math.min(cores, HEAVY_WORKERS_MAX)), lowMemory: 20 };
     default:
       return auto;
   }
 }
+
+/** What a heavy command takes before it was ever measured here (GB); a short targeted run takes less. */
+export const FIRST_GUESS_GB = 3;
+export const TARGETED_GB = 1;
 
 /** What kind of heavy command it is, for the words people read. */
 export const HEAVY_KINDS = ['tests', 'e2e', 'build', 'typecheck', 'lint', 'check'] as const;
@@ -119,8 +124,10 @@ export interface HeavyWaiting {
   readonly label: string;
   readonly since: number;
   readonly what?: HeavyWhat;
-  /** Why: every turn is taken, or memory is low (one at a time). */
+  /** Why: every turn is taken (or others are ahead), or the memory it needs isn't free. */
   readonly reason: 'turns' | 'memory';
+  /** The memory it is expected to take (GB). */
+  readonly needGB?: number;
 }
 
 /** Heavy work on this computer now (heavyWork.status). */
@@ -157,18 +164,22 @@ export function heavyFor(since: number, now: number): string {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+/** "4 GB", "less than 1 GB". */
+export const heavyGB = (gb: number): string => (gb < 1 ? 'less than 1 GB' : `${Math.round(gb)} GB`);
+
 /** Why a command waits, in a sentence. */
-export function heavyWaitReason(status: Pick<HeavyStatus, 'budget' | 'freeMemory' | 'running'>, reason: HeavyWaiting['reason']): string {
+export function heavyWaitReason(status: Pick<HeavyStatus, 'budget' | 'freeMemory' | 'running'>, wait: Pick<HeavyWaiting, 'reason' | 'needGB'>): string {
   const free = status.freeMemory !== undefined ? `${status.freeMemory}% memory free` : 'memory unknown';
-  if (reason === 'memory') return `Memory is low (${status.freeMemory ?? '?'}% free), so heavy work runs one at a time.`;
+  if (wait.reason === 'memory') return `Not enough memory for one more now${wait.needGB ? `: it needs about ${heavyGB(wait.needGB)}` : ''} (${free}). It starts when a running one ends.`;
   const runs = status.budget?.runs ?? status.running.length;
+  if (status.running.length < runs) return `Others are ahead in line (${free}).`;
   return `${status.running.length} of ${runs} turns are taken (${free}).`;
 }
 
-/** The line Settings shows: "3 at once, 4 workers each (24 GB, 14 cores)". */
+/** The line Settings shows: "Up to 3 at once, 4 workers each (24 GB, 14 cores)". */
 export function heavyBudgetLine(status: Pick<HeavyStatus, 'size' | 'budget'>): string {
   const size = `${Math.round(status.size.memGB)} GB, ${status.size.cores} cores`;
   if (!status.budget) return `Not limited. Every agent runs its tests and builds at once (${size}).`;
   const { runs, workers } = status.budget;
-  return `${runs} at once, ${workers} worker${workers === 1 ? '' : 's'} each (${size}). When memory is low, one at a time.`;
+  return `Up to ${runs} at once, ${workers} worker${workers === 1 ? '' : 's'} each (${size}). Another starts only when there’s memory for it.`;
 }

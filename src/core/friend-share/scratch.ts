@@ -1,5 +1,5 @@
 import type { FsEntry } from '../../protocol.js';
-import { SHOWN_SCRATCH_DIRS } from '../../shared/scratch-dir.js';
+import { AGENT_ABOUT_FILE, SHOWN_SCRATCH_DIRS } from '../../shared/scratch-dir.js';
 import { shareNameOf } from '../../shared/share-names.js';
 import type { Location } from '../store.js';
 
@@ -31,7 +31,7 @@ export async function remoteScratch(owner: string, wsId: string, list: (at: Loca
     for (const e of entries) {
       const child = `${rel}/${e.name}`;
       if (e.dir && depth < MAX_DEPTH) await walk(child, depth + 1);
-      else if (!e.dir) files.push({ path: child, size: e.size, mtime: e.mtime ?? 0 });
+      else if (!e.dir && e.name !== AGENT_ABOUT_FILE) files.push({ path: child, size: e.size, mtime: e.mtime ?? 0 });
     }
   };
   for (const rel of SHOWN_SCRATCH_DIRS) await walk(rel, 1);

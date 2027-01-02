@@ -15,23 +15,62 @@ import s from './Shell.module.css';
 const noop = (): void => undefined;
 
 /**
- * iOS Safari lays the on-screen keyboard over the page (it ignores the viewport's
- * interactive-widget, which Android's Chrome follows): the frame follows the visual viewport
- * instead, so the message box sits on top of the keyboard rather than under it.
+ * The on-screen keyboard (docs/web.md, "On a phone"): the frame is as tall as what it leaves. Android's Chrome makes
+ * the page itself shorter (the viewport's interactive-widget). iOS Safari lays the keyboard over the page and may push
+ * the page up under the toolbar, so there the frame takes the visual viewport's height and place, and the page goes
+ * back to its top. Where the page itself got shorter, CSS has its height (100dvh) in the same frame: nothing is set, so
+ * nothing is drawn twice. A page you pinched bigger is left alone: that's no keyboard.
  */
 function useKeyboardRoom(): void {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
     const root = document.documentElement;
-    const fit = (): void => root.style.setProperty('--phone-vh', `${Math.round(vv.height)}px`);
+    let height = -1;
+    let top = -1;
+    const fit = (): void => {
+      if (vv.scale > 1.01) return;
+      if (window.scrollY) window.scrollTo(0, 0);
+      // 0: nothing lies over the page.
+      const nextHeight = vv.height >= root.clientHeight - 1 ? 0 : Math.round(vv.height);
+      const nextTop = Math.round(vv.offsetTop);
+      if (nextHeight !== height) {
+        height = nextHeight;
+        if (height) root.style.setProperty('--phone-vh', `${height}px`);
+        else root.style.removeProperty('--phone-vh');
+      }
+      if (nextTop !== top) root.style.setProperty('--phone-top', `${(top = nextTop)}px`);
+    };
     fit();
     vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
     return () => {
       vv.removeEventListener('resize', fit);
+      vv.removeEventListener('scroll', fit);
       root.style.removeProperty('--phone-vh');
+      root.style.removeProperty('--phone-top');
     };
   }, []);
+}
+
+const FIELD = 'textarea, input, [contenteditable="true"]';
+
+/** Something has the screen's attention (the drawer, the panel, a field you write in): what comes by itself waits (visitor.module.css). On the root, so no style rule has to look for it. */
+function usePhoneBusy(covered: boolean): void {
+  useEffect(() => {
+    const root = document.documentElement;
+    const say = (): void => void root.toggleAttribute('data-phone-busy', covered || Boolean(document.activeElement?.matches(FIELD)));
+    say();
+    document.addEventListener('focusin', say);
+    // After the focus has gone where it goes: a move from one field to the next isn't a pause.
+    const left = (): void => void setTimeout(say);
+    document.addEventListener('focusout', left);
+    return () => {
+      document.removeEventListener('focusin', say);
+      document.removeEventListener('focusout', left);
+      root.removeAttribute('data-phone-busy');
+    };
+  }, [covered]);
 }
 
 /** Patch the preferences only when the patch changes something. */
@@ -40,7 +79,7 @@ const patch = (next: Partial<ReturnType<typeof getPrefs>>): void => {
 };
 
 /** Which page is open, as a key: a new page (not a redraw of this one) closes the drawer and the sheet. */
-const pageKey = (view: { kind: string; id?: unknown }): string => `${view.kind}:${String(view.id ?? '')}`;
+const pageKey = (view: { kind: string; id?: unknown }): string => (view.kind === 'plugin' ? JSON.stringify(view) : `${view.kind}:${String(view.id ?? '')}`);
 
 /**
  * The window on a phone (BLG-6; lib/phone-layout.ts): one column. The page fills the screen; the
@@ -79,6 +118,7 @@ export function PhoneFrame() {
   }, [drawer]);
 
   useKeyboardRoom();
+  usePhoneBusy(drawer || panelOpen);
 
   const frame = useRef<HTMLDivElement>(null);
   const drawerEl = useRef<HTMLDivElement>(null);

@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { takesOldNames } from './old-names.js';
 import { type ToolSuite, inThisRun, toolName } from './tool-kit.js';
 
 /** Whether one call may run (agent/tool-gate.ts): undefined allows, a string denies and says why. */
@@ -159,7 +160,7 @@ export function mcpServerFor(suite: ToolSuite, gate: ToolGate): McpServer {
       return denied ? { content: [{ type: 'text' as const, text: denied }], isError: true } : def.handler(args, extra);
     });
   }
-  return server;
+  return takesOldNames(server);
 }
 
 function readBody(req: http.IncomingMessage): Promise<string> {
