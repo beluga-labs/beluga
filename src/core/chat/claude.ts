@@ -13,6 +13,7 @@ import { ACT_HISTORY, type ChatAnswerRequest, type ChatImage, type EarlierAsk, I
 import type { ChatFiles } from './files.js';
 import type { CallNotesTools } from '../../agent/types.js';
 import type { NamedTasks } from './named-tasks.js';
+import type { OneAnswer } from './one-answer.js';
 
 /**
  * Claudes called into chats. Nobody's Claude reads along: it answers only a message that asks
@@ -24,6 +25,9 @@ import type { NamedTasks } from './named-tasks.js';
  * Who may call your Claude: you always; others as your setting says (friends in the chat, people
  * you trust, or only you), never someone you blocked, at most PER_HOUR times an hour each and
  * ALL_PER_HOUR from everyone together. Someone in a channel who isn't your friend needs your trust.
+ *
+ * With several computers, one of them answers: your own ask where you wrote it, a friend's on the one
+ * you used last (one-answer.ts).
  */
 
 export type ChatClaudePolicy = 'everyone' | 'trusted' | 'off';
@@ -84,6 +88,8 @@ export interface ChatClaudeOptions {
   readonly namedTasks?: (text: string, peers: readonly string[]) => NamedTasks | undefined;
   /** Words as this Mac reads them (a team task by its own key: core/team/mentions.ts). */
   readonly localize?: (text: string) => string;
+  /** Your computers settle which of them answers a friend's ask (none: this one does). */
+  readonly one?: OneAnswer;
   /** Where answered asks are remembered. */
   readonly handledFile?: string;
   readonly now?: () => number;
@@ -167,8 +173,33 @@ export class ChatClaude {
 
   private consider(m: MessageView): void {
     if (this.stopped || this.verdict(m) !== 'answer') return;
-    this.remember(m.id);
+    if (!m.mine) return this.opts.one ? this.settle(m, this.opts.one) : this.accept(m);
+    // Your own ask reaches your other computers too: the one you wrote it on answers.
+    if (this.opts.mesh.wroteHere(m.id)) this.accept(m);
+  }
+
+  /** A friend's ask, here or on another computer of yours. Either way it's done with here, and counts toward their hour. */
+  private settle(m: MessageView, one: OneAnswer): void {
+    one.take({
+      id: m.id,
+      ts: m.ts,
+      answered: () => this.opts.mesh.conversation(m.conversation).some((x) => x.mine && x.claude?.for === m.id),
+      run: () => this.accept(m),
+      left: () => {
+        this.remember(m.id);
+        this.count(m);
+      },
+    });
+  }
+
+  private count(m: MessageView): void {
     if (!m.mine) this.perPerson.set(m.from, [...(this.perPerson.get(m.from) ?? []).filter((t) => this.now - t < 3_600_000), this.now]);
+  }
+
+  private accept(m: MessageView): void {
+    if (this.stopped) return;
+    this.remember(m.id);
+    this.count(m);
     this.queue.push({ ask: m, abort: new AbortController() });
     this.next();
   }

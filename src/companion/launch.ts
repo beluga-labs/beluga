@@ -160,6 +160,7 @@ function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): 
       linked: mesh.summary().friends.map((f) => f.peerId).filter((id) => mesh.isLinked(id)),
       ...(used !== undefined ? { used } : {}),
       shows: true,
+      chats: session.answersChats,
       talks: whalesInSlack(session)?.talkIds() ?? [],
       // The factory that covers for your computers hears from this one when it is on.
       ...(['ready', 'covering'].includes(store.getState().sentinel.cover?.state ?? '') ? { covers: true } : {}),
