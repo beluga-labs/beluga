@@ -190,6 +190,17 @@ const builtWeb = path.join(mac, 'src-tauri/resources/daemon/web');
 export const WEB_ASSET = 'Beluga-web.tar.gz';
 const startPage = (...argv) => run(process.execPath, [path.join(root, 'scripts/publish-start-page.mjs'), ...argv, '--root', builtWeb]);
 
+/** The start page's repository is made once, by hand (packages/start/repo/LOCKDOWN.md). Until then there is no page to keep. */
+function hasStartPage() {
+  try {
+    return Boolean(read('gh', ['api', 'repos/beluga-labs/beluga-labs.github.io', '--jq', '.id']));
+  } catch (err) {
+    if (!/404|Not Found/i.test(`${err.stderr ?? ''}`)) throw err;
+    console.log('The start page isn’t online yet: phones open this version over the public link.');
+    return false;
+  }
+}
+
 /** The release's tag on GitHub, at this commit: the start page is published from it, and gh then releases it. */
 function pushTag(tag) {
   const head = read('git', ['-C', root, 'rev-parse', 'HEAD']);
@@ -278,7 +289,7 @@ function main() {
   const latest = mergeLatest(dry ? undefined : releasedLatest(tag), latestJson({ version, notes, pubDate: new Date().toISOString(), signature, url: assetUrl(tag, name), arch }));
   writeFileSync(path.join(out, 'latest.json'), `${JSON.stringify(latest, null, 2)}\n`);
   writeFileSync(path.join(out, 'notes.md'), `${notes}\n`);
-  const withPage = !opts.flags.has('no-start-page');
+  const withPage = !opts.flags.has('no-start-page') && (dry || hasStartPage());
   if (withPage) {
     if (!existsSync(path.join(builtWeb, 'companion/index.html'))) throw new Error(`No built web page in ${builtWeb}: build again without --skip-build`);
     run('tar', ['-czf', path.join(out, WEB_ASSET), '-C', builtWeb, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });

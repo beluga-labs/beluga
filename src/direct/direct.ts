@@ -128,7 +128,7 @@ export class Direct {
   private readonly seen = new Map<string, number>();
   private called = new Set<string>();
   /** When each phone last called, by its own clock. */
-  private readonly lastCall = new Map<string, number>();
+  private readonly lastCall = new Map<string, { readonly at: number; readonly heard: number }>();
   /** Where each phone leaves its words, yesterday's, today's and tomorrow's. */
   private topics = new Map<string, Phone | Expected>();
   private expected: readonly Expected[] = [];
@@ -407,9 +407,10 @@ export class Direct {
     this.called.add(offer.call);
     if (this.called.size > 500) this.called = new Set([...this.called].slice(-250));
     // Meeting points say older calls again when this computer comes back: only the latest of a phone counts (its tabs may call together).
-    const last = this.lastCall.get(phone.session) ?? 0;
-    if (offer.at < last - TOGETHER_MS) return;
-    this.lastCall.set(phone.session, Math.max(last, offer.at));
+    const last = this.lastCall.get(phone.session);
+    // (Not for long: a phone's clock may have been set back.)
+    if (last && offer.at < last.at - TOGETHER_MS && this.now() - last.heard < 2 * 60_000) return;
+    this.lastCall.set(phone.session, { at: offer.at, heard: this.now() });
     const mine = [...this.trying.values()].filter((t) => t.phone.session === phone.session).sort((a, b) => b.offer.at - a.offer.at);
     for (const [i, old] of mine.entries()) if (i >= MAX_CALLS - 1 || old.offer.at < offer.at - TOGETHER_MS) this.forget(old);
     if (this.trying.size >= 40) return;
@@ -426,6 +427,8 @@ export class Direct {
         offer.sdp,
         {
           open: (pipe) => {
+            // Given up or turned away meanwhile: nobody's connection stays.
+            if (this.trying.get(n) !== t) return pipe.close();
             clearTimeout(t.timer);
             this.trying.delete(n);
             this.arrived(new Line('direct', pipe, phone.session, this.opts.serve, (l) => this.left(l)), phone);
@@ -439,6 +442,7 @@ export class Direct {
       // No WebRTC here, or an offer it can't read: the way around is left.
       this.log(err);
     }
+    if (this.trying.get(n) !== t) return t.answering?.close();
     t.answer = { k: 'answer', n: toHex(random(16)), call: offer.call, id: n, at: this.now(), sdp: t.answering?.sdp ?? '', eph: eph.pub };
     await this.say(phone, t.answer);
     told = true;

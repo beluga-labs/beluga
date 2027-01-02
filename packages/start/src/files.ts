@@ -75,10 +75,10 @@ export async function getReady(build: string, part: (done: number, mb: number) =
   const cache = await caches.open(CACHE);
   if (!BUILD.test(build)) return 'missing';
   // Asked each time a computer names it: one that was withdrawn (a hole was found in it) opens no more, kept here or not.
-  const res = await fromSite(listAt(build));
-  if (res.status === 404) return 'missing';
-  if (!res.ok) throw new TypeError(String(res.status));
+  if (await withdrawn(build)) return 'missing';
   if (!(await filesOf(build))) {
+    const res = await fromSite(listAt(build));
+    if (!res.ok) throw new TypeError(String(res.status));
     const text = await res.text();
     if ((JSON.parse(text) as List).build !== build) return 'missing';
     await cache.put(listAt(build), new Response(text, { headers: { 'content-type': 'application/json' } }));
@@ -99,6 +99,15 @@ export async function getReady(build: string, part: (done: number, mb: number) =
   if (need.length) part(0, mb);
   await Promise.all(Array.from({ length: AT_ONCE }, one));
   return 'ready';
+}
+
+/** Whether the site took this build back: a hole was found in it. Then it opens no more, kept here or not. No answer says nothing. */
+export async function withdrawn(build: string): Promise<boolean> {
+  const res = await fromSite(listAt(build)).catch(() => undefined);
+  if (res?.status !== 404) return false;
+  known.delete(build);
+  await (await caches.open(CACHE)).delete(listAt(build));
+  return true;
 }
 
 /** What no computer of this phone uses any more goes. */

@@ -89,7 +89,7 @@ export async function endpoint(): Promise<Endpoint> {
     return { url: webSocketUrl(location), token: WEB_HELLO_TOKEN };
   }
   // Another address is the development server's word alone: a page that is served anywhere else talks to who served it.
-  if (served || !['localhost', '127.0.0.1'].includes(location.hostname) || !body.url || !body.token) throw new Error('Beluga is not running');
+  if (served || !(import.meta.env?.DEV || ['localhost', '127.0.0.1'].includes(location.hostname)) || !body.url || !body.token) throw new Error('Beluga is not running');
   return { url: body.url, token: body.token };
 }
 

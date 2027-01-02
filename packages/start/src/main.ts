@@ -74,7 +74,9 @@ async function start(root: HTMLElement): Promise<void> {
   if (code) {
     const there = all.find((h) => h.id === code.computer);
     const scan = (): void => void fresh().code(code);
-    // Known already: the way it has works, unless it was removed there.
+    // Known already: the way it has works, unless it was removed there. A link doesn't change which one is open: you do.
+    const current = await word('current');
+    if (there && current !== undefined && current !== there.id) return pick();
     if (there) return void fresh().known(there, scan);
     // Anyone can send a link. An icon's own code is believed only where an icon opens it, on a phone that has nothing yet;
     // a first computer is asked for its password, which says whose it is.

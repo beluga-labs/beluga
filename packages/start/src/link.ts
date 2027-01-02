@@ -2,6 +2,7 @@ import type { Link as Connection, LinkPhase } from '../../mac/src/direct/link.js
 import { Link } from '../../mac/src/direct/link.js';
 import { type Answer, type Ask, ask } from '../../mac/src/direct/http.js';
 import { serveWorker, takeSockets } from '../../mac/src/direct/serve.js';
+import { withdrawn } from './files.js';
 import { askDoor, askHand, askPage, askWords } from './door.js';
 import { type Home, changeHome, currentHome, forgetHome, homeOf, onSwitch, say } from './store.js';
 
@@ -78,6 +79,7 @@ async function refresh(): Promise<void> {
   await changeHome(h.id, { name: door.name, page });
   // Another Beluga runs there now: its code comes first.
   if (page.build !== h.page?.build) return location.reload();
+  if (await withdrawn(page.build)) return atStart(h);
   const words = await askWords(l);
   if (words) l.learned(words);
 }
