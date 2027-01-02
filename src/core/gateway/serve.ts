@@ -1,4 +1,5 @@
 import { type RunHold, inTurn } from '../low-bandwidth/run-slots.js';
+import { NO_ANSWER } from '../../shared/claude-notices.js';
 import { talkReadOnly } from '../../agent/dialogue-tools.js';
 import { buildOrchestrateAppend, vetChatRun } from '../../agent/orchestrate.js';
 import { type AgentRef, CLAUDE_AGENT } from '../../protocol.js';
@@ -785,8 +786,8 @@ export class TaskServer {
       }));
       clearTimeout(timer);
       if (controller.signal.aborted || this.isOver(task.id)) return;
-      if (started) return this.finish(this.current(task), 'done', final || '(done)');
-      const parsed = parseAnswer(final || '(done)', req.expects);
+      if (started) return this.finish(this.current(task), 'done', final || NO_ANSWER);
+      const parsed = parseAnswer(final || NO_ANSWER, req.expects);
       const shots = this.artifacts.get(task.id) ?? [];
       const wanted = [...shots, ...parsed.files.filter((f) => !shots.includes(f))].slice(0, MAX_FILES);
       const roots = [place.cwd, ...folders, ...(shots.length ? [path.dirname(shots[0]!)] : [])];

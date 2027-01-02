@@ -1,4 +1,5 @@
 import type { LogItem } from '../core/store.js';
+import { isNoAnswer } from './claude-notices.js';
 
 /**
  * One request that moves into a worktree is one turn to you, though it runs as two: Beluga ends the
@@ -62,7 +63,7 @@ interface Draft {
 /** What its last run said as it ended, when that was the agent's own words: said on the way now. */
 const lastWords = (card: AgentCard): { text: string; ts: number }[] => {
   const text = card.text.trim();
-  return !text || text === '(done)' || MOVED_ANSWER.test(text) ? [] : [{ text: card.text, ts: card.endTs ?? card.ts }];
+  return !text || isNoAnswer(text) || MOVED_ANSWER.test(text) ? [] : [{ text: card.text, ts: card.endTs ?? card.ts }];
 };
 
 function cardFrom({ cards, notes }: Draft): AgentCard {

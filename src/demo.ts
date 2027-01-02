@@ -344,6 +344,14 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
     // BELUGA_DEMO_SCENE=threads (BLG-1688): add-auth started two threads, each saving to its own Scratch.
     if (belugaEnv('DEMO_SCENE') === 'threads') {
       writeTree(auth.path, { '.beluga/scratch/plan.md': '# Auth plan\n\n1. Session middleware\n2. Protect payments\n', '.beluga/scratch/routes.json': '{ "protected": ["/payments", "/refunds"] }\n' });
+      // Two sub-agents saved in their own part of it.
+      writeTree(auth.path, {
+        '.beluga/scratch/agents/a1b2c3d4e5/.agent.json': '{ "title": "Check the phone layout" }\n',
+        '.beluga/scratch/agents/a1b2c3d4e5/01-login-phone.png': demoScreenshot(),
+        '.beluga/scratch/agents/a1b2c3d4e5/light/01-login-phone.png': demoScreenshot(),
+        '.beluga/scratch/agents/f6g7h8i9j0/.agent.json': '{ "title": "Review the session code" }\n',
+        '.beluga/scratch/agents/f6g7h8i9j0/findings.md': '# Findings\n\n- The cookie has no expiry.\n',
+      });
       const parent = `ws:${auth.id}`;
       const thread = (task: string, at: number) => ({ parent, parentTitle: 'add-auth', root: parent, depth: 1, task, startedAt: Date.now() - at, owed: [] });
       const tests = await mgr.createWorktree(api.id, 'auth-tests', undefined, { thread: thread('Write tests for requireUser', 300_000) });

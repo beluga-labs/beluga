@@ -117,7 +117,7 @@ export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTop
 export { needsYou };
 import { ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, macChatTarget, YOUR_COMPUTER } from '../shared/assistant.js';
 import { cardsOf, joinMovedTurns } from '../shared/joined-turns.js';
-import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, placeSteered, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
+import { NO_ANSWER, STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, isNoAnswer, placeSteered, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
 import { dockerFor, dockerState, dockerWhose } from '../shared/docker-seen.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
@@ -593,7 +593,7 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     name: clip(item.owner === me || !item.owner ? agentName(item.agent) : agentLabel(item.agent, item.ownerName, false), 100),
     agent: item.agent ?? CLAUDE_AGENT,
     // A failed turn's words without the facts the Mac keeps for Show details (shared/run-failure.ts).
-    prose: shows(claudeProse(item.status === 'error' ? failureText(item.text) : item.text)),
+    prose: shows(claudeProse(item.status === 'error' ? failureText(item.text) : isNoAnswer(item.text) ? NO_ANSWER : item.text)),
     ts: item.ts,
     ...(item.origin ? { origin: { ref: clip(item.origin.ref, 400), title: clip(item.origin.title, 200), agent: clip(item.origin.agent.label, 64), ...(item.origin.sentinel ? { sentinel: clip(item.origin.sentinel.name, 200) } : {}), ...originWords(item) } } : {}),
     ...(status ? { status } : {}),

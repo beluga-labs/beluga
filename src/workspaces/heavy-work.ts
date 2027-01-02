@@ -4,7 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { belugaHome } from '../core/home.js';
 import { execFile } from '../core/proc.js';
-import { HEAVY_KINDS, HEAVY_WORK_DEFAULT, type HeavyBudget, type HeavyKind, type HeavyRun, type HeavyStatus, type HeavyWaiting, type HeavyWhat, type HeavyWork, type MachineSize, heavyBudget } from '../shared/heavy-work.js';
+import { HEAVY_KINDS, HEAVY_WORK_DEFAULT, type HeavyBudget, type HeavyKind, type HeavyRun, type HeavyStatus, type HeavyWaiting, type HeavyWhat, type HeavyWork, type MachineSize, FIRST_GUESS_GB, TARGETED_GB, heavyBudget } from '../shared/heavy-work.js';
 import { AMP, keepsRunning, simpleCommands } from './test-procs.js';
 
 /**
@@ -12,6 +12,9 @@ import { AMP, keepsRunning, simpleCommands } from './test-procs.js';
  * (agent/runtime/claude/runner.ts); a heavy one (tests, builds, type checks) is wrapped in the shell
  * so it first takes one of this computer's slots, from a small plain-Node gate script, and gives it
  * back when it ends. A slot carries the shell's pid: a command killed outright frees its slot too.
+ * A turn needs memory too, not only a free slot: what a command took before (learned.json, measured
+ * while it runs) must fit beside what the running ones have still to take. A command that starts
+ * several at once (`tsc & tsc & wait`) is one turn that needs the memory of them all.
  * While it waits, the command's output says what it waits for; a foreground one gives up before
  * Claude Code's own timeout would and says to do other work, a background one waits its turn.
  * The gated run gets its share of workers through the variables test runners and builds read, exported
@@ -112,14 +115,21 @@ function heavyWords(words: readonly string[]): boolean {
 
 /**
  * Whether a Bash command is heavy work: a test runner, a package's test/build/typecheck/lint script,
- * a compiler's build. Never a dev server, watch mode, an install, or a command sent off with `&`
- * (it goes on after the command returns: its slot couldn't be given back at the right time).
+ * a compiler's build. Never a dev server, watch mode, an install, or one kept running on purpose.
+ * One sent off with `&` counts: most are waited for (`tsc & tsc & wait`), and for one that isn't the
+ * gate keeps the turn until what it left running ends (`give`).
  */
 export function isHeavyCommand(command: unknown): boolean {
   if (typeof command !== 'string' || !command.trim()) return false;
-  if (AMP.test(command) || keepsRunning(command)) return false;
-  return simpleCommands(command).some(heavyWords);
+  return !keepsRunning(command) && heavyParts(command).length > 0;
 }
+
+/** Text a command writes or feeds to a program (`python3 - <<'E' … E`) taken out: it isn't run by the shell. Fed to a shell, it is. */
+const withoutHeredocs = (command: string): string =>
+  command.replace(/^(.*?)<<-?[ \t]*(['"]?)([\w-]+)\2(.*)\n([\s\S]*?\n)?[ \t]*\3[ \t]*$/gm, (all, before: string, _q, _mark, after: string) => (/(^|[\s;&|(/])(ba|z)?sh(\s+-\w+)*\s*$/.test(before) ? all : `${before} ${after}`));
+
+/** The heavy simple commands in a command line. */
+const heavyParts = (command: string): string[][] => simpleCommands(withoutHeredocs(command)).filter(heavyWords);
 
 // ── What a heavy command is, in words (BLG-1427) ─────────────────────────────────────────────────
 
@@ -145,7 +155,7 @@ function kindOf(w: readonly string[]): HeavyKind {
 /** What a heavy command is: its kind, the test files it names, and where it runs. Undefined when it isn't heavy. */
 export function describeHeavy(command: unknown, cwd: string): HeavyWhat | undefined {
   if (!isHeavyCommand(command)) return undefined;
-  const words = simpleCommands(String(command)).find(heavyWords);
+  const words = heavyParts(String(command))[0];
   if (!words) return undefined;
   const w = programOf(words);
   const targets = [...new Set(w.slice(1).filter((a) => !a.startsWith('-') && TEST_FILE.test(a)).map((a) => base(a.replace(/::\S+$|:\d+$/, ''))))];
@@ -154,6 +164,48 @@ export function describeHeavy(command: unknown, cwd: string): HeavyWhat | undefi
 
 /** A short run of a few named test files or specs: it goes ahead past the limit while memory is fine. */
 export const isTargetedRun = (what: HeavyWhat | undefined): boolean => Boolean(what && (what.kind === 'tests' || what.kind === 'e2e') && what.targets.length > 0 && what.targets.length <= TARGETED_MAX);
+
+// ── The memory it needs ──────────────────────────────────────────────────────────────────────────
+
+/** The measured peaks by command, in GB (`learned.json`); at most this many are kept. */
+const LEARNED_MAX = 300;
+const learnedFile = (home = belugaHome()): string => path.join(heavyDir(home), 'learned.json');
+
+function learned(home = belugaHome()): Record<string, number> {
+  try {
+    const raw = JSON.parse(readFileSync(learnedFile(home), 'utf8')) as unknown;
+    return raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, number] => typeof e[1] === 'number' && e[1] > 0)) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The peaks with one more run in: a higher one counts at once, a lower one slowly (a run may be short, or pushed out to disk). */
+export function withPeak(peaks: Readonly<Record<string, number>>, key: string, gb: number): Record<string, number> {
+  const { [key]: old, ...rest } = peaks;
+  const next = old !== undefined && gb < old ? old * 0.8 + gb * 0.2 : gb;
+  return Object.fromEntries([...Object.entries(rest), [key, Math.round(next * 100) / 100] as const].slice(-LEARNED_MAX));
+}
+
+/** What a command is filed under: the project (all its worktrees alike) and what it runs, without the files it names. */
+function keyOf(parts: readonly string[][], cwd: string): string {
+  const one = (words: readonly string[]): string => {
+    const w = programOf(words);
+    const program = (w[0] ?? '').replace(/^\(+/, '');
+    const named = w.slice(1).some((a) => TEST_FILE.test(a));
+    return [program.includes('/') ? path.basename(path.dirname(program)) + '/' + base(program) : program, ...w.slice(1).filter((a) => /^[\w:.-]+$/.test(a) && !a.startsWith('-') && !TEST_FILE.test(a)).slice(0, 2), ...(named ? ['(files)'] : [])].join(' ');
+  };
+  return `${path.basename(path.dirname(cwd))}: ${parts.map(one).join(' + ')}`.slice(0, 300);
+}
+
+/** What a heavy command is expected to take (GB), and what its peak is filed under. */
+export function heavyNeed(command: string, cwd: string, peaks: Readonly<Record<string, number>>): { gb: number; key: string } {
+  const parts = heavyParts(command);
+  const key = keyOf(parts, cwd);
+  const each = isTargetedRun(describeHeavy(command, cwd)) ? TARGETED_GB : FIRST_GUESS_GB;
+  // Sent off with `&`, they run side by side; else one after the other.
+  return { key, gb: peaks[key] ?? each * (AMP.test(withoutHeredocs(command)) ? Math.max(1, parts.length) : 1) };
+}
 
 // ── The gate script ──────────────────────────────────────────────────────────────────────────────
 
@@ -170,11 +222,15 @@ export const GAVE_UP = 75;
  *     appears (Run now), or at once when meta.light (a short targeted run) and memory isn't low.
  *   give <dir> <id>
  *     frees the slot taken with <id>.
- * A slot whose pid is gone is free. While free memory is under <lowMemory>% only one runs.
+ * A slot whose pid is gone is free. With others running, one starts only when its memory (meta.gb)
+ * fits: the room there was without heavy work (roomGB), less what the running ones take at their
+ * peak, less its own, stays over <lowMemory>%, and macOS says nothing of memory pressure. Those waiting longer go first.
+ * One decides at a time (gate.lock), so several that come at once don't all count the same memory.
  */
 export const GATE_SCRIPT = `// Beluga: heavy work (tests, builds) takes turns on this computer (BLG-1212, BLG-1427).
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const [verb, dir, id, pidArg, runsArg, workersArg, lowArg, waitArg, label = '', metaArg = '{}'] = process.argv.slice(2);
@@ -204,6 +260,7 @@ const statSafe = (file) => {
 };
 /** The slots held now; a dead holder's slot is freed on the way. */
 const held = () => {
+  const now = Date.now();
   let names = [];
   try {
     names = readdirSync(dir).filter((n) => /^slot-[\\w.-]+\\.json$/.test(n));
@@ -212,13 +269,87 @@ const held = () => {
   for (const name of names) {
     const file = path.join(dir, name);
     const slot = read(file);
-    if (slot && typeof slot.pid === 'number' && alive(slot.pid)) out.push({ file, ...slot });
+    if (slot && typeof slot.pid === 'number' && [slot.pid, ...(slot.pids || [])].some(alive) && !(slot.until < now)) out.push({ file, ...slot });
     else if (slot || Date.now() - (statSafe(file) ?? 0) > 5000) rmSync(file, { force: true });
   }
   return out;
 };
+/** Tests only: this computer's memory as a file says ({ totalGB, free, pressure }). */
+const pretend = process.env.BELUGA_HEAVY_MEMORY ? () => read(process.env.BELUGA_HEAVY_MEMORY) || {} : undefined;
+const totalGB = () => (pretend ? pretend().totalGB : os.totalmem() / 1024 ** 3);
+/** macOS itself says memory is short (2: warning, 4: critical). */
+const pressed = () => {
+  if (pretend) return pretend().pressure > 1;
+  if (process.platform !== 'darwin') return false;
+  try {
+    return Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], { encoding: 'utf8', timeout: 2000 }).trim()) > 1;
+  } catch {
+    return false;
+  }
+};
+/** Every process: its parent, memory (GB) and command. */
+const processes = () => {
+  try {
+    const rows = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,command='], { encoding: 'utf8', timeout: 5000, maxBuffer: 64 * 1024 * 1024 }).split('\\n');
+    return rows.map((l) => /^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)\\s(.*)$/.exec(l)).filter(Boolean).map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), gb: Number(m[3]) / 1024 ** 2, command: m[4] }));
+  } catch {
+    return [];
+  }
+};
+/** These processes and all they started. */
+const treeOf = (rows, roots) => {
+  const kids = new Map();
+  for (const r of rows) kids.set(r.ppid, [...(kids.get(r.ppid) || []), r]);
+  const out = new Map();
+  const queue = rows.filter((r) => roots.includes(r.pid));
+  while (queue.length) {
+    const r = queue.pop();
+    if (out.has(r.pid)) continue;
+    out.set(r.pid, r);
+    queue.push(...(kids.get(r.pid) || []));
+  }
+  return [...out.values()];
+};
+/** What the running ones hold now (GB), each at most what it is expected to take. */
+const heldGB = (slots) => {
+  const rows = slots.length && !pretend ? processes() : [];
+  return slots.reduce((sum, s) => sum + Math.min(s.gb || 0, treeOf(rows, [s.pid, ...(s.pids || [])]).reduce((n, r) => n + r.gb, 0)), 0);
+};
+/** How long the system's free memory may lag behind a command that just started (ms). */
+const LAG = 10000;
+/**
+ * The memory heavy work has on this computer, as if none of it ran (GB). Kept in each slot (room) from
+ * before it started: free memory read later lags, and swapping makes it look better than it is.
+ */
+const roomGB = (slots, free) => {
+  const now = (free / 100) * totalGB() + heldGB(slots);
+  const before = slots.filter((s) => s.room > 0).sort((a, b) => a.since - b.since);
+  return { now: before[0] ? Math.min(now, before[0].room) : now, keep: before.some((s) => Date.now() - s.since < LAG) ? Math.min(now, ...before.map((s) => s.room)) : now };
+};
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** One gate decides at a time. Undefined when the lock stays taken: try again later. */
+const alone = (fn) => {
+  const lock = path.join(dir, 'gate.lock');
+  for (let i = 0; i < 100; i++) {
+    try {
+      closeSync(openSync(lock, 'wx', 0o600));
+    } catch {
+      // Left by a gate that was killed: deciding takes well under a second.
+      if (Date.now() - (statSafe(lock) ?? Date.now()) > 15000) rmSync(lock, { force: true });
+      sleep(50);
+      continue;
+    }
+    try {
+      return fn();
+    } finally {
+      rmSync(lock, { force: true });
+    }
+  }
+  return undefined;
+};
 /** Free memory, in percent: macOS's memory level, Linux's MemAvailable; unknown: 100. */
 const freeMemory = () => {
+  if (pretend) return pretend().free;
   try {
     if (process.platform === 'darwin') return Number(execFileSync('sysctl', ['-n', 'kern.memorystatus_level'], { windowsHide: true, encoding: 'utf8', timeout: 2000 }).trim()) || 100;
     if (process.platform === 'linux') {
@@ -230,8 +361,17 @@ const freeMemory = () => {
   return 100;
 };
 
+const STILL_HEAVY = /(^|[\\s/])(vitest|jest|mocha|playwright|tsc|vue-tsc|eslint|pytest|mypy|pyright|rspec|cargo|xcodebuild|gradlew?|mvn|go (test|build|vet)|(npm|pnpm|yarn|bun|make)( run)? [\\w:.-]*(test|build|check|lint|e2e)[\\w:.-]*)(\\s|\\.[cm]?js|$)/;
+
 if (verb === 'give') {
-  for (const slot of held()) if (slot.id === id) rmSync(slot.file, { force: true });
+  for (const slot of held()) {
+    if (slot.id !== id) continue;
+    // Sent off with & and not waited for: what it left running keeps the turn until it ends (15 min at most).
+    const rows = slot.detached ? processes() : [];
+    const left = rows.filter((r) => r.ppid === slot.pid && r.pid !== process.pid && treeOf(rows, [r.pid]).some((x) => STILL_HEAVY.test(x.command) && !x.command.includes('gate.mjs')));
+    if (left.length) writeFileSync(slot.file, JSON.stringify({ ...slot, file: undefined, detached: false, pid: left[0].pid, pids: left.map((r) => r.pid), until: Date.now() + 15 * 60000 }), { mode: 0o600 });
+    else rmSync(slot.file, { force: true });
+  }
   process.exit(0);
 }
 if (verb !== 'take') process.exit(0);
@@ -256,11 +396,12 @@ process.on('exit', () => {
 });
 let told = 0;
 let saidWhy = '';
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const need = Number(meta.gb) || 0;
+let roomNow = 0;
 const takeSlot = (name, extra) => {
   try {
     const fd = openSync(path.join(dir, name), 'wx', 0o600);
-    writeSync(fd, JSON.stringify({ pid, id, label, since: Date.now(), ...(what ? { what } : {}), ...(extra ? { extra: true } : {}) }));
+    writeSync(fd, JSON.stringify({ pid, id, label, since: Date.now(), ...(what ? { what } : {}), ...(need ? { gb: need } : {}), ...(roomNow ? { room: roomNow } : {}), ...(meta.key ? { key: meta.key } : {}), ...(meta.detached ? { detached: true } : {}), ...(extra ? { extra: true } : {}) }));
     closeSync(fd);
     return true;
   } catch {
@@ -276,21 +417,44 @@ const go = (why) => {
   process.exit(0);
 };
 
-for (;;) {
+/** Someone who has waited longer goes first. */
+const othersAhead = () => {
+  try {
+    return readdirSync(dir).some((n) => {
+      if (!/^wait-[\\w-]+\\.json$/.test(n) || n === 'wait-' + id + '.json') return false;
+      const w = read(path.join(dir, n));
+      return Boolean(w && typeof w.pid === 'number' && alive(w.pid) && (w.since < started || (w.since === started && String(w.id) < id)));
+    });
+  } catch {
+    return false;
+  }
+};
+/** Takes a turn when there is one: 'go', or why not ('turns', 'memory'). */
+const decide = () => {
   const now = held();
   const free = freeMemory();
-  const tight = free < low;
-  const limit = tight ? 1 : runs;
-  if (now.length < limit) for (let n = 0; n < runs; n++) if (takeSlot('slot-' + n + '.json', false)) go();
+  // With nothing else running one always starts, so nothing waits for memory that other programs hold.
+  const room = roomGB(now, free);
+  const taken = now.reduce((n, s) => n + (s.gb || 0), 0);
+  const fits = !now.length || (!pressed() && free >= low && room.now - taken - need >= (low / 100) * totalGB());
+  roomNow = room.keep;
+  if (now.length < runs && fits && !othersAhead()) for (let n = 0; n < runs; n++) if (takeSlot('slot-' + n + '.json', false)) return { now, free, go: true };
+  // A short run of a few named test files doesn't wait for a turn while there's memory for it.
+  if (meta.light && fits && takeSlot('slot-x-' + id + '.json', true)) return { now, free, go: true };
+  return { now, free, why: fits ? 'turns' : 'memory' };
+};
+
+let last = { now: [], free: 100, why: 'turns' };
+for (;;) {
   // Run now (Beluga's chat or Settings): past the limit, at once.
   if (existsSync(goFile) && takeSlot('slot-x-' + id + '.json', true)) go('started now, past the limit: you chose Run now in Beluga.');
-  // A short run of a few named test files doesn't wait while memory is fine.
-  if (meta.light && !tight && takeSlot('slot-x-' + id + '.json', true)) go();
-  const why = tight ? 'memory' : 'turns';
+  last = alone(decide) ?? last;
+  if (last.go) go();
+  const { now, free, why } = last;
   if (why !== saidWhy) {
     saidWhy = why;
     try {
-      writeFileSync(waitFile, JSON.stringify({ pid: process.pid, id, label, since: started, reason: why, ...(what ? { what } : {}) }), { mode: 0o600 });
+      writeFileSync(waitFile, JSON.stringify({ pid: process.pid, id, label, since: started, reason: why, ...(need ? { needGB: need } : {}), ...(what ? { what } : {}) }), { mode: 0o600 });
     } catch {}
   }
   const waited = (Date.now() - started) / 1000;
@@ -301,8 +465,8 @@ for (;;) {
   }
   if (Date.now() - told > 30000) {
     told = Date.now();
-    const why = tight ? 'memory is low (' + free + '% free), so one at a time' : runs + ' at once on this computer';
-    say('waiting for a turn for heavy work (' + why + '). Running: ' + (now.map((s) => s.label).join('; ') || 'starting') + '. The user can start it now from Beluga.');
+    const because = why === 'memory' ? 'not enough memory for one more: ' + free + '% free' + (need ? ', it needs about ' + Math.max(1, Math.round(need)) + ' GB' : '') : 'up to ' + runs + ' at once on this computer';
+    say('waiting for a turn for heavy work (' + because + '). Running: ' + (now.map((s) => s.label).join('; ') || 'starting') + '. The user can start it now from Beluga.');
   }
   sleep(1000);
 }
@@ -350,14 +514,16 @@ export interface Gate {
  * the command with the worker variables exported, gives the slot back, and ends with the command's
  * own status. Undefined when there's nothing to change.
  */
-export function gatedBashInput(tool: string, input: Readonly<Record<string, unknown>>, gate: Gate, id: string, label: string, what?: HeavyWhat): Record<string, unknown> | undefined {
+export function gatedBashInput(tool: string, input: Readonly<Record<string, unknown>>, gate: Gate, id: string, label: string, what?: HeavyWhat, need?: { gb: number; key: string }): Record<string, unknown> | undefined {
   const command = input.command;
   if (tool !== 'Bash' || typeof command !== 'string' || command.includes(gate.script) || !isHeavyCommand(command)) return undefined;
   const wait = input.run_in_background === true ? 0 : maxWaitSec(input.timeout);
   const call = (verb: string, ...rest: string[]): string => [q(gate.node), q(gate.script), verb, q(gate.slots), q(id), ...rest].join(' ');
   const { runs, workers, lowMemory } = gate.budget;
   // What it is (for Settings and the chat), and whether it's a short targeted run that needn't wait (BLG-1427).
-  const meta = what ? [q(JSON.stringify({ what, ...(isTargetedRun(what) ? { light: true } : {}) }))] : [];
+  // And the memory it is expected to take, and whether it may leave something running (`npm test &`, no `wait` after).
+  const detached = AMP.test(withoutHeredocs(command)) && !/(^|[\s;&|(])wait(\s|;|\)|$)[^&]*$/.test(withoutHeredocs(command));
+  const meta = what ? [q(JSON.stringify({ what, ...(isTargetedRun(what) ? { light: true } : {}), ...(need ?? {}), ...(detached ? { detached: true } : {}) }))] : [];
   const take = call('take', '$$', String(runs), String(workers), String(lowMemory), String(wait), q(label.slice(0, 120)), ...meta);
   return {
     ...input,
@@ -393,7 +559,86 @@ export function heavyBashInput(tool: string, input: Readonly<Record<string, unkn
   const gate = currentGate();
   if (!gate) return undefined;
   const command = String(input.command).replace(/\s+/g, ' ').trim();
-  return gatedBashInput(tool, input, gate, gateId(toolUseId), `${path.basename(cwd)}: ${command.slice(0, 80)}`, describeHeavy(input.command, cwd));
+  const need = heavyNeed(String(input.command), cwd, learned());
+  measureHeavy();
+  return gatedBashInput(tool, input, gate, gateId(toolUseId), `${path.basename(cwd)}: ${command.slice(0, 80)}`, describeHeavy(input.command, cwd), need);
+}
+
+// ── What it really takes ─────────────────────────────────────────────────────────────────────────
+
+const MEASURE_MS = 3000;
+/** With nothing running this long, measuring stops (the next heavy command starts it again). */
+const MEASURE_IDLE = 30;
+
+/**
+ * What lists every process with its memory. On a Mac its footprint (top): ps counts only what is in
+ * memory now, and macOS compresses even a busy compiler's when room is short (a type check of 4 GB read as 1.3).
+ */
+const MEMORY_LIST: readonly [string, readonly string[]] = process.platform === 'darwin' ? ['top', ['-l', '1', '-F', '-R', '-stats', 'pid,ppid,mem']] : ['ps', ['-axo', 'pid=,ppid=,rss=']];
+
+const UNIT_KB: Readonly<Record<string, number>> = { B: 1 / 1024, K: 1, M: 1024, G: 1024 ** 2, T: 1024 ** 3 };
+
+/** The memory (GB) of these processes and all they started, from rows of pid, parent and memory ("4172M"; KB without a unit). */
+export function memoryOf(rows: string, roots: readonly number[]): number {
+  const kids = new Map<number, number[]>();
+  const rss = new Map<number, number>();
+  for (const line of rows.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+(?:\.\d+)?)([BKMGT]?)[+-]?\s*$/.exec(line);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    const ppid = Number(m[2]);
+    rss.set(pid, Number(m[3]) * (UNIT_KB[m[4]!] ?? 1));
+    kids.set(ppid, [...(kids.get(ppid) ?? []), pid]);
+  }
+  const seen = new Set<number>();
+  const queue = [...roots];
+  let total = 0;
+  while (queue.length) {
+    const pid = queue.pop()!;
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    total += rss.get(pid) ?? 0;
+    queue.push(...(kids.get(pid) ?? []));
+  }
+  return total / 1024 ** 2;
+}
+
+let measuring = false;
+
+/** While heavy commands run, look at their memory every 3 s and keep each one's peak for its next turn. */
+function measureHeavy(home = belugaHome()): void {
+  if (measuring || process.platform === 'win32') return;
+  measuring = true;
+  const dir = slotsDir(home);
+  const peaks = new Map<string, { key: string; gb: number }>();
+  let idle = 0;
+  const look = async (): Promise<void> => {
+    const slots = filesIn(dir, SLOT_FILE).map((name) => liveRecord(path.join(dir, name))).filter((r) => r !== undefined);
+    for (const [id, peak] of [...peaks]) {
+      if (slots.some((s) => s.id === id)) continue;
+      peaks.delete(id);
+      writeFileSync(learnedFile(home), JSON.stringify(withPeak(learned(home), peak.key, peak.gb)), { mode: 0o600 });
+    }
+    idle = slots.length ? 0 : idle + 1;
+    if (!slots.length) return;
+    const { stdout } = await promisify(execFile)(MEMORY_LIST[0], [...MEMORY_LIST[1]], { windowsHide: true, encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+    for (const slot of slots) {
+      if (!str(slot.key) || !str(slot.id)) continue;
+      const gb = memoryOf(stdout, pidsOf(slot));
+      if (gb > (peaks.get(str(slot.id))?.gb ?? 0)) peaks.set(str(slot.id), { key: str(slot.key), gb });
+    }
+  };
+  const again = (): void => {
+    setTimeout(() => {
+      look()
+        .catch((err: unknown) => console.warn(`[heavy-work] couldn't measure: ${err instanceof Error ? err.message : String(err)}`))
+        .finally(() => {
+          if (idle < MEASURE_IDLE) again();
+          else measuring = false;
+        });
+    }, MEASURE_MS).unref();
+  };
+  again();
 }
 
 /** Free memory now, in percent (macOS's memory level, Linux's MemAvailable); undefined when unknown. */
@@ -428,13 +673,16 @@ const aliveNow = (pid: number): boolean => {
 const SLOT_FILE = /^slot-[\w.-]+\.json$/;
 const WAIT_FILE = /^wait-[\w-]+\.json$/;
 
+/** The processes a turn is held for: its shell, or what the shell left running. */
+const pidsOf = (rec: Readonly<Record<string, unknown>>): number[] => [rec.pid, ...(Array.isArray(rec.pids) ? rec.pids : [])].filter((p): p is number => typeof p === 'number');
+
 /** A gate's file, read as an object (undefined when gone, torn or its process is gone). */
 function liveRecord(file: string): Record<string, unknown> | undefined {
   try {
     const rec = JSON.parse(readFileSync(file, 'utf8')) as unknown;
     if (!rec || typeof rec !== 'object') return undefined;
-    const pid = (rec as { pid?: unknown }).pid;
-    return typeof pid === 'number' && aliveNow(pid) ? (rec as Record<string, unknown>) : undefined;
+    const record = rec as Record<string, unknown>;
+    return pidsOf(record).some(aliveNow) ? record : undefined;
   } catch {
     return undefined;
   }
@@ -476,7 +724,7 @@ export function waitingHeavy(dir = slotsDir()): HeavyWaiting[] {
     const rec = liveRecord(path.join(dir, name));
     if (!rec || !str(rec.id)) return [];
     const what = whatOf(rec.what);
-    return [{ id: str(rec.id), label: str(rec.label), since: num(rec.since), reason: rec.reason === 'memory' ? ('memory' as const) : ('turns' as const), ...(what ? { what } : {}) }];
+    return [{ id: str(rec.id), label: str(rec.label), since: num(rec.since), reason: rec.reason === 'memory' ? ('memory' as const) : ('turns' as const), ...(num(rec.needGB) ? { needGB: num(rec.needGB) } : {}), ...(what ? { what } : {}) }];
   }).sort((a, b) => a.since - b.since);
 }
 

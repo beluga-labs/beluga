@@ -15,6 +15,12 @@ export const STOPPING_FOR = 'Your agent stops its current step to read this';
 /** What a queued message's card says when Claude took it in while it worked (see AgentHost.steer). */
 export const STEERED_IN = 'Your agent read this while it worked; the answer above covers it.';
 
+/** What a turn's card says when the agent finished and wrote nothing: Beluga's words, never shown as the agent's. */
+export const NO_ANSWER = 'Finished without a written answer.';
+
+/** A card that only says so ("(done)": how older Belugas, here or at a friend's, wrote it). */
+export const isNoAnswer = (text: string): boolean => text === NO_ANSWER || text === '(done)';
+
 /**
  * A message read mid-turn (B2-158): its card ends as done with STEERED_IN, but its turn is the one it
  * was read in, so that card's end is never a turn's end (the running turn's end is).

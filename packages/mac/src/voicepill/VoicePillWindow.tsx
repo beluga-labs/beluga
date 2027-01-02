@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { connect, inApp } from '../lib/boot.js';
 import { FOLLOW, type Followed } from '../lib/dictation-away.js';
 import { HOLD_MS } from '../lib/dictation-model.js';
-import { answerDictation, askAbout, cancelDictation, dictateThrough, dictationNote, dictateTo, finishDictation, getDictation, startDictation, stopDictation, useDictation } from '../lib/dictation.js';
+import { answerDictation, askAbout, cancelDictation, dictateThrough, dictationNote, dictateTo, finishDictation, getDictation, heardSpeech, startDictation, stopDictation, useDictation } from '../lib/dictation.js';
 import { type DictationAnswer, questionOf } from '../lib/dictation-question.js';
 import { getPrefs } from '../lib/prefs.js';
 import { HISTORY_ID } from '../lib/dictation-history.js';
@@ -44,6 +44,10 @@ const PASTED: Readonly<Record<Exclude<Pasted, 'pasted'>, string>> = {
 const CONNECTED_MS = 10 * 60_000;
 
 const native = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => (await import('@tauri-apps/api/core')).invoke<T>(command, args);
+
+/** What the page says about its keys, one after another: two at once could arrive the other way round, and Return would be let go while it listens. */
+let keysTurn: Promise<unknown> = Promise.resolve();
+const inTurn = (command: string, args?: Record<string, unknown>): void => void (keysTurn = keysTurn.then(() => native(command, args)).catch(() => undefined));
 
 let link: Promise<SocketClient> | undefined;
 let unlink: ReturnType<typeof setTimeout> | undefined;
@@ -92,7 +96,7 @@ export function VoicePillWindow() {
       setThere(false);
       leaving.current = setTimeout(() => {
         setSaid(undefined);
-        if (getDictation().kind === 'off') void native('voice_pill_hide');
+        if (getDictation().kind === 'off') inTurn('voice_pill_hide');
       }, LEAVES_MS);
     }, after);
   };
@@ -241,7 +245,8 @@ export function VoicePillWindow() {
         downAt.current = 0;
         if (now.kind === 'kept') return copy();
         if (now.kind === 'failed') return answer('retry');
-        if (now.kind === 'listening') void finishDictation({ send: false });
+        // Also what you said while it still got ready.
+        if (now.kind === 'listening' || (now.kind === 'getting' && heardSpeech())) void finishDictation({ send: false });
         return;
       }
       if (k !== 'up') {
@@ -299,15 +304,16 @@ export function VoicePillWindow() {
     };
   }, []);
 
-  // Return is the pill's only while it listens or asks: the app you're in has it back at once. Clicks reach it while it asks.
+  // Return is the pill's only while it gets ready, listens or asks: the app you're in has it back at once. Clicks reach it while it asks.
   const itAsks = d.kind === 'off' && Boolean(followed.state && questionOf(followed.state));
   asksThere.current = itAsks;
   const asks = Boolean(questionOf(d)) || list;
   const takesReturn = d.kind === 'kept' || d.kind === 'failed';
-  const listening = d.kind === 'listening';
+  // Getting ready too, or a quick Return is lost. Not for the minutes a model takes to come.
+  const listening = d.kind === 'listening' || (d.kind === 'getting' && d.progress === 0);
   useEffect(() => {
     if (!inApp()) return;
-    const say = (): void => void native('voice_pill_listening', { on: listening || takesReturn || list, asks: asks || itAsks, list }).catch(() => undefined);
+    const say = (): void => inTurn('voice_pill_listening', { on: listening || takesReturn || list, asks: asks || itAsks, list });
     say();
     // Said again while it listens: the keyboard gets Return back by itself when this page stops saying so.
     const t = listening || list ? setInterval(say, 60_000) : undefined;

@@ -56,7 +56,7 @@ import { isImportedItem } from '../agent/transcript.js';
 import { PHONE_LOOK_TOOLS } from '../agent/phone-tools.js';
 import type { StepPage, StepRecord } from '../shared/steps.js';
 import type { CommandTimes } from './command-times.js';
-import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK } from '../shared/claude-notices.js';
+import { NO_ANSWER, READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK } from '../shared/claude-notices.js';
 import { span } from '../shared/clock.js';
 import { TERM_BUSY } from '../shared/terminal-keys.js';
 import { CONTINUE_PROMPT, RunFailedError, decodeFailure, midStepNote, midStepStop, ranOn } from '../shared/run-failure.js';
@@ -1870,7 +1870,7 @@ export class AgentHost {
       },
       onDone: (final) => {
         this.steps.flush(runKey(body.requestId));
-        emit('done', final || '(done)');
+        emit('done', final || NO_ANSWER);
       },
       onError: (reason) => emit('error', reason),
     });
@@ -1939,7 +1939,7 @@ export class AgentHost {
       onDone: (final) => {
         settled();
         this.steps.flush(runKey(body.requestId));
-        emit('done', final || '(done)');
+        emit('done', final || NO_ANSWER);
       },
       onError: (reason) => {
         settled();
@@ -2896,7 +2896,7 @@ export class AgentHost {
       // No answer, its last tool call cut off by something Beluga didn't do (Claude Code, the OS): said as such, never a finished turn.
       const cut = !moves.over && !final?.trim() && lastTool?.status === 'error' && /\binterrupted\b/i.test(lastTool.output ?? '') ? UNKNOWN_CUT : undefined;
       if (cut) lane.cutStep = cut;
-      this.emitAgent(body.requestId, from, cut ? 'error' : 'done', cut ? midStepStop(cut) : moves.answer(final) || '(done)', body.channel);
+      this.emitAgent(body.requestId, from, cut ? 'error' : 'done', cut ? midStepStop(cut) : moves.answer(final) || NO_ANSWER, body.channel);
       await night?.end({ ok: !cut, ...(cut ? { why: cut } : {}) }).catch(() => undefined);
     } catch (err) {
       const later = lane.goesLater;

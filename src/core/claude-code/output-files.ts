@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdir
 import path from 'node:path';
 import { isSecretPath } from '../shares.js';
 import { redactSecrets } from '../../shared/steps.js';
-import { AGENT_SCRATCH_DIR, agentScratchName } from '../../shared/scratch-dir.js';
+import { AGENT_ABOUT_FILE, AGENT_SCRATCH_DIR, agentScratchName } from '../../shared/scratch-dir.js';
 import { soundMime } from '../../shared/typed-cells.js';
 import type { CcOutput, CcOutputFile } from './model.js';
 import { MAX_OUTPUTS, type OutputRef, outputKind } from './outputs.js';
@@ -42,6 +42,19 @@ const VIDEO_MIME: Readonly<Record<string, string>> = { '.mp4': 'video/mp4', '.m4
 /** A sub-agent's own scratch folder, from where its session runs and the call that started it. */
 export const agentScratchDir = (sessionCwd: string, toolUseId: string): string => path.join(sessionCwd, AGENT_SCRATCH_DIR, agentScratchName(toolUseId));
 
+/**
+ * Where that folder is: in the worktree the agent started in (its shell may have been in a folder of
+ * it), which can be another than its session's. None made yet: where its session runs.
+ */
+export function findAgentScratch(sessionCwd: string, agentCwd: string | undefined, toolUseId: string): { root: string; dir: string } {
+  for (let at = agentCwd; at; at = path.dirname(at)) {
+    const dir = agentScratchDir(at, toolUseId);
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return { root: at, dir };
+    if (path.dirname(at) === at) break;
+  }
+  return { root: sessionCwd, dir: agentScratchDir(sessionCwd, toolUseId) };
+}
+
 /** The folder is real all the way down from the session's folder (no link out of it). */
 function noLinks(root: string, dir: string): boolean {
   let at = root;
@@ -69,6 +82,7 @@ function scratchFiles(root: string, dir: string): OutputRef[] {
     }
     for (const name of names) {
       if (out.length >= MAX_OUTPUTS) return;
+      if (name === AGENT_ABOUT_FILE) continue;
       const p = path.join(at, name);
       const st = lstatSync(p, { throwIfNoEntry: false });
       if (st?.isDirectory() && depth < SCRATCH_DEPTH) walk(p, depth + 1);
