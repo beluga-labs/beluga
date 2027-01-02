@@ -66,7 +66,7 @@ Each sentinel has its own conversation, kept with the Sentinel chat's (`src/core
 - **Why a run failed**, in Beluga's words, when it couldn't look into it (see It mends itself).
 - **A question** with two to four answers to tap. A run asks with `whale_ask_user`. The question shows in the chat, in the pod, as a notification and on the phone. Your answer goes to the sentinel's agent as your words, with the question quoted as material.
 - **A word during a run**, with `whale_tell_user`: three at most per run.
-- **An offer**, once: when it first keeps numbers that no dashboard shows, it asks where you want them: on your dashboard, on your desktop, or not now. Beluga does that itself when you tap an answer.
+- **An offer**, once: when it first keeps numbers that no dashboard shows, it asks where you want them: on your dashboard, on your desktop, or not now. Beluga does that itself when you tap an answer, and the whale says which dashboard it used (§8, Which dashboard).
 
 - **Where to tell you**, once: when you turn it on for the first time, it asks if you want it on your phone too, or only when it matters (`BotVoice.asksReach`). With no phone paired, the answer says how to pair one. It doesn't ask when you said it already, when its settings were changed by hand, or while another whale waits for the same answer. So turning on several at once asks once.
 
@@ -424,6 +424,7 @@ Before it is turned on, a card over the message box shows the plan in three line
 
 - **What a tile can be.** Number, goal (a ring on its way), chart, parts (a ring) and largest first (bars), days (a calendar), table, how the runs went, a whale speaking, who runs next, and a heading (`tileParts`, `tileDays`, `tileLines` in `dashboard-model.ts`, pure). A raw answer or a long report is not for a dashboard: it stays in the chat of who fetched it. A tile of one from before keeps working, and the picker has them folded away under **Its raw answers**.
 - **Ready ones.** **New Dashboard** offers Money, My Site, Audience, Code and Today (`dashboard-recipes.ts`), drawn small as they will look, or an empty one. A ready one uses the sentinels you have and makes what is missing, asleep.
+- **Which dashboard** (`fitting-dashboard.ts`). When you tap yes to a whale's offer, its numbers go on the dashboard that shows this whale already, so one you put it on yourself always wins. Else they go on the one with the most tiles of its project's other whales, else on the one named after the project. A full one is passed over. When none fits, Beluga makes a new one with the project's name. It doesn't ask again, because you said yes already. A whale with no project goes on **Everything** or **Overview**, and Overview is made when there is neither. Tiles that are there already never move.
 - **Its colour.** A dashboard can have one of the pod's quiet colours. It washes the page and leads its charts.
 - **Full Screen** shows it alone and large, for a screen on a wall (`board/Wall.tsx`). Escape leaves.
 - **Moving a tile.** Take it anywhere but its buttons. A copy follows the pointer, the others glide out of the way, and its place shows where it lands. Escape puts it back. ⌥ and an arrow moves the one in focus (`board/`).
