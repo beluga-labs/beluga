@@ -29,11 +29,14 @@ export interface WebPageData {
 
 export const webWindowPath = (): string => path.join(belugaHome(), 'web-window.json');
 
+/** What the page reads. */
+export const pageData = ({ version, window, home, phone, companion, frames, direct }: WebPageData): object => ({ web: true, token: WEB_HELLO_TOKEN, ipc: IPC_VERSION, version, ...(home ? { home } : {}), ...(phone ? { phone: true } : {}), ...(companion ? { companion: true } : {}), ...(frames ? { frames } : {}), ...(direct ? { direct } : {}), platform: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux', window });
+
 /** The page with its data as a JSON block: first in the head, so it's there before any script looks. Not a script, so the CSP lets it be. */
-export function pageWith(html: string, { version, window, home, phone, companion, frames, direct }: WebPageData): string {
+export function pageWith(html: string, all: WebPageData): string {
   // `<` can't be written out in it: no value ends the block early.
-  const data = JSON.stringify({ web: true, token: WEB_HELLO_TOKEN, ipc: IPC_VERSION, version, ...(home ? { home } : {}), ...(phone ? { phone: true } : {}), ...(companion ? { companion: true } : {}), ...(frames ? { frames } : {}), ...(direct ? { direct } : {}), platform: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux', window }).replaceAll('<', '\\u003c');
-  return html.replace('<head>', () => `<head>\n    <script type="application/json" id="beluga-web">${data}</script>${direct === undefined ? '' : '\n    <script src="/link.js"></script>'}`);
+  const data = JSON.stringify(pageData(all)).replaceAll('<', '\\u003c');
+  return html.replace('<head>', () => `<head>\n    <script type="application/json" id="beluga-web">${data}</script>${all.direct === undefined ? '' : '\n    <script src="/link.js"></script>'}`);
 }
 
 /** This Beluga's own name for a browser to know it by: random, made once, says nothing of it. */

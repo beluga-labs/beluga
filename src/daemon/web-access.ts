@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage } from 'node:http';
@@ -17,7 +18,12 @@ import { Direct, type DirectOptions, type WayAround } from '../direct/direct.js'
 import { aroundOf } from '../direct/line.js';
 import { KNOWN_POINTS } from '../direct/meeting.js';
 import { openTunnel, waitUntilReachable } from '../net/tunnel.js';
+import { writeCode } from '../direct/code.js';
+import { START_PAGE, codeLink } from '../shared/start-page.js';
+import { webBuildOf } from './web-build.js';
 import { isFirstLook, packRoute } from './web-pack.js';
+import { Published } from './web-published.js';
+import { doorRoute, handRoute, pageDataRoute, type StartOptions } from './web-start.js';
 import { straightRoute } from './web-straight.js';
 import { WebPush } from './web-push.js';
 import { UNTIL, filesRoute } from './web-shell.js';
@@ -123,6 +129,8 @@ export interface WebAccessOptions {
   readonly connecting?: Partial<Omit<WebConnectOptions, 'ways'>>;
   /** Coming straight here: its tests' stand-ins. */
   readonly directly?: Partial<DirectOptions>;
+  /** The start page's site (tests, and trying one out: also BELUGA_START_PAGE). */
+  readonly startPage?: string;
   /** A factory locked to its company's Tailscale (BLG-1582): why browsers off the tailnet are refused now, or undefined. */
   readonly offTailnetRefused?: () => string | undefined;
   /** Companion in a browser (web-companion.ts): who takes its link, and what serves its files. */
@@ -160,6 +168,12 @@ export class WebAccess {
   /** Connecting a phone's browser, step by step. */
   readonly connect: WebConnect;
   private readonly handovers: Handovers;
+  /** Where phones open Beluga (docs/web.md, "The start page"), and which computer this is there. */
+  private readonly startPage: string;
+  private readonly published: Published;
+  private pageId?: string;
+  /** The code an iPhone's icon is being made with, of each browser. */
+  private readonly icons = new Map<string, string>();
   /** Which browsers reach this computer without any way in (src/direct says). */
   private readonly findsUs = (session: string): boolean => this.direct.findsUs(session);
   /** Browsers that come straight to this computer, past any address (src/direct). */
@@ -169,6 +183,8 @@ export class WebAccess {
   private tailscaleWanted = false;
   /** Tailscale Funnel instead: the same address, for everyone (one or the other). */
   private funnelWanted = false;
+  /** Phones that came by a code, each code's tries together. */
+  private readonly codeLimiter = new JoinLimiter(PUBLIC_JOIN_LIMITS.perAddress, PUBLIC_JOIN_LIMITS.total, PUBLIC_JOIN_LIMITS.windowMs);
   private readonly funnelLimiter = new JoinLimiter(PUBLIC_JOIN_LIMITS.perAddress, PUBLIC_JOIN_LIMITS.total, PUBLIC_JOIN_LIMITS.windowMs);
 
   constructor(private readonly opts: WebAccessOptions) {
@@ -176,6 +192,8 @@ export class WebAccess {
     this.sessions = opts.sessions ?? new WebSessions({ onRevoke: (id) => this.cutOff(id), needsPassword: () => this.password.isSet });
     this.public = new PublicReach({ ...(opts.log ? { log: opts.log } : {}), onStep: (step, bytes) => this.connect.step(step, bytes), onChange: (state) => void (state?.state !== 'on' && this.leftPublic()), ...opts.publicReach });
     this.handovers = new Handovers();
+    this.startPage = opts.startPage ?? siteFromEnv() ?? START_PAGE;
+    this.published = new Published(this.startPage);
     this.direct = new Direct({
       known: (id) => this.sessions.isKnown(id),
       serve: (stream, session) => (this.server && !this.opts.offTailnetRefused?.() ? this.server.takeDirect(stream, session) : void stream.destroy()),
@@ -188,7 +206,7 @@ export class WebAccess {
     this.connect = new WebConnect({
       ways: {
         open: () => this.openForPhone(),
-        link: (via) => this.sessions.link((via === 'public' ? this.public.state?.url : this.tailscale.state?.url) ?? this.url!),
+        link: (via) => via === 'page' ? this.codeFor(this.sessions.link(this.url!)) : this.sessions.link((via === 'public' ? this.public.state?.url : this.tailscale.state?.url) ?? this.url!),
         forPhones: () => this.publicForPhones,
         close: () => this.stopPublic(),
         knows: (id) => this.sessions.list().some((s) => s.id === id),
@@ -229,7 +247,8 @@ export class WebAccess {
       sessions: this.sessions,
       password: this.password,
       direct: directOf,
-      limitFor: (req) => (directOf(req) !== undefined ? { limiter: this.limiter, who: `direct:${directOf(req)}` } : this.public.carries(req) ? { limiter: this.public.limiter, who: PublicReach.visitor(req) } : throughFunnel(this.tailscale, req) ? { limiter: this.funnelLimiter, who: funnelVisitor(req) } : { limiter: this.limiter, who: req.socket.remoteAddress ?? '?' }),
+      bind: (req, session) => bind(req, session),
+      limitFor: (req) => (this.direct.isNew(directOf(req) ?? '') ? { limiter: this.codeLimiter, who: this.direct.codeOf(directOf(req)!) ?? '?' } : directOf(req) !== undefined ? { limiter: this.limiter, who: `direct:${directOf(req)}` } : this.public.carries(req) ? { limiter: this.public.limiter, who: PublicReach.visitor(req) } : throughFunnel(this.tailscale, req) ? { limiter: this.funnelLimiter, who: funnelVisitor(req) } : { limiter: this.limiter, who: req.socket.remoteAddress ?? '?' }),
       trustedLogin: (req) => this.tailscale.trusted(req),
       // From anywhere, so as public as the link it first came by: nothing without the password.
       isPublic: (req) => directOf(req) !== undefined || this.public.carries(req) || throughFunnel(this.tailscale, req),
@@ -240,6 +259,10 @@ export class WebAccess {
       onLink: (what, userAgent) => this.connect.onLink(what, describeBrowser(userAgent).os),
       ...(this.opts.onWrong ? { onWrong: this.opts.onWrong } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
+    };
+    const bind = (req: IncomingMessage, session: string): Promise<object | undefined> => {
+      const newcomer = directOf(req);
+      return newcomer !== undefined && this.direct.isNew(newcomer) ? this.direct.adopt(newcomer, session) : Promise.resolve(undefined);
     };
     const plugins = this.opts.plugins && new PluginFrames({
       plugins: this.opts.plugins,
@@ -261,7 +284,19 @@ export class WebAccess {
       if (until) res.setHeader(UNTIL, String(until));
       return false;
     };
-    const server = new WebServer({
+    const start: StartOptions = {
+      direct: this.direct,
+      straight: directOf,
+      standing: (id) => this.sessions.standingOf(id),
+      waitMs: (id) => this.sessions.waitFor({ id }),
+      passwordSet: () => this.password.isSet,
+      build: () => buildOf(server),
+      version: this.opts.version ?? 'web',
+      home: () => webHomeId(),
+      data: (req) => server.dataFor(req),
+      until: untilOf,
+    };
+    const server: WebServer = new WebServer({
       door: this.opts.door,
       ...(plugins ? { plugins } : {}),
       host: args.host,
@@ -272,8 +307,8 @@ export class WebAccess {
       // A browser let in (and not locked), or (BLG-655) your own Tailscale login as Serve vouches for it: with a password set, that only takes the link's place.
       authorize: sessionOf,
       until: untilOf,
-      routes: [...doorRoutes(door), handoverRoute({ handovers: this.handovers, sessions: this.sessions, sessionOf, limitFor: door.limitFor, root: () => server.root, onHome: (id, app) => this.connect.onHome(id, app), ...(this.opts.log ? { log: this.opts.log } : {}) })],
-      authedRoutes: [saysUntil, packRoute(() => server.built), activeRoute, straightRoute({ direct: this.direct, sessionOf, straight: directOf, may: (req) => this.public.carries(req) && !this.opts.offTailnetRefused?.(), settled: (id) => this.connect.onDirect(id, 'up'), ticket: (id) => plugins?.ticket(id) }), filesRoute(() => server.root), this.push.route(sessionOf, (session) => this.who(session)), ...(plugins ? [plugins.mods] : []), ...(this.opts.companion ? [this.opts.companion.media] : []), ...this.files.routes(this.opts.log)],
+      routes: [...doorRoutes(door), doorRoute(start), handoverRoute({ bind, handovers: this.handovers, sessions: this.sessions, sessionOf, limitFor: door.limitFor, root: () => server.root, onHome: (id, app) => this.connect.onHome(id, app), ...(this.opts.log ? { log: this.opts.log } : {}) })],
+      authedRoutes: [saysUntil, pageDataRoute(start), handRoute(start, (session) => this.iconFor(session)), packRoute(() => server.built), activeRoute, straightRoute({ direct: this.direct, sessionOf, straight: directOf, may: (req) => this.public.carries(req) && !this.opts.offTailnetRefused?.(), settled: (id) => this.connect.onDirect(id, 'up'), ticket: (id) => plugins?.ticket(id) }), filesRoute(() => server.root), this.push.route(sessionOf, (session) => this.who(session)), ...(plugins ? [plugins.mods] : []), ...(this.opts.companion ? [this.opts.companion.media] : []), ...this.files.routes(this.opts.log)],
       ...(this.opts.companion ? { companion: { adopt: (ws, session) => this.opts.companion!.adopt(ws, this.who(session ?? '')) } } : {}),
       straight: (req) => {
         const known = directOf(req) !== undefined;
@@ -440,8 +475,9 @@ export class WebAccess {
   }
 
   /** The way in a phone comes through: one that is open already, or a new one that goes by itself. */
-  private async openForPhone(): Promise<'public' | 'funnel'> {
+  private async openForPhone(): Promise<'page' | 'public' | 'funnel'> {
     if (this.tailscale.state?.funnel) return 'funnel';
+    if (await this.openStartPage()) return 'page';
     if (this.public.state?.state === 'on') return 'public';
     const fresh = !this.publicWanted && !this.publicForPhones;
     if (fresh) {
@@ -456,6 +492,42 @@ export class WebAccess {
     }
     this.remember();
     return 'public';
+  }
+
+  /** A phone can open Beluga at the start page: its site has this Beluga's page, and somebody passes on the first words. */
+  private async openStartPage(): Promise<boolean> {
+    // A phone with only a code knows the meeting points everyone knows.
+    if (meetingPoints().length || this.opts.offTailnetRefused?.() || !(await this.published.has(buildOf(this.server)))) return false;
+    try {
+      this.pageId = await this.direct.id();
+      // It listens once there is a code to listen for.
+      await this.direct.expect(randomBytes(16).toString('base64url'), Date.now() + 60_000);
+      await this.direct.start();
+      return await this.direct.ready(POINTS_WAIT_MS);
+    } catch (err) {
+      this.opts.log?.(`web: the start page can't be used: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  }
+
+  /** A link's word as a code for the start page. Heard a while longer than it works, so an old one is told so. */
+  private codeFor(link: JoinLink): JoinLink {
+    const word = new URL(link.url).hash.slice(1);
+    void this.direct.expect(word, link.expiresAt + OLD_CODE_MS).catch((err: unknown) => this.opts.log?.(`direct: ${String(err)}`));
+    return { url: codeLink(writeCode({ kind: 'link', word, computer: this.pageId! }), this.startPage), expiresAt: link.expiresAt };
+  }
+
+  /** An iPhone's icon starts with nothing: a code in its address carries the sign-in over, once (web-handover.ts). */
+  private async iconFor(session: string): Promise<string | undefined> {
+    if (!this.sessions.isOpen(session) || this.sessions.list().find((s) => s.id === session)?.of) return undefined;
+    // One at a time: the one before opens nothing any more.
+    this.handovers.forget(session);
+    const before = this.icons.get(session);
+    if (before) await this.direct.unexpect(before);
+    const word = this.handovers.give(session, ICON_MS);
+    this.icons.set(session, word);
+    await this.direct.expect(word, Date.now() + ICON_MS, true);
+    return writeCode({ kind: 'hand', word, computer: await this.direct.id() });
   }
 
   /** Close the public link (the web port stays as it is). */
@@ -609,7 +681,17 @@ export const isPublicFile = (pathname: string): boolean => pathname === '/manife
 const TAILSCALE_SESSION = 'tailscale:';
 const tailscaleSession = (login: string | undefined): string | undefined => (login ? `${TAILSCALE_SESSION}${login}` : undefined);
 
+const buildOf = (server: WebServer | undefined): string | undefined => (server?.root ? webBuildOf(server.root) : undefined);
 const openOnly = (at: Standing | undefined): string | undefined => (at?.state === 'open' ? at.id : undefined);
+/** How long the first meeting point may take before a Cloudflare link is made instead. */
+const POINTS_WAIT_MS = 8_000;
+/** An icon made now opens Beluga with no password if it's first opened within this. */
+const ICON_MS = 60 * 60_000;
+const OLD_CODE_MS = 20 * 60_000;
+const siteFromEnv = (): string | undefined => {
+  const site = belugaEnv('START_PAGE');
+  return site && /^https:\/\/[\w.-]+(?::\d+)?$|^http:\/\/localhost:\d+$/.test(site) ? site : undefined;
+};
 /** Meeting points of your own (`BELUGA_MEETING`, wss:// addresses), before the ones everyone knows. */
 const meetingPoints = (): readonly string[] => (belugaEnv('MEETING') ?? '').split(/[\s,]+/).filter((u) => /^wss:\/\//.test(u));
 const pointsNow = (): readonly string[] => [...new Set([...meetingPoints(), ...KNOWN_POINTS])];

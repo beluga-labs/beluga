@@ -29,12 +29,15 @@ export interface Endpoint {
 
 /** The data block the web port puts in the page it serves (src/daemon/web-page.ts). */
 const servedPage = (): boolean => typeof document !== 'undefined' && document.getElementById('beluga-web') !== null;
-const pageData = (): { readonly platform?: string; readonly version?: string; readonly kept?: boolean } => JSON.parse((typeof document === 'undefined' ? undefined : document.getElementById('beluga-web')?.textContent) ?? '{}') as { platform?: string; version?: string; kept?: boolean };
+const pageData = (): { readonly platform?: string; readonly version?: string; readonly kept?: boolean; readonly published?: boolean } => JSON.parse((typeof document === 'undefined' ? undefined : document.getElementById('beluga-web')?.textContent) ?? '{}') as { platform?: string; version?: string; kept?: boolean; published?: boolean };
 /** The Beluga version this page's code came with, when the web port served it. */
 const pageVersion = pageData().version;
 /** The installed web app's worker opened this page with no answer from the computer (public/sw.js). */
 const kept = pageData().kept === true;
 export const keptPage = (): boolean => kept;
+/** This page is the published one, at the start page's address (docs/web.md): code comes from there alone, so no plugin's mod runs in it. */
+const published = pageData().published === true;
+export const publishedPage = (): boolean => published;
 export const servedVersion = (): string | undefined => pageVersion;
 let served = servedPage();
 if (served) {
@@ -85,7 +88,8 @@ export async function endpoint(): Promise<Endpoint> {
     document.documentElement.dataset.web = 'true';
     return { url: webSocketUrl(location), token: WEB_HELLO_TOKEN };
   }
-  if (!body.url || !body.token) throw new Error('Beluga is not running');
+  // Another address is the development server's word alone: a page that is served anywhere else talks to who served it.
+  if (served || !(import.meta.env?.DEV || ['localhost', '127.0.0.1'].includes(location.hostname)) || !body.url || !body.token) throw new Error('Beluga is not running');
   return { url: body.url, token: body.token };
 }
 

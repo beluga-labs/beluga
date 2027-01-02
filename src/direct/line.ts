@@ -39,13 +39,17 @@ export class Line {
   constructor(
     readonly way: 'direct' | 'around',
     private readonly pipe: Pipe,
-    session: string,
+    /** Whose it is. One that came by a code becomes a browser of yours on it (direct.ts `adopt`): what it asks from then on is that one's. */
+    public session: string,
     serve: (stream: Duplex, session: string) => void,
     private readonly onEnd: (line: Line) => void,
   ) {
+    const whose = (): string => this.session;
     this.door = new FullDoor(
       {
-        deviceId: session,
+        get deviceId() {
+          return whose();
+        },
         send: (frame: MacFrame) => this.say(JSON.stringify(frame)),
         sendBytes: (id, data) => {
           for (let at = 0; at < data.length; at += PIECE) {

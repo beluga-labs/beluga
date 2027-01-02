@@ -1,3 +1,4 @@
+import { computerOf } from '@beluga/direct/code.js';
 import { KNOWN_POINTS, Meeting } from '@beluga/direct/meeting.js';
 import { Lane, type Said, dayOf, newEphemeral, random, readPublic, seal, toHex, topicOf, unseal } from '@beluga/direct/seal.js';
 import { type Kept, keep } from './store.js';
@@ -19,6 +20,9 @@ const REPEAT_MS = [3_000, 6_000, 12_000, 20_000] as const;
 const STUCK_MS = 3_500;
 const SILENT_MS = 3_000;
 const GIVE_UP_MS = 60_000;
+/** A word of the computer's that it's back counts this long. */
+const FRESH_MS = 15 * 60_000;
+const NOW_MS = 60_000;
 const BEAT_MS = 15_000;
 const ANSWER_MS = 4_000;
 /** Coming back to the page: a shorter wait, as you're looking. */
@@ -42,6 +46,8 @@ export class Link {
     private kept: Kept,
     private readonly onPhase: (phase: LinkPhase) => void,
     private readonly onGone: () => void,
+    /** Where what it learns is kept. */
+    private readonly save: (kept: Kept) => Promise<unknown> = keep,
   ) {
     addEventListener('online', () => this.now());
     // Another network under the same page (Wi-Fi to mobile): what it had is dead, though nothing says so yet.
@@ -74,7 +80,17 @@ export class Link {
   learned(words: Pick<Kept, 'points' | 'ice'>): void {
     if (!words.points.length || (words.points.join() === this.kept.points.join() && words.ice.join() === this.kept.ice.join())) return;
     this.kept = { ...this.kept, points: words.points, ice: words.ice };
-    void keep(this.kept).catch(() => undefined);
+    void this.save(this.kept).catch(() => undefined);
+  }
+
+  /** The computer let this browser in: what it came with is replaced by what the two have from now on. The connection stays. */
+  become(kept: Kept): void {
+    this.kept = { ...kept, ...(this.kept.around ? { around: true } : {}) };
+  }
+
+  /** Try at once instead of later. */
+  again(): void {
+    this.now();
   }
 
   stop(): void {
@@ -112,7 +128,7 @@ export class Link {
 
   /** The computer is off, or away: it says so itself when it's back, at the points it was last at. */
   private listen(): void {
-    if (this.ears) return;
+    if (this.ears || this.kept.code) return;
     const ears: { stop: () => void } = { stop: () => undefined };
     this.ears = ears;
     void (async () => {
@@ -121,7 +137,7 @@ export class Link {
       const from = await readPublic(this.kept.computer);
       if (this.ears !== ears) return;
       const at = (this.kept.points.length ? this.kept.points : KNOWN_POINTS).slice(0, 3).map((url) => {
-        const m = new Meeting(url, (u) => new NativeSocket(u) as never, (_, content) => void unseal(this.kept.secret, 'phone', from, content).then((said) => void (said?.k === 'here' && Math.abs(Date.now() - said.at) < 15 * 60_000 && !this.told.has(said.n) && (this.told.add(said.n), this.now()))));
+        const m = new Meeting(url, (u) => new NativeSocket(u) as never, (_, content) => void unseal(this.kept.secret, 'phone', from, content).then((said) => void (said?.k === 'here' && Math.abs(Date.now() - said.at) < FRESH_MS && !this.told.has(said.n) && (this.told.add(said.n), this.now()))));
         m.listen(mine);
         return m;
       });
@@ -156,7 +172,7 @@ export class Link {
     const round = ++this.round;
     this.startedAt = performance.now();
     if (this.phase.state !== 'looking') this.say({ state: 'looking' });
-    const { done, cancel } = connect(this.kept, this.onGone);
+    const { done, cancel } = connect(this.kept, this.onGone, () => void (round === this.round && this.say({ state: 'looking', way: 'around' })));
     this.cancel = cancel;
     void done.then(
       ({ wire, attach }) => {
@@ -171,7 +187,7 @@ export class Link {
         this.streams = streams;
         if (Boolean(this.kept.around) !== (wire.way === 'around')) {
           this.kept = { ...this.kept, around: wire.way === 'around' };
-          void keep(this.kept).catch(() => undefined);
+          void this.save(this.kept).catch(() => undefined);
         }
         this.beat = setInterval(() => void (document.visibilityState === 'visible' && this.look(ANSWER_MS)), BEAT_MS);
         for (const w of [...this.waiting]) w(streams);
@@ -197,7 +213,7 @@ interface Connected {
 }
 
 /** One try, both ways. */
-function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; cancel: () => void } {
+function connect(kept: Kept, onGone: () => void, onAround: () => void): { done: Promise<Connected>; cancel: () => void } {
   let cancel: () => void = () => undefined;
   const done = new Promise<Connected>((resolve, reject) => {
     let over = false;
@@ -256,7 +272,7 @@ function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; ca
 
     void (async () => {
       const me = { key: kept.key, pub: kept.pub };
-      const computer = await readPublic(kept.computer);
+      const computer = kept.code ? 'own' : await readPublic(kept.computer);
       const now = Date.now();
       const today = dayOf(now);
       const theirs = await topicOf(kept.secret, 'computer', today);
@@ -267,9 +283,11 @@ function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; ca
       let answer: Extract<Said, { k: 'answer' }> | undefined;
       const seen = new Set<string>();
       let soon = false;
+      let back = false;
+      let sayAgain = (): Promise<void> => Promise.resolve();
 
       const leave = async (said: Said): Promise<void> => {
-        const sealed = await seal(kept.secret, 'computer', me, said);
+        const sealed = await seal(kept.secret, 'computer', me, kept.code ? ({ ...said, key: me.pub } as Said) : said);
         if (over) return;
         for (const m of points.values()) void m.leave(theirs, sealed);
       };
@@ -285,7 +303,11 @@ function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; ca
       const hear = async (content: string): Promise<void> => {
         const said = await unseal(kept.secret, 'phone', computer, content);
         if (!said || over || seen.has(said.n)) return;
+        // Sealed by the code's word, which others may have seen: only the computer the code names counts.
+        if (kept.code && (await computerOf((said as { key?: string }).key ?? '')) !== kept.code) return;
         seen.add(said.n);
+        // It just came back, while this call was waiting for its next turn: said again now, once.
+        if (said.k === 'here' && !back && !answer && Math.abs(Date.now() - said.at) < NOW_MS) return (back = true), sayAgain();
         if (said.k === 'gone' && said.call === call) return end(), pc.close(), onGone();
         if (said.k === 'answer' && said.call === call && !answer) {
           answer = said;
@@ -304,7 +326,7 @@ function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; ca
           if (!answer) early.push(said);
           else if (said.re === answer.id) for (const c of said.cands) await add(c);
         }
-        if (said.k === 'soon' && said.re === answer?.id) soon = true;
+        if (said.k === 'soon' && said.re === answer?.id) (soon = true), onAround();
         if (said.k === 'way' && answer && said.re === answer.id && !socket) await goAround(said.url, said.re);
       };
       const early: Extract<Said, { k: 'more' }>[] = [];
@@ -374,12 +396,16 @@ function connect(kept: Kept, onGone: () => void): { done: Promise<Connected>; ca
       });
       await pc.setLocalDescription(await pc.createOffer());
       await Promise.race([gathered, new Promise((r) => setTimeout(r, GATHER_MS))]);
+      const sayOffer = async (): Promise<void> => {
+        const sdp = pc.localDescription?.sdp;
+        if (!sdp) return;
+        sent = true;
+        await leave({ k: 'offer', n: toHex(random(16)), call, at: Date.now(), sdp, eph: eph.pub, ...(kept.around ? { around: true } : {}) });
+      };
+      sayAgain = sayOffer;
       const offer = async (): Promise<void> => {
         if (over || answer) return;
-        const n = toHex(random(16));
-        const sdp = pc.localDescription!.sdp;
-        sent = true;
-        await leave({ k: 'offer', n, call, at: Date.now(), sdp, eph: eph.pub, ...(kept.around ? { around: true } : {}) });
+        await sayOffer();
         const wait = REPEAT_MS[said++];
         if (wait === undefined) return;
         after(wait, () => {

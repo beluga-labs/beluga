@@ -22,12 +22,15 @@ export interface DirectEvents {
   onDirect(session: string, state: 'up' | 'down'): void;
 }
 
+/** `page`: the start page, where nothing has to be opened (docs/web.md). */
+export type PhoneWay = 'page' | 'public' | 'funnel';
+
 /** What it needs of the web port (web-access.ts). */
 export interface ConnectWays {
   /** Open a way in from anywhere, or keep the one there is: which one it is. Rejects when it didn't open. */
-  open(): Promise<'public' | 'funnel'>;
+  open(): Promise<PhoneWay>;
   /** A one-time link under it. */
-  link(via: 'public' | 'funnel'): JoinLink;
+  link(via: PhoneWay): JoinLink;
   /** The way in is there for phones only (nobody turned it on in Settings): it may be closed by itself. */
   forPhones(): boolean;
   close(): void;
@@ -99,7 +102,7 @@ class Usual {
 
 interface Run {
   readonly view: PhoneView;
-  readonly via?: 'public' | 'funnel';
+  readonly via?: PhoneWay;
   readonly link?: JoinLink;
   /** The browser it let in. */
   readonly session?: string;
@@ -226,7 +229,9 @@ export class WebConnect implements DirectEvents {
     try {
       const via = await this.opening('public', () => this.opts.ways.open(), Number.POSITIVE_INFINITY, wanted);
       if (!wanted()) return this.maybeClose();
-      this.run = { ...this.run!, via };
+      // Nothing was opened: no steps to show.
+      if (via === 'page') this.way = undefined;
+      this.run = { ...this.run!, via, view: { ...this.run!.view, via } };
       this.newLink('ready');
     } catch {
       // Stopped meanwhile.
@@ -279,14 +284,15 @@ export class WebConnect implements DirectEvents {
 
   /** A browser was let in by a link. */
   onIn(browser: WebSessionInfo): void {
-    if (hasHome(browser.os)) {
+    const findsUs = this.opts.ways.findsUs(browser.id);
+    if (hasHome(browser.os) && !findsUs) {
       this.homeless.set(browser.id, this.now() + (browser.os === 'Android' ? INSTALL_WAIT_MS : HOME_WAIT_MS));
       this.watch();
     }
     const view = this.run?.view;
     if (!view || (view.at !== 'ready' && view.at !== 'password')) return;
     this.run = { ...this.run!, session: browser.id };
-    this.at(hasHome(browser.os) ? 'in' : 'done', { os: browser.os });
+    this.at(hasHome(browser.os) ? 'in' : 'done', { os: browser.os, ...(findsUs ? { direct: true as const } : {}) });
   }
 
   /** Beluga was opened from its Home Screen. `app`: the icon's own sign-in there, which has yet to find this computer by itself. */

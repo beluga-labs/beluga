@@ -58,17 +58,18 @@ const PAD = 4096;
 
 /**
  * Before they're connected: what each may say. `n`: this message's own number, used once. `call`: the phone's try, the
- * same each time it repeats it, so it's answered as one. `re`: the computer's side of it (`answer.id`).
+ * same each time it repeats it, so it's answered as one. `re`: the computer's side of it (`answer.id`). `key`: said by
+ * both while they don't know each other's yet, after a code was scanned (code.ts).
  */
 export type Said =
-  | { readonly k: 'offer'; readonly n: string; readonly call: string; readonly at: number; readonly sdp: string; /** For the way around, should it be needed. */ readonly eph: string; /** The last times it needed the way around: open it now. */ readonly around?: boolean }
-  | { readonly k: 'answer'; readonly n: string; readonly call: string; readonly id: string; readonly at: number; readonly sdp: string; readonly eph: string }
+  | { readonly k: 'offer'; readonly n: string; readonly call: string; readonly at: number; readonly sdp: string; /** For the way around, should it be needed. */ readonly eph: string; /** The last times it needed the way around: open it now. */ readonly around?: boolean; readonly key?: string }
+  | { readonly k: 'answer'; readonly n: string; readonly call: string; readonly id: string; readonly at: number; readonly sdp: string; readonly eph: string; readonly key?: string }
   /** More addresses to try, found late. */
-  | { readonly k: 'more'; readonly n: string; readonly re: string; readonly at: number; readonly from: To; readonly cands: readonly { readonly c: string; readonly m: string }[] }
-  | { readonly k: 'around'; readonly n: string; readonly re: string; readonly at: number }
+  | { readonly k: 'more'; readonly n: string; readonly re: string; readonly at: number; readonly from: To; readonly cands: readonly { readonly c: string; readonly m: string }[]; readonly key?: string }
+  | { readonly k: 'around'; readonly n: string; readonly re: string; readonly at: number; readonly key?: string }
   /** It's opening one: wait for it. */
-  | { readonly k: 'soon'; readonly n: string; readonly re: string; readonly at: number }
-  | { readonly k: 'way'; readonly n: string; readonly re: string; readonly at: number; readonly url: string }
+  | { readonly k: 'soon'; readonly n: string; readonly re: string; readonly at: number; readonly key?: string }
+  | { readonly k: 'way'; readonly n: string; readonly re: string; readonly at: number; readonly url: string; readonly key?: string }
   /** The computer started, or woke: a phone that waits for it may call now. */
   | { readonly k: 'here'; readonly n: string; readonly at: number }
   /** This phone was removed: it forgets everything. */
@@ -85,14 +86,18 @@ export async function seal(secret: string, to: To, me: Identity, said: Said): Pr
   return toB64(new Uint8Array([...iv, ...new Uint8Array(box)]));
 }
 
-/** What it says, when it's for this end, sealed by this pair and signed by `from`. */
-export async function unseal(secret: string, to: To, from: CryptoKey, sealed: string): Promise<Said | undefined> {
+/**
+ * What it says, when it's for this end, sealed by this pair and signed by `from`. `own`: signed by the key it names, which
+ * says that it's the same one each time, and nothing of who that is: only for what a scanned code seals.
+ */
+export async function unseal(secret: string, to: To, from: CryptoKey | 'own', sealed: string): Promise<Said | undefined> {
   try {
     const all = fromB64(sealed);
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.subarray(0, 12) }, await aes(await derive(fromB64(secret), `seal to ${to}`)), all.subarray(12));
     const { body, sig } = JSON.parse(text.decode(plain)) as { body: string; sig: string };
-    const good = await crypto.subtle.verify(SIGNED, from, fromB64(sig), utf8.encode(`beluga-direct v1 to ${to}\n${body}`));
-    return good ? (JSON.parse(body) as Said) : undefined;
+    const said = JSON.parse(body) as Said;
+    const by = from === 'own' ? await readPublic((said as { key?: string }).key ?? '') : from;
+    return (await crypto.subtle.verify(SIGNED, by, fromB64(sig), utf8.encode(`beluga-direct v1 to ${to}\n${body}`))) ? said : undefined;
   } catch {
     return undefined;
   }

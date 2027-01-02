@@ -1,8 +1,8 @@
 import { newIdentity } from '@beluga/direct/seal.js';
 import type { DirectWords } from '@beluga/direct/direct.js';
 import { type Ask, ask } from './http.js';
+import { serveWorker, takeSockets } from './serve.js';
 import { Link, type LinkPhase } from './link.js';
-import { LinkSocket } from './socket.js';
 import { forgetKept, isDirect, keep, markDirect, readKept } from './store.js';
 
 /**
@@ -65,60 +65,6 @@ async function over(a: Ask, ms?: number) {
   return answer;
 }
 
-// ---- the worker asks for the page
-
-interface Asked extends Ask {
-  readonly t: 'ask';
-}
-function serveWorker(): void {
-  workers?.addEventListener('message', (e: MessageEvent<Asked | undefined>) => {
-    const port = e.ports[0];
-    if (e.data?.t !== 'ask' || !port) return;
-    void answerWorker(e.data, port);
-  });
-  workers?.startMessages();
-}
-async function answerWorker(a: Asked, port: MessagePort): Promise<void> {
-  // Heard at once: the worker knows someone is at it, and whether the connection is there.
-  port.postMessage({ on: phase.state === 'on' });
-  try {
-    const { status, headers, body } = await over(a);
-    port.postMessage({ status, headers });
-    const reader = body.getReader();
-    // The worker takes each piece before the next goes: what it's for may be slow (a video).
-    let taken: (() => void) | undefined;
-    let stop = false;
-    port.onmessage = ({ data }) => {
-      if (data === 'stop') stop = true;
-      taken?.();
-    };
-    for (let ahead = 0; ; ) {
-      const { done, value } = await reader.read();
-      if (done || stop) break;
-      const chunk = value.byteLength === value.buffer.byteLength ? value : value.slice();
-      port.postMessage({ chunk }, [chunk.buffer]);
-      if (++ahead >= 8) {
-        await new Promise<void>((r) => (taken = r));
-        taken = undefined;
-        ahead = 0;
-      }
-    }
-    if (stop) await reader.cancel();
-    port.postMessage({ end: true });
-  } catch (err) {
-    port.postMessage({ error: err instanceof Error ? err.message : String(err) });
-  }
-}
-
-/** `new WebSocket` to this page's own address opens over the connection. */
-function takeSockets(): void {
-  const Native = globalThis.WebSocket;
-  const mine = (url: string | URL): boolean => new URL(url, location.href).host === location.host;
-  globalThis.WebSocket = new Proxy(Native, {
-    construct: (target, args: [string | URL, (string | string[])?]) => (mine(args[0]) ? (new LinkSocket(String(args[0]), async () => (await (await theLink()).open()).open()) as unknown as WebSocket) : new target(...args)),
-  });
-}
-
 // ---- the first time: this browser becomes known
 
 const json = { 'content-type': 'application/json' };
@@ -153,9 +99,9 @@ async function settled(): Promise<void> {
   const answer = await over({ method: 'POST', path: '/__beluga/direct/kept', headers: [['content-type', 'application/json']], body: new Blob(['{}']) });
   if (answer.status !== 204) return;
   markDirect(true);
-  serveWorker();
+  serveWorker(over, () => phase.state === 'on');
   await tellWorker({ t: 'direct', on: true });
-  takeSockets();
+  takeSockets(theLink);
 }
 
 // ---- every time after
@@ -194,8 +140,8 @@ Object.assign(globalThis, { belugaLink });
 
 if (!page.phone) {
   if (isDirect() || page.boot) {
-    serveWorker();
-    takeSockets();
+    serveWorker(over, () => phase.state === 'on');
+    takeSockets(theLink);
     void theLink().then(() => refresh()).catch(() => undefined);
     workers?.addEventListener('message', (e: MessageEvent<{ t?: string } | undefined>) => void (e.data?.t === 'again' && location.reload()));
   } else if (page.direct) addEventListener('load', () => void becomeKnown().catch(() => undefined), { once: true });

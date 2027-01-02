@@ -32,12 +32,14 @@ mkdirSync(path.join(top, 'bin'), { recursive: true });
 run(process.execPath, [path.join(root, 'scripts/build-sidecar.mjs'), '--os', platform, '--arch', arch, '--out', path.join(top, 'daemon'), '--node-out', path.join(top, 'node', 'node'), '--no-web']);
 
 // 2. The UI for a browser (the web access milestone serves it).
+// BELUGA_WEB_BUILT: the release's own, built already (scripts/build-sidecar.mjs).
 if (!process.argv.includes('--no-web')) {
-  run('npm', ['run', 'build'], { cwd: path.join(root, 'packages/mac') });
-  cpSync(path.join(root, 'packages/mac/dist'), path.join(top, 'web'), { recursive: true });
+  const built = process.env.BELUGA_WEB_BUILT && path.resolve(root, process.env.BELUGA_WEB_BUILT);
+  if (!built) run('npm', ['run', 'build'], { cwd: path.join(root, 'packages/mac') });
+  cpSync(built || path.join(root, 'packages/mac/dist'), path.join(top, 'web'), { recursive: true });
   // Companion beside it (packages/companion/scripts/build-web.mjs).
   const companion = path.join(root, 'packages/companion/scripts/build-web.mjs');
-  if (existsSync(companion)) run(process.execPath, [companion, path.join(top, 'web/companion')]);
+  if (!built && existsSync(companion)) run(process.execPath, [companion, path.join(top, 'web/companion')]);
 }
 
 // 3. The command: follows its own symlink (~/.local/bin/beluga) back here, then runs the engine.

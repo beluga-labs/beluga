@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
-import { ADDED_TITLE, ADDED_WHY, APP_ONLY, APP_URL, CONNECT_LINE, INSTALL_CHANGED, INSTALL_SIGNS, INSTALL_STEPS, INSTALL_TITLE, INSTALL_WHY, type InstallStep, MOVES_TITLE, MOVES_WHY, NOTIFY_TITLE, NOTIFY_WHY, webApp } from '@beluga/shared/web-app.js';
+import { ADDED_TITLE, ADDED_WHY, APP_ONLY, APP_URL, CONNECT_LINE, INSTALL_CHANGED, installShows, INSTALL_SIGNS, INSTALL_STEPS, INSTALL_TITLE, INSTALL_WHY, type InstallStep, MOVES_TITLE, MOVES_WHY, NOTIFY_TITLE, NOTIFY_WHY, webApp } from '@beluga/shared/web-app.js';
 import { Icon } from '../components/Icon.js';
 import { Button, IconButton } from '../components/ui.js';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
@@ -112,6 +112,7 @@ function InstallSheet({ connecting, onClose }: { connecting: boolean; onClose: (
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     app.offered('install');
+    installShows();
     const look = (): void => setWay(app.way());
     const done = (): void => setInstalled(true);
     document.addEventListener(INSTALL_CHANGED, look);

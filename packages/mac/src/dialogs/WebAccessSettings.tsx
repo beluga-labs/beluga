@@ -3,7 +3,7 @@ import type { BelugaClient } from '@beluga/ipc/client.js';
 import { Alert } from '../components/Alert.js';
 import { Icon } from '../components/Icon.js';
 import { Button } from '../components/ui.js';
-import { webServed } from '../lib/boot.js';
+import { publishedPage, webServed } from '../lib/boot.js';
 import { inPhoneApp } from '../lib/phone-app.js';
 import { copyText } from '../lib/copy.js';
 import { useClock } from '../lib/window-active.js';
@@ -244,6 +244,11 @@ export function WebAccessSettings() {
       ) : null}
       {error ? <div className={p.error}>{error}</div> : null}
       {manage ? null : <ThisBrowserRows onError={setError} />}
+      {publishedPage() ? (
+        <Row label="Your computers" detail="This phone can open Beluga on more than one. Each keeps its own things.">
+          <Button onClick={() => location.assign('/?computers')}>Switch</Button>
+        </Row>
+      ) : null}
       {/* In the phone app it isn't a browser let in: the computer's Settings › Phone turns it off. */}
       {manage || inPhoneApp() ? null : (
         <Row label="This browser" detail="On a computer that isn’t yours, sign out when you’re done. It needs a new link to come back.">

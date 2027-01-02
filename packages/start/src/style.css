@@ -1,0 +1,1139 @@
+/* Beluga's start page: the app's greys, its one blue, and the sea of its own whales (packages/mac/src/sentinel/bot). */
+:root {
+  color-scheme: light dark;
+  --bg: #f4f5f9;
+  --raised: #fff;
+  --text: #1d1d1f;
+  --dim: #5d5d63;
+  --line: rgba(0, 0, 0, 0.14);
+  --hair: rgba(0, 0, 0, 0.09);
+  --press: rgba(0, 0, 0, 0.05);
+  --accent: #0a66d8;
+  --link: #0a5cc4;
+  --bad: #c4352e;
+  --water: #cfe2ec;
+  --front: #b4d3e4;
+  --deep: #98c0d6;
+  --edge: #8fb6cb;
+  --skin: #7a95a4;
+  --rim: #526b79;
+  --belly: #d3e0e1;
+  --ink: #334351;
+  --sea: clamp(132px, 27vh, 250px);
+  --sea: clamp(132px, 27dvh, 250px);
+  --whale: 158px;
+  --out: cubic-bezier(0.22, 0.8, 0.36, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1e21;
+    --raised: #2a2a2e;
+    --text: #ececee;
+    --dim: #a8a8ae;
+    --line: rgba(255, 255, 255, 0.18);
+    --hair: rgba(255, 255, 255, 0.09);
+    --press: rgba(255, 255, 255, 0.06);
+    --accent: #2f74e0;
+    --link: #7fb0f5;
+    --bad: #ef7a72;
+    --water: #293c47;
+    --front: #34505f;
+    --deep: #283d49;
+    --edge: #4d7184;
+    --skin: #7391a1;
+    --rim: #a0b9c5;
+    --belly: #d5e1e2;
+    --ink: #1d2a34;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+html {
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  color: var(--text);
+  font: 17px/1.47 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overflow-wrap: break-word;
+}
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+/* ---------- the words ---------- */
+
+main {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 27rem;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 22px) max(24px, env(safe-area-inset-right)) 0 max(24px, env(safe-area-inset-left));
+}
+main.in,
+p.in,
+.sure.in {
+  animation: in 0.36s var(--out);
+}
+@keyframes in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.brand,
+.steps {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  margin: 0 0 26px;
+  padding: 0;
+  color: var(--dim);
+  font-size: 14px;
+  font-weight: 600;
+  list-style: none;
+}
+.steps {
+  gap: 8px;
+  font-size: 13px;
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.steps li + li::before {
+  width: 14px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--line);
+  content: '';
+}
+.steps i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  font-size: 11.5px;
+  font-style: normal;
+  line-height: 1;
+}
+.steps [aria-current] {
+  color: var(--text);
+}
+.steps [aria-current] i {
+  border-color: var(--accent);
+  color: var(--link);
+}
+.steps .was i {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+h1 {
+  margin: 0 0 10px;
+  outline: 0;
+  font-size: 28px;
+  font-weight: 680;
+  letter-spacing: -0.018em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+h2 {
+  margin: 28px 0 10px;
+  font-size: 15px;
+  font-weight: 650;
+}
+p {
+  margin: 0 0 10px;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+b,
+p .name {
+  color: var(--text);
+  font-weight: 600;
+}
+.name {
+  overflow-wrap: anywhere;
+}
+a {
+  color: var(--link);
+  font-weight: 600;
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+.note {
+  min-height: 21px;
+  margin: 12px 0 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.add {
+  margin-top: 16px;
+  font-size: 15px;
+}
+.note:empty {
+  min-height: 0;
+  margin: 0;
+}
+.how {
+  margin: 0;
+  padding: 0;
+  color: var(--dim);
+  font-size: 16px;
+  list-style: none;
+  counter-reset: how;
+}
+.how li {
+  position: relative;
+  padding: 0 0 8px 28px;
+  counter-increment: how;
+}
+.how li::before {
+  position: absolute;
+  left: 0;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  content: counter(how);
+}
+.foot {
+  margin: 18px 0 0;
+  font-size: 14px;
+}
+.foot span {
+  display: block;
+  text-wrap: balance;
+  margin-top: 2px;
+}
+
+/* ---------- what you can do ---------- */
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:is(button, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+.icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.steps .icon svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 3.4;
+}
+.icon.more svg {
+  stroke-width: 2.8;
+}
+.acts {
+  margin-top: 20px;
+}
+.main,
+.quiet {
+  display: block;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 16px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+.main {
+  background: var(--accent);
+  color: #fff;
+  transition: opacity 0.15s;
+}
+.main:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.quiet {
+  color: var(--link);
+}
+.main + .quiet {
+  margin-top: 4px;
+}
+.main:active:not(:disabled) {
+  opacity: 0.82;
+}
+.quiet:active {
+  background: var(--press);
+}
+form {
+  margin-top: 16px;
+}
+label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.field {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+}
+.field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+[data-wrong] .field {
+  animation: no 0.34s ease-in-out;
+}
+@keyframes no {
+  25% {
+    transform: translateX(-5px);
+  }
+  55% {
+    transform: translateX(4px);
+  }
+  80% {
+    transform: translateX(-2px);
+  }
+}
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 0 0 14px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: 17px;
+}
+.eye {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  border-radius: 12px;
+  color: var(--dim);
+}
+.eye[aria-pressed='false'] .off {
+  display: none;
+}
+.said {
+  min-height: 21px;
+  margin: 7px 0 9px;
+  color: var(--bad);
+  font-size: 14px;
+  line-height: 21px;
+  font-variant-numeric: tabular-nums;
+}
+form + .acts {
+  margin-top: 4px;
+}
+.link {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 16px;
+  resize: none;
+  word-break: break-all;
+}
+.bar {
+  height: 6px;
+  margin-top: 22px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.4s ease-out;
+}
+
+/* ---------- your computers ---------- */
+
+.list {
+  margin: 14px 0 0;
+  padding: 0;
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--raised);
+  list-style: none;
+  overflow: hidden;
+}
+.list li + li {
+  border-top: 1px solid var(--hair);
+}
+.row {
+  display: flex;
+}
+.pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 8px 4px 8px 16px;
+  text-align: left;
+}
+.pick .name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.pick .computer {
+  color: var(--dim);
+}
+.pick .check {
+  color: var(--link);
+}
+.row > .more {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  color: var(--dim);
+}
+.pick:focus-visible,
+.row > .more:focus-visible {
+  outline-offset: -3px;
+  border-radius: 14px;
+}
+.pick:active,
+.row > .more:active {
+  background: var(--press);
+}
+.sure {
+  padding: 2px 16px 14px;
+}
+.sure p {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.sure div {
+  display: flex;
+  gap: 8px;
+}
+.small {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  background: var(--press);
+  font-size: 15px;
+  font-weight: 600;
+}
+.small.bad {
+  color: var(--bad);
+}
+.heard {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.noscript {
+  max-width: 27rem;
+  margin: 0 auto;
+  padding: 60px 24px;
+}
+
+/* ---------- the sea ---------- */
+
+.scene {
+  position: relative;
+  flex: 1 0 auto;
+  /* Where the water starts: in the same place, unless the words need it lower. */
+  --top: max(var(--whale) * 0.62, 100% - var(--sea));
+  min-height: calc(var(--whale) * 0.62 + 84px);
+  pointer-events: none;
+}
+.sea {
+  position: absolute;
+  inset: var(--top) 0 0;
+}
+.crest {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: calc(100% + 420px);
+  height: 32px;
+  animation: run var(--run) linear infinite;
+}
+.sea i {
+  position: absolute;
+  inset: 31px 0 0;
+}
+.back {
+  --run: 15s;
+  --far: -340px;
+  top: calc(var(--top) - 9px);
+}
+.front {
+  --run: 9s;
+  --far: -260px;
+  opacity: 0.78;
+}
+.deep {
+  --run: 21s;
+  --far: -420px;
+  top: calc(var(--top) + (100% - var(--top)) * 0.5);
+}
+.back path {
+  fill: var(--water);
+}
+.back i {
+  background: var(--water);
+}
+.front path {
+  fill: var(--front);
+}
+.front i {
+  background: var(--front);
+}
+.deep path {
+  fill: var(--deep);
+}
+.deep i {
+  background: var(--deep);
+}
+@keyframes run {
+  to {
+    transform: translateX(var(--far));
+  }
+}
+
+/* Where it is along the water: no further out than the words are wide, and a little. */
+.lane {
+  position: absolute;
+  right: max(14px, 50% - 20rem);
+  top: calc(var(--top) + var(--whale) * 0.27);
+  left: max(14px, 50% - 20rem);
+  height: 0;
+}
+.way {
+  position: relative;
+  width: calc(100% - var(--whale));
+  transform: translateX(calc(var(--at, 0.5) * 100%));
+  transition: transform var(--for, 0s) cubic-bezier(0.45, 0.05, 0.35, 1);
+}
+.leap {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--whale);
+}
+.turn {
+  transition: transform 0.4s ease-in-out;
+}
+.returns .turn {
+  transform: scaleX(-1);
+}
+.whale {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.whale .body {
+  fill: var(--skin);
+}
+.whale .rim {
+  stroke: var(--rim);
+  stroke-width: 3;
+}
+.whale .fin {
+  fill: var(--skin);
+  stroke: var(--rim);
+}
+.whale .line {
+  stroke: var(--rim);
+}
+.whale .faint {
+  stroke-width: 1.1;
+  opacity: 0.55;
+}
+.whale .belly {
+  fill: var(--belly);
+}
+.whale .open {
+  fill: var(--ink);
+  transform-origin: 82px 35px;
+  animation: blink 6.4s infinite;
+}
+.whale .shut {
+  stroke: var(--ink);
+  stroke-width: 1.7;
+  opacity: 0;
+}
+.whale .breath {
+  stroke: var(--rim);
+  opacity: 0;
+}
+.tail {
+  transform-origin: 27px 40px;
+  animation: tail 4.2s ease-in-out infinite;
+}
+.near {
+  transform-origin: 55px 53px;
+  animation: paddle 4.2s ease-in-out infinite;
+}
+.far {
+  transform-origin: 87px 58px;
+}
+.bob {
+  transform-origin: 50% 60%;
+  animation: bob 4.2s ease-in-out infinite;
+}
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(1.5px) rotate(0.8deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(-1.4deg);
+  }
+}
+@keyframes tail {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(6deg);
+  }
+}
+@keyframes paddle {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(9deg);
+  }
+}
+@keyframes blink {
+  0%,
+  96%,
+  100% {
+    transform: none;
+  }
+  98% {
+    transform: scaleY(0.08);
+  }
+}
+/* It swims. */
+[data-mood='swim'] .bob {
+  animation-duration: 2.2s;
+}
+[data-mood='swim'] :is(.tail, .near) {
+  animation-duration: 1.1s;
+}
+/* It stops, and looks. */
+[data-mood='look'] .turn {
+  transform: rotate(-6deg);
+}
+/* A little lower, waiting for you. */
+.leap {
+  transition: transform 0.9s var(--out);
+}
+[data-mood='low'] .leap {
+  transform: translateY(7px);
+}
+/* It rests: eyes closed, long breaths. */
+[data-mood='rest'] .leap {
+  transform: translateY(9px) rotate(2deg);
+}
+[data-mood='rest'] .bob {
+  animation-duration: 6.4s;
+}
+[data-mood='rest'] .tail,
+[data-mood='rest'] .near {
+  animation: none;
+}
+[data-mood='rest'] .open {
+  display: none;
+}
+[data-mood='rest'] .shut {
+  opacity: 1;
+}
+[data-mood='rest'] .breath circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: breath 5.6s ease-in-out infinite both;
+}
+[data-mood='rest'] .breath {
+  opacity: 0.75;
+}
+[data-mood='rest'] .breath circle + circle {
+  animation-delay: 0.7s;
+}
+@keyframes breath {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.4);
+  }
+  30%,
+  55% {
+    opacity: 1;
+    transform: none;
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(1.15);
+  }
+}
+
+/* ---------- it answered: once out of the water, and in again ---------- */
+
+.leaps .leap {
+  animation: leap 1.15s both;
+}
+@keyframes leap {
+  0% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  17% {
+    transform: translateY(30px) rotate(-12deg) scale(1.03, 0.96);
+    animation-timing-function: cubic-bezier(0.16, 0.72, 0.4, 1);
+  }
+  46% {
+    transform: translateY(-96px) rotate(-5deg);
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.42);
+  }
+  70% {
+    transform: translateY(20px) rotate(17deg) scale(1.03, 0.96);
+    animation-timing-function: cubic-bezier(0.25, 0.6, 0.45, 1);
+  }
+  86% {
+    transform: translateY(-6px) rotate(-3deg);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+.splash {
+  position: absolute;
+  bottom: calc(var(--whale) * 0.27);
+  left: calc(var(--whale) * 0.56);
+}
+.splash i {
+  position: absolute;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--edge);
+  opacity: 0;
+}
+.splash i:nth-child(1) {
+  --x: -92px;
+  --y: -40px;
+  --size: 7px;
+}
+.splash i:nth-child(2) {
+  --x: -66px;
+  --y: -66px;
+  --size: 9px;
+}
+.splash i:nth-child(3) {
+  --x: -34px;
+  --y: -88px;
+  --size: 6px;
+}
+.splash i:nth-child(4) {
+  --x: 8px;
+  --y: -96px;
+  --size: 8px;
+}
+.splash i:nth-child(5) {
+  --x: 46px;
+  --y: -80px;
+  --size: 10px;
+}
+.splash i:nth-child(6) {
+  --x: 78px;
+  --y: -54px;
+  --size: 6px;
+}
+.splash i:nth-child(7) {
+  --x: 98px;
+  --y: -30px;
+  --size: 5px;
+}
+.leaps .splash i {
+  animation: drop 0.62s 0.76s forwards;
+}
+@keyframes drop {
+  0% {
+    opacity: 1;
+    transform: translate(calc(var(--x) * 0.25), 6px);
+    animation-timing-function: cubic-bezier(0.15, 0.7, 0.45, 1);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(calc(var(--x) * 0.75), var(--y));
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.5);
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), 12px);
+  }
+}
+
+/* ---------- other sizes ---------- */
+
+@media (max-width: 379px) {
+  .steps {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .steps li {
+    gap: 5px;
+  }
+}
+@media (max-width: 359px) {
+  main {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+  h1 {
+    font-size: 25px;
+  }
+}
+/* A small phone: the field and its button stay above the keyboard. */
+@media (max-height: 700px) {
+  :root {
+    --whale: 132px;
+  }
+  main {
+    padding-top: calc(env(safe-area-inset-top) + 14px);
+  }
+  .brand,
+  .steps {
+    margin-bottom: 16px;
+  }
+  h1 {
+    margin-bottom: 6px;
+    font-size: 25px;
+  }
+}
+@media (min-width: 700px) and (min-height: 620px) {
+  :root {
+    --whale: 184px;
+  }
+  main {
+    padding-top: clamp(40px, 11vh, 130px);
+  }
+  h1 {
+    font-size: 32px;
+  }
+}
+/* ---------- on a computer, before anything is connected: Beluga on a phone, standing in the water ---------- */
+
+.held {
+  display: none;
+}
+@media (min-width: 900px) and (min-height: 620px) {
+  [data-at='welcome'] {
+    --wide: min(1080px, 100vw - 96px);
+    --whale: 168px;
+    --sea: clamp(150px, 25vh, 280px);
+  }
+  [data-at='welcome'] main {
+    width: var(--wide);
+    max-width: none;
+    padding: clamp(40px, 9vh, 104px) 0 0;
+  }
+  [data-at='welcome'] main > * {
+    max-width: 31rem;
+  }
+  [data-at='welcome'] h1 {
+    margin-bottom: 18px;
+    font-size: clamp(40px, 4.6vw, 60px);
+    font-weight: 720;
+    letter-spacing: -0.032em;
+    line-height: 1.05;
+  }
+  [data-at='welcome'] h1 + p {
+    max-width: 27rem;
+    font-size: 19px;
+  }
+  [data-at='welcome'] .lane {
+    right: auto;
+    left: max(14px, 50% - var(--wide) / 2 - 12px);
+    width: calc(var(--wide) - 372px);
+  }
+  [data-at='welcome'] .held {
+    position: absolute;
+    /* Its foot is behind the deep water. */
+    top: calc(var(--top) + (100% - var(--top)) * 0.5 + 26px);
+    left: calc(50% + var(--wide) / 2 - 352px);
+    display: block;
+    width: 308px;
+  }
+  /* Out of the water it comes, once; then it stands there, and sways. */
+  .rises {
+    position: absolute;
+    bottom: 0;
+    width: 100%;
+    animation: rise 1.7s 0.25s backwards;
+  }
+  .tilts {
+    transform: perspective(1100px) rotateY(calc(var(--x, 0) * 16deg)) rotateX(calc(var(--y, 0) * -9deg));
+    transform-origin: 50% 80%;
+    transition: transform 0.5s var(--out);
+  }
+  .phone {
+    position: relative;
+    width: 100%;
+    /* No higher than the page: what there is less of is under water anyway. */
+    height: min(650px, 100vh - var(--sea) + 60px);
+    border: 9px solid #17171a;
+    border-bottom: 0;
+    border-radius: 50px 50px 0 0;
+    background: #f4f4f5;
+    box-shadow:
+      0 0 0 1.5px #3b3b40,
+      0 30px 60px -20px rgba(28, 45, 60, 0.28);
+    overflow: hidden;
+    transform: rotate(3deg);
+    transform-origin: 50% 100%;
+    animation: sway 7.6s ease-in-out infinite;
+  }
+  .phone i {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    width: 78px;
+    height: 21px;
+    border-radius: 11px;
+    background: #17171a;
+    transform: translateX(-50%);
+  }
+  /* Real pictures of Beluga, one after another as somebody would go: Home, Chats, one of them, Work. */
+  .phone b {
+    position: absolute;
+    inset: 0;
+    background: #f4f4f5 50% 34px / 290px auto no-repeat;
+    animation: 21s 3.2s infinite both;
+  }
+  .phone .home {
+    background-image: url('/pictures/home-light.webp');
+  }
+  .phone .chats {
+    background-image: url('/pictures/chats-light.webp');
+    opacity: 0;
+    animation-name: chats;
+  }
+  .phone .chat {
+    background-image: url('/pictures/chat-light.webp');
+    visibility: hidden;
+    box-shadow: -12px 0 30px rgba(0, 0, 0, 0.12);
+    animation-name: chat;
+  }
+  .phone .work {
+    background-image: url('/pictures/work-light.webp');
+    opacity: 0;
+    animation-name: work;
+  }
+  .held .splash {
+    /* From behind it, to both sides. */
+    bottom: 92px;
+    left: 50%;
+    transform: scale(2.3, 1.5);
+  }
+  .held .splash i {
+    animation: drop 0.8s 0.62s forwards;
+  }
+  /* The words come in one after another. */
+  [data-at='welcome'] main:not(.in) > * {
+    animation: in 0.7s calc(var(--n, 0) * 70ms + 80ms) var(--out) backwards;
+  }
+  main > :nth-child(2) {
+    --n: 1;
+  }
+  main > :nth-child(3) {
+    --n: 2.4;
+  }
+  main > :nth-child(4) {
+    --n: 4;
+  }
+  main > :nth-child(5) {
+    --n: 5;
+  }
+  main > :nth-child(6) {
+    --n: 7;
+  }
+}
+@media (min-width: 900px) and (min-height: 620px) and (prefers-color-scheme: dark) {
+  .phone {
+    background: #1c1c1e;
+    box-shadow:
+      0 0 0 1.5px #74747d,
+      0 30px 60px -20px rgba(0, 0, 0, 0.5);
+  }
+  .phone b {
+    background-color: #1c1c1e;
+  }
+  .phone .home {
+    background-image: url('/pictures/home-dark.webp');
+  }
+  .phone .chats {
+    background-image: url('/pictures/chats-dark.webp');
+  }
+  .phone .chat {
+    background-image: url('/pictures/chat-dark.webp');
+  }
+  .phone .work {
+    background-image: url('/pictures/work-dark.webp');
+  }
+}
+@keyframes rise {
+  0% {
+    transform: translateY(104%) rotate(9deg);
+    animation-timing-function: cubic-bezier(0.2, 0.75, 0.35, 1);
+  }
+  58% {
+    transform: translateY(-3.5%) rotate(-1.5deg);
+    animation-timing-function: ease-in-out;
+  }
+  82% {
+    transform: translateY(1.2%) rotate(0.6deg);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes sway {
+  0%,
+  100% {
+    transform: translateY(3px) rotate(3.4deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(2.3deg);
+  }
+}
+/* A tab: it's there at once, as in the app. A chat: it comes in from the side, and goes back there. */
+@keyframes chats {
+  0%,
+  18% {
+    opacity: 0;
+  }
+  19.2%,
+  68% {
+    opacity: 1;
+  }
+  69.2%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes chat {
+  0%,
+  34% {
+    visibility: hidden;
+    transform: translateX(104%);
+    animation-timing-function: cubic-bezier(0.22, 0.8, 0.3, 1);
+  }
+  36.4%,
+  60% {
+    visibility: visible;
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0.1, 0.4, 1);
+  }
+  62%,
+  100% {
+    visibility: hidden;
+    transform: translateX(104%);
+  }
+}
+@keyframes work {
+  0%,
+  68% {
+    opacity: 0;
+  }
+  69.2%,
+  94% {
+    opacity: 1;
+  }
+  95.2%,
+  100% {
+    opacity: 0;
+  }
+}
+@media (hover: hover) {
+  .quiet:hover,
+  .pick:hover,
+  .row > .more:hover {
+    background: var(--press);
+  }
+  .main:hover:not(:disabled) {
+    opacity: 0.92;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+  [data-mood='rest'] .breath {
+    opacity: 0.75;
+  }
+}
