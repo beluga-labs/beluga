@@ -338,6 +338,7 @@ pub fn run() {
             voice_pill::set_voice_look,
             voice_pill::set_voice_actions,
             voice_pill::voice_pill_follow,
+            voice_pill::voice_pill_away_return,
             voice_pill::voice_pill_answer,
             voice_pill::voice_pill_mark,
             voice_pill::voice_pill_ready,

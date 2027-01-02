@@ -198,6 +198,17 @@ describe('esc never loses what you said', () => {
     expect(w.d.getDictation()).toEqual({ kind: 'off' });
   });
 
+  it('Return while Claude still opens: what you said already is written in', async () => {
+    const w = await world();
+    w.api.claudeStart.mockImplementation(() => new Promise(() => undefined));
+    void w.d.startDictation();
+    await vi.waitFor(() => expect(w.api.claudeStart).toHaveBeenCalled());
+    say();
+    void w.d.finishDictation();
+    await vi.waitFor(() => expect(w.put).toEqual(['Written here']));
+    expect(w.d.getDictation().kind).toBe('off');
+  });
+
   it('while Claude still opens: what you said already is kept', async () => {
     const w = await world();
     w.api.claudeStart.mockImplementation(() => new Promise(() => undefined));
