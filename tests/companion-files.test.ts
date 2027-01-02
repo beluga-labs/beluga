@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FileServer, RefTable, allowed } from '../src/companion/files.js';
+import { HandedFiles } from '../src/companion/handed.js';
 import { OutputView } from '../src/companion/protocol.js';
 
 const dirs: string[] = [];
@@ -109,5 +110,60 @@ describe('the file server', () => {
     rmSync(p);
     symlinkSync(path.join(project, '.env'), p);
     await expect(server.piece(ref, 'text', 0)).rejects.toThrow(/can't be opened/);
+  });
+});
+describe('a file your agent gave you (B22-133)', () => {
+  const given = () => {
+    const f = fixture();
+    const exe = path.join(f.project, 'builds', 'My Game.exe');
+    mkdirSync(path.dirname(exe), { recursive: true });
+    writeFileSync(exe, Buffer.from('4d5a900003000000ff', 'hex'));
+    const table = refs();
+    return { ...f, exe, table, server: new FileServer({ refs: table, thumbsDir: path.join(f.root, 'thumbs') }) };
+  };
+
+  it('goes whole and under its own name whatever its type; the same file not given stays here', async () => {
+    const { project, exe, table, server } = given();
+    expect(table.output(exe, { cwd: project })).toBeUndefined();
+    const out = table.output(exe, { cwd: project, size: 9, handed: 'file' })!;
+    expect(OutputView.parse(out)).toMatchObject({ name: 'My Game.exe', kind: 'file', size: 9, handed: true });
+    expect(Buffer.from((await server.piece(out.ref, 'full', 0)).b64, 'base64').toString('hex')).toBe('4d5a900003000000ff');
+  });
+
+  it('never a secret, by its name, its folder or where it leads; text only redacted, even of an unknown type', async () => {
+    const { root, project, exe, table, server } = given();
+    const files = new HandedFiles(path.join(root, 'handed.json'));
+    mkdirSync(path.join(project, '.git'));
+    writeFileSync(path.join(project, '.git', 'config'), 'x');
+    symlinkSync(path.join(project, '.env'), path.join(project, 'settings.bin'));
+    for (const no of ['.env', path.join('.git', 'config'), 'settings.bin']) await expect(files.give('ws:w1', path.join(project, no)), no).rejects.toThrow(/never goes to a phone/);
+    await expect(files.give('ws:w1', project)).rejects.toThrow(/folder/);
+
+    const ini = path.join(project, 'setup.ini');
+    writeFileSync(ini, 'token=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n');
+    expect((await files.give('ws:w1', ini)).text).toBe(true);
+    const ref = table.output(ini, { handed: 'text' })!.ref;
+    await expect(server.piece(ref, 'full', 0)).rejects.toThrow(/redacted/);
+    expect(Buffer.from((await server.piece(ref, 'text', 0)).b64, 'base64').toString()).not.toContain('ghp_');
+
+    // Given as a program, then replaced: looked at again when it's fetched.
+    const was = table.output(exe, { handed: 'file' })!.ref;
+    writeFileSync(exe, 'token=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n');
+    await expect(server.piece(was, 'full', 0)).rejects.toThrow(/redacted/);
+    rmSync(exe);
+    symlinkSync(path.join(project, '.env'), exe);
+    await expect(server.piece(was, 'full', 0)).rejects.toThrow(/can't be opened/);
+  });
+
+  it('is an output of its own conversation alone, once, and still there after a restart', async () => {
+    const { root, exe, scratch } = given();
+    const at = path.join(root, 'handed.json');
+    const files = new HandedFiles(at);
+    await files.give('ws:w1', exe);
+    await files.give('ws:w1', exe);
+    const shot = { path: path.join(scratch, 'shot.png'), ts: 1 };
+    const again = new HandedFiles(at);
+    expect(again.with('ws:w1', [{ path: exe, ts: 2 }, shot])).toEqual([{ path: exe, size: 9, ts: expect.any(Number), handed: 'file' }, shot]);
+    expect(again.with('ws:w2', [shot])).toEqual([shot]);
   });
 });

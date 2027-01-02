@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowDownToLine, ChevronDown, ChevronUp, Search, WrapText, X } from 'lucide-react-native';
+import { ArrowDownToLine, ChevronDown, ChevronUp, Download, Search, WrapText, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -9,6 +9,7 @@ import { sizeOf } from '../components/Outputs';
 import { Header, Screen, useScrolled } from '../components/Screen';
 import { Card, haptic, Press, T } from '../components/ui';
 import { useFile, useOutput } from '../lib/hooks';
+import { saveOutput } from '../lib/saved';
 import { store } from '../lib/store';
 import { color, tint, type } from '../lib/theme';
 
@@ -16,10 +17,11 @@ import { color, tint, type } from '../lib/theme';
  * Text an agent wrote or a test produced (logs, txt, json, md, csv): never blocked. Search with
  * next and previous, wrap or not, and "follow" for a log that's still being written: as the Mac
  * reports it grew (in the view, no polling), the next piece is fetched and the end kept in view.
+ * Save puts the whole of it on the phone.
  */
 export default function Reader() {
   const { scrolled, onScroll } = useScrolled();
-  const { ref, name } = useLocalSearchParams<{ ref: string; name?: string }>();
+  const { ref, name, topic } = useLocalSearchParams<{ ref: string; name?: string; topic?: string }>();
   const insets = useSafeAreaInsets();
   const file = useFile(ref, 'text');
   const latest = useOutput(ref);
@@ -30,6 +32,7 @@ export default function Reader() {
   const [searching, setSearching] = useState(false);
   const [hit, setHit] = useState(0);
   const [formatted, setFormatted] = useState(true);
+  const [saving, setSaving] = useState(false);
   const list = useRef<FlatList<string>>(null);
 
   const isMd = latest?.kind === 'markdown' || /\.md$/i.test(name ?? '');
@@ -62,6 +65,13 @@ export default function Reader() {
   useEffect(() => {
     if (follow && lines.length) setTimeout(() => list.current?.scrollToEnd({ animated: true }), 30);
   }, [lines.length, follow]);
+
+  const save = () => {
+    if (saving || !ref) return;
+    haptic.tap();
+    setSaving(true);
+    void saveOutput(latest ?? { ref, name: name ?? 'file.txt', kind: 'text' }, topic).finally(() => setSaving(false));
+  };
 
   const jump = (dir: 1 | -1) => {
     if (!hits.length) return;
@@ -185,6 +195,7 @@ export default function Reader() {
           </Card>
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {tool(false, Download, saving ? 'Saving…' : 'Save', save)}
             {tool(false, Search, 'Find', () => setSearching(true))}
             {isMd || isJson ? tool(formatted, WrapText, isMd ? 'Formatted' : 'Pretty', () => setFormatted((f) => !f)) : null}
             {tool(wrap, WrapText, 'Wrap', () => setWrap((w) => !w))}

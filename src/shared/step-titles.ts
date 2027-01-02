@@ -134,6 +134,7 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       return both(`Got ${file} from ${possessive(who)} computer`, `Getting ${file} from ${possessive(who)} computer`, person ? { person } : {});
     }
     case 'send_file':
+      if (/^@?me$/i.test(str(input.peer).trim())) return both(`Put ${base(str(input.path)) || 'a file'} in this chat`, `Putting ${base(str(input.path)) || 'a file'} in this chat`);
       return both(`Sent ${base(str(input.path)) || 'a file'} to ${who}`, `Sending ${base(str(input.path)) || 'a file'} to ${who}`, person ? { person } : {});
     case 'list_peers':
       return both('Looked at who’s here', 'Looking at who’s here');

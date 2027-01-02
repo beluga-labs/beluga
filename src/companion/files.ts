@@ -1,6 +1,6 @@
 import { execFile } from '../core/proc.js';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { mkdtemp, open, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isArtifact, outputKind } from '../core/claude-code/outputs.js';
@@ -16,7 +16,8 @@ import { THE_COMPUTER, YOUR_COMPUTER } from '../shared/assistant.js';
  * the phone asks for `get {ref, variant, off}`, and the Mac resolves it here, checking again
  * before a byte is read that it's an output (`isArtifact`: pictures anywhere, text outside the
  * project or where outputs go; never source code) and not a secret (`isSecretPath`, by the path
- * given and where it really leads). The phone never learns a path.
+ * given and where it really leads). The phone never learns a path. A file your agent gave you
+ * (handed.ts) needs no known type: text goes redacted, anything else as it is, and never a secret.
  *
  * Variants: `thumb` (a picture's longest side 640 px, or a video's first frame (Quick Look), JPEG, made with `sips` (elsewhere than a Mac: by Beluga itself, pictures only) and cached under
  * ~/.beluga/companion/thumbs), `full` (the bytes), `text` (a text output, secrets redacted). Each
@@ -43,8 +44,8 @@ export type DocKey =
 
 const docKeyOf = (doc: DocKey): string => (doc.run !== undefined ? `run\u0000${doc.run}\u0000${doc.name}` : doc.file !== undefined ? `file\u0000${doc.sentinelId}\u0000${doc.file}` : doc.history !== undefined ? `history\u0000${doc.sentinelId}\u0000${doc.history}` : `doc\u0000${doc.sentinelId}\u0000${doc.metric}\u0000${doc.column}\u0000${doc.value}`);
 
-/** `copy`: a picture's copy in Beluga's own folder of them (roomAttachmentsDir), the one place there the phone may read. */
-type RefEntry = { readonly path: string; readonly cwd?: string; readonly copy?: boolean; readonly doc?: undefined } | { readonly doc: DocKey; readonly path?: undefined; readonly cwd?: undefined };
+/** `copy`: a picture's copy in Beluga's own folder of them (roomAttachmentsDir), the one place there the phone may read. `handed`: your agent gave you this file (handed.ts). */
+type RefEntry = { readonly path: string; readonly cwd?: string; readonly copy?: boolean; readonly handed?: boolean; readonly doc?: undefined } | { readonly doc: DocKey; readonly path?: undefined; readonly cwd?: undefined };
 
 /** A document's bytes, from Sentinel (Sentinels.documentBytes). */
 export type DocumentBytes = (doc: DocKey) => Promise<{ readonly name: string; readonly mime: string; readonly bytes: Uint8Array }>;
@@ -84,12 +85,67 @@ const realOf = (p: string): string => {
   }
 };
 
-/** May the phone see this file at all: an output, and no secret by its path or where it leads. */
-export function allowed(p: string, cwd?: string): boolean {
-  if (!isArtifact(p, cwd)) return false;
+/** Git's own files and Claude Code's (its login, every transcript): not even when your agent gives you one. */
+const PRIVATE = /(^|[\\/])(\.git|\.claude)[\\/]|[\\/]\.claude\.json$/i;
+
+/** May the phone see this file at all: an output (or, `handed`, a file your agent gave you), and no secret by its path or where it leads. */
+export function allowed(p: string, cwd?: string, handed = false): boolean {
+  const may = (x: string, from?: string): boolean => (handed ? path.isAbsolute(x) && !PRIVATE.test(x) : isArtifact(x, from));
+  if (!may(p, cwd)) return false;
   const real = realOf(p);
   if (isSecretPath(p, real)) return false;
-  return real === p || (!isSecretPath(real, real) && isArtifact(real, cwd ? realOf(cwd) : undefined));
+  return real === p || (!isSecretPath(real, real) && may(real, cwd ? realOf(cwd) : undefined));
+}
+
+/** Files looked through by isTextFile, by path, size and time (the oldest go first). */
+const textFiles = new Map<string, Promise<boolean>>();
+
+/** Is this file text (UTF-8 to its end, no NUL)? A program or an archive says no within its first bytes. */
+export async function isTextFile(p: string): Promise<boolean> {
+  const st = await stat(p);
+  const key = `${p}\0${st.size}\0${st.mtimeMs}`;
+  let known = textFiles.get(key);
+  if (!known) {
+    known = (async () => {
+      const utf8 = new TextDecoder('utf-8', { fatal: true });
+      try {
+        for await (const part of createReadStream(p) as AsyncIterable<Buffer>) {
+          if (part.includes(0)) return false;
+          utf8.decode(part, { stream: true });
+        }
+        utf8.decode();
+        return true;
+      } catch (err) {
+        if (err instanceof TypeError) return false;
+        textFiles.delete(key);
+        throw err;
+      }
+    })();
+    textFiles.set(key, known);
+    if (textFiles.size > 200) textFiles.delete(textFiles.keys().next().value!);
+  }
+  return known;
+}
+
+/** Text cut where a line ends (else a character), so a piece splits no letter, and no secret on one line. */
+export function wholeLines(buf: Buffer): Buffer {
+  const nl = buf.lastIndexOf(10);
+  if (nl > 0) return buf.subarray(0, nl + 1);
+  let cut = buf.length;
+  while (cut > 0 && (buf[cut - 1]! & 0xc0) === 0x80) cut--;
+  if (cut > 0 && buf[cut - 1]! >= 0xc0) cut--;
+  return buf.subarray(0, cut || buf.length);
+}
+
+/** One piece of a text, secrets redacted. `next` says where the following one starts: redacting changes the length. */
+function textPiece(raw: Buffer, off: number, size: number, mime: string): Piece {
+  for (let max = raw.length; ; max = Math.floor(max / 2)) {
+    const part = off + max >= size ? raw.subarray(0, max) : wholeLines(raw.subarray(0, max));
+    const text = Buffer.from(redactSecrets(part.toString('utf8')), 'utf8');
+    if (text.length > COMPANION_PIECE && max > 4096) continue;
+    const next = off + part.length;
+    return { off, b64: text.toString('base64').slice(0, Math.ceil(COMPANION_PIECE / 3) * 4), eof: next >= size, size, mime, next };
+  }
 }
 
 /** Paths handed out as refs: the same path keeps its ref, so a view that didn't change hashes the same. */
@@ -100,12 +156,17 @@ export class RefTable {
   constructor(private readonly random: () => string = () => randomBytes(12).toString('base64url')) {}
 
   /** The ref for a path, or undefined when it may not go to the phone (checked only by name here; again when it's fetched). */
-  refFor(p: string, cwd?: string): string | undefined {
-    if (!isArtifact(p, cwd) || namesSecret(p)) return undefined;
+  refFor(p: string, cwd?: string, handed = false): string | undefined {
+    if (handed ? PRIVATE.test(p) || !path.isAbsolute(p) : !isArtifact(p, cwd)) return undefined;
+    if (namesSecret(p)) return undefined;
     const known = this.byPath.get(p);
-    if (known) return known;
+    if (known) {
+      const entry = this.byRef.get(known);
+      if (handed && entry?.path && !entry.handed) this.byRef.set(known, { ...entry, handed: true });
+      return known;
+    }
     const ref = `out:${this.random()}`;
-    this.byRef.set(ref, { path: p, ...(cwd ? { cwd } : {}) });
+    this.byRef.set(ref, { path: p, ...(cwd ? { cwd } : {}), ...(handed ? { handed: true } : {}) });
     this.byPath.set(p, ref);
     this.trim();
     return ref;
@@ -148,13 +209,15 @@ export class RefTable {
   }
 
   /** An output as a view shows it, or undefined when it may not go to the phone. */
-  output(p: string, extra: { size?: number; ts?: number; by?: string; cwd?: string } = {}): OutputView | undefined {
-    const ref = this.refFor(p, extra.cwd);
+  output(p: string, extra: { size?: number; ts?: number; by?: string; cwd?: string; handed?: 'file' | 'text' } = {}): OutputView | undefined {
+    const ref = this.refFor(p, extra.cwd, extra.handed !== undefined);
     if (!ref) return undefined;
+    const kind = outputKind(p);
     return {
       ref,
       name: path.basename(p).slice(0, 256),
-      kind: outputKind(p),
+      kind: kind === 'file' && extra.handed ? extra.handed : kind,
+      ...(extra.handed ? { handed: true } : {}),
       ...(extra.size !== undefined ? { size: Math.max(0, Math.round(extra.size)) } : {}),
       ...(extra.ts !== undefined ? { ts: Math.max(0, Math.round(extra.ts)) } : {}),
       ...(extra.by ? { by: extra.by.slice(0, 200) } : {}),
@@ -175,6 +238,8 @@ export interface Piece {
   /** The whole thing's size (the thumbnail's, for a thumb). */
   readonly size: number;
   readonly mime: string;
+  /** Where a text's next piece starts in the file. */
+  readonly next?: number;
 }
 
 /** Makes a thumbnail of `src` at `dest` (JPEG, longest side 640 px). */
@@ -257,9 +322,11 @@ export class FileServer {
     if (!entry) throw new Error('That file is no longer offered; pull to refresh');
     if (entry.doc) return this.docPiece(entry.doc, variant, off);
     // A copy that isn't there reads as gone; anything else in that folder is refused.
-    if (entry.copy ? existsSync(entry.path) && !isOwnImageFile(entry.path, roomAttachmentsDir()) : !allowed(entry.path, entry.cwd)) throw new Error("That file can't be opened on the phone");
+    if (entry.copy ? existsSync(entry.path) && !isOwnImageFile(entry.path, roomAttachmentsDir()) : !allowed(entry.path, entry.cwd, entry.handed)) throw new Error("That file can't be opened on the phone");
     if (!existsSync(entry.path)) throw new Error(`That file is no longer on ${YOUR_COMPUTER}`);
-    const kind = outputKind(entry.path);
+    const named = outputKind(entry.path);
+    // A file you were given whose name doesn't say what it holds: looked at again, it may have changed.
+    const kind = named === 'file' && entry.handed && (await isTextFile(entry.path)) ? 'text' : named;
     if (variant === 'thumb') {
       if ((kind !== 'image' && kind !== 'video') || soundMime(entry.path)) throw new Error('Only pictures and videos have thumbnails');
       const here = thumbnailersFor();
@@ -271,8 +338,7 @@ export class FileServer {
       if (kind !== 'text' && kind !== 'json' && kind !== 'markdown') throw new Error('That file is not text');
       const { bytes, size } = await readPiece(entry.path, off, COMPANION_PIECE);
       // Secrets a log printed stay on the Mac (the same redaction as steps and outputs on the Mac).
-      const text = redactSecrets(bytes.toString('utf8'));
-      return { off, b64: Buffer.from(text, 'utf8').toString('base64').slice(0, Math.ceil(COMPANION_PIECE / 3) * 4), eof: off + bytes.length >= size, size, mime: mimeOf(entry.path) };
+      return textPiece(bytes, off, size, mimeOf(entry.path));
     }
     // A text output only ever leaves redacted (`text`): never its raw bytes, which a save would keep (BLG-123).
     if (kind === 'text' || kind === 'json' || kind === 'markdown') throw new Error('Text files come redacted: ask for its text');
@@ -286,9 +352,7 @@ export class FileServer {
     const { mime, bytes } = await this.opts.documents(doc);
     if (variant === 'text') {
       if (!docText(mime)) throw new Error('That file is not text');
-      const part = Buffer.from(bytes.subarray(off, off + COMPANION_PIECE));
-      const text = redactSecrets(part.toString('utf8'));
-      return { off, b64: Buffer.from(text, 'utf8').toString('base64').slice(0, Math.ceil(COMPANION_PIECE / 3) * 4), eof: off + part.length >= bytes.byteLength, size: bytes.byteLength, mime };
+      return textPiece(Buffer.from(bytes.subarray(off, off + COMPANION_PIECE)), off, bytes.byteLength, mime);
     }
     if (docText(mime)) throw new Error('Text files come redacted: ask for its text');
     if (variant === 'thumb' && !mime.startsWith('image/')) throw new Error('Only pictures have thumbnails here');

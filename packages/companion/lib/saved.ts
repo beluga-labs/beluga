@@ -98,52 +98,16 @@ export async function pickFolder(): Promise<Directory | undefined> {
 
 const isText = (o: OutputView): boolean => o.kind === 'text' || o.kind === 'json' || o.kind === 'markdown';
 
-/**
- * A text output whole, as the reader shows it: page by page, with the secrets a log printed
- * redacted by the Mac (never the raw bytes, which `full` would be).
- */
-function wholeText(ref: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let last = -1;
-    const check = (): void => {
-      const f = store.file(ref, 'text');
-      if (!f || f.status === 'loading') return;
-      if (f.status === 'error') {
-        unsub();
-        reject(new Error(f.error ?? 'Couldn’t get it.'));
-      } else if (f.size !== undefined && f.got < f.size && f.got > last) {
-        last = f.got;
-        store.fetch(ref, 'text', true);
-      } else {
-        unsub();
-        resolve(f.text ?? '');
-      }
-    };
-    const unsub = store.subscribe(`file:${ref}#text`, check);
-    store.fetch(ref, 'text');
-    check();
-  });
-}
-
 /** A file on the phone with the whole output in it, and whether it's ours to delete after. */
 async function localCopy(o: OutputView): Promise<{ file: File; temp: boolean }> {
   const full = o.kind === 'image' ? store.file(o.ref, 'full') : undefined;
   if (full?.status === 'ready' && full.uri?.startsWith('file:')) return { file: new File(full.uri), temp: false };
-  if (isText(o)) {
-    const text = await wholeText(o.ref);
-    const dir = new Directory(Paths.cache, CACHE_DIRS.save);
-    dir.create({ intermediates: true, idempotent: true });
-    const file = new File(dir, `text-${Date.now()}`);
-    file.create({ overwrite: true });
-    await file.write(text);
-    return { file, temp: true };
-  }
-  return { file: new File(await store.saveCopy(o.ref)), temp: true };
+  return { file: new File(await store.saveCopy(o.ref, isText(o) ? 'text' : 'full')), temp: true };
 }
 
 /**
  * Save an output on the phone (the viewer's Save). Says how it went in a toast; resolves once it's
- * done or failed.
+ * done or failed. A file you asked your agent for is yours to keep: it doesn't go with its conversation.
  */
 export async function saveOutput(o: OutputView, topic?: string): Promise<void> {
   if (Platform.OS === 'web') return void store.toast({ text: 'Saving works in the phone app.', tone: 'info' });
@@ -160,22 +124,21 @@ export async function saveOutput(o: OutputView, topic?: string): Promise<void> {
   let copy: { file: File; temp: boolean } | undefined;
   try {
     copy = await localCopy(o);
-    if (!folder) {
-      // iPhone: the share sheet saves it (Save Image, Save to Files).
-      await Share.share({ url: copy.file.uri });
-      return;
-    }
-    const taken = new Set(folder.list().map((e) => e.name));
-    const name = freeName(o.name, taken);
-    // Copied under its own name (a copy into a folder keeps the name it has).
+    const name = freeName(o.name, new Set(folder?.list().map((e) => e.name)));
+    // Copied under its own name (a copy into a folder, and the share sheet, keep the name it has).
     stage = new Directory(Paths.cache, CACHE_DIRS.save, `to-${Date.now()}`);
     stage.create({ intermediates: true, idempotent: true });
     const named = new File(stage, name);
     if (copy.temp) await copy.file.move(named);
     else await copy.file.copy(named);
+    if (!folder) {
+      // iPhone: the share sheet saves it (Save Image, Save to Files).
+      await Share.share({ url: named.uri });
+      return;
+    }
     await named.copy(folder);
     const saved = folder.list().find((e): e is File => e instanceof File && e.name === name);
-    if (saved) setList([...list, { uri: saved.uri, name, kind: o.kind, size: named.size || o.size || 0, at: Date.now(), ...(topic ? { topic } : {}) }]);
+    if (saved) setList([...list, { uri: saved.uri, name, kind: o.kind, size: named.size || o.size || 0, at: Date.now(), ...(topic && !o.handed ? { topic } : {}) }]);
     store.toast({ text: `Saved ${name} to ${folder.name || 'your folder'}`, tone: 'ok' });
   } catch (e) {
     const why = (e as Error).message;

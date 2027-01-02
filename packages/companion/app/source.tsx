@@ -228,7 +228,7 @@ export default function Source() {
         ) : page.binary ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 30 }}>
             <T v="callout" style={{ textAlign: 'center' }}>
-              This isn’t a text file, so it can’t be shown here. Open it on {w.your}.
+              This isn’t a text file, so it can’t be shown here. To get it on this phone, ask for it in the chat.
             </T>
           </View>
         ) : wrap ? (

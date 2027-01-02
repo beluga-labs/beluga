@@ -28,28 +28,21 @@ export const isText = (o: OutputView): boolean => o.kind === 'text' || o.kind ==
 
 /**
  * Open an output from where it is, in the viewer: one page per output of the list it was tapped
- * in (pictures, and text files as previews with Open), starting at it and growing from its place.
- * A text file on its own goes straight to the reader.
+ * in (pictures, text files as previews with Open, any other file with Save), starting at it and
+ * growing from its place. A text file on its own goes straight to the reader.
  */
 export function openOutput(o: OutputView, group: readonly OutputView[], origin?: Origin, topic?: string): void {
   const items = group.some((g) => g.ref === o.ref) ? [...group] : [o];
-  if (o.kind === 'image' || o.kind === 'video' || items.length > 1) {
-    store.gallery = { items, index: Math.max(0, items.findIndex((g) => g.ref === o.ref)), origin, ...(topic ? { topic: topic as never } : {}) };
-    router.push('/viewer');
-    return;
-  }
-  if (isText(o)) {
-    router.push({ pathname: '/reader', params: { ref: o.ref, name: o.name } });
-    return;
-  }
-  store.toast({ text: `${o.name}: open it on ${store.words().your}.`, tone: 'info' });
+  if (isText(o) && items.length === 1) return router.push({ pathname: '/reader', params: { ref: o.ref, name: o.name, ...(topic ? { topic } : {}) } });
+  store.gallery = { items, index: Math.max(0, items.findIndex((g) => g.ref === o.ref)), origin, ...(topic ? { topic: topic as never } : {}) };
+  router.push('/viewer');
 }
 
 const isSound = (o: OutputView): boolean => soundMime(o.name) !== undefined;
 const iconOf = (o: OutputView) => (isSound(o) ? Music : o.kind === 'json' ? FileJson : o.kind === 'markdown' ? FileType : o.kind === 'video' ? Film : o.name.endsWith('.log') ? ScrollText : FileText);
 export const sizeOf = (n?: number): string => (n === undefined ? '' : n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
-export function Thumb({ o, group, w, h, style }: { readonly o: OutputView; readonly group: readonly OutputView[]; readonly w: number; readonly h: number; readonly style?: ViewStyle }) {
+export function Thumb({ o, group, w, h, style, onOpen }: { readonly o: OutputView; readonly group: readonly OutputView[]; readonly w: number; readonly h: number; readonly style?: ViewStyle; readonly onOpen?: (o: OutputView) => void }) {
   const ref = useRef<React.ComponentRef<typeof View>>(null);
   const image = o.kind === 'image';
   const video = o.kind === 'video' && !isSound(o);
@@ -58,6 +51,7 @@ export function Thumb({ o, group, w, h, style }: { readonly o: OutputView; reado
   const Icon = iconOf(o);
   const topic = useContext(OutputsTopic);
   const open = () => {
+    if (onOpen) return onOpen(o);
     if (!ref.current) return openOutput(o, group, undefined, topic);
     ref.current.measureInWindow((x: number, y: number, mw: number, mh: number) => openOutput(o, group, { x, y, w: mw, h: mh }, topic));
   };
@@ -121,12 +115,12 @@ export function OutputStrip({ items, h = 132 }: { readonly items: readonly Outpu
 }
 
 /** A grid (a sub-agent's outputs): fills the width it's given. */
-export function OutputGrid({ items, cols = 3, gap = 8 }: { readonly items: readonly OutputView[]; readonly cols?: number; readonly gap?: number; readonly width?: number }) {
+export function OutputGrid({ items, cols = 3, gap = 8, onOpen }: { readonly items: readonly OutputView[]; readonly cols?: number; readonly gap?: number; readonly width?: number; readonly onOpen?: (o: OutputView) => void }) {
   const [width, setWidth] = useState(0);
   const w = Math.floor((width - gap * (cols - 1)) / cols);
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>
-      {width ? items.map((o) => <Thumb key={o.ref} o={o} group={items} w={w} h={Math.round(w * (o.kind === 'image' ? 1.3 : 0.8))} />) : null}
+      {width ? items.map((o) => <Thumb key={o.ref} o={o} group={items} w={w} h={Math.round(w * (o.kind === 'image' ? 1.3 : 0.8))} onOpen={onOpen} />) : null}
     </View>
   );
 }
@@ -172,7 +166,7 @@ export function TurnOutputs({ items, words = '' }: { readonly items: readonly Ou
   );
 }
 
-/** A text output: its icon and name on one small chip; a tap opens it. */
+/** A file: its icon and name on one small chip; a tap opens it. */
 function FileChip({ o, group }: { readonly o: OutputView; readonly group: readonly OutputView[] }) {
   const Icon = iconOf(o);
   const topic = useContext(OutputsTopic);
@@ -191,6 +185,11 @@ export function FilesSheet({ items, visible, onClose, title, sub }: { readonly i
   const topic = useContext(OutputsTopic);
   const pictures = items.filter((o) => o.kind === 'image' || o.kind === 'video');
   const files = items.filter((o) => o.kind !== 'image' && o.kind !== 'video');
+  // The sheet is a window above every page: what it opens came up under it. It goes first.
+  const openFrom = (group: readonly OutputView[]) => (o: OutputView) => {
+    onClose();
+    setTimeout(() => openOutput(o, group, undefined, topic), 300);
+  };
   return (
     <Sheet
       window
@@ -206,13 +205,13 @@ export function FilesSheet({ items, visible, onClose, title, sub }: { readonly i
       }
     >
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20, gap: 16 }}>
-        {pictures.length ? <OutputGrid items={pictures} cols={3} /> : null}
+        {pictures.length ? <OutputGrid items={pictures} cols={3} onOpen={openFrom(pictures)} /> : null}
         {files.length ? (
           <View style={{ borderRadius: radius.l, backgroundColor: elevation.raised.surface, borderWidth: 1, borderColor: elevation.raised.border }}>
             {files.map((o, i) => {
               const Icon = iconOf(o);
               return (
-                <Press key={o.ref} onPress={() => openOutput(o, files, undefined, topic)} accessibilityLabel={o.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderTopWidth: i ? StyleSheet.hairlineWidth : 0, borderTopColor: color.hairline }}>
+                <Press key={o.ref} onPress={() => openFrom(files)(o)} accessibilityLabel={o.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderTopWidth: i ? StyleSheet.hairlineWidth : 0, borderTopColor: color.hairline }}>
                   <Icon color={color.text2} size={18} />
                   <T v="callout" c={color.text} numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1 }}>
                     {o.name}

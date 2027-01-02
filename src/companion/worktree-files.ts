@@ -7,7 +7,7 @@ import { outputKind } from '../core/claude-code/outputs.js';
 import { redactSecrets } from '../shared/steps.js';
 import { windowsFileName } from '../shared/os-path.js';
 import { FILE_PAGE, type FilePageView, type FileEntryView, type FolderView, type FoundView, MAX_COMPANION_FRAME } from './protocol.js';
-import type { RefTable } from './files.js';
+import { type RefTable, wholeLines } from './files.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -199,21 +199,12 @@ export async function readPage(root: string, rel: string, off = 0): Promise<File
     for (;;) {
       const bytes = Buffer.alloc(want);
       const { bytesRead } = want ? await handle.read(bytes, 0, want, start) : { bytesRead: 0 };
-      let buf = bytes.subarray(0, bytesRead);
+      let buf: Buffer = bytes.subarray(0, bytesRead);
       const atEnd = start + buf.length >= st.size;
       // Text only: a NUL in the first bytes of the file is a binary file.
       if (start === 0 && buf.subarray(0, 8000).includes(0)) return { ...base, text: '', off: start, next: st.size, eof: true, binary: true };
-      if (!atEnd) {
-        // Whole lines, so a page never splits a line (or a character).
-        const nl = buf.lastIndexOf(10);
-        if (nl > 0) buf = buf.subarray(0, nl + 1);
-        else {
-          let cut = buf.length;
-          while (cut > 0 && (buf[cut - 1]! & 0xc0) === 0x80) cut--;
-          if (cut > 0 && buf[cut - 1]! >= 0xc0) cut--;
-          buf = buf.subarray(0, cut || buf.length);
-        }
-      }
+      // Whole lines, so a page never splits a line (or a character).
+      if (!atEnd) buf = wholeLines(buf);
       if (start === 0 && !isUtf8(buf) && !isUtf8(buf.subarray(0, Math.max(0, buf.length - 4)))) return { ...base, text: '', off: start, next: st.size, eof: true, binary: true };
       const text = redactSecrets(buf.toString('utf8'));
       const page: FilePageView = { ...base, text, off: start, next: start + buf.length, eof: start + buf.length >= st.size };

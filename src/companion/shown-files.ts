@@ -10,14 +10,14 @@ import type { ConvOutput, ViewContext } from './views.js';
  * computer. A picture (`![Home](/…/home.png)`) stays a picture, now `![Home](out:…)`. A video goes
  * as a link alone (`[Clip](out:…)`): an older phone reads that as its words, and never downloads a
  * whole video as if it were a picture. A path in inline code that names one of the conversation's
- * outputs keeps its words. `files` says what each is, by its ref or by the code as written (1.95).
+ * outputs keeps its words, and a link to one goes by its ref too. `files` says what each is, by its ref or by the code as written (1.95).
  *
  * The refs are handed out by the same rules as any output (never secrets), checked again when
  * they're fetched. What may not go says so in words, without its path.
  */
 
-/** Inline code (left as it is, unless it names an output), or `![alt](src "title")`, src maybe in `<…>`. */
-const CODE_OR_PICTURE = /`([^`\n]+)`|!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
+/** Inline code (left as it is, unless it names an output), or `![alt](src "title")` or a link, src maybe in `<…>`. */
+const CODE_OR_PICTURE = /`([^`\n]+)`|(!?)\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
 const MAX_FILES = 200;
 const CANT_SHOW = 'can’t be shown on the phone';
 
@@ -52,7 +52,8 @@ function outputsByPath(outputs: readonly ConvOutput[]): ReadonlyMap<string, Conv
   for (const o of outputs) {
     const rel = o.cwd ? slashes(path.relative(o.cwd, o.path)) : '';
     // A bare name is a word more often than a file: only a path with a folder in it counts.
-    for (const key of [slashes(o.path), ...(rel.includes('/') && !rel.startsWith('../') ? [rel] : [])]) if (!out.has(key)) out.set(key, o);
+    // A file your agent gave you is named alone: its answer talks about that one.
+    for (const key of [slashes(o.path), ...(rel.includes('/') && !rel.startsWith('../') ? [rel] : []), ...(o.handed ? [path.basename(o.path)] : [])]) if (!out.has(key)) out.set(key, o);
   }
   return out;
 }
@@ -63,7 +64,7 @@ export function fileShower(from: ShownFrom): (prose: ProseView) => ProseView {
   const outputNamed = (p: string): ConvOutput | undefined => (known ??= outputsByPath(from.outputs)).get(slashes(p).replace(/^\.\//, ''));
   const viewOf = (o: ConvOutput): OutputView | undefined => {
     const cwd = o.cwd ?? from.cwd;
-    return from.refs.output(o.path, { ...(o.size !== undefined ? { size: o.size } : {}), ...(o.ts !== undefined ? { ts: o.ts } : {}), ...(cwd ? { cwd } : {}) });
+    return from.refs.output(o.path, { ...(o.size !== undefined ? { size: o.size } : {}), ...(o.ts !== undefined ? { ts: o.ts } : {}), ...(cwd ? { cwd } : {}), ...(o.handed ? { handed: o.handed } : {}) });
   };
 
   /** The file a picture's target names, or undefined when it may not go to the phone. */
@@ -76,19 +77,26 @@ export function fileShower(from: ShownFrom): (prose: ProseView) => ProseView {
   };
 
   return (prose) => {
-    if (!/`|!\[/.test(prose.text)) return prose;
+    if (!/`|\]\(/.test(prose.text)) return prose;
     const files: Record<string, OutputView> = {};
     const keep = (key: string, file: OutputView): void => {
       if (Object.keys(files).length < MAX_FILES) files[key] = file;
     };
-    const text = prose.text.replace(CODE_OR_PICTURE, (all, code: string | undefined, alt: string, angled: string | undefined, bare: string | undefined) => {
+    const text = prose.text.replace(CODE_OR_PICTURE, (all, code: string | undefined, bang: string, alt: string, angled: string | undefined, bare: string | undefined) => {
       if (code !== undefined) {
-        const named = /[\\/]/.test(code) ? outputNamed(fromHome(code.trim())) : undefined;
+        const named = outputNamed(fromHome(code.trim()));
         const file = named && viewOf(named);
         if (file) keep(code, file);
         return all;
       }
       const src = angled ?? bare ?? '';
+      if (!bang) {
+        const linked = outputNamed(targetPath(src));
+        const file = linked && viewOf(linked);
+        if (!file) return all;
+        keep(file.ref, file);
+        return `[${alt || file.name}](${file.ref})`;
+      }
       // A live preview (strip.ts): its newest picture, from the worktree's scratch folder, else in words.
       if (src.startsWith(STILL_SCHEME)) {
         const name = src.slice(STILL_SCHEME.length);
@@ -96,7 +104,7 @@ export function fileShower(from: ShownFrom): (prose: ProseView) => ProseView {
         return still?.kind === 'image' ? `![${alt}](${still.ref})` : `_${alt}._`;
       }
       const file = shownAt(src);
-      if (file?.kind === 'image' || file?.kind === 'video') {
+      if (file?.kind === 'image' || file?.kind === 'video' || file?.handed) {
         keep(file.ref, file);
         return file.kind === 'image' ? `![${alt}](${file.ref})` : `[${alt || file.name}](${file.ref})`;
       }

@@ -87,6 +87,7 @@ import { collectInfo, realInfoDeps } from '../machines/info.js';
 import { settingUpOf } from '../machines/setup.js';
 import type { SetupAsk } from '../machines/setup-model.js';
 import { ComputerUpdater, psHere, updateRunner } from '../machines/versions.js';
+import { HandedFiles } from './handed.js';
 import { OutputCache } from './output-cache.js';
 import { AppUpdateBridge } from '../machines/app-update.js';
 import { IPC_VERSION } from '../ipc/protocol.js';
@@ -409,6 +410,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     prune();
   }
   const outputs = new OutputCache(opts.session, opts.store, () => host?.refreshViews());
+  const handed = new HandedFiles(path.join(dir, 'companion', 'handed.json'));
   host = new CompanionHost({
     identity: you.identity,
     seedFile,
@@ -423,7 +425,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     version: installedVersion(),
     thumbsDir: path.join(dir, 'companion', 'thumbs'),
     macrosFile: path.join(dir, 'phone-macros.json'),
-    outputs: outputs.get,
+    outputs: (channel) => handed.with(channel, outputs.get(channel)),
+    handed,
     // Your stats' days, for an ACP agent's week on its usage card (none where the daemon keeps no stats).
     statsDays: () => maybeStatsOf(opts.session)?.snapshot().days,
     // One you on every device on Home (BLG-1352): never the account file, its passphrase or a path.

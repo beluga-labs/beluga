@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { CompanionHost } from '../src/companion/host.js';
+import { attachCompanion } from '../src/companion/registry.js';
 import { createRoomBridge } from '../src/core/agent-bridge.js';
 import { type PeerState, matches, resolvePeer } from '../src/core/peer-resolve.js';
 import type { Session } from '../src/core/session.js';
@@ -69,6 +71,16 @@ describe('peer tools for the owner of a shared worktree outside the room', () =>
     const { bridge, offers } = fake();
     await expect(bridge.sendFile('fatiiates', '/tmp/a.pdf')).resolves.toContain('Offered');
     expect(offers).toEqual([{ to: FATI, file: '/tmp/a.pdf' }]);
+  });
+
+  it('send_file to your own user puts the file in the chat for their phone: never a transfer to the same computer', async () => {
+    const { bridge, offers, session } = fake();
+    await expect(bridge.sendFile('me', '/tmp/a.exe')).rejects.toThrow(/can’t get a file on their phone/);
+    const handed: string[] = [];
+    attachCompanion(session, { hand: async (channel: string, file: string) => (handed.push(`${channel} ${file}`), 'Shown') } as unknown as CompanionHost);
+    for (const name of ['me', '@me', 'Kayra', '@kayra', ME]) await expect(bridge.sendFile(name, '/tmp/a.exe'), name).resolves.toBe('Shown');
+    expect(handed).toEqual(Array(5).fill('ws:ws1 /tmp/a.exe'));
+    expect(offers).toEqual([]);
   });
 
   it('send_file to an older Beluga that cannot take it says so', async () => {

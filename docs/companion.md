@@ -15,6 +15,7 @@ two in step.
 | What needs you: approvals, your agent's questions, friends' requests, plan decisions, with a push notification | Code in conversations: no diffs, no code blocks in answers (they show as a "code · 24 lines" chip) |
 | Live work: conversations, your agent's answers, sub-agents and their steps | Changes, review, commit; git writes beyond Merge |
 | Outputs: screenshots, images, logs, test output, reports, PDFs (anything `isArtifact` calls an output) | Editing any file, from anywhere |
+| Any file you ask your agent for in a conversation, to save on the phone: an app, an archive, a document, up to 1 GB (1.98) | A file your agent only names |
 | A worktree's **Files**, read-only: browse, search by name, read source with colours (BLG-42) | Secrets (`isSecretPath`), whatever the screen |
 | A worktree's **Terminal**, interactive: the same session as the Mac's terminal dock, both typing (BLG-42) | The Mac's other shells, or files outside a worktree |
 | Plans as they're designed and run: milestones, tasks, decisions | Editing plans' structure (approve, decide and comment only) |
@@ -26,6 +27,7 @@ Text is never blocked: a `.log`, `.txt`, `.json`, `.md`, `.csv` an agent wrote o
 opens in the text viewer. In a conversation's outputs, source code is held back, with the same rule the Mac's Outputs tab
 already uses (`src/core/claude-code/outputs.ts` `isArtifact`: pictures anywhere; text outside the
 project or in the folders outputs go to, like `.beluga/scratch`, `test-results`, `coverage`).
+A file your agent gives you ("A file you asked for" below) needs no known type.
 Secrets (`isSecretPath`) are never sent, whatever the file. Source code reaches the phone in one
 place only: a worktree's Files, read-only ("Files and Terminal" below).
 
@@ -361,8 +363,24 @@ with `call companion.older`.
 player plays it, and an older phone says it can't. `ProseView.files` says what each ref is, and
 which inline code names an output (a tap opens it). What may not go says so in words, never its path.
 
+**A file you asked for (1.98, `src/companion/handed.ts`).** Ask your agent for a file in a conversation and it
+calls `send_file` with the peer `me` (its own user's name or id does the same): never a transfer, since the file is on
+your Mac already. The file becomes one of that conversation's outputs, in the answer that gave it
+(`OutputView.handed`), whatever its type and under its own name. Nothing is copied: the phone saves it
+from where it is, so it must stay there until you have it.
+
+- **What the agent is told** is what is true: the file is in the chat, and not on the phone until you tap it and
+  Save. With no phone paired, or in a conversation the phone doesn't show, it's told that the file went nowhere.
+- **Refused**, when it's given and again at every piece: secrets (`isSecretPath`, by name and by where a link leads),
+  anything in `.git` or `.claude`, folders, and files over 1 GB (`MAX_SAVE_BYTES`).
+- **Text stays redacted.** A file of an unknown type is read to its end: if it's text, it goes as `text` with its
+  secrets blanked, never as raw bytes. Redacting changes its length, so `chunk.next` says where the next piece starts.
+- **On the phone** the file shows as a chip, its name in the answer opens it, and it's in Files. Each opens the viewer
+  (a text: the reader), and both have Save. A save goes on after the link was away or the app was in the
+  background. What you saved this way stays when the conversation is archived.
+
 **Files** travel only as refs the Mac handed out in a view (`out:<random>`), resolved on the Mac,
-checked again with `isArtifact` and `isSecretPath` before a byte is read. Images come first as a
+checked again with `isArtifact` (or as a file you asked for) and `isSecretPath` before a byte is read. Images come first as a
 thumbnail (longest side 640 px, JPEG, made with `sips` and cached), the full image only when you open
 it. Text comes as text (the first 256 KB, then more as you scroll; logs that grow follow their tail).
 Everything is cached on the phone by checksum, so nothing is fetched twice.
@@ -1017,7 +1035,7 @@ screen widgets, and the app's own updates (the App Store does that). Their modul
 (`packages/companion/modules`) list `android` only, so iOS links none of them, and their rows don't
 show. Notifications don't show in Settings either (`notificationsAvailable`): iOS stops the app
 moments after you leave it, so only a push could reach you, and Beluga Push isn't built. With the
-app open, a nudge shows in the app. Save opens the share sheet.
+app open, a nudge shows in the app. Save opens the share sheet, with the file under its own name.
 
 **In the simulator** (no Apple account; Xcode and CocoaPods), in `packages/companion`:
 

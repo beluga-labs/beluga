@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 97 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 98 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -248,12 +248,17 @@ export const COMPANION_PROTO = { major: 1, minor: 97 } as const;
  * computer sends none (they are on the whale's page).
  * 1.97: `TurnView.origin.lead`: what a whale's long message shows until it is opened. An older phone
  * shows all of it, and so does a newer one when an older computer sends no lead.
+ * 1.98 (B22-133): `OutputView.handed`: a file your agent gave you (send_file to its own user), of any type, saved from wherever it
+ * shows. An older phone shows it too, and saves it only from a page of several files. `chunk.next`: where a text's next piece
+ * starts. An older phone goes on from the length it got; an older computer sends none.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87, looseEnds: 89, inbox: 90, told: 90, tinyasr: 92, handed: 98 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
 export const COMPANION_PIECE = 192 * 1024;
+/** What may be saved on the phone (a video, a program): a bigger file stays on your computer. */
+export const MAX_SAVE_BYTES = 1024 * 1024 * 1024;
 /** How often the phone's link pings while open, and how long it stays after the app goes to the background. */
 export const KEEPALIVE_MS = 20_000;
 /**
@@ -331,6 +336,8 @@ export const OutputView = z.object({
   ts: ts.optional(),
   /** Who made it: a sub-agent's id, else the conversation's Claude. */
   by: z.string().max(200).optional(),
+  /** 1.98: your agent gave you this file (src/companion/handed.ts). */
+  handed: z.boolean().optional(),
 });
 export type OutputView = z.infer<typeof OutputView>;
 
@@ -2037,7 +2044,7 @@ export const MacFrame = z.discriminatedUnion('t', [
   }),
   z.object({ t: z.literal('view'), topic: Topic, rev: z.number().int().min(0), data: z.unknown() }),
   z.object({ t: z.literal('result'), id: z.number().int().min(0), ok: z.boolean(), value: z.unknown().optional(), error: z.string().max(2000).optional() }),
-  z.object({ t: z.literal('chunk'), id: z.number().int().min(0), off: z.number().int().min(0), b64: z.string().max(Math.ceil(COMPANION_PIECE / 3) * 4 + 4), eof: z.boolean(), size: z.number().int().min(0), mime: z.string().max(100) }),
+  z.object({ t: z.literal('chunk'), id: z.number().int().min(0), off: z.number().int().min(0), b64: z.string().max(Math.ceil(COMPANION_PIECE / 3) * 4 + 4), eof: z.boolean(), size: z.number().int().min(0), mime: z.string().max(100), /** 1.98: where a text's next piece starts (redacting changes its length). */ next: z.number().int().min(0).optional() }),
   z.object({ t: z.literal('nudge'), kind: z.enum(['needsYou', 'done', 'mentions']), title: z.string().max(200), body: z.string().max(1000), topic: Topic.optional(), id: z.string().max(64).optional(), at: ts.optional(), sort: NudgeSort.optional(), need: NudgeNeed.optional() }),
   /** 1.90: these needs wait no more (answered on the computer, or gone): their notifications go. */
   z.object({ t: z.literal('untell'), needs: z.array(id).min(1).max(100) }),

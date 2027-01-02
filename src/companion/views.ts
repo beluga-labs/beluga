@@ -160,11 +160,13 @@ export interface ConvOutput {
   readonly by?: string;
   /** The folder the conversation works in (text inside it is source unless it's where outputs go). */
   readonly cwd?: string;
+  /** Your agent gave you this file (handed.ts), and what it holds. */
+  readonly handed?: 'file' | 'text';
 }
 
 export interface ViewContext {
   /** Hands out refs for paths (files.ts RefTable). */
-  readonly refs: { output(path: string, extra?: { size?: number; ts?: number; by?: string; cwd?: string }): OutputView | undefined; /** A picture's copy made for the others who read the answer (core/answer-images.ts), by its file name. */ copy?(file: string): OutputView | undefined; docRef?(doc: DocKey): string };
+  readonly refs: { output(path: string, extra?: { size?: number; ts?: number; by?: string; cwd?: string; handed?: 'file' | 'text' }): OutputView | undefined; /** A picture's copy made for the others who read the answer (core/answer-images.ts), by its file name. */ copy?(file: string): OutputView | undefined; docRef?(doc: DocKey): string };
   readonly mac: { readonly name: string; readonly version: string };
   /** Outputs per conversation (channel), newest first. */
   readonly outputs?: (channel: string) => readonly ConvOutput[];
@@ -626,7 +628,7 @@ function withLateOutputs(turns: TurnView[], outputs: readonly OutputView[]): Tur
 /** A conversation's outputs as refs (what may go to the phone), newest first. */
 function outputsOf(ctx: ViewContext, conv: Pick<Conversation, 'channel' | 'cwd'>): OutputView[] {
   return (ctx.outputs?.(conv.channel) ?? []).flatMap((o) => {
-    const v = ctx.refs.output(o.path, { ...(o.size !== undefined ? { size: o.size } : {}), ...(o.ts !== undefined ? { ts: o.ts } : {}), ...(o.by ? { by: o.by } : {}), ...((o.cwd ?? conv.cwd) ? { cwd: o.cwd ?? conv.cwd } : {}) });
+    const v = ctx.refs.output(o.path, { ...(o.size !== undefined ? { size: o.size } : {}), ...(o.ts !== undefined ? { ts: o.ts } : {}), ...(o.by ? { by: o.by } : {}), ...((o.cwd ?? conv.cwd) ? { cwd: o.cwd ?? conv.cwd } : {}), ...(o.handed ? { handed: o.handed } : {}) });
     return v ? [v] : [];
   });
 }

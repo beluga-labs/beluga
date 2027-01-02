@@ -13,7 +13,9 @@ import type { MessageVia, PeerInfo } from '../protocol.js';
 import type { Session } from './session.js';
 import { type ResolvedPeer, noPeerMessage, resolvePeer, sharedOwnersOutsideRoom } from './peer-resolve.js';
 import { cannotTake } from '../net/mesh/features.js';
+import { THIS_COMPUTER } from '../shared/assistant.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
+import { companionOf } from '../companion/registry.js';
 import { NOT_HERE } from '../factory/access.js';
 import { factoriesOf, factoryCall } from '../factory/host.js';
 import type { ItemEnding } from '../shared/factory.js';
@@ -109,6 +111,9 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
     getPeerFile: (name, file, saveTo, why) =>
       session.remote.getFileForAgent(requirePeer(name, 'Use get_file with person "{name}" to get a file from their computer over the Beluga network.').peerId, file, saveTo, viaWords(why), conversation()),
     sendFile: async (name, file, note) => {
+      // To its own user: the file is on their computer already, so it goes in this conversation, for their phone.
+      const own = /^@?me$/i.test(name.trim()) || resolve(name).peerId === session.selfId;
+      if (own) return giveToUser(session, conversation(), file);
       const found = resolve(name);
       if (found.room) return session.remote.sendFile(found.peerId, file, viaWords(note), conversation());
       return sendToFriend(session, found, file, viaWords(note), conversation());
@@ -143,6 +148,13 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
     userComputer: () => userComputerOf(session, conversation()),
     inChannel: (c) => createRoomBridge(session, cwd, c),
   };
+}
+
+/** send_file to the agent's own user (src/companion/handed.ts): never a copy to the computer the file is on. */
+async function giveToUser(session: Session, channel: string, file: string): Promise<string> {
+  const host = companionOf(session);
+  if (!host || session.host.viaIn(channel)) throw new Error(`Your user can’t get a file on their phone from here. It is on ${THIS_COMPUTER} already: tell them where.`);
+  return host.hand(channel, file);
 }
 
 /**

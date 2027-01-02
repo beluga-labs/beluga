@@ -32,7 +32,8 @@ daemon or the Mac app, check the phone too, in the same change:
     and checked again), never `isSecretPath`, read in 512 KB pages with secrets redacted. Nothing
     on the phone can save, format or otherwise change a file.
   - **Everywhere else, no code.** Outputs still go only through `isArtifact` and never
-    `isSecretPath` (`src/companion/files.ts`); Claude's answers still go through `stripCode`.
+    `isSecretPath` (`src/companion/files.ts`), or as a file the agent gave its own user (`send_file`
+    to `me`, `src/companion/handed.ts`): any type, never a secret, text only redacted; Claude's answers still go through `stripCode`.
   - **The terminal is interactive and shared with the Mac.** A worktree's terminals are the
     daemon's own PTY sessions, the ones the Mac's dock shows (`src/companion/terminals.ts`): the
     phone streams them and types into them, the session keeps the Mac's size, and who attached and

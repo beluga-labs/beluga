@@ -47,6 +47,9 @@ export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AG
     '  they fully trust this person). Use save_to for where it should go here, e.g. ~/Desktop.',
     '- send_file: send a file from this computer to someone. When another person or their agent asked you',
     '  for something that is a file, send it back to them with send_file.',
+    '  When your own user wants a file itself (an app, a zip, a document: any type), and always when they are on their',
+    '  phone: send_file with peer "me". It shows under your answer, and they save it on the phone from there, with its',
+    '  real name. Never zip or rename it for that, and never offer a cloud link. A file you only name stays on this computer.',
     '- write_report: write a Markdown report into .beluga/reports/ that everyone can open live.',
     '- factory_queue / factory_item_ending: what a factory you are in did (overnight too): how each item ended, its notes and pull request.',
     '- run_options, set_model, set_runs_with, continue_on: when your owner\'s own message asks for another model, what it runs',
@@ -137,7 +140,7 @@ export function buildLeanSystemAppend(ownerName: string, agent: AgentRef = CLAUD
     '- send_chat: post to the group chat ONLY for mid-task updates, questions, or messages aimed at other people.',
     '  Your final answer is already shown to everyone in the room, so never repeat or summarize it with send_chat.',
     '- list_peers: who is in the room.',
-    '- send_file: send a file from this computer to someone who asked for it.',
+    '- send_file: send a file from this computer to someone who asked for it. To your own user (they may be on their phone): peer "me".',
     '- write_report: write a Markdown report into .beluga/reports/ that everyone can open live.',
     ...(board
       ? [

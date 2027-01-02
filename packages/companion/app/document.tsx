@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { FileText, Laptop } from 'lucide-react-native';
+import { Download, FileText, Laptop } from 'lucide-react-native';
 import { createElement, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, View } from 'react-native';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
@@ -8,8 +8,9 @@ import { sizeOf } from '../components/Outputs';
 import { PdfPages } from '../components/PdfPages';
 import { Header, Screen } from '../components/Screen';
 import { Card, Press, T } from '../components/ui';
-import { useFile, useComputerWords } from '../lib/hooks';
+import { useFile, useComputerWords, useSaving } from '../lib/hooks';
 import { calls } from '../lib/link/calls';
+import { saveOutput } from '../lib/saved';
 import { store } from '../lib/store';
 import { color, radius, tint } from '../lib/theme';
 import { pdfPages } from '../modules/pdf-pages';
@@ -24,7 +25,7 @@ const PAGE_MAX = 4 * 1024 * 1024;
  * holds it in memory a moment; the phone's copy lives in memory, a PDF in the cache emptied at each
  * launch). A page shows with nothing allowed to run or load (its policy first, and no JavaScript; a
  * link it holds opens in the browser), an SVG as a picture, a PDF as its pages; anything else says what
- * it is, with Open on your Mac.
+ * it is, with Save and Open on your Mac.
  */
 export default function DocumentScreen() {
   const w = useComputerWords();
@@ -64,6 +65,7 @@ export default function DocumentScreen() {
   const failed = got?.status === 'error' ? (got.error ?? 'It didn’t come') : unreadable;
   const shown = html !== undefined || (pdf && full?.status === 'ready' && full.uri && !unreadable);
   const loading = (page || pdf) && !shown && !failed;
+  const saving = useSaving(p.ref)?.status === 'loading';
   const kind = kindWords(p.name ?? '', p.mime ?? '');
   return (
     <Screen>
@@ -107,14 +109,22 @@ export default function DocumentScreen() {
               {p.storage === '1' && p.value ? <Meta label="In Storage" value={p.value} /> : null}
             </View>
             <T v="callout" c={color.text2}>
-              {failed ?? (text?.status === 'ready' && (text.size ?? 0) > PAGE_MAX ? `It’s too big to show on the phone: open it on ${w.your}.` : `The phone can’t show this kind of file: open it on ${w.your}.`)}
+              {failed ?? (text?.status === 'ready' && (text.size ?? 0) > PAGE_MAX ? 'It’s too big to show here, but you can save it.' : 'No preview for this type of file.')}
             </T>
-            <Press onPress={openOnMac} accessibilityLabel={`Open on ${w.your}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.primary, alignSelf: 'flex-start' }}>
-              <Laptop size={15} color={color.onPrimary} />
-              <T v="callout" c={color.onPrimary} style={{ fontWeight: '600' }}>
-                Open on {w.your}
-              </T>
-            </Press>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Press onPress={() => void saveOutput({ ref: p.ref, name: p.name, kind: page ? 'text' : 'file' })} disabled={saving} accessibilityLabel={`Save ${p.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.primary }}>
+                <Download size={15} color={color.onPrimary} />
+                <T v="callout" c={color.onPrimary} style={{ fontWeight: '600' }}>
+                  {saving ? 'Saving…' : 'Save'}
+                </T>
+              </Press>
+              <Press onPress={openOnMac} accessibilityLabel={`Open on ${w.your}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: color.sunken }}>
+                <Laptop size={15} color={color.text} />
+                <T v="callout" c={color.text} style={{ fontWeight: '600' }}>
+                  Open on {w.your}
+                </T>
+              </Press>
+            </View>
           </Card>
         </View>
       )}

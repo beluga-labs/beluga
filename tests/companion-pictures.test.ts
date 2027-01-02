@@ -45,8 +45,8 @@ const outputs: ConvOutput[] = [
   { path: notes, size: 20, ts: T0 + 2, cwd: TREE },
 ];
 
-function shown(text: string, refs = new RefTable(), state = stateWith(text)) {
-  const ctx: ViewContext = { refs, mac: { name: 'm', version: '1' }, outputs: () => outputs };
+function shown(text: string, refs = new RefTable(), state = stateWith(text), files = outputs) {
+  const ctx: ViewContext = { refs, mac: { name: 'm', version: '1' }, outputs: () => files };
   const view = ConvView.parse(viewOf(state, ctx, 'conv:ws:c1'));
   return { view, prose: view.turns[0]!.prose, refs };
 }
@@ -104,6 +104,15 @@ describe('what an agent shows, on the phone', () => {
     const { prose } = shown(`\`.beluga/scratch/clip.mp4\` and \`${notes}\`, not \`src/app.ts\` or \`clip.mp4\``);
     expect(Object.keys(prose.files ?? {}).sort()).toEqual(['.beluga/scratch/clip.mp4', notes].sort());
     expect(prose.files?.[notes]).toMatchObject({ kind: 'markdown' });
+  });
+
+  it('a file your agent gave you opens from its name alone and from a link to it', () => {
+    const exe = path.join(TREE, 'builds', 'Game.exe');
+    const { view, prose } = shown(`\`Game.exe\` or [the game](<${exe}>), not [this](src/app.ts)`, undefined, undefined, [{ path: exe, size: 9, ts: T0 + 3, handed: 'file' }]);
+    const ref = /\[the game\]\((out:[\w-]+)\)/.exec(prose.text)?.[1];
+    expect(view.turns[0]!.outputs).toMatchObject([{ ref, name: 'Game.exe', kind: 'file', handed: true }]);
+    expect(prose.files).toMatchObject({ 'Game.exe': { ref }, [ref!]: { ref } });
+    expect(prose.text).toContain('[this](src/app.ts)');
   });
 
   it('a file that is gone says so, not its path', async () => {

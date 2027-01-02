@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { router, useFocusEffect } from 'expo-router';
-import { ArrowUpRight, Download, FileJson, FileText, FileType, Film, Monitor, RotateCw, ScrollText, X } from 'lucide-react-native';
+import { ArrowUpRight, Download, FileJson, FileText, FileType, Film, RotateCw, ScrollText, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
@@ -11,7 +11,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { isText, sizeOf } from '../components/Outputs';
 import { VideoPage } from '../components/VideoPage';
 import { haptic, Press, T } from '../components/ui';
-import { useFile, useSaving, useComputerWords } from '../lib/hooks';
+import { useFile, useSaving } from '../lib/hooks';
 import { progressOf, progressText } from '../lib/pieces';
 import { saveOutput } from '../lib/saved';
 import type { OutputView } from '../lib/link/protocol';
@@ -22,8 +22,8 @@ import { color, type } from '../lib/theme';
  * Outputs, full screen, one page each: everything in the list you opened it from (Home's strip,
  * a conversation, a sub-agent's grid), starting at the one you tapped. Pictures pinch to zoom and
  * double-tap for 2× (GIFs animate); videos show their first frame and stream when you tap play
- * (components/VideoPage.tsx); text files show their first lines with Open (the reader). Swipe sideways
- * between pages, swipe down to put it back.
+ * (components/VideoPage.tsx); text files show their first lines with Open (the reader), any other
+ * file its name and size with Save. Swipe sideways between pages, swipe down to put it back.
  *
  * One pan does all three moves, so they never fight: at scale 1 it decides on its first movement
  * (sideways pages, down dismisses); zoomed, it pans the picture, and only what goes past the
@@ -441,10 +441,10 @@ function Page({ o, onEngage, active, near, first, W, H, top, bottom, origin, ope
 const iconOf = (o: OutputView) => (o.kind === 'json' ? FileJson : o.kind === 'markdown' ? FileType : o.kind === 'video' ? Film : o.name.endsWith('.log') ? ScrollText : FileText);
 const PREVIEW_LINES = 22;
 
-/** A file that isn't a picture, as a page: its name, its first lines, and Open (the reader). */
+/** A file that isn't a picture, as a page: its name, and its first lines with Open (the reader), or Save when it's no text. */
 function FileCard({ o, active }: { o: OutputView; active: boolean }) {
-  const w = useComputerWords();
   const text = isText(o);
+  const saving = useSaving(o.ref)?.status === 'loading';
   // Only the page you're on fetches its text (the first piece is enough for a preview).
   const file = useFile(text && active ? o.ref : undefined, 'text');
   const lines = (file?.text ?? '').replace(/\n$/, '').split('\n');
@@ -453,7 +453,12 @@ function FileCard({ o, active }: { o: OutputView; active: boolean }) {
   const Icon = iconOf(o);
   const openIt = () => {
     haptic.tap();
-    router.push({ pathname: '/reader', params: { ref: o.ref, name: o.name } });
+    const { topic } = store.gallery;
+    router.push({ pathname: '/reader', params: { ref: o.ref, name: o.name, ...(topic ? { topic } : {}) } });
+  };
+  const saveIt = () => {
+    haptic.tap();
+    void saveOutput(o, store.gallery.topic);
   };
   return (
     <View style={{ flex: 1, backgroundColor: color.onStageCard, borderWidth: 1, borderColor: color.onStageLine, borderRadius: 22, padding: 18, gap: 14 }}>
@@ -466,16 +471,15 @@ function FileCard({ o, active }: { o: OutputView; active: boolean }) {
             {o.name}
           </T>
           <T v="caption" c={color.onStageDim}>
-            {[o.kind === 'markdown' ? 'Markdown' : o.kind === 'json' ? 'JSON' : text ? 'Text' : o.kind, sizeOf(o.size)].filter(Boolean).join(' · ')}
+            {[o.kind === 'markdown' ? 'Markdown' : o.kind === 'json' ? 'JSON' : text ? 'Text' : o.kind === 'pdf' ? 'PDF' : '', sizeOf(o.size)].filter(Boolean).join(' · ')}
           </T>
         </View>
       </View>
       <View style={{ flex: 1, overflow: 'hidden' }}>
         {!text ? (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-            <Monitor color={color.onStageDim} size={28} />
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <T v="callout" c={color.onStageDim} style={{ textAlign: 'center' }}>
-              Open this one on {w.your}.
+              No preview for this type of file.
             </T>
           </View>
         ) : !file?.text ? (
@@ -508,7 +512,14 @@ function FileCard({ o, active }: { o: OutputView; active: boolean }) {
           </T>
           <ArrowUpRight color={color.stage} size={18} />
         </Press>
-      ) : null}
+      ) : (
+        <Press onPress={saveIt} disabled={saving} accessibilityLabel={`Save ${o.name}`} style={{ height: 46, borderRadius: 23, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: color.onStage }}>
+          <T v="callout" c={color.stage} style={{ fontWeight: '700' }}>
+            {saving ? 'Saving…' : 'Save to this phone'}
+          </T>
+          {saving ? <ActivityIndicator color={color.stage} size="small" /> : <Download color={color.stage} size={18} />}
+        </Press>
+      )}
     </View>
   );
 }
