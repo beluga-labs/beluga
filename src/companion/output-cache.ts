@@ -111,7 +111,7 @@ export class OutputCache {
     const agents = this.agentOutputs(ws.id, ws.path);
     // What its agent saved in the temp folder, as the Scratch tab shows it (a sub-agent's is in `agents` already).
     const named = new Set(agents.map((a) => a.path.replace(/^\/private(?=\/)/, '')));
-    const temp = (await tempOutputs(ws.path, chat.sessionId)).filter((f) => !named.has(f.path.replace(/^\/private(?=\/)/, ''))).map((f) => ({ path: f.path, size: f.size, ts: f.mtime, cwd: ws.path }));
+    const temp = (await tempOutputs(ws.path, chat.sessionId, undefined, chat.sessionDir)).filter((f) => !named.has(f.path.replace(/^\/private(?=\/)/, ''))).map((f) => ({ path: f.path, size: f.size, ts: f.mtime, cwd: ws.path }));
     return [...agents, ...scratch, ...temp];
   }
 

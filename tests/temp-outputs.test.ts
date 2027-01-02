@@ -71,5 +71,9 @@ describe("a chat's files in the temp folder", () => {
     writeFileSync(transcript, `${entry('assistant', { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: shot } })}\n${entry('user', { type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: other }] })}\n`);
     expect((await tempOutputs(cwd, 's1', home)).map((f) => f.path)).toEqual([shot]);
     expect(await tempOutputs(cwd, undefined, home)).toEqual([]);
+    // A chat that moved: its transcript is filed under another folder than the one asked about.
+    const moved = path.join(base, 'main');
+    expect(await tempOutputs(moved, 's1', home)).toEqual([]);
+    expect((await tempOutputs(moved, 's1', home, cwd)).map((f) => f.path)).toEqual([shot]);
   });
 });

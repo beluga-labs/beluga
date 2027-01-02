@@ -3663,6 +3663,16 @@ export class WorkspaceController {
     this.deps.askClaude(`This worktree's work is ready on the branch ${ws?.branch ?? 'here'}. Do what this project does next, as its beluga.json says:\n\n${steps}`, `${WS_PREFIX}${id}`);
   }
 
+  /**
+   * What a workspace's agent saved in the temp folder. A chat's worktree has no session of its own: the chat's
+   * counts, in the worktree it runs in only (its primary), so a chat in several doesn't list a file once for each.
+   */
+  private async tempOf(ws: Workspace): Promise<readonly TempFile[]> {
+    const talk = ws.sessionId ? ws : (this.conversationOf(ws.id) ?? ws);
+    if (talk.id !== ws.id && this.deps.manager.primaryOf(talk)?.id !== ws.id) return [];
+    return tempOutputs(ws.path, talk.sessionId, this.deps.claudeHome, talk.sessionDir);
+  }
+
   /** A workspace's scratch folder and what's in it, newest first (nothing when it's gone). */
   /** `temp`: what its agent saved in the system's temp folder instead (full paths; claude-code/temp-outputs.ts). */
   /** `agents`: what each sub-agent with files here was asked to do, by its folder's name in `agents/`. */
@@ -3673,7 +3683,7 @@ export class WorkspaceController {
     // (Never in a sub-agent's own worktree: that's Claude Code's, looked at, not written to.)
     if (!ws.askOnly && worktreeOrigin(ws) !== 'agent') await ensureScratch(ws.path);
     // A folder too big to count in a moment is listed now, its total coming with a later look.
-    const [files, total, temp] = await Promise.all([scratchListing(ws.path), scratchTotalSoon(ws.path), tempOutputs(ws.path, ws.sessionId, this.deps.claudeHome)]);
+    const [files, total, temp] = await Promise.all([scratchListing(ws.path), scratchTotalSoon(ws.path), this.tempOf(ws)]);
     const agents = await agentTitles(ws.path, files);
     return { root: ws.path, dir: path.join(ws.path, SCRATCH_DIR), files, ...(total ? { total } : {}), ...(temp.length ? { temp } : {}), ...(agents ? { agents } : {}) };
   }

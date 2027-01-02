@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
@@ -21,6 +22,7 @@ describe('a place and its agent', () => {
   let manager: WorkspaceManager;
   let wsStore: WorkspaceStore;
   let store: Store;
+  let claudeHome: string;
 
   beforeEach(async () => {
     const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-agent-place-')));
@@ -39,6 +41,7 @@ describe('a place and its agent', () => {
     store = new Store(initialState('room'));
     manager = new WorkspaceManager(wsStore);
     ctl = new WorkspaceController({ manager, store, shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: screenOver(store).intend, askClaude: () => undefined, claudeHome: path.join(base, 'claude') });
+    claudeHome = path.join(base, 'claude');
     await ctl.refresh();
   });
 
@@ -67,5 +70,28 @@ describe('a place and its agent', () => {
     expect(ctl.place(ch)).toMatchObject({ model: 'opus', resume: 'claude-session' });
     manager.setAgent(ws.id, { runtime: 'claude', label: 'Claude', model: 'haiku' });
     expect(ctl.place(ch)).toMatchObject({ model: 'haiku', resume: 'claude-session', agent: { runtime: 'claude', model: 'haiku' } });
+  });
+
+  it('a chat that moved to worktrees shows its temp files in the Scratch of the one it runs in, once', async () => {
+    const chat = await manager.createChat(projectId(), 'pairing');
+    const { wt: first } = await manager.attachWorktree(chat.id, 'one', { project: projectId() });
+    const { wt: second } = await manager.attachWorktree(chat.id, 'two', { project: projectId() });
+    await ctl.refresh();
+    ctl.place(`ws:${chat.id}`)!.onSession('s1');
+    const temp = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'bsp-')));
+    try {
+      const shot = path.join(temp, 'sim.png');
+      writeFileSync(shot, 'x');
+      const filed = path.join(claudeHome, 'projects', encodeProjectDir(first.path));
+      mkdirSync(filed, { recursive: true });
+      const read = { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: shot } };
+      writeFileSync(path.join(filed, 's1.jsonl'), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), cwd: first.path, message: { role: 'assistant', content: [read] } })}\n`);
+      const shown = async (id: string) => (await ctl.scratch(id))?.temp?.map((f) => f.path);
+      expect(await shown(first.id)).toEqual([shot]);
+      expect(await shown(chat.id)).toEqual([shot]);
+      expect(await shown(second.id)).toBeUndefined();
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });

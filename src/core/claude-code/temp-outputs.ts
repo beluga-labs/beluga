@@ -174,9 +174,9 @@ async function transcriptsOf(home: string, cwd: string, sessionId: string): Prom
   return out;
 }
 
-async function look(chat: Chat, home: string, cwd: string, sessionId: string): Promise<TempFile[]> {
+async function look(chat: Chat, home: string, cwd: string, sessionId: string, filed: string): Promise<TempFile[]> {
   const refs: OutputRef[] = [];
-  for (const file of await transcriptsOf(home, cwd, sessionId)) {
+  for (const file of await transcriptsOf(home, filed, sessionId)) {
     const named = chat.transcripts.get(file) ?? new NamedFiles(file);
     chat.transcripts.set(file, named);
     refs.push(...(await named.read()));
@@ -186,20 +186,21 @@ async function look(chat: Chat, home: string, cwd: string, sessionId: string): P
 
 /**
  * The temp files of the chat that runs `sessionId` in `cwd`, newest first. None for a chat with no session yet, or
- * one another agent than Claude runs (its transcript isn't one we read here).
+ * one another agent than Claude runs (its transcript isn't one we read here). `filed`: the folder its transcript is
+ * filed under, when that isn't `cwd` (a chat that moved to a worktree: its `sessionDir`).
  */
-export function tempOutputs(cwd: string, sessionId: string | undefined, home: string = claudeHome()): Promise<readonly TempFile[]> {
+export function tempOutputs(cwd: string, sessionId: string | undefined, home: string = claudeHome(), filed: string = cwd): Promise<readonly TempFile[]> {
   if (!sessionId || !/^[\w-]+$/.test(sessionId)) return Promise.resolve([]);
   const now = Date.now();
   for (const [key, c] of chats) if (now - c.askedAt > IDLE_MS) chats.delete(key);
-  const key = `${home}\0${cwd}\0${sessionId}`;
+  const key = `${home}\0${cwd}\0${filed}\0${sessionId}`;
   const chat: Chat = chats.get(key) ?? { transcripts: new Map(), askedAt: now, at: 0 };
   chats.set(key, chat);
   chat.askedAt = now;
   if (chat.files && now - chat.at < KEEP_MS) return chat.files;
   // One look at a time: a slow one is shared, and a new one starts only after it.
   chat.at = Infinity;
-  const files = look(chat, home, cwd, sessionId).catch((err: unknown): TempFile[] => {
+  const files = look(chat, home, cwd, sessionId, filed).catch((err: unknown): TempFile[] => {
     console.warn('[scratch] could not look for files in the temp folder:', err instanceof Error ? err.message : String(err));
     return [];
   });
