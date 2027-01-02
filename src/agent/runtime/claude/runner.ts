@@ -703,6 +703,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         if (uuid === false) return false;
         turns.queue(followUp, uuid, steer && !turns.between);
         if (turns.between) armLimit();
+        sayWorking();
         return uuid;
       };
       const send = (followUp: FollowUp): boolean => deliver(followUp, false) !== false;
@@ -739,6 +740,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       /** Agents worked in the background when follow-ups were last offered. */
       let agentsWorked = false;
+      /** Claude Code said a turn begins; the router only sees it at its first word. */
+      let begun = false;
+      const sayWorking = (): void => input.onWorking?.(begun || !turns.between || turns.waiting || background.agents);
       /** After an answer: end the run, or keep it open (taking follow-ups) while agents work. */
       const settle = (): void => {
         const working = background.busy || background.unreported;
@@ -752,6 +756,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         }
         const offered = keptOpen;
         keptOpen = true;
+        begun = false;
+        sayWorking();
         armLimit();
         watchQuiet();
         // Said again when its agents are done and only commands are left, or a later turn started some.
@@ -934,6 +940,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               input.onHarness?.(harnessFacts(msg));
               running = msg.model ?? model;
               // A turn begins, though the router only sees it at its first word: the limit must not close it meanwhile.
+              begun = true;
               armLimit();
             }
             // Claude Code retrying the API (busy, a limit, no network): said on the working line, not a silent "Starting" (BLG-403).
@@ -956,6 +963,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             if (msg.type === 'assistant') {
               for (const e of subagents.assistant(msg.parent_tool_use_id, msg.message.content)) input.onEvent('sub', JSON.stringify(e));
             }
+            if (keptOpen) sayWorking();
             report.observe(msg as ContextMessage);
             if (msg.type === 'system' && 'task_id' in msg) {
               const news = subagents.task(msg as Parameters<SubAgentTracker['task']>[0]);

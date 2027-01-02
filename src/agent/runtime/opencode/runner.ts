@@ -149,8 +149,8 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
       let compacting = false;
       /** OpenCode's own commands here (its built-ins, its commands, the skills it loaded). */
       let commands = new Set<string>();
-      /** Background work its tools started and not reported back yet (oldest first), by label. */
-      const owed: string[] = [];
+      /** Background work its tools started and not reported back yet (oldest first), and whether a sub-agent does it. */
+      const owed: Array<{ readonly label: string; readonly agent: boolean }> = [];
       const events = new OpenCodeEvents(cwd, { onEvent: input.onEvent, ...(input.onStep ? { onStep: input.onStep } : {}) }, {
         onFileTouched: input.onFileTouched,
         expand: (t) => shelf.expand(t),
@@ -161,7 +161,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           if (ev && ev !== lastContext && !compacting) input.onEvent('context', (lastContext = ev));
         },
         quiet: () => compacting,
-        onBackground: (label) => void owed.push(label),
+        onBackground: (label, agent) => void owed.push({ label, agent }),
       });
       let conn: OpenCodeConnection | undefined;
       let failed = true;
@@ -307,6 +307,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
         /** One turn: what it said last, and how it ended. */
         const runTurn = async (sink: TurnSink, blocks: ContentBlock[]): Promise<{ text: string; res: PromptResponse }> => {
           events.beginTurn(sink);
+          input.onWorking?.(true);
           const done = deferred<PromptResponse>();
           const failed = deferred<never>();
           active = { done, failed, sink };
@@ -470,6 +471,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
             }
             if (over || !owed.length) break;
             waiting = true;
+            input.onWorking?.(owed.some((w) => w.agent));
             if (!offered) {
               offered = true;
               input.onFollowUps?.(send);
