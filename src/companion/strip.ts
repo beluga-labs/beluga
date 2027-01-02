@@ -7,6 +7,7 @@ import { tableSpec } from '../shared/render/md-table.js';
 import { findTextTables, looksLikeTable, readTextTable } from '../shared/render/text-table.js';
 import { displayMathAt, normalizeMathDelimiters } from '../shared/render/math.js';
 import { richFence } from '../shared/render/rich-fence.js';
+import { withOldLinks } from '../shared/whale-words.js';
 import type { ProseView, ToolKind } from './protocol.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
 
@@ -73,7 +74,7 @@ function richBlock(lang: string, body: string, n: number, rich = richFence(lang,
  * picture, for shown-files.ts to hand out; without it, only its words stay.
  */
 export function stripCode(markdown: string, opts: { readonly pictures?: boolean } = {}): ProseView {
-  const lines = normalizeMathDelimiters(markdown).split('\n');
+  const lines = normalizeMathDelimiters(withOldLinks(markdown)).split('\n');
   const out: string[] = [];
   const code: ProseView['code'][number][] = [];
   // Prose waits here until a code block or the end, so a table written in it is found whole.
@@ -153,6 +154,7 @@ export function stripCode(markdown: string, opts: { readonly pictures?: boolean 
 export function plainLine(markdown: string, max = 300): string {
   const { text } = stripCode(markdown);
   const line = text
+    .replace(/`sentinel:/g, '`whale:')
     .replace(/\[\[code(?::\d+)?\]\]/g, '(code)')
     .replace(/!\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
     .replace(/[*_#>`]+/g, '')

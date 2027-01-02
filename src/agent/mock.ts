@@ -616,7 +616,7 @@ async function mockSentinel(input: AgentRunInput, pace: number): Promise<string>
 
 /**
  * The demo's Claude in a sentinel run that keeps numbers (Stripe revenue): it reads what the step
- * before brought and keeps the numbers its brief names with sentinel_measure.
+ * before brought and keeps the numbers its brief names with whale_measure.
  */
 const CHAT_NOTE = /\[Beluga note: this message names other chats: `([^`]+)`/;
 
@@ -732,7 +732,7 @@ async function mockMeasure(input: AgentRunInput, tools: NonNullable<AgentRunInpu
   const kept: string[] = [];
   for (const n of names.length ? names : [{ name: 'value', unit: undefined }]) {
     await sleep(350 * pace, input.signal);
-    input.onEvent('tool', 'mcp__beluga_dashboard__sentinel_measure');
+    input.onEvent('tool', 'mcp__beluga_dashboard__whale_measure');
     tools.measure!(n.name, value(n.name), n.unit);
     kept.push(`${value(n.name).toLocaleString('en-US')} ${n.name.replace(/-/g, ' ')}`);
   }
@@ -780,9 +780,9 @@ async function mockFetchTile(input: AgentRunInput, sentinels: NonNullable<AgentR
   const issues = /issue/.test(input.prompt.toLowerCase());
   const what = issues ? { name: 'Open issues', metric: 'open-issues', label: 'Open issues', cmd: 'gh issue list --state open --json number --jq length' } : { name: 'Open pull requests', metric: 'open-prs', label: 'Open pull requests', cmd: 'gh pr list --state open --json number --jq length' };
   await sleep(500 * pace, input.signal);
-  input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_list');
+  input.onEvent('tool', 'mcp__beluga_pod__whale_list');
   await sleep(600 * pace, input.signal);
-  input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_create');
+  input.onEvent('tool', 'mcp__beluga_pod__whale_create');
   const made = await sentinels.create({
     name: what.name,
     trigger: { kind: 'schedule', every: 'day', at: '09:00', missed: 'catch-up' },
@@ -791,26 +791,26 @@ async function mockFetchTile(input: AgentRunInput, sentinels: NonNullable<AgentR
       { kind: 'measure', name: 'Keep the number', from: 'previous', metrics: [{ name: what.metric, label: what.label, unit: 'count', better: 'down' }] },
     ],
   } as unknown as Parameters<typeof sentinels.create>[0]);
-  const sid = /`sentinel:([\w-]+)`/.exec(made)?.[1] ?? what.name;
+  const sid = /`whale:([\w-]+)`/.exec(made)?.[1] ?? what.name;
   await sleep(400 * pace, input.signal);
   input.onEvent('tool', 'mcp__beluga_dashboard__dashboard_add_tile');
   tools.addTile(id, { kind: 'number', sentinel: sid, metric: what.metric, title: what.label });
   await sleep(300 * pace, input.signal);
-  return `Nothing kept ${what.label.toLowerCase()} yet, so I set up \`sentinel:${sid}\`: every day at 9:00 it counts them with gh and keeps the number. It’s a draft: turn it on and the tile fills in after its first run.`;
+  return `Nothing kept ${what.label.toLowerCase()} yet, so I set up \`whale:${sid}\`: every day at 9:00 it counts them with gh and keeps the number. It’s a draft: turn it on and the tile fills in after its first run.`;
 }
 
 /**
- * The demo's Sentinel chat (docs/sentinel.md §12): it reads Sentinel as it is (sentinel_list), and
+ * The demo's Sentinel chat (docs/sentinel.md §12): it reads Sentinel as it is (whale_list), and
  * pauses, runs or deletes the sentinel the words name; a delete goes through canUseTool, as the real one does.
  */
 async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRunInput['sentinelTools']>, dash: AgentRunInput['dashboardTools'], pace: number): Promise<string> {
   const said = input.prompt.toLowerCase();
   await sleep(500 * pace, input.signal);
-  input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_list');
+  input.onEvent('tool', 'mcp__beluga_pod__whale_list');
   const list = tools.list();
-  // "Morning brief · called Pearl · Every day at 7:00 · watching · Look · last run done: … · `sentinel:sn_x`"
+  // "Morning brief · called Pearl · Every day at 7:00 · watching · Look · last run done: … · `whale:sn_x`"
   const items = list.split('\n').flatMap((l) => {
-    const m = /^(.+?) · called .+? · (.+?) · (.+?) · .*`sentinel:([\w-]+)`/.exec(l);
+    const m = /^(.+?) · called .+? · (.+?) · (.+?) · .*`whale:([\w-]+)`/.exec(l);
     return m ? [{ name: m[1]!, when: m[2]!, state: m[3]!, id: m[4]!, line: l }] : [];
   });
   const named = items.filter((x) => said.includes(x.name.toLowerCase()) || x.name.toLowerCase().split(/\s+/).some((w) => w.length > 4 && said.includes(w)));
@@ -830,21 +830,21 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
   if (/\b(delete|remove)\b/.test(said)) {
     if (!target) return `Which one? You have ${items.map((x) => x.name).join(', ') || 'no whales yet'}.`;
     await sleep(400 * pace, input.signal);
-    input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_remove');
-    if (!(await input.canUseTool('mcp__beluga_sentinel__sentinel_remove', { id: target.id }))) return `You said no, so “${target.name}” keeps watching.`;
+    input.onEvent('tool', 'mcp__beluga_pod__whale_remove');
+    if (!(await input.canUseTool('mcp__beluga_pod__whale_remove', { id: target.id }))) return `You said no, so “${target.name}” keeps watching.`;
     tools.remove(target.id);
     return `Deleted “${target.name}”. It stopped watching; its runs’ reports go with the next clean-up.`;
   }
   if (/\b(resume|turn (it )?on)\b/.test(said) && target) {
-    input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_resume');
+    input.onEvent('tool', 'mcp__beluga_pod__whale_resume');
     return (await tools.resume(target.id)).replace(/^“/, 'Done: “');
   }
   if (/\bpause\b/.test(said) && target) {
-    input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_pause');
+    input.onEvent('tool', 'mcp__beluga_pod__whale_pause');
     return (await tools.pause(target.id)).replace(/^“/, 'Done: “');
   }
   if (/\brun\b/.test(said) && target) {
-    input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_run');
+    input.onEvent('tool', 'mcp__beluga_pod__whale_run');
     return `${tools.run(target.id)}. Its tiles update when it’s done.`;
   }
   await sleep(500 * pace, input.signal);
@@ -854,7 +854,7 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
   return [
     `${on.length} of your ${items.length} whales are watching${off.length ? `; ${off.map((x) => x.name).join(', ')} ${off.length === 1 ? 'is' : 'are'} paused` : ''}.`,
     '',
-    ...on.slice(0, 6).map((x) => `- **${x.name}** · ${x.when.toLowerCase()} \`sentinel:${x.id}\``),
+    ...on.slice(0, 6).map((x) => `- **${x.name}** · ${x.when.toLowerCase()} \`whale:${x.id}\``),
     '',
     'Ask me to change one, add a tile for something, or set up a new watcher.',
   ].join('\n');
@@ -863,7 +863,7 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
 /** The demo's sentinel thinking by itself: a look around, then what comes of it. */
 async function mockThought(input: AgentRunInput, tools: NonNullable<AgentRunInput['sentinelTools']>, pace: number): Promise<string> {
   await sleep(1200 * pace, input.signal);
-  input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_runs');
+  input.onEvent('tool', 'mcp__beluga_pod__whale_runs');
   await sleep(1600 * pace, input.signal);
   const brief = input.sentinelBrief ?? '';
   const again = { why: 'See if it is still so', in_minutes: 30 * 60 };
@@ -883,7 +883,7 @@ async function mockBot(input: AgentRunInput, tools: NonNullable<AgentRunInput['s
   const brief = input.sentinelBrief ?? '';
   const newborn = /You are new and have no job yet/.test(brief);
   if (/\b(turn (you )?on|wake up|start now|yes, start)\b/.test(said) && !newborn) {
-    input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_resume');
+    input.onEvent('tool', 'mcp__beluga_pod__whale_resume');
     await tools.resume(id);
     return 'I’m awake. I’ll tell you here when there’s something.';
   }
@@ -898,7 +898,7 @@ async function mockBot(input: AgentRunInput, tools: NonNullable<AgentRunInput['s
     return newborn ? `Got it. ${when.charAt(0).toUpperCase()}${when.slice(1)} I’ll look at what changed and tell you what needs you first. Nothing runs yet: turn me on when you’re ready, or let me try once.` : `Done. From now on it’s ${when}.`;
   }
   await sleep(500 * pace, input.signal);
-  input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_runs');
+  input.onEvent('tool', 'mcp__beluga_pod__whale_runs');
   await sleep(600 * pace, input.signal);
   const last = /<your_runs>\n- \S+ · (.+?) · (\w+): (.+)/.exec(brief);
   return last ? `Last time (${last[1]}) I found this: ${last[3]}.\n\nWant me to look again now?` : 'I haven’t run yet. Let me try once, and I’ll show you what I find.';
@@ -912,7 +912,7 @@ async function mockSentinelAsk(input: AgentRunInput, tools: NonNullable<AgentRun
   const words = input.prompt.trim();
   const said = words.toLowerCase();
   await sleep(700 * pace, input.signal);
-  input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_get');
+  input.onEvent('tool', 'mcp__beluga_pod__whale_get');
   await sleep(600 * pace, input.signal);
   input.onEvent('tool', 'Bash git log --oneline -5');
   // "at 8", "8am", "7:30": the hour it runs (7 in the morning when the words say none).
@@ -944,7 +944,7 @@ async function mockSentinelAsk(input: AgentRunInput, tools: NonNullable<AgentRun
     { kind: 'notify' as const, name: 'Tell me', phone: /phone/.test(said) },
   ];
   await sleep(800 * pace, input.signal);
-  input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_update');
+  input.onEvent('tool', 'mcp__beluga_pod__whale_update');
   try {
     await tools.update(id, { name, trigger, steps });
   } catch (err) {
@@ -1200,7 +1200,7 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     // Updating main (the one thing a main-folder run may change): what real Claude would report.
     if (input.place?.syncMain) return mockSyncMain(input, input.place.syncMain, pace);
     // A sentinel's run (core/sentinel): its brief, before the main folder's "move it to a worktree".
-    if (input.sentinelBrief && input.sentinelTools?.stop) return input.dashboardTools?.measure && /sentinel_measure/.test(input.sentinelBrief) ? mockMeasure(input, input.dashboardTools, pace) : mockSentinel(input, pace);
+    if (input.sentinelBrief && input.sentinelTools?.stop) return input.dashboardTools?.measure && /whale_measure/.test(input.sentinelBrief) ? mockMeasure(input, input.dashboardTools, pace) : mockSentinel(input, pace);
     // Building a dashboard (its Describe it): the numbers that match the words, as tiles.
     if (input.dashboardTools?.building) return mockDashboardAsk(input, input.dashboardTools, input.dashboardTools.building, pace);
     // The Sentinel chat: it reads Sentinel and acts on the sentinel the words name.

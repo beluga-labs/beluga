@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { todaysTool } from '../../../shared/whale-words.js';
 import { decide } from '../../domain/decide.js';
 import { bm25Ranking, type ToolRanking } from '../../domain/tool-search.js';
 import { TOOL_ACCESS } from '../../domain/tools.js';
@@ -47,7 +48,7 @@ export function withDiscovery(listed: readonly ExternalToolDef[], others: readon
       run: () => {
         throw new Error('beluga_call hands over to the tool it names.');
       },
-      handsOver: (args) => reachable.get(String(args.tool)),
+      handsOver: (args) => reachable.get(todaysTool(String(args.tool))),
     },
   ];
 }

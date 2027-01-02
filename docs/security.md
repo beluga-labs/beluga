@@ -688,7 +688,7 @@ factory's own is its admins'. No admin can open a member's.
 
 **What looks after whales there** (`src/factory/doctor/`) goes by facts Beluga looks up, never by what a page
 or a run said. It can start its owner's Chrome again and try their tools again, and nothing else. An agent's
-`sentinel_place_check` and `sentinel_place_fix` are about its own owner's things only, whatever it is told.
+`whale_place_check` and `whale_place_fix` are about its own owner's things only, whatever it is told.
 
 **What a factory's agent can ask of your computer.** The request comes over the link your app keeps to
 the factory, and your computer decides it (`src/machines/factory-asks.ts`), as if the factory were

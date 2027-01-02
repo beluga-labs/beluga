@@ -79,7 +79,7 @@ beforeEach(async () => {
     projectsOf: (kind: string) => (kind === 'plan' ? [app] : undefined),
     changedPlan: () => false,
   } as unknown as MethodCalls;
-  const rows = ALL_METHOD_ROWS.filter((r) => ['chat_remove', 'project_remove', 'plan_discard', 'sentinel_run_delete'].includes(r.name));
+  const rows = ALL_METHOD_ROWS.filter((r) => ['chat_remove', 'project_remove', 'plan_discard', 'whale_run_delete'].includes(r.name));
   service = new ExternalService({
     configFile: path.join(base, 'c.json'),
     grantFile: path.join(base, 'g.json'),
@@ -147,7 +147,7 @@ describe('a thread in a project the grant does not reach', () => {
     expect(runChats(store.getState(), 'run1')).toEqual([lead.id]);
     await connect([app]);
     expect(await call('plan_discard', { plan: 'plan1' })).toContain('project_denied');
-    expect(await call('sentinel_run_delete', { run: 'run1', what: 'run' })).toContain('project_denied');
+    expect(await call('whale_run_delete', { run: 'run1', what: 'run' })).toContain('project_denied');
   });
 
   it('is looked for again after the card: a thread started meanwhile is not taken', async () => {

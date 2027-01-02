@@ -40,6 +40,7 @@ import { heldForCommands, holdSignIn, onSubscription, signInChanges, signedInWit
 import { claudeSettingsRouting } from '../subscription-home.js';
 import { settingsFor, settingsOver, settingsWith } from './settings-over.js';
 import { ViewShelf } from '../../view-tools.js';
+import { oldNamesOf } from '../../old-names.js';
 import { runToolSuites } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
@@ -466,6 +467,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const gateway = mounts ? await input.mcpGateway?.({ runtime: 'claude', cwd, vars: ownVars }, passed).catch(() => undefined) : undefined;
       const closeGateway = (): void => gateway?.close();
       abortController.signal.addEventListener('abort', closeGateway, { once: true });
+      const suites = runToolSuites(tooled, bridge, shelf, cwd);
       const options: Options = {
         cwd,
         additionalDirectories: [...extraDirs, ...(fixup ? [fixup] : [])],
@@ -481,7 +483,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
         // A lean run on a local endpoint leaves your own MCP servers and connectors out (agent/lean-run.ts).
-        mcpServers: { ...(mounts ? throughGateway(ownerMcpServers(cwd, ownVars), gateway) : {}), ...(input.lean ? {} : input.toolsHere?.servers), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        mcpServers: { ...(mounts ? throughGateway(ownerMcpServers(cwd, ownVars), gateway) : {}), ...(input.lean ? {} : input.toolsHere?.servers), ...sdkServers(suites) },
+        // An older chat may still call a tool by the name it had then.
+        toolAliases: oldNamesOf(suites),
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {

@@ -1353,7 +1353,7 @@ export function sentinelChannels(state: SentinelState): ReadonlyMap<string, Sent
 /** The sentinel run a conversation belongs to, if any. */
 export const sentinelOfChannel = (state: SentinelState, channel: string | undefined): SentinelPlaceOwner | undefined => (channel ? sentinelChannels(state).get(channel) : undefined);
 
-/** Tasks a sentinel's Claude makes carry this label ("sentinel:morning-brief"). */
+/** Tasks a sentinel's Claude makes carry this label ("whale:morning-brief"). */
 export const slugOf = (name: string): string =>
   name
     .toLowerCase()
@@ -1362,7 +1362,7 @@ export const slugOf = (name: string): string =>
     .slice(0, 32)
     .replace(/-+$/, '') || 'sentinel';
 
-export const sentinelLabel = (s: Pick<Sentinel, 'name'>): string => `sentinel:${slugOf(s.name)}`;
+export const sentinelLabel = (s: Pick<Sentinel, 'name'>): string => `whale:${slugOf(s.name)}`;
 
 export const TRIGGER_INFO: Readonly<Record<TriggerKind, { readonly label: string; readonly phase: 1 | 2 | 3 }>> = knownOr({
   schedule: { label: 'On a schedule', phase: 1 },

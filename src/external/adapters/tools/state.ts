@@ -49,7 +49,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
   const named = (name: unknown, grant: Grant): boolean => has(grant)(port.projectId(String(name)));
   const sentinelTarget = (ref: unknown, grant: Grant): Resolved => {
     const found = port.sentinel(String(ref));
-    return found ? { target: `sentinel:${found.id}`, inScope: has(grant)(found.projectId) } : notFound('sentinel');
+    return found ? { target: `sentinel:${found.id}`, inScope: has(grant)(found.projectId) } : notFound('whale');
   };
   const sentinelOk = (ref: unknown, grant: Grant): boolean => has(grant)(port.sentinel(String(ref))?.projectId);
   const dashboardTarget = (ref: unknown): Resolved => {
@@ -58,7 +58,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
   };
   /** The sentinels a tile names: a tile can't show what this agent can't read. */
   const tileTarget = (args: Args, grant: Grant): Resolved =>
-    also(dashboardTarget(args.dashboard), ...(args.sentinel ? [sentinelOk(args.sentinel, grant)] : []), ...((args.metrics as readonly { sentinel: string }[] | undefined) ?? []).map((m) => sentinelOk(m.sentinel, grant)));
+    also(dashboardTarget(args.dashboard), ...(args.whale ? [sentinelOk(args.whale, grant)] : []), ...((args.metrics as readonly { whale: string }[] | undefined) ?? []).map((m) => sentinelOk(m.whale, grant)));
   const planTarget = (id: unknown, grant: Grant): Resolved => {
     const plan = port.plans().find((p) => p.id === id);
     return plan ? { target: `plan:${plan.id}`, inScope: reachesPlan(grant, plan.projectIds) } : notFound('plan');
@@ -167,17 +167,17 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
       } },
     ]),
     ...adapt(sentinelDefs, runSentinel, [
-      { name: 'sentinel_list', resolve: () => nothing, extra: ' It shows only whales in the projects this agent reaches.' },
-      { name: 'sentinel_get', resolve: (a, g) => sentinelTarget(a.id, g) },
-      { name: 'sentinel_create', resolve: (a, g) => (a.project && !port.projectId(String(a.project)) ? notFound('project') : { target: a.project ? `project:${port.projectId(String(a.project))!}` : '', inScope: Boolean(a.project) && named(a.project, g), ...askEachTime(g) }), extra: ' An external agent must name a project it reaches.' },
-      { name: 'sentinel_run', resolve: (a, g) => sentinelTarget(a.id, g) },
-      { name: 'sentinel_test', resolve: (a, g) => sentinelTarget(a.id, g) },
-      { name: 'sentinel_try_source', resolve: tryTarget, extra: ' An external agent must name a project it reaches.' },
+      { name: 'whale_list', resolve: () => nothing, extra: ' It shows only whales in the projects this agent reaches.' },
+      { name: 'whale_get', resolve: (a, g) => sentinelTarget(a.id, g) },
+      { name: 'whale_create', resolve: (a, g) => (a.project && !port.projectId(String(a.project)) ? notFound('project') : { target: a.project ? `project:${port.projectId(String(a.project))!}` : '', inScope: Boolean(a.project) && named(a.project, g), ...askEachTime(g) }), extra: ' An external agent must name a project it reaches.' },
+      { name: 'whale_run', resolve: (a, g) => sentinelTarget(a.id, g) },
+      { name: 'whale_test', resolve: (a, g) => sentinelTarget(a.id, g) },
+      { name: 'whale_try_source', resolve: tryTarget, extra: ' An external agent must name a project it reaches.' },
       // project null moves it to Your Mac, which no grant holds.
-      { name: 'sentinel_update', resolve: (a, g) => withAsk(also(sentinelTarget(a.id, g), ...(a.project !== undefined ? [a.project !== null && named(a.project, g)] : [])), g) },
-      { name: 'sentinel_pause', resolve: (a, g) => sentinelTarget(a.id, g) },
-      { name: 'sentinel_delete_runs', resolve: (a, g) => withFamily(sentinelTarget(a.id, g), port.familyOfRuns(String(a.id), a.runs as readonly string[] | undefined), g) },
-      { name: 'sentinel_remove', resolve: (a, g) => sentinelTarget(a.id, g) },
+      { name: 'whale_update', resolve: (a, g) => withAsk(also(sentinelTarget(a.id, g), ...(a.project !== undefined ? [a.project !== null && named(a.project, g)] : [])), g) },
+      { name: 'whale_pause', resolve: (a, g) => sentinelTarget(a.id, g) },
+      { name: 'whale_delete_runs', resolve: (a, g) => withFamily(sentinelTarget(a.id, g), port.familyOfRuns(String(a.id), a.runs as readonly string[] | undefined), g) },
+      { name: 'whale_remove', resolve: (a, g) => sentinelTarget(a.id, g) },
     ]),
     // What was said in every call you were in: only for a grant that reaches all your chats.
     ...adapt(callNoteDefs, runCallNotes, [
@@ -195,7 +195,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
       { name: 'dashboard_move_tile', resolve: (a) => dashboardTarget(a.dashboard) },
       { name: 'dashboard_remove_tile', resolve: (a) => dashboardTarget(a.dashboard) },
       { name: 'metric_list', resolve: () => nothing, extra: ' It shows only whales in the projects this agent reaches.' },
-      { name: 'metric_read', resolve: (a, g) => sentinelTarget(a.sentinel, g) },
+      { name: 'metric_read', resolve: (a, g) => sentinelTarget(a.whale, g) },
     ]),
     {
       name: 'plan_list',
