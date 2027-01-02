@@ -79,7 +79,8 @@ export function useChatDrag(): ReactNode {
   useEffect(() => {
     let stop: (() => void) | undefined;
     const press = (e: PointerEvent): void => {
-      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || stop || !(e.target instanceof Element)) return;
+      // A finger scrolls (the browser takes the touch back a moment later): only a pointer drags.
+      if (e.pointerType === 'touch' || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || stop || !(e.target instanceof Element)) return;
       const state = client.store.getState();
       const row = e.target.closest<HTMLElement>('[data-chat-row]');
       if (!row || e.target.closest('button, input, a, [data-no-drag]')) return;

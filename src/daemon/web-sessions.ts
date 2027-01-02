@@ -207,6 +207,12 @@ export class WebSessions {
     return at?.state === 'open' ? at.id : undefined;
   }
 
+  /** Whether this browser, by its id, is let in now and not locked. */
+  isOpen(id: string): boolean {
+    const s = this.byId(id);
+    return s !== undefined && this.seen(s, false)?.state === 'open';
+  }
+
   /** The browsers whose sockets are open now: one whose time is up locks, and is cut off. An open socket isn't somebody using it. */
   lockDue(ids: readonly string[]): void {
     for (const s of [...this.sessions.values()]) if (ids.includes(s.id)) this.seen(s, false);

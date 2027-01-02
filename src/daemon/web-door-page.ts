@@ -31,8 +31,8 @@ button{font:inherit;cursor:pointer;touch-action:manipulation}
 #go:active{opacity:.85}
 #go:disabled{opacity:.5;cursor:default}`;
 
-/** join: trade the link's secret (in the fragment, wiped first) for a session. unlock: give the password again. */
-const SCRIPT = `(function(){var d=document,$=function(i){return d.getElementById(i)},join=d.body.dataset.mode==='join',s='';
+/** join: trade the link's secret (in the fragment, wiped first) for a session. unlock: give the password again. What Companion last showed here isn't kept behind a locked door. */
+const SCRIPT = `(function(){try{localStorage.removeItem('beluga-companion:views')}catch(e){}var d=document,$=function(i){return d.getElementById(i)},join=d.body.dataset.mode==='join',s='';
 if(join){s=location.hash.slice(1);history.replaceState(null,'','/join')}
 var title=$('title'),text=$('text'),form=$('form'),pw=$('pw'),say=$('say'),go=$('go'),eye=$('eye'),tick,busy=false;
 function post(body){return fetch(join?'/join':'/unlock',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(b){b.ok=r.ok;return b})})}

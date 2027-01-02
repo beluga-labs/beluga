@@ -8,6 +8,8 @@ export type Display = 'graph' | 'outline';
 
 export interface PlanLayout {
   readonly display: Display;
+  /** The same on a phone, which starts on the list: a graph is a look round there, not where you read. */
+  readonly onPhone: Display;
   /** Each plan's chat that you closed (open is the default, so only the closed ones are kept). */
   readonly closed: readonly string[];
   /** The chat column's width, in pixels (one for every plan). */
@@ -22,13 +24,14 @@ export const CHAT_MAX_SHARE = 0.5;
 /** How many closed chats are remembered (the oldest are forgotten). */
 const REMEMBERED = 200;
 
-export const DEFAULT_PLAN_LAYOUT: PlanLayout = { display: 'graph', closed: [], chatWidth: CHAT_DEFAULT };
+export const DEFAULT_PLAN_LAYOUT: PlanLayout = { display: 'graph', onPhone: 'outline', closed: [], chatWidth: CHAT_DEFAULT };
 
 /** A saved layout made whole (older versions kept one `chat` flag for every plan: closed then means closed nowhere yet). */
 export function readPlanLayout(raw: unknown): PlanLayout {
-  const r = (raw ?? {}) as { display?: unknown; closed?: unknown; chatWidth?: unknown };
+  const r = (raw ?? {}) as { display?: unknown; onPhone?: unknown; closed?: unknown; chatWidth?: unknown };
   return {
     display: r.display === 'outline' ? 'outline' : 'graph',
+    onPhone: r.onPhone === 'graph' ? 'graph' : 'outline',
     closed: Array.isArray(r.closed) ? r.closed.filter((x): x is string => typeof x === 'string').slice(-REMEMBERED) : [],
     chatWidth: typeof r.chatWidth === 'number' && Number.isFinite(r.chatWidth) ? Math.max(CHAT_MIN, Math.round(r.chatWidth)) : CHAT_DEFAULT,
   };
@@ -394,18 +397,19 @@ export function framing(view: Size, boxes: readonly Box[], least = 0): Framing |
 /**
  * How a canvas opens: the whole plan if it reads, else the milestones being worked on, else the one
  * that waits for you (or the first at work). When none of them fits and reads, as wide as the plan
- * (else that milestone's row, else the milestone alone), from its top: the rest is a scroll away.
+ * (else that milestone's row, else the milestone alone), from its top: the rest is a scroll away. `readable`: the
+ * smallest it may open (a phone, held close but small, asks for more).
  */
-export function firstFraming(view: Size, { places, all, open, waiting }: FrameAsk): Framing | undefined {
+export function firstFraming(view: Size, { places, all, open, waiting }: FrameAsk, readable = READABLE): Framing | undefined {
   const boxes = (ids: readonly string[]): Box[] => ids.flatMap((id) => places.get(id) ?? []);
   const [start] = boxes([...waiting, ...open, ...all]);
   if (!start) return undefined;
-  const whole = framing(view, boxes(all), READABLE) ?? framing(view, boxes(open), READABLE) ?? (waiting.length || open.length ? framing(view, [start], READABLE) : undefined);
+  const whole = framing(view, boxes(all), readable) ?? framing(view, boxes(open), readable) ?? (waiting.length || open.length ? framing(view, [start], readable) : undefined);
   if (whole) return whole;
   const row = boxes(all).filter((b) => b.y === start.y);
-  const across = [boxes(all), row].map(boundsOf).find((b) => acrossFit(view, b) >= READABLE) ?? start;
+  const across = [boxes(all), row].map(boundsOf).find((b) => acrossFit(view, b) >= readable) ?? start;
   // The milestone alone stays a little smaller than it could, so what's around it shows there's more.
-  const zoom = Math.max(READABLE, Math.min(across === start ? 0.8 : 1, acrossFit(view, across), downFit(view, start)));
+  const zoom = Math.max(readable, Math.min(across === start ? 0.8 : 1, acrossFit(view, across), downFit(view, start)));
   return { x: topOf(view, across, zoom).x, y: topOf(view, start, zoom).y, zoom };
 }
 

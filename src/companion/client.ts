@@ -18,6 +18,7 @@ import {
   type PhoneFrame,
   type Topic,
   TUN_PIECE,
+  WEB_PIECE,
   compatible,
   parseDevicePair,
   parseMacFrame,
@@ -91,7 +92,7 @@ class Emitter<E extends Record<string, unknown[]>> {
 
 // ---- frames on the Noise stream
 
-const KIND = { text: 0, close: 1, ping: 2, pong: 3 } as const;
+const KIND = { text: 0, close: 1, ping: 2, pong: 3, bytes: 6 } as const;
 
 function frame(kind: number, payload: Bytes = b4a.alloc(0)): Bytes {
   const head = b4a.alloc(5);
@@ -104,6 +105,8 @@ interface FramedEvents extends Record<string, unknown[]> {
   open: [];
   text: [string];
   pong: [];
+  /** Raw bytes of a numbered stream (Full Beluga: full-proxy.ts). */
+  bytes: [number, Bytes];
   close: [number, string];
 }
 
@@ -142,6 +145,14 @@ class Framed extends Emitter<FramedEvents> {
 
   ping(): void {
     if (this.isOpen) this.stream.write(frame(KIND.ping));
+  }
+
+  sendBytes(id: number, data: Bytes): void {
+    if (!this.isOpen) return;
+    const payload = b4a.alloc(4 + data.length);
+    b4a.writeUInt32BE(payload, id, 0);
+    payload.set(data, 4);
+    this.stream.write(frame(KIND.bytes, payload));
   }
 
   close(code = 1000, reason = ''): void {
@@ -194,6 +205,7 @@ class Framed extends Emitter<FramedEvents> {
       if (kind === KIND.text && !this.closing) this.emit('text', b4a.toString(payload, 'utf8'));
       else if (kind === KIND.ping) this.stream.write(frame(KIND.pong));
       else if (kind === KIND.pong) this.emit('pong');
+      else if (kind === KIND.bytes && payload.length > 4 && !this.closing) this.emit('bytes', b4a.readUInt32BE(payload, 0), payload.subarray(4));
       else if (kind === KIND.close) {
         if (!this.closing) {
           this.code = payload.length >= 2 ? (payload[0]! << 8) | payload[1]! : 1006;
@@ -339,6 +351,9 @@ interface ClientEvents extends Record<string, unknown[]> {
   req: [Extract<MacFrame, { t: 'req' }>];
   /** 1.16: a byte tunnel to the phone's debugging port (adb over the link). */
   tun: [Extract<MacFrame, { t: 'tun_open' | 'tun_data' | 'tun_ack' | 'tun_close' }>];
+  /** 1.98: a page stream's bytes, and how much was taken or that it ended. */
+  webData: [number, Bytes];
+  web: [Extract<MacFrame, { t: 'web_ack' | 'web_close' }>];
   /** 1.18: the Mac took a piece of the screen's video. */
   vidAck: [Extract<MacFrame, { t: 'vid_ack' }>];
   /** 1.46: your computers and where to dial each (BLG-809). */
@@ -434,6 +449,10 @@ export class CompanionClient extends Emitter<ClientEvents> {
         this.beatEvery(this.opts.keepAliveMs ?? KEEPALIVE_MS);
       }
       sock.on('pong', () => (this.heard = Date.now()));
+      sock.on('bytes', (id, data) => {
+        this.heard = Date.now();
+        this.emit('webData', id, data);
+      });
       sock.on('text', (text) => {
         this.heard = Date.now();
         const f = parseMacFrame(text);
@@ -608,6 +627,26 @@ export class CompanionClient extends Emitter<ClientEvents> {
     this.send({ t: 'tun_close', id, ...(error ? { error: error.slice(0, 300) } : {}) });
   }
 
+  // ---- 1.98: Full Beluga (full-proxy.ts): the computer's own web page through this link
+
+  /** Does this computer speak it? */
+  get speaksFull(): boolean {
+    const v = this.welcome?.v;
+    return Boolean(v && (v.major > COMPANION_PROTO.major || (v.major === COMPANION_PROTO.major && v.minor >= SINCE.full)));
+  }
+  webOpen(id: number): void {
+    this.send({ t: 'web_open', id });
+  }
+  webData(id: number, data: Bytes): void {
+    for (let off = 0; off < data.length; off += WEB_PIECE) this.sock?.sendBytes(id, data.subarray(off, off + WEB_PIECE));
+  }
+  webAck(id: number, n: number): void {
+    this.send({ t: 'web_ack', id, n });
+  }
+  webClose(id: number): void {
+    this.send({ t: 'web_close', id });
+  }
+
   /** Say goodbye and close (the app went away). */
   bye(): void {
     this.send({ t: 'bye' });
@@ -674,6 +713,9 @@ export class CompanionClient extends Emitter<ClientEvents> {
         return this.emit('vidAck', f);
       case 'computers':
         return this.emit('computers', f);
+      case 'web_ack':
+      case 'web_close':
+        return this.emit('web', f);
       case 'tun_open':
       case 'tun_data':
       case 'tun_ack':

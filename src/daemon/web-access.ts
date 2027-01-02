@@ -1,16 +1,22 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import type { Duplex } from 'node:stream';
+import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { activeRoute, inUse, type DoorOptions, closedFor, doorRoutes, locked, sessionCookie, viaHttps } from './web-join.js';
 import { WebPassword, suggestPassword } from './web-password.js';
 import { type JoinLink, JoinLimiter, type WebSessionInfo, WebSessions } from './web-sessions.js';
-import { readWindow } from './web-page.js';
+import { readWindow, webHomeId } from './web-page.js';
+import { PHONE_SESSION } from './web-names.js';
+import { warmRoute } from './web-warm.js';
 import { WebFiles, sweepUploads } from './web-files.js';
+import type { Plugins } from '../plugins/plugins.js';
+import { PluginFrames } from './web-plugins.js';
 import { PublicReach, type PublicReachOptions, type PublicState } from './reach/public.js';
 import { TailscaleReach, type TailscaleReachOptions, type TailscaleState } from './reach/tailscale.js';
-import { type WebArgs, WEB_HOST, WEB_PORT, type WebSocketDoor, WebServer, checkBind, parseListen, webUrl } from './web.js';
+import { type WebArgs, WEB_HOST, WEB_PORT, type WebRoute, type WebSocketDoor, WebServer, checkBind, parseListen, webUrl } from './web.js';
 
 /**
  * The daemon's web access: the web port (opened by `beluga web` or Settings, and again at every
@@ -99,6 +105,10 @@ export interface WebAccessOptions {
   readonly tailscaleReach?: TailscaleReachOptions;
   /** A factory locked to its company's Tailscale (BLG-1582): why browsers off the tailnet are refused now, or undefined. */
   readonly offTailnetRefused?: () => string | undefined;
+  /** Companion in a browser (web-companion.ts): who takes its link, and what serves its files. */
+  /** Your plugins, whose pages are served here too (web-plugins.ts). */
+  readonly plugins?: () => Plugins | undefined;
+  readonly companion?: { readonly adopt: (ws: WebSocket, who: { session: string; name: string; os?: string }) => void; readonly media: WebRoute };
 }
 
 export class WebAccess {
@@ -158,8 +168,13 @@ export class WebAccess {
       ...(this.opts.onWrong ? { onWrong: this.opts.onWrong } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     };
+    const plugins = this.opts.plugins && new PluginFrames({
+      plugins: this.opts.plugins,
+      alive: (session, req) => !closedFor(door, req) && (session.startsWith(TAILSCALE_SESSION) ? !this.password.isSet && !!this.tailscale.state : this.sessions.isOpen(session)),
+    });
     const server = new WebServer({
       door: this.opts.door,
+      ...(plugins ? { plugins } : {}),
       host: args.host,
       port: args.port,
       allowedHosts: args.allowedHosts,
@@ -168,10 +183,11 @@ export class WebAccess {
       // A browser let in (and not locked), or (BLG-655) your own Tailscale login as Serve vouches for it: with a password set, that only takes the link's place.
       authorize: (req) => (closedFor(door, req) ? undefined : (this.sessions.check(sessionCookie(req, viaHttps(req)), inUse(req)) ?? (this.password.isSet ? undefined : tailscaleSession(this.tailscale.trusted(req))))),
       routes: doorRoutes(door),
-      authedRoutes: [activeRoute, ...this.files.routes(this.opts.log)],
+      authedRoutes: [activeRoute, ...(plugins ? [plugins.mods] : []), ...(this.opts.companion ? [this.opts.companion.media] : []), ...this.files.routes(this.opts.log)],
+      ...(this.opts.companion ? { companion: { adopt: (ws, session) => this.opts.companion!.adopt(ws, this.who(session ?? '')) } } : {}),
       publicFiles: isPublicFile,
       locked: locked(door),
-      page: () => ({ version: this.opts.version ?? 'web', window: readWindow() }),
+      page: () => ({ version: this.opts.version ?? 'web', home: webHomeId(), window: readWindow() }),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
     const at = await server.listen();
@@ -288,6 +304,12 @@ export class WebAccess {
     this.opts.onPassword?.('cleared');
   }
 
+  /** Whose session it is, in words for the computer's own screens. */
+  private who(session: string): { session: string; name: string; os?: string } {
+    const known = this.sessions.list().find((s) => s.id === session);
+    return { session, name: known?.name ?? 'A browser on your tailnet', ...(known ? { os: known.os } : {}) };
+  }
+
   /** Close this browser's sockets now (it was revoked, or locked): its page comes back at the door. */
   cutOff(id: string): void {
     this.server?.drop(id);
@@ -305,6 +327,39 @@ export class WebAccess {
 
   revoke(idOrName: string): WebSessionInfo {
     return this.sessions.revoke(idOrName);
+  }
+
+  /** What serves Full Beluga on a phone (BLG-2000): the same page and socket as the web port's, on no port at all, for connections a linked phone brings. */
+  private forPhones?: WebServer;
+  servePhone(stream: Duplex, device: string, opened?: () => void): void {
+    const server = (this.forPhones ??= this.makeForPhones());
+    const who = `${PHONE_SESSION}${device}`;
+    if (opened) this.phoneOpened.set(who, opened);
+    server.take(stream, who);
+  }
+
+  /** What to say when a phone's page is up, not only its files fetched. */
+  private readonly phoneOpened = new Map<string, () => void>();
+
+  private makeForPhones(): WebServer {
+    // A plugin's frame has no cookie to show the phone's proxy either: that lets it in by a secret of its own (companion/full-proxy.ts).
+    const plugins: PluginFrames | undefined = this.opts.plugins && new PluginFrames({ plugins: this.opts.plugins, whoOf: (req) => server.whoOf(req), alive: () => true });
+    const server: WebServer = new WebServer({
+      ...(plugins ? { plugins } : {}),
+      door: {
+        adopt: (ws, session) => {
+          this.opts.door.adopt(ws, session);
+          if (session) this.phoneOpened.get(session)?.();
+        },
+      },
+      ...(this.opts.root ? { root: this.opts.root } : {}),
+      // Who it is was settled by its link; a request can say nothing that changes it.
+      authorize: (req) => server.whoOf(req),
+      authedRoutes: [activeRoute, ...(plugins ? [plugins.mods] : []), warmRoute(() => server.pageFiles()), ...this.files.routes(this.opts.log)],
+      page: () => ({ version: this.opts.version ?? 'web', home: webHomeId(), window: readWindow(), phone: true }),
+      ...(this.opts.log ? { log: this.opts.log } : {}),
+    });
+    return server;
   }
 
   /** Close the web port and don't open it at the next start (browsers stay let in for when it's back). */
@@ -326,7 +381,9 @@ export class WebAccess {
     this.public.stop();
     clearInterval(this.watch);
     await this.server?.close();
+    await this.forPhones?.close();
     this.server = undefined;
+    this.forPhones = undefined;
   }
 }
 

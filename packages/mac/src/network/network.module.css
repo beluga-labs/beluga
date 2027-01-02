@@ -1291,7 +1291,8 @@
 .liveAvatars {
   display: flex;
 }
-.liveAvatars > * + * {
+/* (Never `> * + *`, here or anywhere: it could be any two elements, so each row put into any list restyled the whole list.) */
+.liveAvatars > :where(:not(:first-child)) {
   margin-left: -5px;
 }
 .dots {

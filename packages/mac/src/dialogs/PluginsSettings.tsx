@@ -9,7 +9,7 @@ import { Button, Segmented, cx } from '../components/ui.js';
 import { PlacesPreview } from '../layout/PlacesBar.js';
 import { useActions } from '../lib/actions.js';
 import { toast, useBeluga } from '../lib/beluga.js';
-import { inApp } from '../lib/boot.js';
+import { inApp, webServed } from '../lib/boot.js';
 import { openFolderInFinder } from '../lib/files.js';
 import { revealLabel } from '../lib/os-words.js';
 import { setPrefs, usePrefs } from '../lib/prefs.js';
@@ -91,7 +91,7 @@ export function PluginsSettings() {
           <Row label="Pause All Plugins" detail="Each keeps its own switch, for when you turn them back on.">
             <Switch label="Pause All Plugins" on={state.paused} onChange={(on) => void attempt(() => api.pause(on))} />
           </Row>
-          <Row label="Reload Without Plugins" detail="Also in the Help menu. In a terminal: beluga plugins off">
+          <Row label="Reload Without Plugins" detail={webServed() ? 'For this page only. In a terminal: beluga plugins off' : 'Also in the Help menu. In a terminal: beluga plugins off'}>
             <Button size="small" onClick={() => reloadWindow(!safeWindow())}>
               {safeWindow() ? 'Reload With Plugins' : 'Reload'}
             </Button>
@@ -306,7 +306,7 @@ function PlacesGroup({ state }: { state: PluginsState }) {
         <div className={s.previewText}>
           <span className={s.previewTitle}>When there are many</span>
           <Segmented radio size="small" label="When there are many" value={prefs.placesStyle} options={LINES} onChange={(placesStyle) => setPrefs({ placesStyle })} />
-          <span className={s.itemDetail}>Right-click a place in the sidebar to move it.</span>
+          <span className={s.itemDetail}>{matchMedia('(pointer: coarse)').matches ? 'Hold a place in the sidebar to move it.' : 'Right-click a place in the sidebar to move it.'}</span>
           {mine ? (
             <Button size="small" variant="quiet" onClick={() => setPrefs(NO_CHOICE)}>
               Put Everything Back

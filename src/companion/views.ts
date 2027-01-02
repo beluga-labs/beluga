@@ -127,6 +127,7 @@ import type { SetupRun } from '../machines/setup-model.js';
 import { setupNeeds } from './setup-needs.js';
 import { failureText } from '../shared/run-failure.js';
 import { whaleMessage, withoutWhaleNotice } from '../shared/whale-message.js';
+import { pluginsOn } from '../plugins/model.js';
 import { placeOfChannel } from '../plugins/team/model.js';
 
 /** Words for a turn: code taken out (strip.ts), math typeset (math-svg.ts). */
@@ -843,7 +844,24 @@ export function homeView(state: DomainState, ctx: ViewContext): HomeView {
     finished: justFinished(state, convs, summaries, Date.now()),
     ...(review.length ? { review: { count: review.length, ...(first ? { first: { topic: first, key: clip(review[0]!.key, 40), title: clip(plainLine(review[0]!.title, 300), 300) } } : {}) } } : {}),
     ...oneYouOf(here),
+    ...pluginPagesOf(state),
   };
+}
+
+const MAX_ICON = 12_000;
+
+/** 1.98 (BLG-2003): what your plugins have to open. The host leaves it out for a phone without Full Beluga (host.ts). */
+function pluginPagesOf(state: DomainState): Pick<HomeView, 'plugins'> {
+  const pages = pluginsOn(state.plugins).flatMap((p) => {
+    const places = p.manifest?.sidebar?.places ?? [];
+    return (p.manifest?.screens ?? []).map((x) => {
+      const place = places.find((y) => y.screen === x.id) ?? places[0];
+      const own = place && p.icons?.[place.icon];
+      const icon = own ? (own.startsWith('data:image/svg+xml') && own.length <= MAX_ICON ? own : undefined) : place?.icon.includes('.') ? undefined : place?.icon;
+      return { topic: `plugin:${p.id}/${x.id}`, title: clip(place?.screen === x.id ? place.label : x.title, 100), plugin: clip(p.name, 100), ...(icon ? { icon } : {}) };
+    });
+  });
+  return pages.length ? { plugins: pages.slice(0, 40) } : {};
 }
 
 /**

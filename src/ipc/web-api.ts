@@ -37,6 +37,8 @@ export const WEB_API = {
   // The app's window tells what a browser takes over from it (shared/window-seed.ts): its look, how lists show, that the
   // welcome is done. Sent when it changes; kept in ~/.beluga/web-window.json for the next browser that opens.
   'web.window': { args: z.tuple([z.record(z.string().max(80), z.string().max(MAX_SEED_CHARS))]) },
+  // A browser finished or skipped the welcome (a server with no app on it): the next browser isn't shown it. Sets that one mark, nothing else.
+  'web.welcomed': { args: z.tuple([z.enum(['finished', 'skipped'])]) },
   // Close the web port and the public link (it stays closed across restarts until a new link opens it).
   'web.stop': { args: z.tuple([]) },
 } as const;

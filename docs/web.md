@@ -34,7 +34,8 @@ and what the app's native bits become in a browser. How to use it on a server:
 The page is an installable web app (Add to Home Screen on a phone, Install or Add to Dock on a
 computer): `packages/mac/public/manifest.webmanifest` opens it standalone with Beluga's icon
 (`public/icons/`, made from the app's own). Only the manifest and the icons are served without a
-session. There is no service worker: nothing of yours is kept offline.
+session. There is no service worker. Companion keeps what its screens last showed in the browser's storage, as the phone
+app does; it goes when the browser is signed out, revoked or locked.
 
 ## Browser sessions
 
@@ -138,7 +139,8 @@ grouped, that the welcome is done), so a new browser used to start from nothing,
   `packages/mac/public/web-start.js` puts them in the browser's storage before anything reads it. A choice this browser
   still has as it was given follows the computer; one you change in the browser stays.
 - The welcome shows in a browser only on a computer where Beluga isn't in use yet (a new server): not when it was
-  finished or skipped in the app, and not when there are projects.
+  finished or skipped in the app, and not when there are projects. Finished or skipped in a browser, the daemon keeps
+  that one mark too (`web.welcomed`), so the next browser isn't shown it either.
 
 ## How it opens fast
 
@@ -154,12 +156,65 @@ grouped, that the welcome is done), so a new browser used to start from nothing,
 - **The code is kept.** Hashed files are cached for a year, so a return visit gets the page (never stored, it has your
   choices in it) and the state. A new version of Beluga loads its changed files once.
 
+## Coming back
+
+A browser's link drops often: a phone in a pocket, a lift, another Wi-Fi. The page stays as it was, and goes on where it
+was once its computer can be reached (`src/ipc/coming-back.ts`, `SocketClient` with `comeBack`). Only pages from the web
+port do this; the app, the command line, and a computer's or a factory member's screen work as before.
+
+- **It tries by itself:** at once, then after 0.5, 1, 2, 4, 8 and then every 10 seconds, and at once again when the
+  device is online, the page is looked at again, or the phone app says its link is up (the document event
+  `beluga:link-up`). After a try that failed it asks `/__beluga/endpoint`, so a browser that was signed out or locked
+  goes to the door. A link that looks open but doesn't answer a ping counts as dropped; a hidden page doesn't ask.
+- **It gets what it missed, not everything.** Each page has a secret id of its own (`public/web-start.js`), and says it in its
+  hello with the daemon start it was attached to and the last action it has (`resume: {screen, boot, seq}`). The
+  daemon keeps the last 5,000 actions or 8 MB while there is a page that can come back (`src/daemon/action-log.ts`),
+  and answers `resumed` with the ones after it. When they aren't all there, are longer than a whole state, or the daemon
+  was restarted, a `welcome` brings the whole state, and the page still stays. In the demo that is 0.3 KB instead of 53 KB.
+- **Nothing runs twice.** What was asked when the link dropped is asked again under the same number. The daemon keeps each
+  page's answers until the page says it has them (`done` on its next call), or 10 minutes after it left
+  (`src/daemon/screen-calls.ts`). They count only together with the browser session: another browser that names the
+  page gets nothing. After a restart nobody can know whether the last call ran, so it isn't sent again, and the page says so.
+- **What you do meanwhile.** A message waits as long as it takes and goes once. It's also kept in this browser's storage: if the
+  page goes first, the next one shows it and leaves it to you, as it may have arrived (`lib/outbox.ts`). Something
+  you pressed (Merge, Archive) waits 3 minutes at most. What the page asks by itself is refused at once.
+- **Terminals** start over from the program's last output, so nothing shows twice. What you type into one while the link
+  is down isn't kept.
+- **The mark.** After 1.5 seconds a small mark under the header says "Offline · as of 2:02 PM", and what waits to go
+  (`layout/LinkMark.tsx`). When Beluga was updated meanwhile, the page loads the new version by itself, unless
+  you're writing: then the mark offers Reload.
+
 ## On a phone
 
 Below 700 px the window is one column (`layout/PhoneFrame.tsx`, `styles/phone.css`): the sidebar is a drawer that follows
 your finger, the panel a sheet, dialogs come up from the bottom, and a terminal has a row with the keys a phone's
 keyboard lacks (Esc, Tab, Ctrl, arrows). The phone's own Back closes what's open, then goes to the page before, and
 leaves Beluga only when there's nothing left to go back to (`lib/phone-back.ts`).
+
+## Companion in a browser
+
+The phone app's own screens run in a browser too, at `/companion/` on the same port, for the same browsers (BLG-2004).
+Same sign-in, same address: nothing to pair.
+
+- **Changing between the two.** A phone's browser opens Full Beluga. The phone button at the top of its sidebar opens
+  Companion; Companion's Settings has Open Full Beluga, and Start in Full Beluga to turn off for who would rather start in
+  Companion. That choice is this browser's (`beluga.start`); `public/web-start.js` reads it before anything else loads. A
+  tab that went to Full Beluga on purpose stays there.
+- **The link** is a WebSocket at `/companion-link`, behind the same checks as `/ws` (the page's own origin, an open
+  session; revoking or locking closes it with 4401). Behind it the browser is a phone to the companion host for as long as
+  it's open (`src/companion/browser-phone.ts`, `CompanionHost.acceptBrowser`): the same frames, views and calls, and the
+  phone's limits (`src/companion/coverage.ts`). It's never listed among the paired phones and never pushed to. Long
+  frames come gzipped, as on `/ws`.
+- **Videos, sounds and saving** come from `/companion/media/<ref>/<name>` (`src/daemon/web-companion.ts`), through the
+  same gate as over the link (`src/companion/files.ts`). Only sounds and videos are shown; anything else comes as a
+  download, never as a page of Beluga's origin.
+- **In the app only**: the computer using the phone (Beluga Link, Wireless debugging), widgets, your other computers'
+  own links, the fingerprint, and the direct link. Settings › Only in the app says so, with where to get it.
+- **The build**: `node packages/companion/scripts/build-web.mjs <web root>/companion` (Expo's web export, tree-shaken,
+  without the demo). `build-sidecar.mjs` and `build-server.mjs` run it, so the app and the server ship it. In a checkout:
+  `npm run build --prefix packages/mac`, then the same with `packages/mac/dist/companion`. Without it `/companion/` isn't
+  there and the button doesn't show. Its terminal's code is two files beside the page (`terminal.js`, `terminal.css`),
+  as the page's policy runs nothing written in it.
 
 ## The app's native bits in a browser
 

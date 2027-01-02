@@ -3,14 +3,17 @@ import { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { PHONE_SESSION } from './web-names.js';
 import type { Session } from '../core/session.js';
 import { fittingAnswer } from '../ipc/link-limits.js';
 import { type Cap, type DaemonFrame, IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import type { PtyProcess, TerminalManager } from '../terminal/index.js';
 import { FlowGate } from '../terminal/flow.js';
+import { ActionLog } from './action-log.js';
 import { ClientRegistry, type ConnectedClient } from './clients.js';
 import { dispatchCall } from './dispatch.js';
 import { MAX_FRAME_BYTES } from './frame-size.js';
+import { Screens } from './screen-calls.js';
 import { companionOf } from '../companion/registry.js';
 import type { MirrorStatus, PhoneTouch, VideoPiece } from '../companion/phone-control.js';
 import type { MessageSocket } from '../net/transport.js';
@@ -69,7 +72,9 @@ const byteLength = (raw: Buffer | ArrayBuffer | Buffer[]): number => (Array.isAr
 const EXTERNAL_MANAGERS: ReadonlySet<string> = new Set(['mac', 'cli', 'test']);
 export const mayCall = (kind: string, method: string): boolean => !method.startsWith('external.') || EXTERNAL_MANAGERS.has(kind);
 /** What only the Mac app and the command line may do: managing browsers' access (BLG-653). */
-export const WEB_ADMIN: ReadonlySet<string> = new Set(['web.link', 'web.sessions.revoke', 'web.stop', 'web.public', 'web.tailscale', 'web.password.set', 'web.password.clear', 'web.password.suggest', 'web.window']);
+export const WEB_ADMIN: ReadonlySet<string> = new Set(['web.link', 'web.sessions.revoke', 'web.stop', 'web.public', 'web.tailscale', 'web.password.set', 'web.password.clear', 'web.password.suggest', 'web.window', 'companion.devices.full']);
+/** And a phone's Full Beluga may not let in another device: that would outlast its being turned off (docs/security.md). */
+export const LETS_IN = /^(?:companion\.pair|machines\.(?:pair|invite|join))\.|^factory\.invite$|^machines\.(?:nearby\.add|ssh\.(?:pair|authorize))$/;
 
 /** A computer's screen asked for one: who gets it (src/machines/door.ts). The hello's token was checked. */
 export type MachineRoute = (id: string, ws: WebSocket, hello: Extract<ReturnType<typeof parseClientFrame>, { t: 'hello' }>) => void;
@@ -92,6 +97,14 @@ export class DaemonServer {
   private readonly termOwner = new Map<string, string>();
   // Which screens show each terminal (an owner who leaves hands over to one of them).
   private readonly termViewers = new Map<string, Set<string>>();
+
+  /** This start of the daemon: a page that was attached to another one can't go on from there. */
+  private readonly boot = randomUUID();
+  /** Browser pages that can come back after a drop, and what they missed meanwhile (docs/web.md, Coming back). */
+  private readonly screens = new Screens();
+  private readonly missed = new ActionLog();
+  /** How long the last whole state was, encoded: past it, a new one is the shorter answer. */
+  private stateChars = 1024 * 1024;
 
   /** A factory's member links that asked for its view as a feed (BLG-1640): no domain state or actions go to them. */
   readonly feed: FactoryFeed;
@@ -212,7 +225,11 @@ export class DaemonServer {
     this.offs.push(
       this.session.store.onAction((action) => {
         this.seq++;
-        this.clients.send({ t: 'action', seq: this.seq, action }, (kind) => kind !== 'machine');
+        const frame: DaemonFrame = { t: 'action', seq: this.seq, action };
+        this.clients.send(frame, (kind) => kind !== 'machine');
+        // (Encoded once for the screens and this, as both are in this one turn.)
+        if (this.screens.any) this.missed.push(this.seq, this.encoded(frame));
+        else if (this.missed.size) this.missed.clear();
         if (this.clients.some('machine')) this.sendToMachines(action);
         if (this.feed.size) this.feed.changed();
       }),
@@ -235,6 +252,7 @@ export class DaemonServer {
   async close(reason = 'Beluga is shutting down'): Promise<void> {
     for (const off of this.offs.splice(0)) off();
     this.feed.stop();
+    this.screens.clear();
     for (const c of this.capCalls.values()) {
       clearTimeout(c.timer);
       c.reject(new Error('Closed'));
@@ -313,11 +331,12 @@ export class DaemonServer {
 
   /**
    * A browser's socket from the web port (daemon/web.ts), already let in by its session: it
-   * goes through the same accept path, but its hello's token is never read.
+   * goes through the same accept path, but its hello's token is never read. `session`: whose it is, so a
+   * page of it that drops can come back to what it asked.
    */
-  adopt(ws: WebSocket): void {
+  adopt(ws: WebSocket, session?: string): void {
     if (!this.wss) return ws.close(1013, 'Beluga is starting');
-    this.accept(ws, 'web');
+    this.accept(ws, 'web', undefined, session);
   }
 
   /**
@@ -366,17 +385,21 @@ export class DaemonServer {
   }
 
   /** `device`: a machine screen's device, from its link's certificate (what it starts remembers who asked, BLG-1340). */
-  private accept(ws: WebSocket, preauthorized?: 'web' | 'machine', device?: AskedBy): void {
+  private accept(ws: WebSocket, preauthorized?: 'web' | 'machine', device?: AskedBy, session?: string): void {
     let client: ConnectedClient | undefined;
+    let page: ReturnType<Screens['join']> | undefined;
     const attached = new Map<string, TermStream>();
     const send = (frame: DaemonFrame): void => {
+      if (ws.readyState === ws.OPEN) sendText(this.encoded(frame));
+    };
+    const sendText = (text: string): void => {
       if (ws.readyState !== ws.OPEN) return;
       // A screen that stopped reading (asleep, hung) would make Beluga hold everything for it.
       if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
         this.opts.log?.(`${client?.id ?? 'a screen'} fell too far behind; letting it go`);
         return ws.terminate();
       }
-      ws.send(this.encoded(frame));
+      ws.send(text);
     };
     // Phone mirrors this screen is watching (BLG-173), by device id → stop().
     const mirrors = new Map<string, () => void>();
@@ -423,8 +446,18 @@ export class DaemonServer {
           this.memberAsks.add(client.id, device, frame.asks === 1, send, frame.computer);
           return;
         }
-        send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.stateFor(client), seq: this.seq, clients: this.clients.size });
-        return;
+        // A browser's page that can come back: only on the web port, with the session it was let in by. Never a
+        // computer's or a member's screen, which isn't sent every action as it is.
+        const resume = preauthorized === 'web' && session ? frame.resume : undefined;
+        if (!resume) return send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.stateFor(client), seq: this.seq, clients: this.clients.size });
+        page = this.screens.join(session!, resume.screen, () => ws.terminate(), resume.page);
+        const head = { clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, seq: this.seq, clients: this.clients.size, boot: this.boot, page: page.id, kept: page.known };
+        const missed = resume.boot === this.boot && resume.seq !== undefined ? this.missed.since(resume.seq, this.seq, this.stateChars) : undefined;
+        // The missed ones are encoded already: put in as they are.
+        if (missed) return sendText(`${JSON.stringify({ t: 'resumed', ...head }).slice(0, -1)},"actions":[${missed.join(',')}]}`);
+        const whole = this.encoded({ t: 'welcome', ...head, snapshot: this.stateFor(client) });
+        this.stateChars = whole.length;
+        return sendText(whole);
       }
       const me = client;
       switch (frame.t) {
@@ -447,7 +480,12 @@ export class DaemonServer {
           return this.session.attend(me.id, { ...frame.attention, front: frame.attention.front ?? frame.attention.visible.length > 0 });
         case 'call':
           this.clients.touch(me.id);
-          return void this.call(me, frame.id, frame.method, frame.args).then((answer) => send(this.fitting(me, answer)));
+          if (page) {
+            if (frame.done !== undefined) page.calls.done(frame.done);
+            const gone = (): string => this.encoded({ t: 'result', id: frame.id, ok: false, error: 'It went through, but its answer is gone. Reload to see how it went.' });
+            return void page.calls.answer(frame.id, () => this.call(me, frame.id, frame.method, frame.args, session).then((answer) => this.encoded(answer)), gone).then(sendText);
+          }
+          return void this.call(me, frame.id, frame.method, frame.args, session).then((answer) => send(this.fitting(me, answer)));
         case 'cap_result': {
           const pending = this.capCalls.get(frame.id);
           if (!pending || pending.client !== me.id) return;
@@ -525,6 +563,7 @@ export class DaemonServer {
     ws.on('close', () => {
       clearTimeout(helloTimer);
       detachAll();
+      page?.leave();
       if (!client) return;
       this.fed.delete(client.id);
       this.unseen.delete(client.id);
@@ -592,12 +631,13 @@ export class DaemonServer {
     };
   }
 
-  private async call(client: ConnectedClient, id: string, method: string, raw: readonly unknown[]): Promise<DaemonFrame> {
+  private async call(client: ConnectedClient, id: string, method: string, raw: readonly unknown[], session?: string): Promise<DaemonFrame> {
     // The device lock (BLG-1581): no method about it is callable by anyone, ever.
     if (isLockMethod(method)) return { t: 'result', id, ok: false, error: LOCK_REFUSED };
     if (!mayCall(client.kind, method)) return { t: 'result', id, ok: false, error: 'External agents are managed from the Beluga app or `beluga mcp` on the computer Beluga runs on' };
     // A browser's session can't mint, revoke or move browser sessions: a stolen cookie can't outlive its revoke.
     if (client.kind === 'web' && WEB_ADMIN.has(method)) return { t: 'result', id, ok: false, error: 'Browsers are let in and revoked from the Beluga app or `beluga web` on the computer Beluga runs on' };
+    if (session?.startsWith(PHONE_SESSION) && LETS_IN.test(method)) return { t: 'result', id, ok: false, error: 'Phones and computers are added in the Beluga app on the computer Beluga runs on, not from a phone' };
     // Your app driving this computer: what src/machines/coverage.ts refuses it (BLG-776).
     if (client.kind === 'web' && method.startsWith('voice.claude')) return { t: 'result', id, ok: false, error: 'Claude’s dictation listens on the computer Beluga runs on, not in a browser' };
     if (client.kind === 'machine' && machineRefuses(method)) return { t: 'result', id, ok: false, error: MACHINE_REFUSED };

@@ -20,6 +20,7 @@ import type { SettingsPane } from './lib/beluga.js';
 import { useRemoteWork } from './machines/use-remote.js';
 import { useRemoteAttentionWatch } from './machines/remote-attention.js';
 import { useMoveHereRunner } from './machines/RunsThere.js';
+import { LinkMark } from './layout/LinkMark.js';
 import { Workbench } from './layout/Workbench.js';
 import { WindowControls } from './layout/WindowControls.js';
 import { useActions } from './lib/actions.js';
@@ -50,6 +51,7 @@ import { useIdleAway, useTrayPresence } from './network/net-native.js';
 import { useRemoteUpdate, useUpdateActivity } from './lib/updates.js';
 import { useChunkCare } from './lib/lazy-view.js';
 import { useState } from 'react';
+import { usePhoneApp } from './lib/use-phone-app.js';
 import { useWebActive } from './lib/web-active.js';
 import { useShareWindow } from './lib/window-share.js';
 import { Onboarding, useOnboarding } from './onboarding/Onboarding.js';
@@ -233,6 +235,8 @@ export function App() {
   // A browser opened through a link takes this window's look and choices (docs/web.md).
   useShareWindow(client, welcome.open);
   useWebActive();
+  // Inside the phone app (Full Beluga): say it's drawn, go where a notification leads.
+  usePhoneApp(client, actions);
   useMenuKeys();
   useWindowFocus(client);
   useNotificationTaps(client, ui, actions);
@@ -281,6 +285,8 @@ export function App() {
       <MessageBanner />
       {/* Undo for a few seconds after a settle, a Remind Me Later or an archive (⌘Z for the rest). */}
       <UndoBar />
+      {/* In a browser: its computer can't be reached now, and what you wrote that waits to go (docs/web.md). */}
+      <LinkMark />
       <ErrorLine />
       {/* In a browser: a dictation going on in a chat you left (BLG-1833). In the app, the pill over the screen shows it. */}
       <PagePill />

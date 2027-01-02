@@ -531,7 +531,7 @@
 .pillFaces {
   display: inline-flex;
 }
-.pillFaces > * + * {
+.pillFaces > :where(:not(:first-child)) {
   margin-left: -6px;
 }
 .pillText {
@@ -819,5 +819,23 @@
     max-width: none;
     padding-bottom: 4px;
     white-space: normal;
+  }
+}
+
+/* A phone: who's calling has the page's width, with its sides clear. */
+@media (max-width: 700px) {
+  .incomingStack {
+    left: 10px;
+    right: 10px;
+    transform: none;
+  }
+  .incoming {
+    box-sizing: border-box;
+    width: 100%;
+  }
+  .roundDecline,
+  .roundJoin {
+    width: 44px;
+    height: 44px;
   }
 }

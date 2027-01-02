@@ -58,7 +58,8 @@ export function useTileDrag(host: DragHost): { readonly lift: Lift | undefined; 
 
   const onPointerDown = (e: React.PointerEvent<HTMLElement>): void => {
     const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-tile][data-movable]');
-    if (e.button !== 0 || !cell || stop.current || (e.target as HTMLElement).closest(PRESSED)) return;
+    // A finger scrolls (the browser takes the touch back a moment later): only a pointer drags.
+    if (e.pointerType === 'touch' || e.button !== 0 || !cell || stop.current || (e.target as HTMLElement).closest(PRESSED)) return;
     const down = { x: e.clientX, y: e.clientY };
     let held: Held | undefined;
     let at = { ...down };

@@ -8,6 +8,7 @@ import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, type ActionItem } from '../../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../../components/ui.js';
+import { usePhoneLayout } from '../../lib/phone-layout.js';
 import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useApi, useApp, useBeluga, useScopedKey } from '../../lib/beluga.js';
 import { copyText } from '../../lib/copy.js';
@@ -90,6 +91,7 @@ function Preview({ viewer, wsId, local, changed }: { viewer: ViewerState; wsId: 
   const drawing = Boolean(component && previewing && !editing);
   const wrap = usePanelWrap();
   // Only text drawn as lines wraps: not a picture, a web page or formatted Markdown.
+  const phone = usePhoneLayout();
   const asLines = hasText(viewer) && !editing && !drawing && (!hasRenderedLook(viewer.path) || mode === 'source');
   return (
     <section className={s.preview} aria-label={name}>
@@ -117,8 +119,8 @@ function Preview({ viewer, wsId, local, changed }: { viewer: ViewerState; wsId: 
         {asLines ? <WrapToggle wrap={wrap} /> : null}
         {changed ? <IconButton size="small" icon="diff" label="Show Changes" onClick={() => showChange(client.store.getState(), viewer.path)} /> : null}
         {local ? <IconButton size="small" icon="external" label={isPdfFile(viewer.path) ? 'Open in Preview' : 'Open in Editor'} onClick={() => void openWithDefaultApp(client, local)} /> : null}
-        <IconButton size="small" icon="expand" label="Open in full" keys={chordLabel('Cmd+Enter')} onClick={() => openFocus('file', wsId)} />
-        <IconButton size="small" icon="x" label="Close" keys="Esc" onClick={() => void api.files.closeViewer()} />
+        {phone ? null : <IconButton size="small" icon="expand" label="Open in full" keys={chordLabel('Cmd+Enter')} onClick={() => openFocus('file', wsId)} />}
+        <IconButton size="small" icon={phone ? 'back' : 'x'} label={phone ? 'All Files' : 'Close'} keys="Esc" className={s.previewBack} onClick={() => void api.files.closeViewer()} />
       </div>
       <div ref={body} className={cx(s.previewBody, s.previewFile, 'selectable')} tabIndex={0} {...{ [SCROLL_ROOT]: '' }}>
         <ViewBoundary at={viewer.path}>
@@ -325,7 +327,7 @@ export function FilesTab({ wsId, project = false }: { wsId: string; project?: bo
   const showOnDisk = (): void => void (picked && onDisk ? revealInFinder(client, onDisk) : showWorktreeFolder(client, wsId));
   return (
     <div className={s.filesBox}>
-      <div ref={split.ref} className={cx(s.stack, split.side && s.stackSide)}>
+      <div ref={split.ref} className={cx(s.stack, split.side && s.stackSide, previewed && s.stackOpen)}>
         <div className={s.top} style={split.listStyle}>
           <div className={s.filterRow}>
             <label className={s.filter}>

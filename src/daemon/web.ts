@@ -6,6 +6,8 @@ import { gzip } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { MAX_FRAME_BYTES } from './frame-size.js';
 import { type WebPageData, pageWith } from './web-page.js';
+import { COMPANION_PAGE, COMPANION_SOCKET, isCompanionPage } from './web-companion.js';
+import type { PluginFrames } from './web-plugins.js';
 import { StaticFiles, defaultWebRoot, packed } from './web-static.js';
 
 /**
@@ -27,7 +29,8 @@ export const REVOKED_CLOSE = 4401;
 
 /** Where the daemon takes a browser's socket that is already let in. */
 export interface WebSocketDoor {
-  adopt(ws: WebSocket): void;
+  /** `session`: the browser session it was let in by. */
+  adopt(ws: WebSocket, session?: string): void;
 }
 
 /** A route of the web port's own (the join page, …): true when it answered. */
@@ -57,6 +60,10 @@ export interface WebServerOptions {
   readonly locked?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
   /** What the page gets with it (web-page.ts): the window's choices from the app on this computer, and what its first hello says. */
   readonly page?: () => WebPageData;
+  /** Plugins' pages and programs (web-plugins.ts). */
+  readonly plugins?: PluginFrames;
+  /** Companion in this browser (web-companion.ts): takes its socket. None: it isn't served here. */
+  readonly companion?: WebSocketDoor;
   readonly log?: (line: string) => void;
 }
 
@@ -128,6 +135,8 @@ export class WebServer {
   /** Sockets that answered since the last beat; one that didn't is gone (a laptop asleep, a phone out of range). */
   private readonly answered = new WeakSet<WebSocket>();
   private beat?: NodeJS.Timeout;
+  /** Connections handed in, and whose each is. */
+  private readonly known = new WeakMap<object, string>();
   /** Open sockets by session, so a revoked one is cut off at once. */
   private readonly sockets = new Map<string, Set<WebSocket>>();
 
@@ -140,12 +149,34 @@ export class WebServer {
     return this.files?.root;
   }
 
-  async listen(): Promise<{ host: string; port: number }> {
+  /** Where Companion's sockets go, when its page was built too. */
+  private get companion(): WebSocketDoor | undefined {
+    return this.opts.companion && this.files?.text('companion/index.html') !== undefined ? this.opts.companion : undefined;
+  }
+
+  /** A socket that doesn't answer is gone. */
+  private beatOn(): NodeJS.Timeout {
+    const beat = setInterval(() => {
+      for (const ws of this.wss.clients) {
+        if (!this.answered.delete(ws)) ws.terminate();
+        else ws.ping();
+      }
+    }, BEAT_MS);
+    return beat.unref();
+  }
+
+  private make(): Server {
     const server = createServer((req, res) => void this.request(req, res));
     server.on('upgrade', (req, socket, head) => this.upgrade(req, socket, head));
     server.on('clientError', (_err, socket) => socket.destroy());
     // A big upload over a slow link takes a while (Node's default gives up after 5 minutes); headers still must come in 60 s.
     server.requestTimeout = 30 * 60_000;
+    this.beat ??= this.beatOn();
+    return server;
+  }
+
+  async listen(): Promise<{ host: string; port: number }> {
+    const server = this.make();
     this.server = server;
     const host = this.opts.host ?? WEB_HOST;
     await new Promise<void>((resolve, reject) => {
@@ -155,18 +186,26 @@ export class WebServer {
         resolve();
       });
     });
-    this.beat = setInterval(() => {
-      for (const ws of this.wss.clients) {
-        if (!this.answered.delete(ws)) ws.terminate();
-        else ws.ping();
-      }
-    }, BEAT_MS);
-    this.beat.unref();
     return { host, port: (server.address() as AddressInfo).port };
+  }
+
+  /**
+   * Serve a connection that came some other way than the port (a phone's, over its link: companion/full-door.ts). Who
+   * it is was settled there: `who` is its session, whatever its requests say.
+   */
+  take(stream: Duplex, who: string): void {
+    this.known.set(stream, who);
+    (this.server ??= this.make()).emit('connection', stream);
+  }
+
+  /** The session of a connection that was handed in (`take`). */
+  whoOf(req: IncomingMessage): string | undefined {
+    return this.known.get(req.socket);
   }
 
   /** Close every socket of this session (it was revoked). */
   drop(session: string, reason = 'This browser was signed out'): void {
+    this.opts.plugins?.drop(session);
     for (const ws of this.sockets.get(session) ?? []) {
       // Say why, then cut it off now: a browser that never answers the close can't keep its socket.
       ws.close(REVOKED_CLOSE, reason);
@@ -201,6 +240,7 @@ export class WebServer {
       if (!this.hostAllowed(req.headers.host)) return end(res, 421, 'Unknown host');
       const url = new URL(req.url ?? '/', 'http://web.invalid');
       for (const route of this.opts.routes ?? []) if (await route(req, res, url)) return;
+      if (await this.opts.plugins?.route(req, res, url)) return;
       // Nothing of Beluga's, not even the UI's files, before a browser is let in.
       const open = (req.method === 'GET' || req.method === 'HEAD') && (this.opts.publicFiles?.(url.pathname) ?? false);
       if (!open && !this.opts.authorize(req)) return this.opts.locked ? this.opts.locked(req, res, url) : end(res, 401, 'Not signed in');
@@ -209,6 +249,11 @@ export class WebServer {
       if (req.method !== 'GET' && req.method !== 'HEAD') return end(res, 405, 'Method not allowed');
       if (!this.files) return url.pathname === '/' || url.pathname === '/index.html' ? html(res, 503, NOT_BUILT) : end(res, 404, 'Not found');
       if (url.pathname === '/' || url.pathname === '/index.html') return this.page(req, res);
+      if (this.companion && url.pathname === '/companion') {
+        res.writeHead(308, { location: COMPANION_PAGE });
+        return void res.end();
+      }
+      if (this.companion && isCompanionPage(url.pathname)) return this.page(req, res, 'companion/index.html');
       const file = this.files.serve(url.pathname, { acceptEncoding: header(req, 'accept-encoding'), ifNoneMatch: header(req, 'if-none-match') });
       if (!file) return end(res, 404, 'Not found');
       const https = req.headers['x-forwarded-proto'] === 'https';
@@ -221,11 +266,17 @@ export class WebServer {
     }
   }
 
+  /** The hashed files the page loads with, for a phone to keep ahead of time. */
+  pageFiles(): string[] {
+    return [...new Set([...(this.files?.text('index.html') ?? '').matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]!))];
+  }
+
   /** The app's page, with its data in it: never kept by the browser, as it changes with what you choose. */
-  private page(req: IncomingMessage, res: ServerResponse): void {
-    const text = this.files?.text('index.html');
+  private page(req: IncomingMessage, res: ServerResponse, name: 'index.html' | 'companion/index.html' = 'index.html'): void {
+    const text = this.files?.text(name);
     if (text === undefined) return end(res, 404, 'Not found');
-    const { body, encoding } = packed(Buffer.from(this.opts.page ? pageWith(text, this.opts.page()) : text), header(req, 'accept-encoding'));
+    const session = this.opts.plugins && this.opts.authorize(req);
+    const { body, encoding } = packed(Buffer.from(this.opts.page ? pageWith(text, { ...this.opts.page(), ...(this.companion ? { companion: true } : {}), ...(session ? { frames: this.opts.plugins!.ticket(session) } : {}) }) : text), header(req, 'accept-encoding'));
     const https = req.headers['x-forwarded-proto'] === 'https';
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', vary: 'Accept-Encoding', 'content-length': String(body.length), ...(encoding === 'identity' ? {} : { 'content-encoding': encoding }), 'content-security-policy': appCsp(req.headers.host!, https) });
     res.end(req.method === 'HEAD' ? undefined : body);
@@ -236,8 +287,10 @@ export class WebServer {
       socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
       socket.destroy();
     };
+    if (this.hostAllowed(req.headers.host) && this.opts.plugins?.upgrade(req, socket, head)) return;
     const [path, query] = (req.url ?? '').split('?');
-    if (path !== '/ws') return refuse(404, 'Not Found');
+    const door = path === '/ws' ? this.opts.door : path === COMPANION_SOCKET ? this.companion : undefined;
+    if (!door) return refuse(404, 'Not Found');
     if (!this.hostAllowed(req.headers.host)) return refuse(421, 'Misdirected Request');
     if (!sameOrigin(header(req, 'origin'), req.headers.host)) return refuse(403, 'Forbidden');
     const session = this.opts.authorize(req);
@@ -253,7 +306,7 @@ export class WebServer {
         else this.sockets.delete(session);
       });
       if (new URLSearchParams(query).get('gz') === '1') zipSends(ws);
-      this.opts.door.adopt(ws);
+      door.adopt(ws, session);
     });
   }
 }

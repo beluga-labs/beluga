@@ -324,9 +324,9 @@ export function Composer({
                 ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
               }}
               onKeyPress={(e) => {
-                // On the web, Enter sends (Shift+Enter is a new line); ⌥↩ steers, as on the Mac.
+                // At a keyboard, Enter sends (Shift+Enter is a new line); ⌥↩ steers, as on the Mac. A phone's own Enter is a new line.
                 const ne = e.nativeEvent as unknown as { key: string; shiftKey?: boolean; altKey?: boolean };
-                if (Platform.OS === 'web' && ne.key === 'Enter' && !ne.shiftKey) {
+                if (Platform.OS === 'web' && ne.key === 'Enter' && !ne.shiftKey && matchMedia('(pointer: fine)').matches) {
                   (e as unknown as { preventDefault(): void }).preventDefault();
                   if (plan.tap === 'stop' || plan.tap === 'idle') return;
                   send(ne.altKey === true && plan.more.includes('steer') ? 'steer' : 'send');

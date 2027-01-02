@@ -39,6 +39,7 @@ type PhoneDraft = { title: string; goal: string; acceptance: string[]; labels: s
 
 export const calls = {
   /** Since 1.13 (BLG-127): keep the Mac awake for the phone, never, on power or always. */
+  askFull: (): Call => make('companion.full.ask', [], 'Ask to open Full Beluga'),
   keepAwake: (mode: 'off' | 'power' | 'always'): Call => make('companion.keepAwake', [mode], 'Keep your computer awake'),
   telemetry: (level: 'off' | 'limited' | 'on'): Call => make('telemetry.choose', [level, 'settings'], 'Usage statistics'),
   /** Since 1.32 (BLG-459): one of your providers (by its runtime) becomes your default agent. */

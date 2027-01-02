@@ -261,6 +261,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `companion.pair.approve` | ✓ the Phone popover's “Pair Kayra's Pixel 9?” with the four-picture fingerprint › Pair |
 | `companion.pair.cancel` | ✓ the Phone popover's Cancel while a pairing is open (a waiting phone hears no) |
 | `companion.devices.remove` | ✓ the Phone popover › a phone › Remove (its link drops at once, its key is refused from then on) |
+| `companion.devices.full` | ✓ Settings › Devices › Phone › a phone › Full Beluga (off until you allow it; off again cuts it off at once) |
+| `companion.full.ask` | – the phone only: it asks to be let, and this computer shows a notice |
 | `machines.pair.start` | – on the computer: `beluga pair --computer` prints its link, code and QR (one app, 10 minutes, BLG-774) |
 | `machines.pair.status` | – on the computer: `beluga pair --computer` follows it (the app waiting, its four pictures, joined); the join sheet warns from its `ownFriends` that this computer's own friends move with you (BLG-1477) |
 | `machines.pair.cancel` | – on the computer: Ctrl+C in `beluga pair --computer` |
@@ -736,7 +738,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plugins.notNow` | Mac only: Settings › Plugins › With your teams › Not Now |
 | `plugins.answerAsk` | Mac only: Settings › Plugins › With your teams › Send, or Not Now (a teammate asks for one of yours) |
 | `plugins.note` | Mac only: by itself: an error in a page or a mod goes to the plugin's problems in Settings › Plugins |
-| `plugins.modFailed` | Mac only: by itself: a mod the window could not start with is turned off, with why |
+| `plugins.modFailed` | Mac only: by itself: a mod the window could not start with is turned off, with why (in a browser or Full Beluga on a phone, it is left out of that page instead) |
 | `plugins.report` | Mac only: Settings › Plugins › Problems and Log; an agent's `plugin_status`; `beluga plugins log <id>` |
 | `slack.manifest` | Mac only (nothing on the phone): Settings › Connections › Slack › Create the Slack App (opens Slack's new-app page with Beluga's manifest filled in) and Copy Manifest |
 | `slack.setup` | Mac only: Settings › Connections › Slack › the two token fields › Connect (it checks both tokens with Slack; they stay in ~/.beluga/slack.json) |
@@ -1172,6 +1174,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `web.stop` | ✓ Settings › Advanced › Web access: turning Open Beluga in a browser off; `beluga web stop` (and `beluga web --off`: the public link closes with it) |
 | `web.ways` | ✓ Settings › Advanced › Web access: Tailscale is offered under Reached from only when it's installed and logged in |
 | `web.window` | ✓ no control: the app sends its look, its lists' choices and that the welcome is done, so a browser opens on the same Beluga |
+| `web.welcomed` | ✓ no control: a browser that finished or skipped the welcome says so, so the next browser isn't shown it (a server has no app to say it) |
 | `web.tailscale` | ✓ Settings › Advanced › Web access › Reached from › Tailscale (the ts.net address, whose login gets in, a join link under it); `beluga web --tailscale` (with a QR), `beluga web --off`; `beluga status` shows it |
 | `web.public` | ✓ Settings › Advanced › Web access › Reached from › Public link (what it exposes, its current address, refreshed while shown, so a new one after a cloudflared restart appears); `beluga web --public`, `beluga web --off`; `beluga status` shows the current address |
 | `web.download` | ✓ in a browser the web port served: a chat file's Download, Show in Finder / Open on a file, Save on a shared file (docs/web.md) |

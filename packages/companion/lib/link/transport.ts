@@ -43,6 +43,11 @@ export interface Transport {
    * http://127.0.0.1:<port>/<token> (src/companion/media-stream.ts). Rejects when it can't.
    */
   mediaBase?(): Promise<string>;
+  /** Full Beluga's page on this phone's loopback (the real link only; src/companion/full-proxy.ts): `entry` is where its web view starts. */
+  fullBase?(port?: number): Promise<{ origin: string; entry: string; port: number }>;
+  fullStop?(): void;
+  /** The computer doesn't let this phone open it (any more). */
+  onFullOff?(listener: () => void): () => void;
   /** Pair with a Mac (from a QR link or a typed code). */
   pair(input: PairInput, onStep: (step: PairStep) => void): { cancel(): void };
   dispose(): void;

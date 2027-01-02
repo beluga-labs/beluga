@@ -136,9 +136,9 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
     }
     case 'phones': {
       const [sub, ...rest] = cmd.positionals;
-      if (sub !== undefined && sub !== 'remove' && sub !== 'list') throw new UsageError(`\`beluga phones\` lists them; \`beluga phones remove <name>\` removes one.`, 'phones');
-      const { listPhones, phoneBookOf, removePhone } = await import('./phones.js');
-      return attached(io, async (client) => (sub === 'remove' ? removePhone(phoneBookOf(client), rest.join(' ') || undefined, io) : listPhones(client.store.getDomain().companion.devices, io)));
+      if (sub !== undefined && sub !== 'remove' && sub !== 'full' && sub !== 'list') throw new UsageError(`\`beluga phones\` lists them; \`beluga phones remove <name>\` removes one; \`beluga phones full <name> on\` lets one open Full Beluga.`, 'phones');
+      const { fullOnPhone, listPhones, phoneBookOf, removePhone } = await import('./phones.js');
+      return attached(io, async (client) => (sub === 'remove' ? removePhone(phoneBookOf(client), rest.join(' ') || undefined, io) : sub === 'full' ? fullOnPhone(phoneBookOf(client), rest, io) : listPhones(client.store.getDomain().companion.devices, io)));
     }
     case 'daemon': {
       const { daemon } = await import('./daemon.js');

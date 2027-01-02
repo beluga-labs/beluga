@@ -191,15 +191,22 @@ A plugin ([docs/plugins.md](plugins.md)) is someone else's code in Beluga. There
 
 What holds for both:
 
-- A plugin starts off, and only a person turns it on, in the app. The app sends the list that was on the screen: when the plugin wants something else by then, the daemon refuses. A reload that wants more waits for a new yes, and so does a zip that takes the place of another.
-- **An update** (`src/plugins/updates.ts`) runs new code without a question, for a plugin from a Git clone whose switch is on. The new manifest is read from the fetched commit first: one that wants more waits for a yes, and the old version goes on. Git only fast-forwards, runs no hooks, and moves no folder with changes or commits of its own. In the folder of a contained plugin, Git runs only when the folder's settings name no command. Only the app's own screens can turn the switch on.
+- A plugin starts off, and only a person turns it on: in the app, or in Beluga in a browser or on a phone you let in, which can do all you can. The window sends the list that was on the screen: when the plugin wants something else by then, the daemon refuses. A reload that wants more waits for a new yes, and so does a zip that takes the place of another.
+- **An update** (`src/plugins/updates.ts`) runs new code without a question, for a plugin from a Git clone whose switch is on. The new manifest is read from the fetched commit first: one that wants more waits for a yes, and the old version goes on. Git only fast-forwards, runs no hooks, and moves no folder with changes or commits of its own. In the folder of a contained plugin, Git runs only when the folder's settings name no command. Only Beluga's own screens can turn the switch on.
 - **Make a Plugin** turns on Beluga's own starter with your click: a page, and your projects' names. Whatever the agent adds after that waits for a yes, as in any plugin.
 - What a plugin kept stays after it is removed, unless you delete it too. A later plugin with the same `id` finds it: remove the data when you don't trust the next one.
 - An agent can add and reload a plugin, and read what one keeps, under your usual approvals. It has no way to turn one on. Friends, external agents, your other computers and a factory's members reach no `plugins.*` action.
 - The window runs scripts from the app itself, and from `beluga-plugin:` (`src-tauri/src/plugin_files.rs`): only files inside the folder of a mod you turned on, by its key. `script-src` names no other address.
+- **In a browser and on a phone** (`src/daemon/web-plugins.ts`), plugins come under Beluga's own address, so what keeps them out is the frame, not the port:
+  - Every answer for a page or a program says `sandbox` with no `allow-same-origin`, errors and pictures too. Opened in a frame or by itself, it has no origin: it can't read the window, its storage or its cookie, and the socket (`/ws`) refuses it.
+  - Such a frame sends no cookie, so its address carries a ticket: one for each browser session, 128 bits, made by the daemon and gone with it. It is no good once the session is revoked or locked, and it opens only a plugin's files and programs, each under the plugin's own random key. What a revoked browser has open is cut off.
+  - A program is reached only when Beluga itself started it for that plugin and project. No address names a port. It never gets Beluga's cookie or a proxy's headers, and its own cookies and headers such as `Clear-Site-Data` don't reach the browser.
+  - On the phone, the proxy lets a frame in by a second secret, made for each run and known to Beluga's page. The daemon is told, and a connection that came in by it can ask for plugins alone.
+  - A mod's modules are served at Beluga's address too, to Beluga's page alone (its cookie), and only of mods you turned on.
+  - A plugin that runs a program or a mod, or may reach the network, can send the ticket away. Somebody who has it reaches that plugin's own pages and programs until the session ends. Such a program could tell them the same by itself.
 - A zip is checked before a file is written: no path outside, no links, no name twice, at most 5,000 files and 200 MB.
 - Programs get a plain environment: your `PATH`, none of the keys Beluga keeps.
-- **Help › Reload Without Plugins** and `beluga plugins off` work when a plugin breaks the window. A mod that stopped the window as it started is turned off at the next start.
+- **Help › Reload Without Plugins** (in a browser, Settings › Plugins or `?safe`) and `beluga plugins off` work when a plugin breaks the window. A mod that stopped the window as it started is turned off at the next start. In a browser it is only left out of that page: a page that ends there says little.
 
 ## Web access
 
@@ -279,6 +286,31 @@ shell, read and write your files. So the web port is treated as the most sensiti
   loopback name, an IP address or one you allowed (`--allow-host`, never a wildcard), so a website
   can't rebind its name to 127.0.0.1. The app is served with the Mac app's content security policy
   (only its own scripts and its own socket) and can't be framed.
+
+### Companion in a browser (BLG-2004)
+
+`/companion/` is the phone app's screens for a browser that's let in. It opens nothing new: the page, its link and its files
+need the same open session as the whole Beluga, from the page's own origin, and end with it. A browser there gets a
+phone's limits, which are narrower than its own; what a browser may never do, a phone may not either
+(`tests/web-companion.test.ts` checks the two lists). It's not a paired phone: no certificate, no push, no Full Beluga switch.
+Files it plays or saves go through the phone's file gate and never come as a page (a download, in a sandbox). The screens'
+last contents are kept in the browser's storage until it's signed out, revoked or locked.
+
+### Full Beluga in the phone app (BLG-2000)
+
+The same page in the phone app, over the phone's own link ([docs/companion.md](companion.md), "Full Beluga"). It can do
+everything you can, so:
+
+- **Two keys, and your word.** The phone's link key (paired, pinned, Noise end to end, also through the relay) and that you
+  allowed this phone on the computer. The daemon checks both for every stream; the switch in the app decides nothing.
+- **Off by default, per phone; off again is at once.** A removed phone loses it too. A factory member's phone never has it.
+- **The page can't widen it.** It's a `web` screen: the switch, join links and the password are refused to it. As for a
+  browser, that's a hurdle and not a wall, since it has a terminal: after losing a phone, remove it, then look through your
+  phones and browsers.
+- **On the phone**, other apps can reach a loopback port, so a connection without the secret made for this run gets
+  nothing. The web view loads that one origin; any other address opens in the phone's browser. The app asks for the
+  phone's lock each time, and again after 5 minutes away.
+- **It says so here.** Asking for it, allowing it and its first opening each raise a notice on the computer.
 
 ### Review (BLG-653)
 

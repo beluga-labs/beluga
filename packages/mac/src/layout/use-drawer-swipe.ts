@@ -10,7 +10,7 @@ import { drawerLands, isSideSwipe } from './drawer-swipe-model.js';
 const scrollsSideways = (from: EventTarget | null, root: Element): boolean => {
   for (let el = from instanceof Element ? from : null; el && el !== root; el = el.parentElement) {
     if (el.scrollWidth > el.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)) return true;
-    if (el.matches('.xterm, input, textarea, [contenteditable="true"], input[type="range"], [data-keeps-swipes]')) return true;
+    if (el.matches('.xterm, input, textarea, [contenteditable="true"], input[type="range"], [data-keeps-swipes], .react-flow')) return true;
   }
   return false;
 };

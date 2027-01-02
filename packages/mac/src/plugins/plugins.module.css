@@ -486,6 +486,26 @@
   user-select: text;
 }
 
+/* A phone has room for one of the two: the chat that changes a plugin covers its page until you close it. */
+@media (max-width: 700px) {
+  .split {
+    position: relative;
+  }
+  .builder {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    width: auto;
+    border-left: 0;
+  }
+  .builderHead {
+    height: 48px;
+  }
+  .note {
+    padding: 24px 20px;
+  }
+}
+
 /* A phone: buttons as wide as their words, on as many rows as they need; a plugin's tools under its name. */
 @media (max-width: 700px) {
   .bar {

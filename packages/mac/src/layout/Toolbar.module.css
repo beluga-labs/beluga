@@ -301,7 +301,7 @@
     white-space: nowrap;
   }
   /* A friend's or a group's chat has only icons (its call, who's in it, ⋯): they stay beside the name. */
-  .extra:not(:has(.tools, .primaryWrap)) > * {
+  .extra.extraIcons > :not(.divider) {
     order: 0;
     margin: 0;
   }
@@ -314,6 +314,9 @@
   }
   .subtitle {
     gap: 8px;
+  }
+  .subtitle:empty {
+    display: none;
   }
   .titles {
     min-height: var(--titlebar-h);

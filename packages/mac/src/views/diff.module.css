@@ -336,4 +336,62 @@ tr.picked,
     min-width: 0;
     min-height: 0;
   }
+  /* The lines in full: a wrapped one goes on under its own first character, beside the numbers. */
+  .compact .text {
+    padding-left: calc(1em + 2px);
+    text-indent: -1em;
+  }
+  .compact .sign {
+    text-indent: 0;
+  }
+  .numCol {
+    width: 3.2em;
+  }
+
+  /* Changes across the page: the files are a strip you swipe over the diff, which has the rest. */
+  .diff {
+    flex-direction: column;
+  }
+  .files {
+    width: auto;
+    border-right: 0;
+    border-bottom: 0.5px solid var(--hairline);
+  }
+  .filesHead {
+    padding: 10px 14px 4px;
+  }
+  .commits,
+  .filesFoot {
+    display: none;
+  }
+  .fileList {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    padding: 2px 10px 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .file {
+    flex: none;
+    max-width: 75%;
+    height: 38px;
+  }
+  .file .dir {
+    display: none;
+  }
+  .body {
+    min-height: 0;
+  }
+  .bodyHead {
+    height: 48px;
+    padding: 0 8px 0 14px;
+  }
+  /* The end of a long path is the file: that is what stays. */
+  .path {
+    direction: rtl;
+    unicode-bidi: plaintext;
+    text-align: left;
+  }
 }

@@ -1,4 +1,5 @@
 import { memberPolicyOf } from '../factory/host.js';
+import { pluginsOf } from '../plugins/registry.js';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -34,7 +35,9 @@ import { AskerPresence } from '../machines/asker-presence.js';
 import { demoLinkMs, withLatency } from '../machines/latency.js';
 import { type WebArgs, sshWords } from './web.js';
 import { WebAccess, attachWebAccess, readWebConfig } from './web-access.js';
+import { companionOf } from '../companion/registry.js';
 import { webNotices } from './web-notices.js';
+import { adoptCompanion, companionMedia } from './web-companion.js';
 import { publicWords } from './reach/public.js';
 import { tailscaleWords } from './reach/tailscale.js';
 import { dropAppImageEnv } from '../core/appimage-env.js';
@@ -181,7 +184,9 @@ export async function startDaemon(config: Config, opts: DaemonOptions): Promise<
   web = new WebAccess({
     door: server,
     log,
+    plugins: () => pluginsOf(core.session),
     version: opts.version,
+    companion: { adopt: (ws, who) => adoptCompanion(companionOf(core.session), ws, who), media: companionMedia(() => companionOf(core.session)) },
     ...webNotices((e) => core.session.notifier.notify(e)),
     ...(opts.web?.root ? { root: opts.web.root } : {}),
     // A factory locked to its company's Tailscale (BLG-1582): no browser access off the tailnet.

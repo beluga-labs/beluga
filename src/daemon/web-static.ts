@@ -40,8 +40,8 @@ const TYPES: Record<string, string> = {
 
 /** Worth compressing (images, fonts and audio already are). */
 const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.map', '.svg', '.wasm', '.txt', '.bcmap', '.ttf', '.otf', '.ico']);
-/** Vite names what it bundles `name-<hash>.ext` under assets/: those never change. */
-const HASHED = /^assets\/.+[-.][A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
+/** Vite names what it bundles `name-<hash>.ext` under assets/, and Companion's build the same under companion/: those never change. */
+const HASHED = /^(?:companion\/)?(?:assets|_expo)\/.+[-.][A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
 /** Smaller than this isn't worth the CPU. */
 const MIN_COMPRESS = 1024;
 
@@ -126,7 +126,7 @@ export class StaticFiles {
   }
 
   /** A file of the root's own, as text (the page, which gets its data put in). */
-  text(name: 'index.html'): string | undefined {
+  text(name: 'index.html' | 'companion/index.html'): string | undefined {
     try {
       return readFileSync(path.join(this.root, name), 'utf8');
     } catch {

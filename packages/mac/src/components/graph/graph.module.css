@@ -1420,3 +1420,18 @@
 :global([data-motion='reduce']) .drawing {
   animation: none;
 }
+
+/* A phone: a finger on a graph in an answer moves the answer. The graph itself pans and zooms in the full window. */
+@media (max-width: 700px) {
+  .canvas[data-mode='inline'] :global(:is(.react-flow__renderer, .react-flow__pane, .react-flow__node, .react-flow__edge)) {
+    touch-action: pan-y !important;
+  }
+  .full {
+    inset: var(--phone-top, 0) 0 auto;
+    height: var(--phone-vh, 100dvh);
+    border-radius: 0;
+  }
+  .full .minimap {
+    display: none;
+  }
+}

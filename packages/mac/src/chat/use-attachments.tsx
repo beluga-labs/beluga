@@ -167,6 +167,8 @@ export interface Attachments {
   readonly whenSaved: (then: () => void) => boolean;
   /** Add image files (a paste, a drop). */
   readonly attach: (files: readonly File[]) => Promise<void>;
+  /** The browser's own picker (a phone's has the camera in it), then as if they were dropped here. */
+  readonly choose: () => Promise<void>;
   /**
    * The message to send for what was typed: its images where their references are (those whose
    * reference was taken out go after it) and other files' paths. They leave the box; `putBack`
@@ -434,6 +436,15 @@ export function useAttachments({ channel, box, text, setText, chipLinks, finderD
     const sent = await uploadFiles(picked.slice(0, MAX_DROPPED), (file, err) => toast(client, `Couldn't upload ${file.name}: ${errorText(err)}`, 'error'));
     if (sent.length) await addPaths(sent.map((u) => ({ path: u.path, name: u.name, kind: 'file' as const, size: u.size, image: false })));
     box.current?.focus();
+  };
+
+  const choose = async (): Promise<void> => {
+    const { chooseLocalFiles } = await import('../lib/web-files.js');
+    const picked = await chooseLocalFiles({ multiple: true });
+    const images = picked.filter((f) => f.type.startsWith('image/'));
+    const others = picked.filter((f) => !f.type.startsWith('image/'));
+    if (images.length) void attach(images);
+    if (others.length) void uploadOthers(others);
   };
 
   /** A chat's copy (chats.snapshot), in a fence longer than any run of backticks in it, so it stays one block. */
@@ -802,6 +813,7 @@ export function useAttachments({ channel, box, text, setText, chipLinks, finderD
     images: pendingImages,
     files,
     addCopy,
+    choose,
     dropping: dropping || Boolean(dragOver),
     dropTarget,
     dropProps: {

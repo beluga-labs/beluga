@@ -38,6 +38,7 @@ import { fitHeight } from '../lib/fit-height.js';
 import { makeAhead, makeFailed } from '../lib/make-ahead.js';
 import { agentName, useAgentNameIn, useMyAgentName } from '../lib/agent-words.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
+import { webServed } from '../lib/boot.js';
 import { usePhoneLayout } from '../lib/phone-layout.js';
 import { getPrefs, usePrefs } from '../lib/prefs.js';
 import { sendsToTerminal } from '../lib/convo-mode.js';
@@ -629,6 +630,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     shownView.current = key;
     if (!autoFocus || !answersHere(ref.current)) return;
     if (again && ref.current?.closest('[data-chat-pane]')) return;
+    // On a phone the keyboard would cover half of the chat you opened to read: it comes when you tap the box.
+    if (phone && matchMedia('(pointer: coarse)').matches) return;
     ref.current?.focus();
   }, [state.view, autoFocus]);
 
@@ -1180,6 +1183,12 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {keys.ghost}
         </div>
         <div className={s.bar} data-busy={queueing || compose.busy ? '' : undefined}>
+          {phone && webServed() && !readOnly ? (
+            // Nothing is dropped or pasted on a phone: its own picker, with the camera in it.
+            <button type="button" className={s.chip} aria-label="Add a photo or a file" onClick={() => void att.choose()}>
+              <Icon name="plus" size={15} />
+            </button>
+          ) : null}
           {planHome && homePlan ? (
             <ActionsDropdown
               align="start"

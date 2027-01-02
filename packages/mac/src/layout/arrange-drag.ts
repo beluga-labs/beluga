@@ -104,7 +104,8 @@ export function useArrangeDrag(tree: RefObject<HTMLElement | null>, entries: rea
   useEffect(() => () => stop.current?.(), []);
 
   const onPointerDown = (e: ReactPointerEvent): void => {
-    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || stop.current) return;
+    // A finger scrolls (the browser takes the touch back a moment later): only a pointer drags.
+    if (e.pointerType === 'touch' || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || stop.current) return;
     const target = e.target as HTMLElement;
     const row = target.closest<HTMLElement>('[data-drag]');
     if (!row || !tree.current?.contains(row) || target.closest('button, input, a, [data-no-drag], [data-chat-row]')) return;

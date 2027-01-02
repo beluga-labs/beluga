@@ -35,7 +35,7 @@ export const COMMANDS = {
     summary: 'your account on this computer: save it to a file (--passphrase: asked for, never typed on the line), sign in with one kept here or a file, sign out, switch',
     options: { passphrase: { type: 'boolean' }, file: { type: 'string' } },
   },
-  phones: { usage: ['beluga phones', 'beluga phones remove <name>'], summary: 'list the paired phones, or remove one', options: {} },
+  phones: { usage: ['beluga phones', 'beluga phones remove <name>', 'beluga phones full <name> on|off'], summary: 'list the paired phones, remove one, or let one open Full Beluga', options: {} },
   service: { usage: ['beluga service [install | remove]'], summary: 'keep Beluga running, from boot (systemd on Linux, launchd on macOS)', options: {} },
   plugins: {
     usage: ['beluga plugins', 'beluga plugins add <folder or zip>', 'beluga plugins reload <id>', 'beluga plugins start <id> [<program>] [--project <name>]', 'beluga plugins log <id>', 'beluga plugins off [<id>]', 'beluga plugins on'],

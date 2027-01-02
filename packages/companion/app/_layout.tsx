@@ -3,13 +3,15 @@ import { StatusBar } from 'expo-status-bar';
 import * as NavigationBar from 'expo-navigation-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useRef } from 'react';
-import { Platform } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { LucideProvider } from 'lucide-react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { FullLayer } from '../components/FullLayer';
 import { Toasts } from '../components/Screen';
+import { openFull, startFull, startsFull, useFull, fullAllowed } from '../lib/full';
 import { SpeechEngine } from '../components/SpeechEngine';
 import { useScheme } from '../lib/appearance';
 import { startSaved } from '../lib/saved';
@@ -47,6 +49,8 @@ export default function Root() {
     removeOldModels();
     // The Home-screen widgets (Android) get your boards' tiles once the store knows its Mac.
     void store.boot().then(startWidgets);
+    // Full Beluga, for who starts there, and when it's taken back (lib/full.ts).
+    void store.boot().then(startFull);
     // Upright everywhere; only data full screen turns (lib/fullscreen.ts).
     allowTurning(false);
     // The phone app keeps itself up to date (Android, lib/update.ts).
@@ -58,11 +62,16 @@ export default function Root() {
       if (gone) return;
       off = watchNotices({
         open: ({ topic, need }) => {
-          const href = need ? `/need/${encodeURIComponent(need)}` : topicHref(topic);
-          if (href) setTimeout(() => router.push(href as never), 0);
+          // In Full Beluga, for who uses that: on what the notice is about.
+          if (startsFull() && fullAllowed() === 'on') return void openFull({ ...(topic ? { topic } : {}), ...(need ? { need } : {}) }).then((opened) => (opened ? undefined : here(topic, need)));
+          here(topic, need);
         },
         answer: (need, call) => store.answerNotice(need, call),
       });
+      function here(topic: string | undefined, need: string | undefined): void {
+        const href = need ? `/need/${encodeURIComponent(need)}` : topicHref(topic);
+        if (href) setTimeout(() => router.push(href as never), 0);
+      }
     });
     return () => {
       gone = true;
@@ -83,10 +92,14 @@ export default function Root() {
   // The window behind the app and Android's navigation bar follow the theme too.
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(color.bg).catch(() => {});
+    // In a browser: the bars around the page.
+    if (Platform.OS === 'web') for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) m.content = color.bg;
     if (Platform.OS === 'android') NavigationBar.setStyle(scheme === 'dark' ? 'dark' : 'light');
   }, [scheme]);
+  const full = useFull();
   return (
-    <GestureHandlerRootView key={scheme} style={{ flex: 1, backgroundColor: color.bg }}>
+    <>
+    <GestureHandlerRootView key={scheme} style={{ flex: 1, backgroundColor: color.bg }} accessibilityElementsHidden={full.shown} importantForAccessibility={full.shown ? 'no-hide-descendants' : 'auto'}>
       <SafeAreaProvider>
         {/* Every icon one line weight (lib/theme.ts `stroke`) unless it says otherwise. */}
         <LucideProvider strokeWidth={stroke}>
@@ -118,5 +131,8 @@ export default function Root() {
         </LucideProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+    {/* Over everything, and apart from it: a new theme or screen never loads its page again. */}
+    <FullLayer />
+    </>
   );
 }

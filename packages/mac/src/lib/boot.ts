@@ -1,5 +1,6 @@
 import type { Capabilities } from '@beluga/ipc/socket-client.js';
 import { SocketClient } from '@beluga/ipc/socket-client.js';
+import type { ComeBack } from '@beluga/ipc/coming-back.js';
 import { brandNotice, isTestNotice } from './brand.js';
 import type { SoundChoice } from '@beluga/shared/notify-sound.js';
 import { MESSAGE_BANNER, NOTIFICATION_TAP } from './notices.js';
@@ -11,6 +12,7 @@ import { machineSocketUrl } from '../machines/pane-model.js';
 import { webSocket } from './web-socket.js';
 import { t } from '../i18n/index.js';
 import { setComputerPlatform } from './os-words.js';
+import { inPhoneApp, tellApp } from './phone-app.js';
 import { keyPlatform } from './shortcuts-model.js';
 
 /** Running inside the Tauri shell (otherwise: a browser, while developing). */
@@ -26,10 +28,14 @@ export interface Endpoint {
 
 /** The data block the web port puts in the page it serves (src/daemon/web-page.ts). */
 const servedPage = (): boolean => typeof document !== 'undefined' && document.getElementById('beluga-web') !== null;
+const pageData = (): { readonly platform?: string; readonly version?: string } => JSON.parse((typeof document === 'undefined' ? undefined : document.getElementById('beluga-web')?.textContent) ?? '{}') as { platform?: string; version?: string };
+/** The Beluga version this page's code came with, when the web port served it. */
+const pageVersion = pageData().version;
+export const servedVersion = (): string | undefined => pageVersion;
 let served = servedPage();
 if (served) {
   document.documentElement.dataset.web = 'true';
-  const { platform } = JSON.parse(document.getElementById('beluga-web')?.textContent ?? '{}') as { platform?: string };
+  const { platform } = pageData();
   if (platform === 'mac' || platform === 'windows' || platform === 'linux') setComputerPlatform(platform);
 }
 /**
@@ -86,7 +92,8 @@ export function capabilities(setZoom: (dir: 'in' | 'out' | 'reset') => { ok: boo
       if (inApp()) {
         const { writeText } = await import('@tauri-apps/plugin-clipboard-manager');
         await writeText(text);
-      } else await navigator.clipboard.writeText(text);
+      } else if (inPhoneApp()) tellApp({ t: 'copy', text });
+      else await navigator.clipboard.writeText(text);
     },
     // Clicking one comes back as a tap (the app shell's "notification-tap" event, or NOTIFICATION_TAP here).
     notify: async (raw: { title: string; body: string; sound: boolean; tone?: SoundChoice; volume?: number; channel?: string; approval?: string; task?: string; popup?: boolean; banner?: boolean }) => {
@@ -137,7 +144,8 @@ export function capabilities(setZoom: (dir: 'in' | 'out' | 'reset') => { ok: boo
       if (inApp()) {
         const { openUrl } = await import('@tauri-apps/plugin-opener');
         await openUrl(target);
-      } else window.open(target, '_blank', 'noopener');
+      } else if (inPhoneApp()) tellApp({ t: 'open', url: target });
+      else window.open(target, '_blank', 'noopener');
     },
     zoom: (dir: 'in' | 'out' | 'reset') => setZoom(dir),
     // "Open on your Mac" from the phone: the window comes back (unminimized, shown, focused); where to go comes as a navigate intent.
@@ -165,11 +173,42 @@ export const APP_VERSION: string = version;
 export const WEB_WAIT_MS = 60_000;
 export const connectWaitMs = (): number => (webServed() ? WEB_WAIT_MS + 5_000 : 15_000);
 
+/** This page's own secret id (public/web-start.js makes it; a page without one makes it here). */
+function screenId(): string {
+  const page = globalThis as { belugaScreen?: string };
+  return (page.belugaScreen ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
+}
+
+/** The phone app says its own link to the computer is up again. */
+export const LINK_UP = 'beluga:link-up';
+
+/** How a served page comes back after its link dropped (docs/web.md, Coming back). */
+const comeBack = (): ComeBack => ({
+  screen: screenId(),
+  again: async () => (await endpoint()).url,
+  idle: () => document.hidden,
+  onWake: (wake) => {
+    const seen = (): void => void (document.hidden ? undefined : wake());
+    window.addEventListener('online', wake);
+    window.addEventListener('offline', wake);
+    window.addEventListener('pageshow', seen);
+    document.addEventListener('visibilitychange', seen);
+    document.addEventListener(LINK_UP, wake);
+    return () => {
+      window.removeEventListener('online', wake);
+      window.removeEventListener('offline', wake);
+      window.removeEventListener('pageshow', seen);
+      document.removeEventListener('visibilitychange', seen);
+      document.removeEventListener(LINK_UP, wake);
+    };
+  },
+});
+
 /** Attach to Beluga. */
 export async function connect(caps: Capabilities): Promise<SocketClient> {
   const { url, token } = await endpoint();
   // A phone far away: its first message is the whole state, over a link that may be slow. Starting over would only make it longer.
-  const web = webServed() ? { connect: (to: string) => webSocket(to, Object.keys(caps)), timeoutMs: WEB_WAIT_MS } : {};
+  const web = webServed() ? { connect: (to: string) => webSocket(to, Object.keys(caps)), timeoutMs: WEB_WAIT_MS, comeBack: comeBack() } : {};
   const client = await SocketClient.connect({ url, token, kind: 'mac', version: APP_VERSION, caps, ...web });
   // The window opens on Overview (a screen starts on the room, which is no place of its own here: BLG-871).
   client.store.dispatch({ type: 'view', view: { kind: 'overview' } });

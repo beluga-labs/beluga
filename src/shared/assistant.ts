@@ -14,6 +14,16 @@ export type ComputerKind = 'mac' | 'windows' | 'linux';
 /** A platform as Node or a browser says it ("darwin", "win32", "MacIntel", "Linux x86_64") → its kind. */
 export const computerKindOf = (platform: string): ComputerKind => (/win/i.test(platform) && !/darwin/i.test(platform) ? 'windows' : /linux|x11|cros/i.test(platform) ? 'linux' : 'mac');
 
+function servedBy(): ComputerKind | undefined {
+  if (typeof document === 'undefined') return undefined;
+  try {
+    const { platform } = JSON.parse(document.getElementById('beluga-web')?.textContent ?? '{}') as { platform?: unknown };
+    return platform === 'mac' || platform === 'windows' || platform === 'linux' ? platform : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The computer this runs on: the window's in the app, the process's in the daemon.
  * $BELUGA_COMPUTER picks one (the tests are a Mac's wherever they run).
@@ -21,6 +31,9 @@ export const computerKindOf = (platform: string): ComputerKind => (/win/i.test(p
 function computerHere(): ComputerKind {
   const set = typeof process !== 'undefined' ? process.env?.BELUGA_COMPUTER : undefined;
   if (set === 'mac' || set === 'windows' || set === 'linux') return set;
+  // A page the web port served (daemon/web-page.ts) says what Beluga runs on: its Finder and "this Mac" are that computer's, not the phone's.
+  const served = servedBy();
+  if (served) return served;
   if (typeof window !== 'undefined' && typeof navigator !== 'undefined') return computerKindOf(`${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`);
   return typeof process !== 'undefined' ? computerKindOf(process.platform) : 'mac';
 }

@@ -193,6 +193,7 @@ export const PhoneCalls = {
   'companion.askPerson': entry('companion.askPerson', AskPersonResult),
   'companion.signOut': entry('companion.signOut', z.object({ signedOut: z.literal(true) })),
   // 1.13: whether the Mac stays awake for the phone (BLG-127).
+  'companion.full.ask': entry('companion.full.ask', z.object({ allowed: z.boolean() })),
   'companion.keepAwake': entry('companion.keepAwake', done),
   // 1.54: usage statistics' level, from the phone's Settings (BLG-922).
   'telemetry.choose': entry('telemetry.choose', done),

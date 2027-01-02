@@ -214,7 +214,7 @@ function TableView({ view, d }: { readonly view: ViewSpec; readonly d: ViewData 
       {searchable ? (
         <View style={{ marginHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8, height: 36, paddingHorizontal: 10, borderRadius: 18, backgroundColor: color.sunken }}>
           <Search color={color.text3} size={15} />
-          <TextInput value={d.search} onChangeText={d.setSearch} placeholder="Search" placeholderTextColor={color.text3} style={{ flex: 1, color: color.text, fontSize: 14, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) }} />
+          <TextInput value={d.search} onChangeText={d.setSearch} placeholder="Search" placeholderTextColor={color.text3} style={{ flex: 1, color: color.text, fontSize: 14, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', fontSize: 16 } as object) : {}) }} />
         </View>
       ) : null}
       {wide && cards ? (
@@ -390,7 +390,7 @@ function ControlView({ c, view, d }: { readonly c: Control; readonly view: ViewS
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, width: 170, paddingHorizontal: 10, borderRadius: 16, backgroundColor: color.sunken }}>
       <Search color={color.text3} size={13} />
-      <TextInput value={typeof v === 'string' ? v : ''} onChangeText={(t) => d.setControl(c.id, t)} placeholder={c.placeholder ?? c.label ?? 'Filter'} placeholderTextColor={color.text3} style={{ flex: 1, color: color.text, fontSize: 13, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) }} />
+      <TextInput value={typeof v === 'string' ? v : ''} onChangeText={(t) => d.setControl(c.id, t)} placeholder={c.placeholder ?? c.label ?? 'Filter'} placeholderTextColor={color.text3} style={{ flex: 1, color: color.text, fontSize: 13, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', fontSize: 16 } as object) : {}) }} />
     </View>
   );
 }

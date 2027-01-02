@@ -5,10 +5,11 @@ import type { PluginView } from '@beluga/plugins/model.js';
 import type { PluginEventKind } from '@beluga/plugins/team/model.js';
 import { type Actions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
-import { inApp, windowsApp } from '../lib/boot.js';
+import { inApp, webServed, windowsApp } from '../lib/boot.js';
 import { callsFor, snapshotOf } from './calls.js';
 import { markStarting } from './safe.js';
 import { SLOTS, type PartName, type SlotName, addPiece } from './slots.js';
+import { modAt } from './served.js';
 import { onStored } from './stored.js';
 import { UI } from './ui.js';
 import { onCommand } from './commands.js';
@@ -19,9 +20,10 @@ import { onMayReload, saidOf } from './may-reload.js';
  * object, and all it does through it is undone when the plugin is reloaded or turned off.
  */
 
-/** Where the module loads from: in the app, its own scheme (src-tauri/src/plugin_files.rs), which the window's policy lets run; in a development browser, the plugins' server. */
+/** Where the module loads from: in the app, its own scheme (src-tauri/src/plugin_files.rs), which the window's policy lets run; where Beluga is served, a path beside it; in a development browser, the plugins' server. */
 export function modUrl(p: PluginView): string {
   const rest = `${p.key}/${p.rev}/${p.manifest!.mod}`;
+  if (webServed()) return modAt(p);
   if (!inApp()) return `${p.base}${p.manifest!.mod}`;
   return windowsApp() ? `http://beluga-plugin.localhost/${rest}` : `beluga-plugin://localhost/${rest}`;
 }

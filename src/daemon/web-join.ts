@@ -299,7 +299,7 @@ const ACTIVE = '/active';
 /** Whether this request means somebody is at the browser: they opened the page, or its own script says they touched it. What a tab asks for by itself doesn't. */
 export const inUse = (req: IncomingMessage): boolean => {
   const at = (req.url ?? '').split('?')[0];
-  return (req.method === 'GET' && (at === '/' || at === '/index.html')) || (req.method === 'POST' && at === ACTIVE && sameOrigin(req.headers.origin, req.headers.host));
+  return (req.method === 'GET' && (at === '/' || at === '/index.html' || at === '/companion/')) || (req.method === 'POST' && at === ACTIVE && sameOrigin(req.headers.origin, req.headers.host));
 };
 
 export const activeRoute: WebRoute = (req, res, url) => {

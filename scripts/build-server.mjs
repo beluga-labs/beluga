@@ -35,6 +35,9 @@ run(process.execPath, [path.join(root, 'scripts/build-sidecar.mjs'), '--os', pla
 if (!process.argv.includes('--no-web')) {
   run('npm', ['run', 'build'], { cwd: path.join(root, 'packages/mac') });
   cpSync(path.join(root, 'packages/mac/dist'), path.join(top, 'web'), { recursive: true });
+  // Companion beside it (packages/companion/scripts/build-web.mjs).
+  const companion = path.join(root, 'packages/companion/scripts/build-web.mjs');
+  if (existsSync(companion)) run(process.execPath, [companion, path.join(top, 'web/companion')]);
 }
 
 // 3. The command: follows its own symlink (~/.local/bin/beluga) back here, then runs the engine.

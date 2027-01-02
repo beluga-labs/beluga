@@ -1,5 +1,6 @@
 import { inApp } from './boot.js';
 import { dataUrlBytes } from './data-url.js';
+import { inPhoneApp, tellApp } from './phone-app.js';
 
 /** Put text on the clipboard (the app's own clipboard, or the browser's in development). */
 export async function copyText(text: string): Promise<void> {
@@ -8,6 +9,8 @@ export async function copyText(text: string): Promise<void> {
     await writeText(text);
     return;
   }
+  // In the phone app, its clipboard.
+  if (inPhoneApp()) return tellApp({ t: 'copy', text });
   // A browser gives no clipboard to a page without https: that copy failed, and its button says so.
   if (!navigator.clipboard) throw new Error('This browser gives the page no clipboard');
   await navigator.clipboard.writeText(text);

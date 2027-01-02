@@ -11,6 +11,7 @@ import { openExternal } from '../lib/system.js';
 import { setPrefs } from '../lib/prefs.js';
 import { setBadge } from './badges.js';
 import { pluginMode } from './places.js';
+import { programAt } from './served.js';
 import { shareTitle, shareWords } from './share-words.js';
 import { tellStored } from './stored.js';
 
@@ -195,7 +196,15 @@ export function callsFor(o: CallsFor): Calls {
       need('chats');
       return api.plugins.say(o.plugin, { chat: text(chat, 'The chat', 200) }, text(words, 'The text'));
     },
-    'program.start': (id, project) => api.plugins.startProgram(o.plugin, text(id, 'The program', 40), optional(project, 'The project')),
+    'program.start': async (id, project) => {
+      const program = text(id, 'The program', 40);
+      const of = optional(project, 'The project');
+      const url = (await api.plugins.startProgram(o.plugin, program, of)) as string;
+      // The project may be asked for by its name: the one that runs says which it is.
+      const plugin = viewOf(o);
+      const runs = plugin.programs.find((p) => p.program === program && p.url === url);
+      return programAt(plugin, url, program, runs ? runs.project : of);
+    },
     'program.stop': (id, project) => api.plugins.stopProgram(o.plugin, text(id, 'The program', 40), optional(project, 'The project')),
     call: (method, args) => {
       need('beluga');
